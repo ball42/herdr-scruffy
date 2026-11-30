@@ -70,7 +70,7 @@ test("an unquoted hook from an older install is adopted, not duplicated", () => 
 test("adds layout keys without touching global's existing keys", () => {
   const keys = { global: { "cmd-q": "app.quit" } };
   const out = addLayoutKeys(keys);
-  assert.deepEqual(out.global, { "cmd-q": "app.quit", "cmd-shift-u": "herdr-signals.urgent", "cmd-shift-f": "herdr-signals.focus", "cmd-shift-s": TO_KIT });
+  assert.deepEqual(out.global, { "cmd-q": "app.quit", "cmd-shift-u": "herdr-signals.urgent", "cmd-shift-f": "herdr-signals.focus", "cmd-shift-e": "herdr-signals.settle", "cmd-shift-k": "herdr-signals.jump", "cmd-shift-s": TO_KIT });
   assert.deepEqual(out["layout:scruffy"], {
     "cmd-shift-g": "herdr-signals.view-toggle",
     "cmd-shift-s": "herdr-signals.scenes",

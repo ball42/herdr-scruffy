@@ -221,9 +221,22 @@ export function snoozeSet(snooze, address, choice, now = Date.now()) {
   return next;
 }
 
-/** "zz 42m" / "zz 1h 5m" / "zz till done" for a snoozed model row, else null. */
+/**
+ * `kit.settle` with `address` settled (a done or idle Claude put away) or, when
+ * it already is, settled no more. A working or blocked Claude can't be settled.
+ * herdr-signals/settle.js reads the shape written here.
+ */
+export function settleSet(settle, address, status, now = Date.now()) {
+  const next = { ...(settle ?? {}) };
+  if (next[address]) delete next[address];
+  else if (status === "done" || status === "idle") next[address] = { at: now };
+  return next;
+}
+
+/** "✓ settled" / "zz 42m" / "zz 1h 5m" / "zz till done" for a snoozed model row, else null. */
 export function snoozeLabel(a, now = Date.now()) {
   if (!a?.snoozed) return null;
+  if (a.settled) return "✓ settled";
   if (a.snooze_focus) return "◎ focus";
   if (a.snooze_till_done) return "zz till done";
   if (typeof a.snooze_until !== "number") return "zz";
@@ -312,11 +325,17 @@ export function snoozeGlyph(color, label = "zz") {
   return div().flex_none().text_size(11).font_semibold().text_color(color).child(label ?? "zz");
 }
 
-/** Snooze pills for a Claude's row: the three choices, or "wake" while snoozed. */
+/**
+ * Snooze pills for a Claude's row: the three choices, or "wake" while snoozed.
+ * A done or idle Claude also gets "✓ settle" (put it away until its next
+ * turn), and a settled one "unsettle"; `pick` gets "settle" or "unsettle".
+ */
 export function snoozeControls(t, id, a, pick) {
   const row = h_flex().flex_none().gap(4).items_center();
+  if (a?.settled) return row.child(pill(t, `${id}-unsettle`, "unsettle", () => pick("unsettle"), t.dim));
   if (a?.snoozed && !a.snooze_focus) return row.child(pill(t, `${id}-wake`, "wake", () => pick(null), t.dim));
-  return row.children(SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), t.dim)));
+  const settle = a?.status === "done" || a?.status === "idle" ? [pill(t, `${id}-settle`, "✓ settle", () => pick("settle"), t.dim)] : [];
+  return row.children([...SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), t.dim)), ...settle]);
 }
 
 /** The needs-you glyph of the shown scene (its tones' glyph); breathes only while unseen. */

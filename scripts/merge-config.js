@@ -44,6 +44,8 @@ const LAYOUT_KEYS = {
   global: {
     "cmd-shift-u": "herdr-signals.urgent",
     "cmd-shift-f": "herdr-signals.focus",
+    "cmd-shift-e": "herdr-signals.settle",
+    "cmd-shift-k": "herdr-signals.jump",
     "cmd-shift-s": { command: "layout.switch", args: { name: KIT_LAYOUT } },
   },
 };

@@ -52,6 +52,9 @@ const allTexts = (b) => [b.focus, ...b.addons, b.scene, b.view];
 /** The scene picker dialog's size in px. kit-scenes/picker.js dialogSize() is the source (a test checks they agree); herdr-signals can't import it. */
 export const SCENES_DIALOG = { width: 834, height: 436 };
 
+/** The jump picker's dialog (kit-jump/jump.js `dialogSize` is the same, a test keeps them equal). */
+export const JUMP_DIALOG = { width: 560, height: 432 };
+
 /**
  * The strings drawn left of the buttons: a problem line, the counts, the
  * focus digest and the layout note, or "all quiet" when none of the first

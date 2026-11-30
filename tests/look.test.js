@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 // copied into each kit mod. kit-rail's copy is the source.
 test("kit look.js copies match kit-rail", () => {
   const src = readFileSync(new URL("../herdr/mods/kit-rail/look.js", import.meta.url), "utf8");
-  for (const mod of ["kit-pane", "kit-tabs", "kit-scenes"]) {
+  for (const mod of ["kit-pane", "kit-tabs", "kit-scenes", "kit-jump"]) {
     assert.equal(readFileSync(new URL(`../herdr/mods/${mod}/look.js`, import.meta.url), "utf8"), src, `${mod}/look.js drifted`);
   }
   // The private add-ons' copies (private/mods), when private/ is there.

@@ -22,6 +22,7 @@ import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunS
 import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle, heldLabel } from "./focus.js";
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
+import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { blockedLabel, digestLine, focusButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { LAYOUT_NOTE, layoutChanged } from "./layout.js";
@@ -33,7 +34,7 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
+import { JUMP_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
 import { gridAddresses, gridLanding, gridLeave, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
@@ -176,6 +177,7 @@ export default class Signals extends View {
     this.dismissedWriting = false;
     this.runstate = {};
     this.pinsMissing = {}; // address -> first poll its pinned Claude was gone (pins.js)
+    this.settleMissing = {}; // the same for a settled Claude (settle.js)
     this.autoHandled = {};
     this.readmeCache = {}; // folder -> {at, busy, value: README path | null}
     this.readmePending = {}; // space id -> when a README tab was asked for
@@ -279,6 +281,22 @@ export default class Signals extends View {
     }
   }
 
+  // The jump-to-a-Claude picker (kit-jump): one at a time, like the scene picker.
+  openJump() {
+    if (this.jumpOverlay) {
+      try { closeOverlay(this.jumpOverlay); } catch { /* already closed */ }
+      this.jumpOverlay = null;
+    }
+    const msg = "jump: restart Herdr to load kit-jump";
+    try {
+      this.jumpOverlay = openOverlay({ mod: "kit-jump", kind: "dialog", width: JUMP_DIALOG.width, height: JUMP_DIALOG.height });
+      if (this.problem === msg) this.problem = null;
+    } catch (e) {
+      console.log(`herdr-signals: jump picker failed to open (${e})`);
+      this.problem = msg;
+    }
+  }
+
   // Tells add-ons a button of theirs was pressed: they watch kit.addon.press.
   press(id) {
     if (!this.owns()) return;
@@ -311,6 +329,14 @@ export default class Signals extends View {
     }
     if (c === "view-focus" || c === "view-grid") { setShared("kit.viewWant", c.slice(5)); this.kick(cx); return; }
     if (c === "scenes") { this.openScenes(); return; }
+    if (c === "jump") { this.openJump(); return; }
+    // Settle the focused Claude (settle.js); a second press puts it back.
+    if (c === "settle") {
+      const here = focused()?.terminal;
+      const row = this.model?.agents.find((a) => a.address === here);
+      if (row) setShared("kit.settle", settleToggle(shared("kit.settle"), row.address, row.status, Date.now()));
+      return;
+    }
     // Outside the grid the spotlight keys are the space keys they shadow, even before the first poll.
     const key = spotKey(c, shared("kit.view") ?? null);
     if (key?.run) { run(key.run); return; }
@@ -981,8 +1007,13 @@ export default class Signals extends View {
       const pruned = pruneSnooze(shared("kit.snooze"), this.attention, now);
       const snooze = pruned.snooze;
       if (pruned.changed) setShared("kit.snooze", snooze);
+      // Settled Claudes (settle.js) wake on their next turn and go when their terminal does.
+      const settled = pruneSettle(shared("kit.settle"), raw, this.settleMissing, now);
+      this.settleMissing = settled.missing;
+      if (settled.changed) setShared("kit.settle", settled.settle);
+      const settle = settled.settle;
       const model = {
-        ...buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus")),
+        ...buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus"), settle),
         // Add-on rows for work no Claude is on, drawn under the rail's Claudes.
         rows: addon.rows,
       };
@@ -1010,7 +1041,7 @@ export default class Signals extends View {
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
 
       const snap = raw.map((a) => ({
-        address: a.address, status: a.status, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), a.status),
+        address: a.address, status: a.status, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), a.status) || settledNow(settle[a.address], a.status),
         // What a blocked Claude needs, for the Discord card (same as the rail).
         ask: a.status === "blocked" ? (resolved.names[a.address].ask ?? null) : null,
         card: a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,

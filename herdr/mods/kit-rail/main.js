@@ -14,7 +14,7 @@ import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
-import { BLUE, Flares, ORANGE, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -108,8 +108,12 @@ function dismiss(address, r) {
   setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, address, r));
 }
 
-/** Snoozes a Claude ("15m", "1h", "done") or wakes it (null). */
-function snooze(address, choice) {
+/** Snoozes a Claude ("15m", "1h", "done"), wakes it (null), or settles ("settle") or unsettles ("unsettle") it. */
+function snooze(address, choice, status = null) {
+  if (choice === "settle" || choice === "unsettle") {
+    setShared("kit.settle", settleSet(shared("kit.settle"), address, status));
+    return;
+  }
   setShared("kit.snooze", snoozeSet(shared("kit.snooze"), address, choice));
 }
 
@@ -296,7 +300,7 @@ export default class Rail extends View {
         .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), t.dim)))
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
-      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c)))))
+      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))))
       .when(Boolean(m), (el) => el.child(ctxEdge(m, t)))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .border(1).border_color(current ? t.border : t.chrome);
@@ -344,7 +348,7 @@ export default class Rail extends View {
       .children(this.runRows(a, t))
       .when(Boolean(ctxMeter(a.ctx_left)), (el) => el.child(ctxEdge(ctxMeter(a.ctx_left), t)))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
-      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c)))))
+      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address));
     return outline(body, a.attention.kind, t);

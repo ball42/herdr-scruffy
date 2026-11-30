@@ -7,7 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, setShared, shared, theme, home } from "herdr";
-import { BLUE, Flares, ORANGE, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, visibleRuns, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, visibleRuns, waited, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -66,7 +66,7 @@ export default class KitPane extends View {
     const snooze = (choice) => setShared("kit.snooze", snoozeSet(shared("kit.snooze"), p.terminal, choice));
     // The three choices, or "wake" while snoozed (same as the rail).
     const snoozeButtons = (el) => (snoozed && !kit?.snooze_focus
-      ? el.child(this.textButton(t, `kp-zz-wake-${pane}`, "wake", () => snooze(null)))
+      ? el.child(this.textButton(t, `kp-zz-wake-${pane}`, "wake", () => (kit?.settled ? setShared("kit.settle", settleSet(shared("kit.settle"), p.terminal, kit.status)) : snooze(null))))
       : el.children(SNOOZE_CHOICES.map(([c, label]) => this.textButton(t, `kp-zz-${c}-${pane}`, label, () => snooze(c)))));
     const togglePin = () => {
       const pins = shared("kit.pins") ?? [];

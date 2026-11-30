@@ -47,6 +47,8 @@ Unofficial fan project, not affiliated with Lucasfilm or Disney. The pictures ar
 
 - **A strip** along the bottom: how many Claudes need you, how many are done, and buttons for focus mode, the scene picker and the grid.
 - **An urgency rail** on the right: every Claude by name, grouped by space, in Herdr's own order so cards stay put; the one you're in is marked with a bar. A card shows the question or permission prompt a blocked Claude is asking, how long it has waited, and how much context it has left. Click a card to answer from the rail. Each answer the rail sends is written to a day's decisions log, `~/.config/herdr-kit/decisions/<date>.jsonl`: one JSON line with the time, the Claude's name, the question and the answer.
+- **Settle** (`cmd-shift-e`): a finished Claude you have read stays a "✓ N DONE" count on the strip and pulses until you visit it. Settle says "I've seen this, put it away": the card dims where it is (the rail keeps Herdr's order), the Claude leaves the DONE count and never pulses or flares. Hover a done or idle card and press `✓ settle` (`unsettle` puts it back), or press `cmd-shift-e` on the Claude you're in (again to undo). A Claude that is blocked is never settled or hidden, and the Claude's next turn (working or blocked) unsettles it on its own. Settles are kept across a Herdr restart in the shared key `kit.settle`, and go when the Claude's terminal does.
+- **Jump to a Claude by name** (`cmd-shift-k`): a picker listing every Claude in every space with its space and state (a glyph and a word: ✋ waiting, ✓ done, ● working, · idle, ✓ settled). Type to filter (a name's start, then a word's start, then any run of letters, then letters in order; a space name matches too, and several words must all match), up and down move, Enter goes to that Claude (a spotlight in the grid, Herdr's focus otherwise) and Esc closes.
 - **A grid view** (`cmd-shift-g`): the current space's Claudes tiled, with a spotlight for one at a time.
 - **Eighteen scenes**: Tatooine, Endor, Hoth, Dagobah, Coruscant, Bespin, Naboo, Scarif, Kamino, Mustafar, the Asteroid Belt, Small Moon, Lothal, Crait, Yavin 4, Hyperspace, Kessel and Utapau. Each has a night and a day picture, a theme pair, glass panels, and its own needs-you colour and glyph. The scene follows macOS light and dark. Pick one with `cmd-shift-s`.
 - **Colour-blind safe**: needs-you is orange (or the scene's own warm hue), done is blue, never red against green, and every state also carries a glyph or a word.
@@ -114,6 +116,8 @@ Uninstall removes the hooks and the kit's key bindings, and puts your old status
 | `cmd-shift-s` | scruffy | Open the scene picker; from another layout, switch to scruffy |
 | `cmd-shift-u` | scruffy, any pane | Go to the most urgent Claude |
 | `cmd-shift-f` | scruffy, any pane | Focus mode: hold back finished Claudes while you're heads-down |
+| `cmd-shift-e` | scruffy, any pane | Settle the Claude you're in (done or idle): dim it and drop it from the DONE count until its next turn; again to undo |
+| `cmd-shift-k` | scruffy, any pane | Jump to a Claude by typing its name |
 
 A key you already bound stays yours, and install prints a notice for it. Once `keys.json` is edited, Herdr stops upgrading its default shortcuts in that file.
 
