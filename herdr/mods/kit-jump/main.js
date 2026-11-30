@@ -6,7 +6,7 @@
 import { View, div } from "gpui-kit";
 import { ScrollHandle, v_flex, h_flex } from "gpui-base";
 import { closeOverlay, nextCommand, props, run, setShared, shared, theme } from "herdr";
-import { BLUE, ORANGE, cardClick, useTheme } from "./look.js";
+import { BLUE, ORANGE, cardClick, maskModel, useTheme } from "./look.js";
 import { HEADER, PAD, ROWS, ROW_H, STATES, jumpFilter, jumpRows, jumpStart, jumpStep } from "./jump.js";
 
 /** Goes to the Claude at `address`: a spotlight in the grid when it is in the shown space, else Herdr's focus (which switches spaces). Never opens the grid. */
@@ -24,8 +24,9 @@ export default class KitJump extends View {
     this.closed = false;
     this.handle = cx.focus_handle();
     this.handle.focus();
-    // Built once, here: render only reads these.
-    this.rows = jumpRows(shared("herdr-kit")?.agents);
+    // Built once, here: render only reads these. While sharing the rows carry placeholders
+    // (look.js maskModel), so typing matches "Claude 2" and "space B", never a real name.
+    this.rows = jumpRows(maskModel(shared("herdr-kit"), shared("kit.share") === true)?.agents);
     this.state = jumpStart();
     this.scroll = ScrollHandle.new();
     // Scripted keys ("kit-jump:down" ...), so a test or the deck can drive it.

@@ -658,7 +658,7 @@ fi
 # Editing keys.json makes it yours to Herdr. A key you bound yourself is left alone (and printed).
 if [ -f "$APP_HOME/keys.json" ]; then
   if HERDR_KIT_KEEP_LAYOUTS="$kept" node "$REPO/scripts/merge-config.js" keys "$APP_HOME/keys.json"; then
-    echo "keys: cmd-shift-g switches focus/grid, cmd-alt-] and cmd-alt-[ spotlight, cmd-shift-a shows all spaces, cmd-shift-u goes to the most urgent Claude, cmd-shift-f toggles focus mode, cmd-shift-e settles the focused Claude, cmd-shift-k jumps to a Claude by name, cmd-shift-s opens the scene picker."
+    echo "keys: cmd-shift-g switches focus/grid, cmd-alt-] and cmd-alt-[ spotlight, cmd-shift-a shows all spaces, cmd-shift-u goes to the most urgent Claude, cmd-shift-f toggles focus mode, cmd-shift-e settles the focused Claude, cmd-shift-k jumps to a Claude by name, cmd-shift-h hides names for a screen share, cmd-shift-s opens the scene picker."
     echo "Note: Herdr now treats keys.json as edited, so it stops automatic shortcut upgrades for that file."
   else
     echo "skipped the grid key: $APP_HOME/keys.json isn't valid JSON"

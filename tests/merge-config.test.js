@@ -70,7 +70,7 @@ test("an unquoted hook from an older install is adopted, not duplicated", () => 
 test("adds layout keys without touching global's existing keys", () => {
   const keys = { global: { "cmd-q": "app.quit" } };
   const out = addLayoutKeys(keys);
-  assert.deepEqual(out.global, { "cmd-q": "app.quit", "cmd-shift-u": "herdr-signals.urgent", "cmd-shift-f": "herdr-signals.focus", "cmd-shift-e": "herdr-signals.settle", "cmd-shift-k": "herdr-signals.jump", "cmd-shift-s": TO_KIT });
+  assert.deepEqual(out.global, { "cmd-q": "app.quit", "cmd-shift-u": "herdr-signals.urgent", "cmd-shift-f": "herdr-signals.focus", "cmd-shift-e": "herdr-signals.settle", "cmd-shift-k": "herdr-signals.jump", "cmd-shift-h": "herdr-signals.share", "cmd-shift-s": TO_KIT });
   assert.deepEqual(out["layout:scruffy"], {
     "cmd-shift-g": "herdr-signals.view-toggle",
     "cmd-shift-s": "herdr-signals.scenes",
@@ -194,6 +194,11 @@ test("the old kit and kit-grid bindings go, a user's own stay", () => {
   assert.equal(out["layout:kit"], undefined);
   assert.deepEqual(out["layout:kit-grid"], { "cmd-k": "x" });
   assert.deepEqual(removeLayoutKeys(old), { "layout:kit-grid": { "cmd-k": "x" } });
+});
+
+test("cmd-shift-h toggles share mode; a user binding on it is left alone", () => {
+  assert.equal(addLayoutKeys({}).global["cmd-shift-h"], "herdr-signals.share");
+  assert.equal(addLayoutKeys({ global: { "cmd-shift-h": "tab.new" } }).global["cmd-shift-h"], "tab.new");
 });
 
 test("cmd-shift-f toggles focus mode; a user binding on it is left alone", () => {

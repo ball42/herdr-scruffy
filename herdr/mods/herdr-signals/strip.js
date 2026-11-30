@@ -66,6 +66,15 @@ export function focusButton(t, focus, now, onToggle, short = null) {
     .on_click(() => onToggle());
 }
 
+/** The share toggle: "◍ share", or "◍ sharing" (in the foreground colour) while names are masked. `short` is the narrower text (strip-fit.js). */
+export function shareButton(t, on, onToggle, short = null) {
+  return div().id("share-toggle").px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
+    .hover((st) => st.text_color(t.foreground))
+    .tooltip(on ? "Names are hidden for sharing the screen. Click to show them." : "Hide names (spaces, tabs, Claudes, questions, commands) for a screen share or screenshot.")
+    .child(on || short === null ? (on ? "◍ sharing" : "◍ share") : short)
+    .on_click(() => onToggle());
+}
+
 /** The one-minute digest line after focus ends; a click goes to the first finished Claude. Null once expired. */
 export function digestLine(t, digest, now, onGo) {
   if (!digest || now >= digest.until) return null;

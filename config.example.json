@@ -12,6 +12,7 @@
   "deck": false,
   "readme_tabs": false,
   "focus_max_minutes": 120,
+  "share_mode": false,
   "cache_cold_minutes": 5,
   "addons": [],
   "usage_meter": false,

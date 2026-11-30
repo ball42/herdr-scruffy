@@ -33,13 +33,16 @@ export const LEVELS = ["full", "short", "icons"];
  * The scene glyph is ◐ while the scene follows the appearance, ☀ or ☾ while its day or night look is pinned.
  * `addons` are add-on strip buttons ({glyph, label}, addons.js): "✦ notes", or the glyph alone at icons.
  */
-export function buttonTexts(level, scene, grid, pin = null, addons = []) {
+export function buttonTexts(level, scene, grid, pin = null, addons = [], share = false) {
   const view = grid ? ["▣", "focus"] : ["▦", "grid"];
   const look = pin === "day" ? "☀" : pin === "night" ? "☾" : "◐";
   const extra = addons.map((b) => (level === "icons" ? b.glyph : `${b.glyph} ${b.label}`));
-  if (level === "icons") return { focus: "◎", addons: extra, scene: look, view: view[0] };
+  // Share mode shows its word at every level while on, as focus does.
+  const sh = share ? "◍ sharing" : null;
+  if (level === "icons") return { focus: "◎", share: sh ?? "◍", addons: extra, scene: look, view: view[0] };
   return {
     focus: "◎ focus",
+    share: sh ?? (level === "short" ? "◍" : "◍ share"),
     addons: extra,
     scene: level === "short" || !scene ? look : `${look} ${scene}`,
     view: view.join(" "),
@@ -47,7 +50,7 @@ export function buttonTexts(level, scene, grid, pin = null, addons = []) {
 }
 
 /** Every button's text in strip order, flat. */
-const allTexts = (b) => [b.focus, ...b.addons, b.scene, b.view];
+const allTexts = (b) => [b.focus, b.share, ...b.addons, b.scene, b.view];
 
 /** The scene picker dialog's size in px. kit-scenes/picker.js dialogSize() is the source (a test checks they agree); herdr-signals can't import it. */
 export const SCENES_DIALOG = { width: 834, height: 436 };
@@ -87,10 +90,10 @@ export function usagePx(view) {
  * scene name is the first to go); `left` is leftPx(...) of what sits before
  * the buttons. Icons is the floor, whether or not it fits.
  */
-export function stripFit(width, left, scene, grid, addons = []) {
+export function stripFit(width, left, scene, grid, addons = [], share = false) {
   if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return "short";
   for (const level of LEVELS) {
-    const b = allTexts(buttonTexts(level, scene, grid, null, addons));
+    const b = allTexts(buttonTexts(level, scene, grid, null, addons, share));
     const need = METRICS.MARGIN + left + b.reduce((s, t) => s + t.length * METRICS.CHAR_PX + METRICS.BTN_PAD, 0) + METRICS.GAP * b.length;
     if (need <= width) return level;
   }

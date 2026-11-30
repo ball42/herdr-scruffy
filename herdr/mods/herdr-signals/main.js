@@ -24,7 +24,7 @@ import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, trackSeen } from "./hooks-note.js";
-import { blockedLabel, digestLine, doneLabel, focusButton, readyLabel, stripCounts, usageItem } from "./strip.js";
+import { blockedLabel, digestLine, doneLabel, focusButton, readyLabel, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { LAYOUT_NOTE, layoutChanged } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -66,9 +66,12 @@ const DEFAULTS = {
   pr_status: false,
   run_log_pipe: "",
   focus_max_minutes: 120,
+  share_mode: false, // start with share mode (names hidden) on; it is always off after a restart otherwise
   cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
   addons: [],
 };
+/** Whether share mode (kit.share) is on. */
+const shareOn = () => shared("kit.share") === true;
 const README_TTL_MS = 60000;
 const DECK_HEARTBEAT_MS = 30000;
 const AUTO_SPOTLIGHT_IDLE_S = 5;
@@ -196,6 +199,8 @@ export default class Signals extends View {
     this.failing = { discord: false, deck: false };
     cx.spawn(async (cx) => {
       await this.loadConfig();
+      // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
+      if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       cx.notify();
       await this.checkLayout();
       await this.loadSizes();
@@ -330,6 +335,7 @@ export default class Signals extends View {
     const press = pressCommand(c);
     if (press) { this.press(press); return; }
     if (c === "focus") { this.toggleFocus(Date.now()); return; }
+    if (c === "share") { this.toggleShare(); return; }
     // The view is a request apply() writes onto the kit layout; off it, a view request is dropped.
     if (c === "view-toggle") {
       const v = toggleWant(shared("kit.view") ?? null, shared("kit.viewWant") ?? null);
@@ -386,10 +392,15 @@ export default class Signals extends View {
     else setShared("kit.focus", focusToggle(null, now));
   }
 
+  // Share mode: kit.share masks every kit mod's names at render (look.js maskModel); herdr-signals' own toasts follow it.
+  toggleShare() {
+    setShared("kit.share", !shareOn());
+  }
+
   endFocus(now) {
     const f = shared("kit.focus");
     setShared("kit.focus", null);
-    const d = focusDigest(f, this.model?.agents, now);
+    const d = focusDigest(f, this.model?.agents, now, shareOn());
     if (!d) return;
     notify({ title: "Focus ended", body: d.text, level: "info", action: { name: "agent.focus", args: { terminal: d.first } } });
     this.digest = { count: d.count, minutes: d.minutes, first: d.first, until: now + DIGEST_MS };
@@ -1099,7 +1110,7 @@ export default class Signals extends View {
         const gone = idle !== null && idle >= this.cfg.away_seconds;
         const st = awayStep(this.awayTrack, snap, gone);
         this.awayTrack = st.track;
-        const toast = awayToast(st.report);
+        const toast = awayToast(st.report, shareOn());
         if (toast) notify({ ...toast, level: "info" });
       }
 
@@ -1332,9 +1343,10 @@ export default class Signals extends View {
     });
     const left = leftPx(texts, usagePx(this.usage)) + (focusOn(focus) ? 60 : 0);
     const buttons = this.addonData("buttons").buttons;
-    const level = stripFit(width, left, sceneName, grid, buttons);
+    const sharing = shareOn();
+    const level = stripFit(width, left, sceneName, grid, buttons, sharing);
     const pin = pinOf(this.writtenTheme);
-    const b = buttonTexts(level, sceneName, grid, pin, buttons);
+    const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing);
     const btn = (id, text, tip, go) => {
       const el = div().id(id).px(8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => st.text_color(t.foreground))
@@ -1345,6 +1357,7 @@ export default class Signals extends View {
     // Focus <-> grid switch (cmd-shift-g does the same where installed): a request apply() writes.
     parts.push(div().flex_1());
     parts.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
+    parts.push(shareButton(t, sharing, () => this.command("share"), b.share));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     buttons.forEach((ab, i) => parts.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
     parts.push(btn("scene-open", b.scene, sceneName ? `Scene: ${sceneName}${pin ? `, ${pin} look kept` : ""}. Pick another.` : "Pick a scene", () => this.command("scenes")));

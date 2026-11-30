@@ -15,7 +15,7 @@ import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
-import { BLUE, Flares, ORANGE, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -74,6 +74,8 @@ function hintLine(a, t) {
 /** The PR line for an open or draft PR. Click opens it on GitHub. */
 function prLine(a, t) {
   const pr = a.pr;
+  if (pr?.masked && pr.state === "OPEN") return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted).child(`PR${pr.draft ? " draft" : ""}`);
+  if (pr?.masked && pr.state === "OPEN") return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted).child(`PR${pr.draft ? " draft" : ""}`);
   if (!pr?.url || pr.state !== "OPEN") return null;
   return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted)
     .cursor_pointer().hover((s) => s.underline())
@@ -232,7 +234,7 @@ export default class Rail extends View {
         .when(!going && wait == null, (el) => el.child(this.goPill(t, `run-go-${key}`, key, goLabel(st), false, start)))
         .when(!going && wait != null, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`waits on ${wait}`)))
         .when(Boolean(logPill), (el) => el.child(logPill))
-        .child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, r.command, cx)))
+        .child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, realRun(r).command, cx)))
         .child(xPill))
       .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start)));
   }
@@ -301,16 +303,16 @@ export default class Rail extends View {
       .hover((s) => s.bg(t.hover))
       .on_mouse_down("left", () => this.answer.remember())
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
-      .on_click((e, cx) => this.answer.clicked(a, e, cx))
+      .on_click((e, cx) => (this.share ? click(a) : this.answer.clicked(a, e, cx)))
       .when(Boolean(a.snoozed), (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
-        .when(this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
+        .when(!this.share && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
         .child(div().flex_none().max_w_full().truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name))
         .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
         .when(!(a.status === "working" && a.tool), (el) => el.child(div().flex_1()))
         .children(marks(a, t))
-        .when(Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
+        .when(!this.share && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
         .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), t.dim)))
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
@@ -445,12 +447,15 @@ export default class Rail extends View {
     if (!this.clock) this.clock = cx.timer.every(30_000, (acx) => acx.notify());
     const t = theme();
     useTheme(t, shared("kit.scene"), shared("kit.tones"));
-    const model = shared("herdr-kit");
+    // Share mode: placeholders for every name, and no open cards (they show questions, commands and screen text).
+    this.share = shared("kit.share") === true;
+    const model = maskModel(shared("herdr-kit"), this.share);
     const agents = model?.agents ?? [];
+    if (this.share && this.answer.open) this.answer.close(null);
     runTick(this, agents.some((a) => (a.runs ?? []).some((r) => r.state?.state === "running")), cx);
     const here = focused()?.terminal;
     this.flares.update(agents.map((a) => ({ key: a.address, kind: a.attention.kind, since: a.attention.since, pulse: a.attention.pulse, snoozed: Boolean(a.snoozed) })), cx);
-    if (model) this.answer.sync(agents, cx);
+    if (model && !this.share) this.answer.sync(agents, cx);
     const keys = (el) => el.track_focus(this.handle).on_key_down((e, kcx) => { if (!this.multi.key(e, kcx, Boolean(this.answer.open))) this.answer.key(e, kcx); });
 
     if (props()?.strip) {
@@ -477,8 +482,8 @@ export default class Rail extends View {
         .children([ends.before, list, ends.after].filter(Boolean));
     }
 
-    this.multi.sync(agents, cx);
-    const bar = this.multi.bar(t);
+    if (!this.share) this.multi.sync(agents, cx);
+    const bar = this.share ? null : this.multi.bar(t);
     const plan = railRows(agents, { bar: Boolean(bar), loose: model?.rows ?? [] });
     const rowOf = plan.rowOf;
     const hereRow = rowOf[here] ?? -1;
@@ -490,8 +495,8 @@ export default class Rail extends View {
       if (r.kind === "loose") return this.looseRow(r.r, t);
       const a = r.a;
       const current = a.address === here;
-      if (this.answer.open?.address === a.address) return this.expanded(a, t, current);
-      return this.isQuiet(a) ? this.quiet(a, t, current) : this.card(a, t, current, true);
+      if (!this.share && this.answer.open?.address === a.address) return this.expanded(a, t, current);
+      return this.isQuiet(a) ? this.quiet(a, t, current) : this.card(a, t, current, !this.share);
     });
     this.scrollTo(here, hereRow);
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;

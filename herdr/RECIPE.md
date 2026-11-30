@@ -1,6 +1,6 @@
 # scruffy
 
-Herdr's own window, built so you never miss the Claude that needs you. A rail on the right lists every Claude in Herdr's order, so cards stay put. A blocked one shows its question or permission prompt and how long it has waited, and you answer it from the rail. Cards also show context left and PR state, and you can snooze one. A strip along the bottom counts who needs you and what's done; one key jumps to the most urgent Claude, the ask count steps through open questions, and one key tiles a space's Claudes in a grid. The window is dressed as a scene behind glass panels, night and day, in eighteen pictures: twin suns over a desert, a forest moon, an ice plain and more. Unofficial fan project, not affiliated with Lucasfilm or Disney; the pictures are original art.
+Herdr's own window, built so you never miss the Claude that needs you. A rail on the right lists every Claude in Herdr's order, so cards stay put. A blocked one shows its question or permission prompt and how long it has waited, and you answer it from the rail. Cards also show context left, PR state, running sub-agents, plan progress and a gone-cold prompt cache; you can snooze one, or settle a finished one until its next turn. A strip along the bottom counts who needs you, what's done and which PRs are ready to land. One key jumps to the most urgent Claude, one finds any Claude by name, one tiles a space's Claudes in a grid, and one hides every name for a screen share. The window is dressed as a scene behind glass panels, night and day, in eighteen pictures: twin suns over a desert, a forest moon, an ice plain and more. Unofficial fan project, not affiliated with Lucasfilm or Disney; the pictures are original art.
 
 ![scruffy](preview.png)
 
@@ -21,7 +21,7 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 - **Done** (finished while you weren't looking): blue `#58a6ff` (light `#0969da`) and a ✓. It turns idle once you look.
 - **Idle:** a plain row.
 - Red is never set against green, and every state also carries a glyph or a word.
-- **Keys:** `cmd-shift-g` switches focus and grid. In the grid, `cmd-alt-]` and `cmd-alt-[` spotlight the next or previous Claude, and `cmd-shift-a` shows every space's Claudes. `cmd-shift-s` opens the scene picker, or switches to this layout from another one. `cmd-shift-u` goes to the most urgent Claude, and `cmd-shift-f` toggles focus mode.
+- **Keys:** `cmd-shift-g` switches focus and grid. In the grid, `cmd-alt-]` and `cmd-alt-[` spotlight the next or previous Claude, and `cmd-shift-a` shows every space's Claudes. `cmd-shift-s` opens the scene picker, or switches to this layout from another one. `cmd-shift-u` goes to the most urgent Claude, `cmd-shift-f` toggles focus mode, and `cmd-shift-h` hides names for a screen share.
 - **Clicks:** a rail card focuses its Claude, and in the grid spotlights it. The strip's buttons do what their keys do.
 - **Scene picker:** eighteen thumbnails in three rows of six. Arrows move, enter picks, esc closes, and night or day can be pinned.
 

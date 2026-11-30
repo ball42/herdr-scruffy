@@ -193,11 +193,12 @@ export function awayStep(track, snapshot, away) {
 }
 
 /** {title, body} for the toast, or null when there is nothing to say. */
-export function awayToast(report) {
+export function awayToast(report, hideNames = false) {
   if (!report || (!report.done.length && !report.blocked.length)) return null;
   const parts = [];
-  if (report.done.length) parts.push(`✓ ${report.done.length} done: ${report.done.join(", ")}`);
-  if (report.blocked.length) parts.push(`✋ ${report.blocked.length} waiting: ${report.blocked.join(", ")}`);
+  const who = (names) => (hideNames ? "" : `: ${names.join(", ")}`);
+  if (report.done.length) parts.push(`✓ ${report.done.length} done${who(report.done)}`);
+  if (report.blocked.length) parts.push(`✋ ${report.blocked.length} waiting${who(report.blocked)}`);
   return { title: "While you were away", body: parts.join(" · ") };
 }
 

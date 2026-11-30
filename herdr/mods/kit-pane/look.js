@@ -824,7 +824,7 @@ function viewThen(address, argv, h) {
 export function runCard(address, steps, h) {
   const p = h.panes().find((x) => x.terminal === address);
   if (!p) return false;
-  const argv = runArgv(steps, p.cwd, { claude: address, pipe: h.shared("kit.runLogPipe") });
+  const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, { claude: address, pipe: h.shared("kit.runLogPipe") });
   if (h.shared("kit.view") === "grid") return viewThen(address, argv, h);
   h.run("agent.focus", { terminal: address });
   h.run("pane.split", { direction: "down", pane: p.pane, argv });
@@ -1187,4 +1187,89 @@ export function dismissRun(dismissed, agents, address, r) {
   for (const k of Object.keys(dismissed ?? {})) if (live.has(k)) next[k] = true;
   next[runKey(address, r)] = true;
   return next;
+}
+
+// Share mode (kit.share, README "Share mode"): names that could show a client
+// or a private project become neutral placeholders, while states, glyphs,
+// counts, timers and context meters stay. Every kit mod masks through these.
+
+/** The rail-order placeholder for the Claude at 0-based `index`: "Claude 1". */
+export const maskName = (index) => `Claude ${index + 1}`;
+
+/** The placeholder for a space's `order`th appearance (0-based): "space A", then "space B"; past Z, "space 27". */
+export const maskSpace = (order) => `space ${order < 26 ? String.fromCharCode(65 + order) : order + 1}`;
+
+/** A tab with no Claude name of its own, by its 0-based place in its space: "Tab 2". */
+export const maskTab = (index) => `Tab ${index + 1}`;
+
+/** The pane header's folder text while sharing. */
+export const MASK_FOLDER = "folder hidden";
+
+const HIDDEN = "hidden";
+
+/**
+ * A Run card with its label and command replaced. `real` keeps the original so
+ * ▶ Run and Copy still act on the true command, and `id` keeps the dismiss key
+ * (runKey) equal to the real card's.
+ */
+function maskRun(address, r, i) {
+  const { state, step, of } = r;
+  return { id: runKey(address, r).slice(address.length + 1), label: `Run ${i + 1}`, command: "command hidden", state, step, of, real: r };
+}
+
+/** The original of a Run card, masked or not. */
+export const realRun = (r) => r?.real ?? r;
+
+/**
+ * One model row with every free-text field masked. `index` is its place in the
+ * rail order (the model's agents order), `space` its space's placeholder.
+ * Status, attention, glyph-carrying fields, counts, timers and ctx_left pass through.
+ */
+export function maskRow(a, index, space) {
+  const plan = a.plan_progress;
+  const pr = a.pr;
+  return {
+    ...a,
+    name: maskName(index),
+    space_name: space,
+    hint: a.hint ? HIDDEN : a.hint,
+    rawHint: null,
+    badge: a.badge ? { tone: a.badge.tone } : null,
+    // The state and checks stay; the number, link and title go. `masked` tells the rail to draw "PR" with no link.
+    pr: pr ? { state: pr.state, draft: pr.draft, review: pr.review, checks: pr.checks, url: null, masked: true } : pr,
+    session: null,
+    ask: a.ask ? "question hidden" : a.ask,
+    ask_text: a.ask_text ? "question hidden" : a.ask_text,
+    said: typeof a.said === "string" && a.said ? "reply hidden" : a.said,
+    asks: (a.asks ?? []).map((_, i) => `Ask ${i + 1}`),
+    menu: a.menu ? { questions: a.menu.questions.map((q, i) => ({ header: "", question: `Question ${i + 1}`, multi: q.multi, options: q.options.map((_o, k) => ({ label: `Option ${k + 1}`, description: "" })) })) } : a.menu,
+    perm: a.perm ? { tool: "tool", detail: HIDDEN } : a.perm,
+    runs: (a.runs ?? []).map((r, i) => maskRun(a.address, r, i)),
+    tool: a.tool ? "tool" : a.tool,
+    plan_progress: plan ? { ...plan, file: "plan", next: plan.next ? "next task" : null } : plan,
+  };
+}
+
+/**
+ * The model with share mode applied, or `model` itself when `share` is off.
+ * Claudes are numbered in model order and spaces lettered by first appearance,
+ * so the placeholders stay put from one render to the next. A one-Claude tab
+ * takes its Claude's placeholder; a split tab keeps null (kit-tabs says "Tab N").
+ * Add-on rows for work no Claude is on lose their text and link.
+ */
+const masked = new WeakMap();
+export function maskModel(model, share) {
+  if (!share || !model) return model;
+  if (masked.has(model)) return masked.get(model);
+  const order = new Map();
+  const agents = (model.agents ?? []).map((a, i) => {
+    if (!order.has(a.space)) order.set(a.space, order.size);
+    return maskRow(a, i, maskSpace(order.get(a.space)));
+  });
+  const byTab = new Map(agents.map((a) => [String(a.tab), a]));
+  const tabs = Object.fromEntries(Object.entries(model.tabs ?? {}).map(([id, t]) => [id, { ...t, name: t.name === null ? null : byTab.get(id)?.name ?? null }]));
+  const rows = (model.rows ?? []).map((r, i) => ({ ...r, text: `Item ${i + 1}`, sub: r.sub ? HIDDEN : r.sub, url: null }));
+  const out = { ...model, agents, tabs, rows };
+  masked.set(model, out);
+  return out;
 }

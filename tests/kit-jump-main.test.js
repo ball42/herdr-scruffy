@@ -8,12 +8,13 @@ const { default: KitJump } = await import("../herdr/mods/kit-jump/main.js");
 const THEME = JSON.stringify({ background: "#101010", foreground: "#eeeeee", muted: "#999999", border: "#333333", hover: "#222222", dim: "#777777", working: "#aaaa00" });
 const row = (address, name, status, space = "s1", extra = {}) => ({ address, name, space, space_name: `Space ${space}`, status, settled: false, ...extra });
 
-function start({ agents, view = "focus", grid = {} }) {
+function start({ agents, view = "focus", grid = {}, share = false }) {
   resetHost();
   host.themeJson = THEME;
   host.props = { overlay: "ov1" };
   host.shared["herdr-kit"] = { agents };
   host.shared["kit.view"] = view;
+  host.shared["kit.share"] = share;
   host.shared["kit.grid"] = grid;
   const cx = fakeCx();
   cx.focus_handle = () => ({ focus() {} });
@@ -69,4 +70,17 @@ test("kit-jump renders without throwing, with and without matches", () => {
   assert.ok(view.render(cx));
   type(view, cx, "zzz");
   assert.ok(view.render(cx));
+});
+
+test("kit-jump while sharing: rows are placeholders, a real name finds nothing, Enter still goes to the right Claude", () => {
+  const { view, cx } = start({ agents: AGENTS, share: true });
+  assert.deepEqual(view.rows.map((r) => r.name), ["Claude 1", "Claude 2", "Claude 3", "Claude 4"]);
+  assert.ok(view.rows.every((r) => /^space [AB]$/.test(r.space)));
+  type(view, cx, "docs");
+  view.key({ keystroke: "enter" }, cx);
+  assert.deepEqual(host.runs, [], "a real name matches nothing");
+  const again = start({ agents: AGENTS, share: true });
+  type(again.view, again.cx, "claude 2");
+  again.view.key({ keystroke: "enter" }, again.cx);
+  assert.deepEqual(host.runs, [["agent.focus", { terminal: "t2" }]]);
 });
