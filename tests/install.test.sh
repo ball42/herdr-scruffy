@@ -673,7 +673,7 @@ fresh
 "$REPO/install.sh" --hooks >/dev/null 2>&1
 if [ "$(jget "$HOME/.claude/settings.json" hooks.PermissionRequest.0.hooks.0.command | grep -c name-hook)" = "1" ] \
   && [ "$(jget "$HOME/.claude/settings.json" hooks.PreToolUse.0.hooks.0.command | grep -c name-hook)" = "1" ] \
-  && [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ]; then
+  && [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ]; then
   pass "hooks PermissionRequest and PreToolUse"
 else
   fail "hooks PermissionRequest and PreToolUse"
@@ -749,13 +749,13 @@ else
 fi
 # re-install keeps one copy of each hook
 "$SP/install.sh" --hooks >/dev/null 2>&1
-if [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ]; then pass "quoted hook re-install is idempotent"; else fail "quoted hook re-install is idempotent"; fi
+if [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ]; then pass "quoted hook re-install is idempotent"; else fail "quoted hook re-install is idempotent"; fi
 # an unquoted hook from an older install is adopted, not duplicated
 fresh
 mkdir -p "$HOME/.claude"
 echo "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"node $SP/claude/name-hook.mjs\"}]}]}}" > "$HOME/.claude/settings.json"
 "$SP/install.sh" --hooks >/dev/null 2>&1
-if [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ] && [ "$(jget "$HOME/.claude/settings.json" hooks.Stop.0.hooks.0.command)" = "node \"$SP/claude/name-hook.mjs\"" ]; then
+if [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ] && [ "$(jget "$HOME/.claude/settings.json" hooks.Stop.0.hooks.0.command)" = "node \"$SP/claude/name-hook.mjs\"" ]; then
   pass "older unquoted hook adopted"
 else
   fail "older unquoted hook adopted"
@@ -776,7 +776,7 @@ echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
 echo '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}' > "$HOME/.claude/settings.json"
 "$REPO/install.sh" --hooks >/dev/null 2>&1
 S="$HOME/.claude/settings.json"
-if [ "$(cardcount "$S")" = "SessionStart,Stop,UserPromptSubmit" ] && [ "$(hookcount "$S")" = "6" ] && grep -q mine.sh "$S"; then
+if [ "$(cardcount "$S")" = "SessionStart,Stop,UserPromptSubmit" ] && [ "$(hookcount "$S")" = "8" ] && grep -q mine.sh "$S"; then
   pass "registers the card hook on SessionStart, UserPromptSubmit and Stop"
 else
   fail "registers the card hook on SessionStart, UserPromptSubmit and Stop"
@@ -813,7 +813,7 @@ else
   fail "no flag, no terminal: hooks skipped"
 fi
 OUT="$(HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null 2>&1)"
-if [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ] && [ "$(cardcount "$HOME/.claude/settings.json")" = "" ] && ! echo "$OUT" | grep -q "Add them?"; then
+if [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ] && [ "$(cardcount "$HOME/.claude/settings.json")" = "" ] && ! echo "$OUT" | grep -q "Add them?"; then
   pass "--hooks adds the name hook, not the card hook (run_cards off)"
 else
   fail "--hooks adds the name hook, not the card hook (run_cards off)"
@@ -826,7 +826,7 @@ if [ "$(cardcount "$HOME/.claude/settings.json")" = "SessionStart,Stop,UserPromp
 fi
 echo '{"run_cards":false}' > "$HOME/.config/herdr-kit/config.json"
 HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
-if [ "$(cardcount "$HOME/.claude/settings.json")" = "" ] && [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ]; then pass "run_cards off removes the card hook"; else fail "run_cards off removes the card hook"; fi
+if [ "$(cardcount "$HOME/.claude/settings.json")" = "" ] && [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ]; then pass "run_cards off removes the card hook"; else fail "run_cards off removes the card hook"; fi
 # --check on a declined install is not drift
 fresh
 HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" </dev/null >/dev/null 2>&1
@@ -841,7 +841,7 @@ if [ "$(cat "$HOME/.claude/settings.json")" = '{"model":"x"}' ] && ! echo "$OUT"
 if [ -f "$REPO/private/install.sh" ]; then
   fresh
   OUT="$("$REPO/install.sh" </dev/null 2>&1)"
-  if [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ] && ! echo "$OUT" | grep -q "Add them?\|hooks skipped"; then pass "private/ present: hooks added without asking"; else fail "private/ present: hooks added without asking"; fi
+  if [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ] && ! echo "$OUT" | grep -q "Add them?\|hooks skipped"; then pass "private/ present: hooks added without asking"; else fail "private/ present: hooks added without asking"; fi
 fi
 # on a terminal it asks once: n skips, empty (Enter) means yes
 # ttyrun <answer> <install args>: runs install.sh on a pty, typing <answer> at the prompt.
@@ -878,7 +878,7 @@ if command -v python3 >/dev/null 2>&1; then
   fi
   fresh
   HERDR_KIT_PRIVATE=$NOPRIV ttyrun "" "$REPO/install.sh" >/dev/null 2>&1
-  if [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ]; then pass "prompt: Enter adds the hooks"; else fail "prompt: Enter adds the hooks"; fi
+  if [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ]; then pass "prompt: Enter adds the hooks"; else fail "prompt: Enter adds the hooks"; fi
 fi
 
 # Ctrl-D at the prompt counts as no
@@ -1380,7 +1380,7 @@ echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
 OUT="$("$PUB/install.sh" --hooks </dev/null 2>&1)"; RC=$?
 S="$HOME/.claude/settings.json"
 if [ $RC -eq 0 ] && echo "$OUT" | grep -q "no claude/card-hook.mjs: skipped the card hook" \
-  && [ "$(hookcount "$S")" = "6" ] && [ "$(cardcount "$S")" = "" ]; then
+  && [ "$(hookcount "$S")" = "8" ] && [ "$(cardcount "$S")" = "" ]; then
   pass "no card hook: run_cards on prints a note and adds the name hook only"
 else
   fail "no card hook: run_cards on prints a note and adds the name hook only"
@@ -1393,7 +1393,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$OVL"
 mkdir -p "$HOME/.config/herdr-kit"
 echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
 OUT="$(HERDR_KIT_PRIVATE=$OVL "$PUB/install.sh" </dev/null 2>&1)"; RC=$?
-if [ $RC -eq 0 ] && ! echo "$OUT" | grep -q "card-hook.mjs" && [ "$(hookcount "$HOME/.claude/settings.json")" = "6" ]; then
+if [ $RC -eq 0 ] && ! echo "$OUT" | grep -q "card-hook.mjs" && [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ]; then
   pass "no card hook, an overlay present: no card hook note"
 else
   fail "no card hook, an overlay present: no card hook note"

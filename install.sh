@@ -78,7 +78,7 @@ CARD_CMD="node \"$REPO/claude/card-hook.mjs\""
 # and past Claude's 30 s hook timeout on a loaded one. The card hook stays
 # synchronous: its Stop answer is what makes Claude rewrite a reply, and its
 # UserPromptSubmit answer hands Claude the rail's open Run cards.
-NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:async,PermissionRequest:async,PreToolUse:async
+NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:async,PermissionRequest:async,PreToolUse:async,SubagentStart:async,SubagentStop:async
 CARD_EVENTS=SessionStart,UserPromptSubmit,Stop
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 # The status line install replaced, kept for statusline.mjs and for --uninstall.

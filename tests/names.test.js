@@ -20,7 +20,7 @@ function run(frames) {
 
 test("file name wins when unnamed", () => {
   const out = run([{ agents: [ag("t1", "A")], files: { t1: { name: "web-app", hint: "Forum recap", at: 10 } }, now: 20 }]);
-  assert.deepEqual(out.names.t1, { name: "web-app", hint: "Forum recap", ask: null, menu: null, perm: null, ask_text: null, said: null, card: null, card_at: null, runs: [], tool: null, source: "rename" });
+  assert.deepEqual(out.names.t1, { name: "web-app", hint: "Forum recap", ask: null, menu: null, perm: null, ask_text: null, said: null, stop_at: null, subagents: [], plan: null, card: null, card_at: null, runs: [], tool: null, source: "rename" });
   assert.deepEqual(out.renames, [{ tab: "A", name: "web-app" }]);
 });
 
@@ -40,7 +40,7 @@ test("the user's tab rename wins when newer than file", () => {
     { agents: [ag("t1", "A")], files, now: 20 },
     { agents: [ag("t1", "A", { tab_name: "plex forum", tab_named: true })], files, now: 30 },
   ]);
-  assert.deepEqual(out.names.t1, { name: "plex forum", hint: null, ask: null, menu: null, perm: null, ask_text: null, said: null, card: null, card_at: null, runs: [], tool: null, source: "tab" });
+  assert.deepEqual(out.names.t1, { name: "plex forum", hint: null, ask: null, menu: null, perm: null, ask_text: null, said: null, stop_at: null, subagents: [], plan: null, card: null, card_at: null, runs: [], tool: null, source: "tab" });
   assert.deepEqual(out.renames, []);
 });
 
@@ -63,7 +63,7 @@ test("split tab is never renamed", () => {
 
 test("fallback without names", () => {
   const out = run([{ agents: [ag("t1", "A", { tab_name: "3" })], files: {}, now: 1 }]);
-  assert.deepEqual(out.names.t1, { name: "code · 3", hint: null, ask: null, menu: null, perm: null, ask_text: null, said: null, card: null, card_at: null, runs: [], tool: null, source: "fallback" });
+  assert.deepEqual(out.names.t1, { name: "code · 3", hint: null, ask: null, menu: null, perm: null, ask_text: null, said: null, stop_at: null, subagents: [], plan: null, card: null, card_at: null, runs: [], tool: null, source: "fallback" });
 });
 
 test("collision adds space", () => {
@@ -89,7 +89,7 @@ test("ignores files for unknown terminals", () => {
 
 test("no /rename: Claude's own title names it and its unnamed tab", () => {
   const out = run([{ agents: [ag("t1", "A")], files: { t1: { name: null, hint: "Some work", at: 1 } }, now: 2 }]);
-  assert.deepEqual(out.names.t1, { name: "Some work", hint: null, ask: null, menu: null, perm: null, ask_text: null, said: null, card: null, card_at: null, runs: [], tool: null, source: "fallback" });
+  assert.deepEqual(out.names.t1, { name: "Some work", hint: null, ask: null, menu: null, perm: null, ask_text: null, said: null, stop_at: null, subagents: [], plan: null, card: null, card_at: null, runs: [], tool: null, source: "fallback" });
   assert.deepEqual(out.renames, [{ tab: "A", name: "Some work" }]);
 });
 

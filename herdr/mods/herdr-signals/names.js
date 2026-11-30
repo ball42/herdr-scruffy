@@ -4,6 +4,7 @@
 // and a tab name the user typed (timed from when the mod first saw it). Without
 // either: a ticket key in the git branch, Claude's own session title, then "space · tab".
 // Pure: no herdr globals, no I/O.
+import { cleanPlanPath } from "./rollup.js";
 
 const MAX_NAME = 40;
 // ponytail: shape-only match, so a branch like "feature-12" reads as FEATURE-12; add a project allow-list if that bites.
@@ -120,6 +121,9 @@ export function resolveNames(memo, { agents, files, now }) {
     n.menu = f ? cleanMenu(f.menu) : null;
     n.perm = f ? cleanPerm(f.perm) : null;
     n.ask_text = f && typeof f.ask_text === "string" ? f.ask_text : null;
+    n.stop_at = f && Number.isFinite(f.stop_at) ? f.stop_at : null;
+    n.subagents = f && Array.isArray(f.subagents) ? f.subagents : [];
+    n.plan = f ? cleanPlanPath(f.plan) : null;
     n.said = f && typeof f.said === "string" && f.said.trim() ? Array.from(f.said).slice(0, MAX_SAID).join("") : null;
   }
 

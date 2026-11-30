@@ -136,6 +136,62 @@ test("a first prompt on a long transcript finishes inside 2 s", () => {
 test("install runs the name hook async on every event, so Claude never waits on it", () => {
   const sh = readFileSync(join(dirname(HOOK), "..", "install.sh"), "utf8");
   const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",");
-  assert.deepEqual(events.map((e) => e.split(":")[0]), ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse"]);
+  assert.deepEqual(events.map((e) => e.split(":")[0]), ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop"]);
   for (const e of events) assert.match(e, /:async$/, `${e} is synchronous`);
+});
+
+test("Stop stamps stop_at and resets sub-agents; a new prompt keeps the stamp", () => {
+  const h = setup();
+  h.run("SessionStart");
+  h.run("SubagentStart", { agent_id: "a1", agent_type: "Explore" });
+  assert.equal(h.read().subagents.length, 1);
+  const before = Date.now();
+  h.run("Stop", { last_assistant_message: "done" });
+  const f = h.read();
+  assert.ok(f.stop_at >= before);
+  assert.deepEqual(f.subagents, []);
+  h.run("UserPromptSubmit", { prompt: "go" });
+  assert.equal(h.read().stop_at, f.stop_at);
+});
+
+test("SubagentStart and SubagentStop track ids, print nothing and exit 0", () => {
+  const h = setup();
+  h.run("SessionStart");
+  h.run("SubagentStart", { agent_id: "a1" });
+  const r = h.run("SubagentStart", { agent_id: "a2" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.length, 0);
+  assert.deepEqual(h.read().subagents.map((s) => s.id), ["a1", "a2"]);
+  h.run("SubagentStop", { agent_id: "a1" });
+  assert.deepEqual(h.read().subagents.map((s) => s.id), ["a2"]);
+  h.run("SubagentStop", { agent_id: "nope" });
+  assert.deepEqual(h.read().subagents.map((s) => s.id), ["a2"]);
+  // a sub-agent's own tool call (agent_id set) leaves the list alone
+  h.run("PreToolUse", { agent_id: "a2", tool_name: "Bash", tool_input: { command: "ls" } });
+  assert.deepEqual(h.read().subagents.map((s) => s.id), ["a2"]);
+});
+
+test("a new session in the same terminal drops the stamp, sub-agents and plan", () => {
+  const h = setup();
+  h.run("SubagentStart", { agent_id: "a1" });
+  h.run("PreToolUse", { tool_name: "Read", tool_input: { file_path: "/w/PLAN.md" } });
+  h.run("Stop", {});
+  h.run("SubagentStart", { session_id: "s2", agent_id: "b1" });
+  const f = h.read();
+  assert.equal(f.stop_at, null);
+  assert.equal(f.plan, null);
+  assert.deepEqual(f.subagents.map((s) => s.id), ["b1"]);
+});
+
+test("PreToolUse on a plan file records it; the latest wins; other files leave it", () => {
+  const h = setup();
+  h.run("SessionStart");
+  h.run("PreToolUse", { cwd: "/w", tool_name: "Read", tool_input: { file_path: "/w/docs/superpowers/plans/a.md" } });
+  assert.equal(h.read().plan, "/w/docs/superpowers/plans/a.md");
+  h.run("PreToolUse", { cwd: "/w", tool_name: "Edit", tool_input: { file_path: "/w/src/x.js" } });
+  assert.equal(h.read().plan, "/w/docs/superpowers/plans/a.md");
+  h.run("PreToolUse", { cwd: "/w", tool_name: "Write", tool_input: { file_path: "/w/PLAN.md" } });
+  assert.equal(h.read().plan, "/w/PLAN.md");
+  h.run("Stop", {});
+  assert.equal(h.read().plan, "/w/PLAN.md");
 });

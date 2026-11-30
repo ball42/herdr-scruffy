@@ -40,6 +40,8 @@ import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./
 import { gridAddresses, gridLanding, gridLeave, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
+import { isCold } from "./cold.js";
+import { planProgress, subagentCount } from "./rollup.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -63,6 +65,7 @@ const DEFAULTS = {
   pr_status: false,
   run_log_pipe: "",
   focus_max_minutes: 120,
+  cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
   addons: [],
 };
 const README_TTL_MS = 60000;
@@ -70,6 +73,7 @@ const DECK_HEARTBEAT_MS = 30000;
 const AUTO_SPOTLIGHT_IDLE_S = 5;
 
 const NAMES_RELOAD_POLLS = 15; // safety net if a folder event is missed
+const PLAN_REREAD_POLLS = 5; // a plan file is reread this often (and once when first named)
 const PR_REFRESH_POLLS = 30; // ~60 s at the default poll; PR state moves slowly
 
 /** Agents plus their tab's `named` flag (agents() doesn't carry it). */
@@ -166,6 +170,7 @@ export default class Signals extends View {
     this.namesDir = `${home()}/.config/herdr-kit/names`;
     this.ctxDir = `${home()}/.config/herdr-kit/ctx`; // written by the Claude status line
     this.ctx = {};
+    this.plans = {}; // plan path -> planProgress() of its last read, or null
     this.limitsPath = `${home()}/.cache/herdr-chat/claude-limits.json`; // written by the Claude status line
     this.pace = null; // the 5h window's readings (usage.js paceAdd)
     this.usage = null; // usageView for the strip and the deck
@@ -963,6 +968,28 @@ export default class Signals extends View {
     }
   }
 
+  // The plan file each Claude's names file points at: read when first named, then every few
+  // polls (a plan is edited as the work goes). The kit only reads it, never writes.
+  async readPlans(raw, names) {
+    const want = new Set(raw.map((a) => names[a.address]?.plan).filter(Boolean));
+    for (const p of Object.keys(this.plans)) if (!want.has(p)) delete this.plans[p];
+    const due = this.polls % PLAN_REREAD_POLLS === 0;
+    await Promise.all([...want].filter((p) => due || !(p in this.plans)).map(async (p) => {
+      const text = await readTextFile(p).catch(() => null);
+      this.plans[p] = text === null ? null : planProgress(text);
+    }));
+  }
+
+  /** What a Claude's names file adds to its card: cold mark, sub-agent count, plan progress. */
+  rollups(n, status, now) {
+    const plan = n.plan ? this.plans[n.plan] ?? null : null;
+    return {
+      cold: isCold(n.stop_at, status, now, this.cfg.cache_cold_minutes) ? Math.floor((now - n.stop_at) / 60_000) : null,
+      subagents: subagentCount(n.subagents, status, now),
+      plan_progress: plan ? { ...plan, file: n.plan.split("/").pop() } : null,
+    };
+  }
+
   // config dock_badge: the blocked count on the Dock icon, set only when it changes; off clears it once.
   syncBadge(blocked) {
     if (checking()) return;
@@ -987,11 +1014,12 @@ export default class Signals extends View {
       this.namesMemo = resolved.memo;
       for (const r of resolved.renames) run("tab.rename", { id: r.tab, name: r.name });
 
+      await this.readPlans(raw, resolved.names);
       const prWanted = this.prWanted(raw, resolved.names);
       this.refreshPrs(cx, prWanted);
       const addon = this.addonData();
       const names = Object.fromEntries(Object.entries(withBadges(this.withPrs(resolved.names, prWanted), addon.badges))
-        .map(([addr, n]) => [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null }])
+        .map(([addr, n]) => [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, ...this.rollups(n, raw.find((a) => a.address === addr)?.status, now) }])
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 
       // Pins on Claudes gone for PIN_GRACE_MS are dropped, so kit.pins doesn't grow forever.

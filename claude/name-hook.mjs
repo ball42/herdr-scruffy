@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { gitBranch } from "./git.js";
 import { askCards, askText, cardKind, dropRan, isHarnessPrompt, lastAssistantText, lastSaid, menuFromInput, namesKey, nextRuns, turnText } from "./cards.js";
+import { planPathOf, subStarted, subStopped } from "./rollup.js";
 import { latestTitles, summarizeAsk, summarizeTool } from "./titles.js";
 
 const TAIL_BYTES = 512 * 1024;
@@ -80,7 +81,7 @@ function main() {
   // record, or a subagent's next command wipes the Decide buttons.
   if (event === "PreToolUse" && typeof input.agent_id === "string" && input.agent_id) return;
   // PermissionRequest and PreToolUse fire on every tool call: patch the file, never read the transcript.
-  const fast = event === "PermissionRequest" || event === "PreToolUse";
+  const fast = event === "PermissionRequest" || event === "PreToolUse" || event === "SubagentStart" || event === "SubagentStop";
   if (!fast && !input.transcript_path) return;
 
   const dir = join(homedir(), ".config", "herdr-kit", "names");
@@ -142,6 +143,11 @@ function main() {
     };
   }
 
+  // Cold-cache stamp, running sub-agents and the plan being worked from: carried across every event.
+  next.stop_at = keep("stop_at");
+  next.subagents = keep("subagents") ?? [];
+  next.plan = keep("plan");
+
   // Which card the session is on: Decide while AskUserQuestion is up, then
   // whatever the last message ended with, or Run while an earlier Run card is
   // open; a new prompt clears all but that.
@@ -198,6 +204,16 @@ function main() {
   } else if (event === "PreToolUse") {
     next.menu = null;
     next.perm = null;
+    next.plan = planPathOf(input.tool_name, input.tool_input, input.cwd) ?? next.plan;
+  } else if (event === "SubagentStart") {
+    next.subagents = subStarted(next.subagents, input.agent_id, now);
+  } else if (event === "SubagentStop") {
+    next.subagents = subStopped(next.subagents, input.agent_id);
+  }
+  if (event === "Stop") {
+    // The turn ended: its prompt cache lifetime starts now, and no sub-agent is still the turn's.
+    next.stop_at = now;
+    next.subagents = [];
   }
 
   // When this card first showed, so herdr can fade one left unanswered.

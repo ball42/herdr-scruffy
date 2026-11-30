@@ -30,7 +30,7 @@ test("adds hooks once", () => {
 
 test("hook events include PermissionRequest and PreToolUse", () => {
   assert.deepEqual(HOOK_EVENTS, [
-    "SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse",
+    "SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop",
   ]);
   const out = addHooks({}, CMD);
   for (const ev of ["PermissionRequest", "PreToolUse"]) {

@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { KIT_LAYOUT, LEGACY_SCENES, OLD_KIT_LAYOUT } from "../herdr/mods/herdr-signals/scenes.js";
 
 export const HOOK_EVENTS = [
-  "SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse",
+  "SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop",
 ];
 
 // Section -> key -> action. A string action is a Herdr command or a mod command.

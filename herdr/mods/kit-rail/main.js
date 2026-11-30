@@ -12,6 +12,7 @@ import { focused, nextCommand, panes, props, run, settings, setShared, shared, t
 import { OpenCard } from "./expand.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
+import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
 import { BLUE, Flares, ORANGE, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
@@ -28,6 +29,18 @@ function asksFor(a) {
   if (a.status === "working" || items.length === 0) return null;
   const blocked = !a.snoozed && a.attention.kind === "blocked";
   return asksBadge(items, a.card_stale && !blocked, blocked && a.attention.pulse);
+}
+
+/** The small marks beside a name (sub-agents, plan progress, cold cache), each with its tooltip. */
+function marks(a, t) {
+  const out = [];
+  const one = (id, text, tip, color) => out.push(div().id(`${id}-${a.address}`).flex_none().text_size(10.5).text_color(color).tooltip(tip).child(text));
+  const subs = subsLabel(a.subagents);
+  if (subs) one("subs", subs, subsTip(a.subagents), t.muted);
+  const plan = planLabel(a.plan_progress);
+  if (plan) one("plan", plan, planTip(a.plan_progress), t.muted);
+  if (typeof a.cold === "number") one("cold", COLD_LABEL, coldTip(a), t.dim);
+  return out;
 }
 
 function statusGlyph(a, t) {
@@ -296,6 +309,7 @@ export default class Rail extends View {
         .child(div().flex_none().max_w_full().truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name))
         .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
         .when(!(a.status === "working" && a.tool), (el) => el.child(div().flex_1()))
+        .children(marks(a, t))
         .when(Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
         .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), t.dim)))
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
@@ -333,6 +347,7 @@ export default class Rail extends View {
         .when(Boolean(a.card), (el) => el.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE).opacity(a.card_stale ? 0.45 : 1)))
         .when(Boolean(badge), (el) => el.child(badge))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(a.name))
+        .children(marks(a, t))
         .when(expandable && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
         .when(Boolean(ctxBadge(a, t)), (el) => el.child(ctxBadge(a, t))))
       .when(Boolean(a.hint), (el) => el.child(hintLine(a, t)))
