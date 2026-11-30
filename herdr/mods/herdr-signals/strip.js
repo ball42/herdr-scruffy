@@ -1,7 +1,8 @@
 // The bottom strip's counts: "✋ 2 NEEDS YOU · 14m", "☀☀ 3 asks" (a fir with
 // fireflies on Endor) and "✓ 1 DONE".
 // Each is a button: blocked and done go to the most urgent Claude, asks to the
-// next Claude with an open card (main.js passes onUrgent and onAsks).
+// next Claude with an open card, ready to the next with a merge-ready PR
+// (main.js passes onUrgent, onAsks and onReady).
 import { div, svg } from "gpui-kit";
 import { focusLabel, focusOn, heldLabel } from "./focus.js";
 import { sceneFor } from "./scenes.js";
@@ -32,7 +33,7 @@ export function blockedLabel(s, now) {
  * (`onUrgent`); the asks count goes to the next Claude with an open card
  * (`onAsks`, falling back to `onUrgent`). `scene` is the kit.scene key, for the asks glyph.
  */
-export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null) {
+export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent) {
   const count = (id, color, text, go = onUrgent) => div().id(id).px(4).rounded(4).cursor_pointer().text_color(color)
     .hover((st) => st.bg(t.hover))
     .on_click((_e, cx) => go(cx))
@@ -40,11 +41,20 @@ export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks =
   const out = [];
   if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, blockedLabel(s, now)));
   if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene), onAsks));
-  if (s.done > 0) out.push(count("strip-done", t.done, `✓ ${s.done} DONE`));
+  const ready = s.ready ?? 0;
+  // Ready is a subset of done, shown apart so one Claude isn't counted twice.
+  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s)));
+  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready), onReady).tooltip("Finished with its PR approved and checks passing. Click to cycle through them."));
   // Focus mode holds done Claudes: shown, but muted and not a button.
   if (s.held > 0) out.push(div().id("strip-held").px(4).text_color(t.muted).tooltip("Finished while you focus. Listed in the digest when focus ends.").child(heldLabel(s.held)));
   return out;
 }
+
+/** "✓ 2 DONE": finished Claudes, not counting the ready ones. */
+export const doneLabel = (s) => `✓ ${s.done - (s.ready ?? 0)} DONE`;
+
+/** "✓✓ 1 READY": finished with an approved PR and passing checks. The doubled tick and the word tell it from DONE without colour. */
+export const readyLabel = (n) => `✓✓ ${n} READY`;
 
 /** The focus toggle: "◎ focus", or "◎ focusing 23m" (in the foreground colour) while on. */
 export function focusButton(t, focus, now, onToggle, short = null) {

@@ -13,7 +13,7 @@ import {
   agents, appHome, checking, exec, focused, home, layout, layouts, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
-import { deckAsks, deckUsage, fitDeck, summary } from "./policy.js";
+import { deckAsks, deckUsage, fitDeck, readyNext, summary } from "./policy.js";
 import { paceAdd, parseLimits, usageView } from "./usage.js";
 import { initialCardState, cardStep, buildCard } from "./card.js";
 import { parseHidIdleSeconds } from "./idle.js";
@@ -23,7 +23,8 @@ import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, 
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
-import { blockedLabel, digestLine, focusButton, stripCounts, usageItem } from "./strip.js";
+import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, trackSeen } from "./hooks-note.js";
+import { blockedLabel, digestLine, doneLabel, focusButton, readyLabel, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { LAYOUT_NOTE, layoutChanged } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -142,6 +143,9 @@ export default class Signals extends View {
     this.state = initialCardState();
     this.namesMemo = initialNamesMemo();
     this.files = {};
+    this.seenAt = {}; // address -> when this copy first saw that Claude (hooks-note.js)
+    this.noHooks = false;
+    this.namesLoaded = false; // the names folder has been read once
     this.layoutNote = null; // LAYOUT_NOTE while kit.json is older than Herdr's main.json
     this.namesStamps = {}; // names file -> "mtime size" at its last read (folder.js)
     this.attention = {};
@@ -362,6 +366,11 @@ export default class Signals extends View {
       const to = deckAsks(m.agents, focused()?.terminal ?? null).next;
       if (!to) return;
       if (grid) { setShared("kit.spotlight", to); this.kick(cx); } else run("agent.focus", { terminal: to });
+    } else if (c === "next-ready") {
+      // The Claude after the focused one whose PR is approved with green checks.
+      const to = readyNext(m.agents, focused()?.terminal ?? null).next;
+      if (!to) return;
+      if (grid) { setShared("kit.spotlight", to); this.kick(cx); } else run("agent.focus", { terminal: to });
     } else if (c === "grid-all") {
       // Bound in both views (layout:scruffy); outside the grid it does nothing.
       if (!grid) return;
@@ -421,6 +430,7 @@ export default class Signals extends View {
       }
     }));
     this.files = applyReads(this.files, results);
+    this.namesLoaded = true;
     if (stamps) this.namesStamps = stamps;
     else for (const f of read) delete this.namesStamps[f]; // the next safety net rereads it once
   }
@@ -1010,6 +1020,9 @@ export default class Signals extends View {
 
       // A background session's file goes to the terminal showing it (folder.js).
       const files = homeBackground(raw, this.files);
+      this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
+      const noHooks = this.namesLoaded && hooksMissing(raw.map((a) => a.address), this.seenAt, files, now);
+      if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
       const resolved = resolveNames(this.namesMemo, { agents: raw, files, now });
       this.namesMemo = resolved.memo;
       for (const r of resolved.renames) run("tab.rename", { id: r.tab, name: r.name });
@@ -1288,12 +1301,13 @@ export default class Signals extends View {
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");
-    parts.push(...stripCounts(t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null));
+    parts.push(...stripCounts(t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx)));
     const digest = digestLine(t, this.digest, Date.now(), (cx) => this.goDigest(cx));
     if (digest) parts.push(digest);
     if (parts.length === 0) parts.push(div().text_color(t.dim).child("all quiet"));
     const usage = usageItem(t, this.usage);
     if (usage) parts.push(usage);
+    if (this.noHooks) parts.push(div().id("hooks-note").text_color(t.muted).tooltip(HOOKS_TIP).child(HOOKS_NOTE));
     if (this.layoutNote) {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip("Herdr changed its main layout, so the kit layout is out of date. Rerun ./install.sh from the main checkout.").child(this.layoutNote));
     } else if (this.focusFallback && !this.focusTree) {
@@ -1304,13 +1318,14 @@ export default class Signals extends View {
     const sceneKey = shared("kit.scene") ?? null;
     const sceneName = Object.hasOwn(activeScenes(), sceneKey) ? activeScenes()[sceneKey].label : null;
     const width = this.stripPx ?? signalsWidth(null);
-    const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : null;
+    const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : this.noHooks ? HOOKS_NOTE : null;
     const texts = leftTexts({
       problem, note,
       counts: [
         s.blocked > 0 ? blockedLabel(s, Date.now()) : null,
         deckAsks(this.model?.agents ?? [], null).count > 0 ? "☀☀ 00 asks" : null,
-        s.done > 0 ? `✓ ${s.done} DONE` : null,
+        s.done - (s.ready ?? 0) > 0 ? doneLabel(s) : null,
+        s.ready > 0 ? readyLabel(0).replace("0", "00") : null,
         s.held > 0 ? heldLabel(s.held) : null,
       ],
       digest: digest ? "✓ 00 finished while you focused (00m)" : null,

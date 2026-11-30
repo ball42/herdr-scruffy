@@ -22,7 +22,7 @@ test("marks read by shape", () => {
   const base = { number: 7, state: "OPEN", draft: false, review: null, checks: "pass" };
   assert.equal(prMark(base), "#7 ●");
   assert.equal(prMark({ ...base, checks: "fail", draft: true }), "#7 ✕ draft");
-  assert.equal(prMark({ ...base, review: "APPROVED" }), "#7 ● approved");
+  assert.equal(prMark({ ...base, review: "APPROVED" }), "#7 ● ready");
   assert.equal(prMark({ ...base, state: "MERGED" }), "#7 merged");
 });
 

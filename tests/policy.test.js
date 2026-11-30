@@ -6,7 +6,7 @@ const agent = (address, status) => ({ address, status });
 
 test("summary picks blocked over done", () => {
   const s = summary([agent("t1", "done"), agent("t2", "blocked"), agent("t3", "working")]);
-  assert.deepEqual({ ...s, agents: undefined }, { blocked: 1, done: 1, held: 0, top: "t2", top_name: null, top_card: null, top_since: null, oldest_since: null, agents: undefined });
+  assert.deepEqual({ ...s, agents: undefined }, { blocked: 1, done: 1, ready: 0, held: 0, top: "t2", top_name: null, top_card: null, top_since: null, oldest_since: null, agents: undefined });
 });
 
 test("summary is empty when nothing needs you", () => {
