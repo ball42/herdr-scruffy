@@ -1,6 +1,6 @@
 # scruffy
 
-Herdr's own window, dressed as a scene and focused on your Claudes. One picture fills the window behind glass panels: twin suns over a desert, a forest moon, an ice plain, and nine more. A rail on the right lists every Claude in Herdr's order, so cards stay put, and marks the one you're in. A strip along the bottom counts them, and one key tiles the current space's Claudes in a grid. Unofficial fan project, not affiliated with Lucasfilm or Disney; the pictures are original art.
+Herdr's own window, built so you never miss the Claude that needs you. A rail on the right lists every Claude in Herdr's order, so cards stay put. A blocked one shows its question or permission prompt and how long it has waited, and you answer it from the rail. Cards also show context left and PR state, and you can snooze one. A strip along the bottom counts who needs you and what's done; one key jumps to the most urgent Claude, the ask count steps through open questions, and one key tiles a space's Claudes in a grid. The window is dressed as a scene behind glass panels, night and day, in eighteen pictures: twin suns over a desert, a forest moon, an ice plain and more. Unofficial fan project, not affiliated with Lucasfilm or Disney; the pictures are original art.
 
 ![scruffy](preview.png)
 
