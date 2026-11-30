@@ -95,7 +95,11 @@ export function fakeCx() {
     spawn(fn) { tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
     timer: {
       every(ms, fn) { timers.push({ due: host.now + ms, every: ms, fn }); return { cancel() {} }; },
-      after(ms, fn) { timers.push({ due: host.now + ms, every: 0, fn }); return { cancel() {} }; },
+      after(ms, fn) {
+        const timer = { due: host.now + ms, every: 0, fn };
+        timers.push(timer);
+        return { cancel() { const i = timers.indexOf(timer); if (i >= 0) timers.splice(i, 1); } };
+      },
     },
     /** Lets every spawned task (and the ones they spawn) finish. */
     async settle() {

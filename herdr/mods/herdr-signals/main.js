@@ -114,6 +114,9 @@ function rawAgents() {
 const RETIRED_PROBLEM = "herdr-signals: this layout is retired; switch to scruffy";
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
+const LAYOUT_READ_TIMEOUT_MS = 5000;
+const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
+const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
 const LAYOUT_CHECK_MS = 3_600_000; // Herdr updates are rare; an hour late is fine
 const RUNSTATE_KEEP_MIN = 7 * 24 * 60;
 
@@ -155,7 +158,7 @@ export default class Signals extends View {
     this.lastModel = "";
     this.gridSig = null;
     // The one kit layout (view.js): apply() is its only writer, one pass at a time.
-    this.applying = false;
+    this.applyPass = null;
     this.again = false; // a request came in while a pass ran: run one more
     this.clicksAside = { focus: {}, grid: {} }; // each shape's clicks the other shape lacks, and its rail
     this.focusTree = null; // ~/.config/herdr-kit/layout-focus-scruffy.json, the undressed focus shape
@@ -218,7 +221,7 @@ export default class Signals extends View {
         await this.pruneCtx();
       }));
       // Config edits (alert_colors among them) apply without a restart.
-      cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadConfig()) { this.kick(); cx.notify(); } }));
+      cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadConfig()) { this.kick(cx); cx.notify(); } }));
       cx.timer.every(LAYOUT_CHECK_MS, (cx) => cx.spawn(async (cx) => { await this.checkLayout(); cx.notify(); }));
       if (this.cfg.run_cards) {
         cx.spawn(async (cx) => {
@@ -672,13 +675,32 @@ export default class Signals extends View {
   }
 
   // An apply pass soon, from a handler or a render: the request shouldn't wait for the poll.
-  // `cx` is the caller's own (a handler's, a timer's); without one the pass runs as a plain promise
-  // and the shared keys it sets redraw the strip.
-  kick(cx = null) {
-    if (!this.cfg) return;
-    this.useScenes();
-    if (cx) cx.spawn(async (cx) => { await this.apply(); cx.notify(); });
-    else this.apply().catch((e) => console.log(`herdr-signals: apply failed (${e})`));
+  kick(cx) {
+    if (!this.cfg || !cx) return;
+    cx.spawn(async (cx) => { await this.apply(cx, "kick"); cx.notify(); });
+  }
+
+  // Only the winning read result can reach layout.set.
+  async readLayoutState(name, cx, pass) {
+    const read = (path) => readTextFile(`${appHome()}/layouts/${path}`).catch(() => null);
+    // layout() can merge in a theme-list pick, so also read the layout file until its theme is cached.
+    const pending = new Set(this.writtenTheme ? ["state"] : ["state", "layout"]);
+    const state = read(`.state/${name}.json`).finally(() => pending.delete("state"));
+    const layoutFile = this.writtenTheme ? null : read(`${name}.json`).finally(() => pending.delete("layout"));
+    const files = Promise.all([state, layoutFile]);
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = cx.timer.after(LAYOUT_READ_TIMEOUT_MS, () => resolve(null));
+    });
+    try {
+      const result = await Promise.race([files, timeout]);
+      if (!result && this.applyPass === pass && this.problem !== LAYOUT_READ_PROBLEM) {
+        setShared("kit.layoutReadTimeout", { at: Date.now(), layout: name, pending: [...pending] });
+      }
+      return result;
+    } finally {
+      timer.cancel();
+    }
   }
 
   /**
@@ -686,20 +708,32 @@ export default class Signals extends View {
    * requests all come here; one pass runs at a time, and a request that comes
    * in during a pass gets one more pass, so no two writes ever interleave.
    */
-  async apply() {
+  async apply(cx, from = "poll") {
     if (!this.cfg || this.retired) return;
-    if (this.applying) { this.again = true; return; }
-    this.applying = true;
+    const now = Date.now();
+    const previous = this.applyPass;
+    if (previous && now < previous.expires) { this.again = true; return; }
+
+    // An interrupted host task can leave its promise pending indefinitely.
+    // Give each step a deadline and check its identity before touching the layout.
+    const pass = { expires: now + LAYOUT_PASS_LIMIT_MS, from, started: now };
+    this.applyPass = pass;
     try {
+      if (previous) {
+        // Which caller started the pass that never finished, and how long it ran: the next stall names its trigger.
+        setShared("kit.layoutApplyRecovered", { at: now, stuck: previous.from, ran_ms: now - previous.started });
+        console.log("herdr-signals: resuming after an interrupted layout pass");
+      }
       for (let i = 0; i < 4; i++) {
         this.again = false;
-        await this.applyStep();
-        if (!this.again) break;
+        pass.expires = Date.now() + LAYOUT_PASS_LIMIT_MS;
+        await this.applyStep(cx, pass);
+        if (this.applyPass !== pass || !this.again) break;
       }
     } catch (e) {
       console.log(`herdr-signals: apply failed (${e})`);
     } finally {
-      this.applying = false;
+      if (this.applyPass === pass) this.applyPass = null;
     }
   }
 
@@ -711,13 +745,20 @@ export default class Signals extends View {
    * user's clicks are read first and dressed into the tree. After a failure it
    * stays quiet until the layout, appearance, scene, view or tiling changes.
    */
-  async applyStep() {
+  async applyStep(cx, pass) {
     this.useScenes();
     const name = shared("layout");
     const onKit = name === KIT_LAYOUT;
-    const text = onKit ? await readTextFile(`${appHome()}/layouts/.state/${name}.json`).catch(() => null) : null;
-    // Once per run: the layout file itself, since layout() has a theme-list pick merged in.
-    const fileText = onKit && !this.writtenTheme ? await readTextFile(`${appHome()}/layouts/${name}.json`).catch(() => null) : null;
+    const files = onKit ? await this.readLayoutState(name, cx, pass) : [null, null];
+    if (this.applyPass !== pass) return;
+    if (!files) {
+      if (this.problem !== LAYOUT_READ_PROBLEM) console.log(LAYOUT_READ_PROBLEM);
+      this.problem = LAYOUT_READ_PROBLEM;
+      this.again = false; // keep the requests for the next poll or key press
+      return;
+    }
+    if (this.problem === LAYOUT_READ_PROBLEM) this.problem = null;
+    const [text, fileText] = files;
     this.useScenes();
     // The layout switched while we read: these clicks belong to the old one. Try again.
     if (shared("layout") !== name) { this.again = true; return; }
@@ -1081,7 +1122,7 @@ export default class Signals extends View {
       // The kit layout: requests first, then the scene's dress and the grid's tiles (apply).
       this.model = model;
       this.saveDismissed().catch(() => null);
-      await this.apply();
+      await this.apply(cx);
       // The strip's "· 14m" ages without the model changing, so redraw when its text does.
       const counts = summary(model.agents);
       const label = blockedLabel(counts, now) + focusLabel(shared("kit.focus"), now);
@@ -1120,7 +1161,7 @@ export default class Signals extends View {
       this.autoHandled = auto.handled;
       if (auto.pick && shared("kit.spotlight") !== auto.pick) {
         setShared("kit.spotlight", auto.pick);
-        await this.apply();
+        await this.apply(cx, "auto-spotlight");
       }
       const out = cardStep(this.state, snap, now, {
         away,

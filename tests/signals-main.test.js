@@ -311,3 +311,61 @@ test("the owner mirrors kit.runsDismissed to runs-dismissed.json, only when it c
   assert.equal(host.writes.filter((p) => p === FILE).length, n, "no rewrite while it stays the same");
   setActiveScenes(null);
 });
+
+test("a stalled layout read releases the writer, and a late read cannot apply an old scene", async () => {
+  const { cx, view } = await start({}, { tree: coreTree() });
+  const statePath = "/app/layouts/.state/scruffy.json";
+  let finishRead;
+  host.files[statePath] = new Promise((resolve) => { finishRead = resolve; });
+  host.shared["kit.sceneWant"] = "endor";
+  const stalled = view.apply(cx);
+  await quiet(cx, 5000);
+  await stalled;
+  assert.equal(host.shared["kit.sceneWant"], "endor");
+  assert.match(view.problem, /layout read timed out/);
+  assert.deepEqual(host.shared["kit.layoutReadTimeout"], { at: host.now, layout: "scruffy", pending: ["state"] });
+
+  delete host.files[statePath];
+  host.shared["kit.sceneWant"] = "hoth";
+  await view.apply(cx);
+  assert.equal(host.shared["kit.scene"], "hoth");
+  assert.equal(host.shared["kit.sceneWant"], null);
+  assert.equal(view.problem, null);
+  const writes = sets().length;
+  finishRead(null);
+  await cx.settle();
+  assert.equal(sets().length, writes);
+});
+
+test("an interrupted layout pass expires even when its timer never fires", async () => {
+  const { cx, view } = await start({}, { tree: coreTree() });
+  const path = "/app/layouts/.state/scruffy.json";
+  let finishRead;
+  host.files[path] = new Promise((resolve) => { finishRead = resolve; });
+  const interruptedCx = { timer: { after: () => ({ cancel() {} }) } };
+  host.shared["kit.sceneWant"] = "endor";
+  const interrupted = view.apply(interruptedCx);
+
+  host.now += 9000;
+  await view.apply(cx);
+  assert.equal(host.shared["kit.sceneWant"], "endor");
+  assert.equal(host.shared["kit.layoutApplyRecovered"], undefined);
+
+  host.now += 1000;
+  let finishNewRead;
+  host.files[path] = new Promise((resolve) => { finishNewRead = resolve; });
+  host.shared["kit.sceneWant"] = "hoth";
+  const fresh = view.apply(cx);
+  assert.deepEqual(host.shared["kit.layoutApplyRecovered"], { at: host.now, stuck: "poll", ran_ms: 10000 });
+
+  const writes = sets().length;
+  finishRead(null);
+  await interrupted;
+  assert.equal(sets().length, writes);
+  assert.equal(host.shared["kit.sceneWant"], "hoth");
+
+  finishNewRead(null);
+  await fresh;
+  assert.equal(host.shared["kit.scene"], "hoth");
+  assert.equal(host.shared["kit.sceneWant"], null);
+});
