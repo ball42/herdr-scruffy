@@ -6,7 +6,8 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 
 **What you see:**
 
-- **Sidebar** on the left, 200px (min 44, max 480; not resizable): Herdr's brand bar (46px), the spaces list, and the footer (69px). Herdr's agents list is there but hidden.
+- **Sidebar** on the left, 200px (min 44, max 480; not resizable): Herdr's brand bar (46px), the spaces list (`kit-spaces`), and the footer (69px). Herdr's agents list is there but hidden.
+- **Spaces** (`kit-spaces`, Herdr's `spaces` adapted): each row is the space's coloured letter, its name, then what's unusual about its repo ("herdr-kit · pics ↑2"). As the sidebar narrows, a row drops the ↑N/↓N counts first, then the repo and branch, and cuts the name only after both are gone; at 200px a 14-character name stays whole. Below 160px it's a rail of coloured letters, each with the space's status glyph, and the name on hover.
 - **Tabs** across the top, 42px (`kit-tabs`): one pill per tab, named after the Claude in it, with the needs-you glyph on a tab that waits on you.
 - **The terminal** in the middle: panes as cards, 8px apart with 10px corners, each with a 30px header (`kit-pane`). The header shows the Claude's name and folder, and on the right its state ("Needs you · 26s").
 - **The rail** on the right, 260px (drag 200 to 420) (`kit-rail`): every Claude grouped by space, in Herdr's order; the one in the focused terminal has a bar on its left edge and a stronger fill, and the rail scrolls to it when focus moves. A Claude waiting on you is a card with an outline in the needs-you colour, its glyph, and how long it has waited. One that's working has a spinner; done and idle ones are plain rows.
@@ -27,7 +28,8 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 
 **Built from:**
 
-- The node tree is Herdr's main layout plus three changes. `tabs` becomes `kit-tabs`. `main` gets `pane.header` set to `kit-pane`. The work row gains `rail` (`kit-rail`) after the hidden Files and Changes panel, and the `status` block becomes a row of Herdr's `workspace-status` and `signals` (`herdr-signals`). The rest is Herdr's own `workspace-chrome`, `spaces`, `agents`, `files` and `changes`.
+- The node tree is Herdr's main layout plus four changes. `tabs` becomes `kit-tabs`, and `spaces` becomes `kit-spaces`. `main` gets `pane.header` set to `kit-pane`. The work row gains `rail` (`kit-rail`) after the hidden Files and Changes panel, and the `status` block becomes a row of Herdr's `workspace-status` and `signals` (`herdr-signals`). The rest is Herdr's own `workspace-chrome`, `agents`, `files` and `changes`.
+- `kit-spaces` is Herdr's `spaces` mod (Herdr 0.1.18) with its row fitting and rail cells replaced; `fit.js` holds that logic, pure. It keeps Herdr's licence (Apache 2.0, `mods/kit-spaces/LICENSE`) and runs `git` and `hc machine ls` as Herdr's does.
 - **`herdr-signals` is the brain**; the `kit-*` mods only draw. Each poll it reads `agents()`, `spaces()` and `panes()` and publishes a view model with `setShared("herdr-kit")`. It rewrites this layout in place with `layout.set` to change scene, picture, glass and view (focus or grid). Shared keys: `kit.scene`, `kit.view`, `kit.scenes`, `kit.sceneWant`, `kit.viewWant`, `kit.grid`, `kit.gridAll`, `kit.spotlight`, `kit.gridFocus`, `kit.pins`, `kit.snooze`.
 - `kit-scenes` is the picker, a dialog overlay. A grid tile's header is a `kit-pane` block whose props is the terminal's address.
 - **Programs it runs:** `ioreg` (how long the Mac has been idle), `git` (a folder's repo root and remote), `ls`, `find` and `mkdir` on its own files. `kit-rail` runs `hc` to answer a Claude's question from the rail.
@@ -37,7 +39,8 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 
 **Watch out:**
 
-- **Copy the art too.** Besides `layouts/scruffy.json` and the five mods the layout uses (`mods/herdr-signals`, `mods/kit-rail`, `mods/kit-tabs`, `mods/kit-pane` and `mods/kit-scenes`; `kit-readme` is opt-in and not in the layout), copy `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`. Without `themes/`, Herdr refuses the layout outright ("theme "tatooine-night" is not one of graphite, ink, moss, paper"). Without `backgrounds/`, it opens with plain theme colours and no picture, and herdr-signals drops the glass.
+- **Copy the art too.** Besides `layouts/scruffy.json` and the six mods the layout uses (`mods/herdr-signals`, `mods/kit-rail`, `mods/kit-tabs`, `mods/kit-pane`, `mods/kit-spaces` and `mods/kit-scenes`; `kit-readme` is opt-in and not in the layout), copy `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`. Without `themes/`, Herdr refuses the layout outright ("theme "tatooine-night" is not one of graphite, ink, moss, paper"). Without `backgrounds/`, it opens with plain theme colours and no picture, and herdr-signals drops the glass.
+- **Restart Herdr after adding `mods/kit-spaces`.** Herdr loads a new mod folder only on a restart, and the layout's sidebar names it; until then the spaces list may not draw. `./install.sh` says `restart Herdr to load the new mods: kit-spaces` when it links it.
 - Merge `keys.json`. Its global `cmd-shift-s` switches to `scruffy`.
 - **Without the hooks you get Herdr's names.** The rail shows Herdr's own names ("Claude Code"), with no questions, permission details or context meters. The name hook comes as a Claude Code plugin: run `/plugin marketplace add ball42/scruffyherdr`, then `/plugin install scruffyherdr@scruffyherdr`, in Claude Code and restart your sessions. A plugin can't feed the status line, so the context meters still need the repo's `./install.sh --hooks`, which wraps it (and adds no second name hook beside the plugin's).
 - **Herdr updates.** This copy is one build from Herdr 0.1.15's main layout. When Herdr's main layout changes, the copy doesn't follow; `./install.sh` from the repo rebuilds it.
@@ -46,7 +49,8 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 
 **Done when:**
 
-- `herdr-app check` passes for `herdr-signals`, `kit-rail`, `kit-tabs`, `kit-pane` and `kit-scenes`.
+- `herdr-app check` passes for `herdr-signals`, `kit-rail`, `kit-tabs`, `kit-pane`, `kit-spaces` and `kit-scenes`.
+- At 200px a space named `5-3-1-workout` far behind its upstream shows its whole name and no `↓` count; dragged below 160px, the list is coloured letters with status glyphs, no numbers.
 - `layout.switch {name: "scruffy"}` opens it, with the Tatooine picture behind glass.
 - A Claude waiting on a permission prompt shows orange with ☀☀ on its rail card, tab and pane header, and the strip says "✋ 1 NEEDS YOU".
 - `cmd-shift-s` opens the picker, and picking Endor swaps the picture and turns needs-you gold.

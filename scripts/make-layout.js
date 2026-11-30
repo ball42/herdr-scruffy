@@ -74,7 +74,8 @@ const RAIL = { id: "rail", type: "block", size: { px: 260 }, min: 200, max: 420,
 /**
  * Returns a copy of `layout` with herdr-kit's focus view: named tabs
  * (kit-tabs), pane headers with alerts (kit-pane), the urgency rail at the
- * right of work-body, and Herdr's own agents list hidden (the rail replaces it).
+ * right of work-body, Herdr's own agents list hidden (the rail replaces it), and
+ * the spaces list drawn by kit-spaces (Herdr's spaces, fitted to a narrow sidebar).
  */
 export function withKitChrome(layout) {
   const out = structuredClone(layout);
@@ -89,6 +90,8 @@ export function withKitChrome(layout) {
   if (agents) agents.hidden = true;
   const sidebar = find(out, "sidebar");
   if (sidebar) sidebar.size = { px: 200 };
+  const spaces = find(out, "spaces");
+  if (spaces?.content?.mod === "spaces") spaces.content = { ...spaces.content, mod: "kit-spaces" };
   return out;
 }
 

@@ -550,6 +550,15 @@ if ! echo "$OUT" | grep -q "restart Herdr"; then
 else
   fail "glyph art: a rerun that changes nothing doesn't ask"
 fi
+# a later install that links a kit mod Herdr hasn't loaded (kit-spaces after a pull) names it once
+rm "$HERDR_APP_HOME/mods/kit-spaces"
+OUT="$("$REPO/install.sh" 2>&1)"
+if [ "$(echo "$OUT" | grep -cxF "restart Herdr to load the new mods: kit-spaces")" = "1" ] \
+  && ! echo "$OUT" | grep -qxF "restart Herdr to load the new mods, themes and glyph art"; then
+  pass "a new kit mod on a later install: the restart hint names it"
+else
+  fail "a new kit mod on a later install: the restart hint names it"
+fi
 
 # links the one layout picture and names it in the kit layout
 if [ -L "$HERDR_APP_HOME/layouts/scruffy.svg" ] && [ ! -e "$HERDR_APP_HOME/layouts/tatooine.svg" ] \
