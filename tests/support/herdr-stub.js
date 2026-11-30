@@ -24,6 +24,9 @@ export const host = {
   props: {}, // props()
   badges: [], // each setBadge() text, in call order
   checking: false, // checking()
+  spaces: [], // spaces()
+  machines: [], // machines()
+  hcs: [], // each hc() argument list
 };
 
 globalThis.__herdrHost = host;
@@ -50,7 +53,10 @@ export const watchFolder = () => new Promise(() => {});
 export const focused = () => null;
 export const setAgentOrder = () => null;
 export const settings = () => ({});
-export const spaces = () => [];
+export const spaces = () => h.spaces;
+export const machines = () => h.machines;
+export const hc = async (args) => { h.hcs.push(args); return { code: 1, stdout: "", stderr: "" }; };
+export const window = () => ({ active: true });
 export const theme = () => JSON.parse(h.themeJson);
 export const props = () => h.props;
 export const closeOverlay = (id) => { h.closed.push(id); return null; };
@@ -130,6 +136,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [],
   });
 }

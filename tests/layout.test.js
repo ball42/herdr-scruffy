@@ -82,6 +82,13 @@ test("hides agents block and narrows sidebar", () => {
   assert.deepEqual(node(out, "sidebar").size, { px: 200 });
 });
 
+test("kit chrome draws the spaces list with kit-spaces, and leaves another mod there alone", () => {
+  assert.deepEqual(node(withKitChrome(herdrMain), "spaces").content, { mod: "kit-spaces" });
+  const own = structuredClone(herdrMain);
+  node(own, "spaces").content = { mod: "my-spaces" };
+  assert.deepEqual(node(withKitChrome(own), "spaces").content, { mod: "my-spaces" });
+});
+
 test("kit chrome is idempotent and pure", () => {
   const before = JSON.stringify(herdrMain);
   const once = withKitChrome(herdrMain);

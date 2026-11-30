@@ -188,6 +188,13 @@ glyphs_note() {
   return 0
 }
 
+# mods_note: a later install that linked a mod folder Herdr hasn't seen (a new kit mod
+# after a pull) says to restart, naming it; the first install's hint (glyphs_note) covers all.
+mods_note() {
+  [ -z "$FIRST" ] && [ -n "$NEW_MODS" ] && echo "restart Herdr to load the new mods:$NEW_MODS"
+  return 0
+}
+
 if [ "$MODE" = "--uninstall" ]; then
   node "$REPO/scripts/merge-config.js" unwrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" || true
   node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$CARD_CMD" || true
@@ -481,9 +488,14 @@ for dst in "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/bac
 done
 # Old layouts whose files install keeps below; merge-config keeps their key sections too.
 kept=""
+# Mod folders linked where nothing was this run: a later install names them in mods_note.
+NEW_MODS=""
 for rel in $TARGETS; do
   dst="$APP_HOME/$rel"
   mkdir -p "$(dirname "$dst")"
+  # Nothing there yet: a mod folder Herdr hasn't loaded (a relink of one it has needs no restart).
+  fresh=""
+  [ -e "$dst" ] || [ -L "$dst" ] || fresh=1
   if [ -L "$dst" ]; then
     [ "$(readlink "$dst")" = "$SRC/$rel" ] && continue
     overridden "$dst" "$rel" && continue
@@ -498,6 +510,7 @@ for rel in $TARGETS; do
   fi
   ln -s "$SRC/$rel" "$dst"
   echo "linked $dst"
+  [ -n "$fresh" ] && case "$rel" in mods/*) NEW_MODS="$NEW_MODS ${rel#mods/}" ;; esac
 done
 
 # Herdr hot-reloads a mod when one of its files is saved, but a git pull swaps
@@ -737,5 +750,6 @@ fi
 # Only notes from here on, which never fail the install: they come after the overlay so
 # glyphs_note sees its glyph overrides.
 glyphs_note || true
+mods_note || true
 if [ -n "$OPEN_HINT" ]; then echo "to open the layout: cmd-shift-s, or Settings > Look > scruffy"; fi
 exit 0
