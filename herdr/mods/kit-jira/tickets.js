@@ -109,12 +109,17 @@ export function ticketHint(t) {
 // tests/kit-jira.test.js checks it against herdr-signals'.
 const CHECK_MARK = { pass: "●", fail: "✕", pending: "◐" };
 
-/** "#12 ●", "#12 ✕ draft", "#12 merged". */
+function prReady(pr) {
+  return Boolean(pr) && pr.state === "OPEN" && !pr.draft && pr.review === "APPROVED" && pr.checks === "pass";
+}
+
+/** "#12 ●", "#12 ● ready", "#12 ✕ draft", "#12 merged". */
 export function prMark(pr) {
   if (pr.state === "MERGED") return `#${pr.number} merged`;
   if (pr.state === "CLOSED") return `#${pr.number} closed`;
   const bits = [`#${pr.number} ${CHECK_MARK[pr.checks]}`];
   if (pr.draft) bits.push("draft");
+  else if (prReady(pr)) bits.push("ready");
   else if (pr.review === "APPROVED") bits.push("approved");
   else if (pr.review === "CHANGES_REQUESTED") bits.push("changes");
   return bits.join(" ");

@@ -3,6 +3,7 @@
 // it; done is steady. Pure: no herdr globals, no I/O.
 import { focusHolds } from "./focus.js";
 import { snoozeInfo } from "./snooze.js";
+import { settledNow } from "./settle.js";
 
 const RANK = { blocked: 0, done: 1, working: 2, idle: 3 };
 const rank = (status) => RANK[status] ?? 4;
@@ -49,15 +50,17 @@ export function attentionStep(prev, agents, now) {
  * @param git {[address]: {branch, pr}}
  * @param runstate {["<address>-<run id>"]: {state, exit, terminal, log, since}} from readRunState
  * @param focus kit.focus ({since} while focus mode is on, see focus.js)
+ * @param settle kit.settle ({[address]: {at}}, see settle.js): a done or idle Claude put away, dimmed like a snooze
  */
-export function buildModel(agents, names, attention, currentSpace, snooze = {}, now = 0, pins = [], git = {}, runstate = {}, focus = null) {
+export function buildModel(agents, names, attention, currentSpace, snooze = {}, now = 0, pins = [], git = {}, runstate = {}, focus = null, settle = {}) {
   const rows = agents.map((a) => {
     const att = attention[a.address] ?? { kind: null, since: null, seen: false };
     const n = names[a.address] ?? { name: a.address, hint: null };
     const sz = snoozeInfo(snooze[a.address], now);
     // Focus mode holds a done Claude like a snooze: dimmed, no alert from the kit.
-    const held = focusHolds(focus, a.status);
-    const snoozed = sz.snoozed || held;
+    const settled = settledNow(settle?.[a.address], a.status);
+    const held = focusHolds(focus, a.status) && !settled;
+    const snoozed = sz.snoozed || held || settled;
     // Run cards with the state their run last wrote.
     const runs = (n.runs ?? []).map((r) => ({ ...r, state: (r.id && runstate[`${a.address}-${r.id}`]) || null }));
     return {
@@ -92,10 +95,15 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
       runs,
       tool: a.status === "working" ? (n.tool ?? null) : null,
       ctx_left: n.ctx_left ?? null,
+      // Minutes since its turn ended once its prompt cache is cold, else null; running sub-agents; plan checkbox progress.
+      cold: n.cold ?? null,
+      subagents: n.subagents ?? 0,
+      plan_progress: n.plan_progress ?? null,
       snoozed,
       snooze_until: sz.snooze_until,
       snooze_till_done: sz.snooze_till_done,
       snooze_focus: held,
+      settled,
       pinned: pins.includes(a.address),
       status: a.status,
       seq: a.seq ?? 0,
@@ -185,11 +193,12 @@ export function awayStep(track, snapshot, away) {
 }
 
 /** {title, body} for the toast, or null when there is nothing to say. */
-export function awayToast(report) {
+export function awayToast(report, hideNames = false) {
   if (!report || (!report.done.length && !report.blocked.length)) return null;
   const parts = [];
-  if (report.done.length) parts.push(`✓ ${report.done.length} done: ${report.done.join(", ")}`);
-  if (report.blocked.length) parts.push(`✋ ${report.blocked.length} waiting: ${report.blocked.join(", ")}`);
+  const who = (names) => (hideNames ? "" : `: ${names.join(", ")}`);
+  if (report.done.length) parts.push(`✓ ${report.done.length} done${who(report.done)}`);
+  if (report.blocked.length) parts.push(`✋ ${report.blocked.length} waiting${who(report.blocked)}`);
   return { title: "While you were away", body: parts.join(" · ") };
 }
 

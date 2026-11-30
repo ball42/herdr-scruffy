@@ -51,12 +51,18 @@ function rollup(runs) {
 // Shape, not hue, carries the meaning (deuteranopia).
 const CHECK_MARK = { pass: "●", fail: "✕", pending: "◐" };
 
-/** "#1645 ●", "#1645 ✕ draft", "#1645 merged". */
+/** Ready to merge: open, not a draft, approved, and every check passing. The most finished state of a Claude's work. */
+export function prReady(pr) {
+  return Boolean(pr) && pr.state === "OPEN" && !pr.draft && pr.review === "APPROVED" && pr.checks === "pass";
+}
+
+/** "#1645 ●", "#1645 ● ready", "#1645 ✕ draft", "#1645 merged". */
 export function prMark(pr) {
   if (pr.state === "MERGED") return `#${pr.number} merged`;
   if (pr.state === "CLOSED") return `#${pr.number} closed`;
   const bits = [`#${pr.number} ${CHECK_MARK[pr.checks]}`];
   if (pr.draft) bits.push("draft");
+  else if (prReady(pr)) bits.push("ready");
   else if (pr.review === "APPROVED") bits.push("approved");
   else if (pr.review === "CHANGES_REQUESTED") bits.push("changes");
   return bits.join(" ");

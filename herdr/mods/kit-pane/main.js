@@ -7,7 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, setShared, shared, theme, home } from "herdr";
-import { BLUE, Flares, ORANGE, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, visibleRuns, waited, withCard } from "./look.js";
+import { BLUE, Flares, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, visibleRuns, waited, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -61,12 +61,13 @@ export default class KitPane extends View {
     const spot = shared("kit.grid")?.spotlight ?? null;
     const lit = tile && spot === p.terminal;
     const toggleSpot = () => setShared("kit.spotlight", lit ? null : p.terminal);
-    const kit = (shared("herdr-kit")?.agents ?? []).find((a) => a.address === p.terminal);
+    const share = shared("kit.share") === true;
+    const kit = (maskModel(shared("herdr-kit"), share)?.agents ?? []).find((a) => a.address === p.terminal);
     const snoozed = Boolean(kit?.snoozed);
     const snooze = (choice) => setShared("kit.snooze", snoozeSet(shared("kit.snooze"), p.terminal, choice));
     // The three choices, or "wake" while snoozed (same as the rail).
     const snoozeButtons = (el) => (snoozed && !kit?.snooze_focus
-      ? el.child(this.textButton(t, `kp-zz-wake-${pane}`, "wake", () => snooze(null)))
+      ? el.child(this.textButton(t, `kp-zz-wake-${pane}`, "wake", () => (kit?.settled ? setShared("kit.settle", settleSet(shared("kit.settle"), p.terminal, kit.status)) : snooze(null))))
       : el.children(SNOOZE_CHOICES.map(([c, label]) => this.textButton(t, `kp-zz-${c}-${pane}`, label, () => snooze(c)))));
     const togglePin = () => {
       const pins = shared("kit.pins") ?? [];
@@ -74,7 +75,8 @@ export default class KitPane extends View {
     };
     const pinned = Boolean(kit?.pinned);
     const kind = kit?.attention.kind ?? null;
-    const fallback = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+    // A pane title can hold a path or a command, so sharing shows only the program.
+    const fallback = ((p.program?.agent || p.program?.shell) && p.program.name) || (share ? null : p.title) || p.program?.name || "shell";
     const name = kit?.name ?? fallback;
     const pic = icon(p.program, 14, t.dim);
     const pane = p.pane;
@@ -108,7 +110,7 @@ export default class KitPane extends View {
       .when(tile && pinned, (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
       .when(Boolean(kit?.hint), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
-      .child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))
+      .child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd)))
       .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(kind === "blocked", (el) => el
         .child(mark("blocked", kit.attention.pulse))
@@ -123,7 +125,7 @@ export default class KitPane extends View {
         .when(!going && wait0 != null, (e) => e.child(div().flex_none().text_size(11).text_color(ORANGE).child(`⚠ waits on step ${wait0}`)))
         .when(!going && Boolean(seq0), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
         .when(!going && Boolean(r0.state?.log), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run }))))
-        .child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, r0.command, cx2)))
+        .child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2)))
         .child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), t.dim))
         .when(runs.length > 1, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
       .when(hidden > 0, (el) => el

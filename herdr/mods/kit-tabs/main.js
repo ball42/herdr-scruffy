@@ -3,7 +3,7 @@
 // twin suns (flaring once), a done tab a blue outline and a check.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { BLUE, Flares, ORANGE, useTheme, mark, snoozeGlyph, tabKind } from "./look.js";
+import { BLUE, Flares, ORANGE, maskModel, maskTab, useTheme, mark, snoozeGlyph, tabKind } from "./look.js";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 
 function find(node, id) {
@@ -55,8 +55,10 @@ export default class Tabs extends View {
     useTheme(t, shared("kit.scene"), shared("kit.tones"));
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
-    const kitTabs = shared("herdr-kit")?.tabs ?? {};
-    const agents = shared("herdr-kit")?.agents ?? [];
+    const share = shared("kit.share") === true;
+    const model = maskModel(shared("herdr-kit"), share);
+    const kitTabs = model?.tabs ?? {};
+    const agents = model?.agents ?? [];
     // A tab is snoozed when its row says so, or when every Claude in it is.
     const asleep = (id) => kitTabs[id]?.snoozed === true || (agents.some(a => a.tab === id) && agents.filter(a => a.tab === id).every(a => a.snoozed));
     this.flares.update(shown.map(c => ({ key: c.id, kind: kitTabs[c.id]?.kind ?? null, since: kitTabs[c.id]?.since ?? null, pulse: kitTabs[c.id]?.pulse ?? false, snoozed: asleep(c.id) })), cx);
@@ -68,7 +70,8 @@ export default class Tabs extends View {
       const kit = kitTabs[c.id];
       const kind = tabKind(kit?.kind, c.status);
       const sleeping = asleep(c.id);
-      const name = kit?.name ?? (/^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name);
+      // Sharing: a one-Claude tab shows its Claude's placeholder, any other "Tab N".
+      const name = share ? kit?.name ?? maskTab(i) : kit?.name ?? (/^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name);
       return h_flex().id(`tab-${c.id}`).relative().h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         .border(kind === "blocked" ? 2 : 1)
         .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : c.active ? t.border : t.chrome)

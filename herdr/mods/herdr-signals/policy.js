@@ -1,3 +1,5 @@
+import { prReady } from "./prs.js";
+
 // Counts for the strip and the Stream Deck. Discord rules live in card.js.
 // Pure: no herdr globals, no I/O.
 
@@ -17,10 +19,13 @@ export function summary(snapshot, snoozed = []) {
   const held = snapshot.filter((a) => a.snooze_focus && a.status === "done").length;
   const blocked = live.filter((a) => a.status === "blocked");
   const done = live.filter((a) => a.status === "done");
+  // Done with a merge-ready PR: a subset of `done`, which the strip shows apart.
+  const ready = done.filter((a) => prReady(a.pr));
   const first = blocked[0] ?? done[0] ?? null;
   return {
     blocked: blocked.length,
     done: done.length,
+    ready: ready.length,
     held,
     top: first?.address ?? null,
     top_name: first?.name ?? null,
@@ -120,6 +125,18 @@ export function deckAsks(snapshot, focusedAddr) {
   const count = asking.length;
   const next = asking.find((a) => a.address !== focusedAddr) ?? asking[0] ?? null;
   return { count, next: next?.address ?? null };
+}
+
+/**
+ * The Claudes that finished with a merge-ready PR (unsnoozed, status done), and
+ * the one after `focusedAddr` in rail order, wrapping to the first (the first
+ * when the focused Claude isn't one of them).
+ */
+export function readyNext(snapshot, focusedAddr) {
+  const ready = snapshot.filter((a) => !a.snoozed && a.status === "done" && prReady(a.pr));
+  const at = ready.findIndex((a) => a.address === focusedAddr);
+  const next = ready[(at + 1) % ready.length] ?? null;
+  return { count: ready.length, next: next?.address ?? null };
 }
 
 /**

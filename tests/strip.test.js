@@ -84,3 +84,53 @@ test("focus button: a short label while off, the full one while on", () => {
   assert.equal(call(off, "child")[1], "◎");
   assert.equal(call(focusButton({ ...T, muted: "#m", foreground: "#f" }, null, 0, () => {}), "child")[1], "◎ focus");
 });
+
+const { readyNext } = await import("../herdr/mods/herdr-signals/policy.js");
+const { prReady, prMark } = await import("../herdr/mods/herdr-signals/prs.js");
+const PR = { number: 7, state: "OPEN", draft: false, review: "APPROVED", checks: "pass" };
+const row = (address, pr, over = {}) => ({ address, status: "done", pr, ...over });
+
+test("prReady: open, not draft, approved, checks passing", () => {
+  assert.equal(prReady(PR), true);
+  assert.equal(prReady({ ...PR, checks: "fail" }), false);
+  assert.equal(prReady({ ...PR, checks: "pending" }), false);
+  assert.equal(prReady({ ...PR, draft: true }), false);
+  assert.equal(prReady({ ...PR, state: "MERGED" }), false);
+  assert.equal(prReady({ ...PR, state: "CLOSED" }), false);
+  assert.equal(prReady({ ...PR, review: "CHANGES_REQUESTED" }), false);
+  assert.equal(prReady(null), false);
+});
+
+test("prMark says ready only for a ready PR, else approved", () => {
+  assert.equal(prMark(PR), "#7 ● ready");
+  assert.equal(prMark({ ...PR, checks: "fail" }), "#7 ✕ approved");
+});
+
+test("summary counts ready among done; the strip shows READY apart from DONE", () => {
+  const rows = [row("a", PR), row("b", null), row("c", { ...PR, checks: "fail" }), row("d", PR, { snoozed: true }), row("e", PR, { status: "working" })];
+  const s = summary(rows);
+  assert.equal(s.done, 3);
+  assert.equal(s.ready, 1);
+  const parts = stripCounts(T, s, () => {});
+  assert.deepEqual(parts.map((p) => call(p, "child")[1]), ["✓ 2 DONE", "✓✓ 1 READY"]);
+  assert.equal(call(parts[1], "id")[1], "strip-ready");
+  assert.deepEqual(stripCounts(T, { blocked: 0, done: 1, ready: 1 }, () => {}).map((p) => call(p, "child")[1]), ["✓✓ 1 READY"]);
+});
+
+test("ready click goes to onReady", () => {
+  let n = 0;
+  const [el] = stripCounts(T, { blocked: 0, done: 1, ready: 1 }, () => {}, 0, 0, () => {}, null, () => n++);
+  call(el, "on_click")[1]();
+  assert.equal(n, 1);
+});
+
+test("readyNext picks the one after the focused ready Claude and wraps", () => {
+  const rows = [row("a", PR), row("b", { ...PR, draft: true }), row("c", PR), row("d", PR)];
+  assert.deepEqual(readyNext(rows, null), { count: 3, next: "a" });
+  assert.equal(readyNext(rows, "a").next, "c");
+  assert.equal(readyNext(rows, "c").next, "d");
+  assert.equal(readyNext(rows, "d").next, "a");
+  assert.equal(readyNext(rows, "b").next, "a");
+  assert.deepEqual(readyNext([row("a", null)], null), { count: 0, next: null });
+  assert.equal(readyNext([row("a", PR)], "a").next, "a");
+});

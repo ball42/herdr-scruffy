@@ -51,7 +51,7 @@ export const heldLabel = (n) => `◎ ${n} done`;
  * stretch began at or after `f.since`. Null when there are none.
  * @returns {{minutes: string, count: number, names: string[], text: string, first: string} | null}
  */
-export function focusDigest(f, rows, now) {
+export function focusDigest(f, rows, now, hideNames = false) {
   if (!focusOn(f)) return null;
   const hit = (rows ?? []).filter((a) => a.status === "done" && typeof a.attention?.since === "number" && a.attention.since >= f.since)
     .sort((x, y) => x.attention.since - y.attention.since);
@@ -64,7 +64,7 @@ export function focusDigest(f, rows, now) {
     minutes,
     count: hit.length,
     names,
-    text: `While you focused (${minutes}): ${hit.length} finished: ${shown}${more}`,
+    text: `While you focused (${minutes}): ${hit.length} finished${hideNames ? "" : `: ${shown}${more}`}`,
     first: hit[0].address,
   };
 }

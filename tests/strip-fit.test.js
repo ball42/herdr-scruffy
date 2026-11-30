@@ -29,10 +29,10 @@ test("strip fit: icons are the floor, and an unknown width is short", () => {
 });
 
 test("strip fit: the buttons' texts per level", () => {
-  assert.deepEqual(buttonTexts("full", "Hoth", false), { focus: "◎ focus", addons: [], scene: "◐ Hoth", view: "▦ grid" });
+  assert.deepEqual(buttonTexts("full", "Hoth", false), { focus: "◎ focus", share: "◍ share", addons: [], scene: "◐ Hoth", view: "▦ grid" });
   assert.equal(buttonTexts("short", "Hoth", true).scene, "◐");
   assert.equal(buttonTexts("short", "Hoth", true).view, "▣ focus");
-  assert.deepEqual(buttonTexts("icons", "Hoth", true), { focus: "◎", addons: [], scene: "◐", view: "▣" });
+  assert.deepEqual(buttonTexts("icons", "Hoth", true), { focus: "◎", share: "◍", addons: [], scene: "◐", view: "▣" });
   assert.equal(buttonTexts("full", null, false).scene, "◐");
 });
 

@@ -13,7 +13,7 @@ import {
   agents, appHome, checking, exec, focused, home, layout, layouts, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
-import { deckAsks, deckUsage, fitDeck, summary } from "./policy.js";
+import { deckAsks, deckUsage, fitDeck, readyNext, summary } from "./policy.js";
 import { paceAdd, parseLimits, usageView } from "./usage.js";
 import { initialCardState, cardStep, buildCard } from "./card.js";
 import { parseHidIdleSeconds } from "./idle.js";
@@ -22,7 +22,9 @@ import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunS
 import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle, heldLabel } from "./focus.js";
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
-import { blockedLabel, digestLine, focusButton, stripCounts, usageItem } from "./strip.js";
+import { pruneSettle, settleToggle, settledNow } from "./settle.js";
+import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, trackSeen } from "./hooks-note.js";
+import { blockedLabel, digestLine, doneLabel, focusButton, readyLabel, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { LAYOUT_NOTE, layoutChanged } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -33,12 +35,14 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
+import { JUMP_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
 import { gridAddresses, gridLanding, gridLeave, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
+import { isCold } from "./cold.js";
+import { planProgress, subagentCount } from "./rollup.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -62,13 +66,18 @@ const DEFAULTS = {
   pr_status: false,
   run_log_pipe: "",
   focus_max_minutes: 120,
+  share_mode: false, // start with share mode (names hidden) on; it is always off after a restart otherwise
+  cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
   addons: [],
 };
+/** Whether share mode (kit.share) is on. */
+const shareOn = () => shared("kit.share") === true;
 const README_TTL_MS = 60000;
 const DECK_HEARTBEAT_MS = 30000;
 const AUTO_SPOTLIGHT_IDLE_S = 5;
 
 const NAMES_RELOAD_POLLS = 15; // safety net if a folder event is missed
+const PLAN_REREAD_POLLS = 5; // a plan file is reread this often (and once when first named)
 const PR_REFRESH_POLLS = 30; // ~60 s at the default poll; PR state moves slowly
 
 /** Agents plus their tab's `named` flag (agents() doesn't carry it). */
@@ -137,6 +146,9 @@ export default class Signals extends View {
     this.state = initialCardState();
     this.namesMemo = initialNamesMemo();
     this.files = {};
+    this.seenAt = {}; // address -> when this copy first saw that Claude (hooks-note.js)
+    this.noHooks = false;
+    this.namesLoaded = false; // the names folder has been read once
     this.layoutNote = null; // LAYOUT_NOTE while kit.json is older than Herdr's main.json
     this.namesStamps = {}; // names file -> "mtime size" at its last read (folder.js)
     this.attention = {};
@@ -165,6 +177,7 @@ export default class Signals extends View {
     this.namesDir = `${home()}/.config/herdr-kit/names`;
     this.ctxDir = `${home()}/.config/herdr-kit/ctx`; // written by the Claude status line
     this.ctx = {};
+    this.plans = {}; // plan path -> planProgress() of its last read, or null
     this.limitsPath = `${home()}/.cache/herdr-chat/claude-limits.json`; // written by the Claude status line
     this.pace = null; // the 5h window's readings (usage.js paceAdd)
     this.usage = null; // usageView for the strip and the deck
@@ -176,6 +189,7 @@ export default class Signals extends View {
     this.dismissedWriting = false;
     this.runstate = {};
     this.pinsMissing = {}; // address -> first poll its pinned Claude was gone (pins.js)
+    this.settleMissing = {}; // the same for a settled Claude (settle.js)
     this.autoHandled = {};
     this.readmeCache = {}; // folder -> {at, busy, value: README path | null}
     this.readmePending = {}; // space id -> when a README tab was asked for
@@ -185,6 +199,8 @@ export default class Signals extends View {
     this.failing = { discord: false, deck: false };
     cx.spawn(async (cx) => {
       await this.loadConfig();
+      // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
+      if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       cx.notify();
       await this.checkLayout();
       await this.loadSizes();
@@ -279,6 +295,22 @@ export default class Signals extends View {
     }
   }
 
+  // The jump-to-a-Claude picker (kit-jump): one at a time, like the scene picker.
+  openJump() {
+    if (this.jumpOverlay) {
+      try { closeOverlay(this.jumpOverlay); } catch { /* already closed */ }
+      this.jumpOverlay = null;
+    }
+    const msg = "jump: restart Herdr to load kit-jump";
+    try {
+      this.jumpOverlay = openOverlay({ mod: "kit-jump", kind: "dialog", width: JUMP_DIALOG.width, height: JUMP_DIALOG.height });
+      if (this.problem === msg) this.problem = null;
+    } catch (e) {
+      console.log(`herdr-signals: jump picker failed to open (${e})`);
+      this.problem = msg;
+    }
+  }
+
   // Tells add-ons a button of theirs was pressed: they watch kit.addon.press.
   press(id) {
     if (!this.owns()) return;
@@ -303,6 +335,7 @@ export default class Signals extends View {
     const press = pressCommand(c);
     if (press) { this.press(press); return; }
     if (c === "focus") { this.toggleFocus(Date.now()); return; }
+    if (c === "share") { this.toggleShare(); return; }
     // The view is a request apply() writes onto the kit layout; off it, a view request is dropped.
     if (c === "view-toggle") {
       const v = toggleWant(shared("kit.view") ?? null, shared("kit.viewWant") ?? null);
@@ -311,6 +344,14 @@ export default class Signals extends View {
     }
     if (c === "view-focus" || c === "view-grid") { setShared("kit.viewWant", c.slice(5)); this.kick(cx); return; }
     if (c === "scenes") { this.openScenes(); return; }
+    if (c === "jump") { this.openJump(); return; }
+    // Settle the focused Claude (settle.js); a second press puts it back.
+    if (c === "settle") {
+      const here = focused()?.terminal;
+      const row = this.model?.agents.find((a) => a.address === here);
+      if (row) setShared("kit.settle", settleToggle(shared("kit.settle"), row.address, row.status, Date.now()));
+      return;
+    }
     // Outside the grid the spotlight keys are the space keys they shadow, even before the first poll.
     const key = spotKey(c, shared("kit.view") ?? null);
     if (key?.run) { run(key.run); return; }
@@ -331,6 +372,11 @@ export default class Signals extends View {
       const to = deckAsks(m.agents, focused()?.terminal ?? null).next;
       if (!to) return;
       if (grid) { setShared("kit.spotlight", to); this.kick(cx); } else run("agent.focus", { terminal: to });
+    } else if (c === "next-ready") {
+      // The Claude after the focused one whose PR is approved with green checks.
+      const to = readyNext(m.agents, focused()?.terminal ?? null).next;
+      if (!to) return;
+      if (grid) { setShared("kit.spotlight", to); this.kick(cx); } else run("agent.focus", { terminal: to });
     } else if (c === "grid-all") {
       // Bound in both views (layout:scruffy); outside the grid it does nothing.
       if (!grid) return;
@@ -346,10 +392,15 @@ export default class Signals extends View {
     else setShared("kit.focus", focusToggle(null, now));
   }
 
+  // Share mode: kit.share masks every kit mod's names at render (look.js maskModel); herdr-signals' own toasts follow it.
+  toggleShare() {
+    setShared("kit.share", !shareOn());
+  }
+
   endFocus(now) {
     const f = shared("kit.focus");
     setShared("kit.focus", null);
-    const d = focusDigest(f, this.model?.agents, now);
+    const d = focusDigest(f, this.model?.agents, now, shareOn());
     if (!d) return;
     notify({ title: "Focus ended", body: d.text, level: "info", action: { name: "agent.focus", args: { terminal: d.first } } });
     this.digest = { count: d.count, minutes: d.minutes, first: d.first, until: now + DIGEST_MS };
@@ -390,6 +441,7 @@ export default class Signals extends View {
       }
     }));
     this.files = applyReads(this.files, results);
+    this.namesLoaded = true;
     if (stamps) this.namesStamps = stamps;
     else for (const f of read) delete this.namesStamps[f]; // the next safety net rereads it once
   }
@@ -937,6 +989,28 @@ export default class Signals extends View {
     }
   }
 
+  // The plan file each Claude's names file points at: read when first named, then every few
+  // polls (a plan is edited as the work goes). The kit only reads it, never writes.
+  async readPlans(raw, names) {
+    const want = new Set(raw.map((a) => names[a.address]?.plan).filter(Boolean));
+    for (const p of Object.keys(this.plans)) if (!want.has(p)) delete this.plans[p];
+    const due = this.polls % PLAN_REREAD_POLLS === 0;
+    await Promise.all([...want].filter((p) => due || !(p in this.plans)).map(async (p) => {
+      const text = await readTextFile(p).catch(() => null);
+      this.plans[p] = text === null ? null : planProgress(text);
+    }));
+  }
+
+  /** What a Claude's names file adds to its card: cold mark, sub-agent count, plan progress. */
+  rollups(n, status, now) {
+    const plan = n.plan ? this.plans[n.plan] ?? null : null;
+    return {
+      cold: isCold(n.stop_at, status, now, this.cfg.cache_cold_minutes) ? Math.floor((now - n.stop_at) / 60_000) : null,
+      subagents: subagentCount(n.subagents, status, now),
+      plan_progress: plan ? { ...plan, file: n.plan.split("/").pop() } : null,
+    };
+  }
+
   // config dock_badge: the blocked count on the Dock icon, set only when it changes; off clears it once.
   syncBadge(blocked) {
     if (checking()) return;
@@ -957,15 +1031,19 @@ export default class Signals extends View {
 
       // A background session's file goes to the terminal showing it (folder.js).
       const files = homeBackground(raw, this.files);
+      this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
+      const noHooks = this.namesLoaded && hooksMissing(raw.map((a) => a.address), this.seenAt, files, now);
+      if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
       const resolved = resolveNames(this.namesMemo, { agents: raw, files, now });
       this.namesMemo = resolved.memo;
       for (const r of resolved.renames) run("tab.rename", { id: r.tab, name: r.name });
 
+      await this.readPlans(raw, resolved.names);
       const prWanted = this.prWanted(raw, resolved.names);
       this.refreshPrs(cx, prWanted);
       const addon = this.addonData();
       const names = Object.fromEntries(Object.entries(withBadges(this.withPrs(resolved.names, prWanted), addon.badges))
-        .map(([addr, n]) => [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null }])
+        .map(([addr, n]) => [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, ...this.rollups(n, raw.find((a) => a.address === addr)?.status, now) }])
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 
       // Pins on Claudes gone for PIN_GRACE_MS are dropped, so kit.pins doesn't grow forever.
@@ -981,8 +1059,13 @@ export default class Signals extends View {
       const pruned = pruneSnooze(shared("kit.snooze"), this.attention, now);
       const snooze = pruned.snooze;
       if (pruned.changed) setShared("kit.snooze", snooze);
+      // Settled Claudes (settle.js) wake on their next turn and go when their terminal does.
+      const settled = pruneSettle(shared("kit.settle"), raw, this.settleMissing, now);
+      this.settleMissing = settled.missing;
+      if (settled.changed) setShared("kit.settle", settled.settle);
+      const settle = settled.settle;
       const model = {
-        ...buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus")),
+        ...buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus"), settle),
         // Add-on rows for work no Claude is on, drawn under the rail's Claudes.
         rows: addon.rows,
       };
@@ -1010,7 +1093,7 @@ export default class Signals extends View {
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
 
       const snap = raw.map((a) => ({
-        address: a.address, status: a.status, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), a.status),
+        address: a.address, status: a.status, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), a.status) || settledNow(settle[a.address], a.status),
         // What a blocked Claude needs, for the Discord card (same as the rail).
         ask: a.status === "blocked" ? (resolved.names[a.address].ask ?? null) : null,
         card: a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,
@@ -1027,7 +1110,7 @@ export default class Signals extends View {
         const gone = idle !== null && idle >= this.cfg.away_seconds;
         const st = awayStep(this.awayTrack, snap, gone);
         this.awayTrack = st.track;
-        const toast = awayToast(st.report);
+        const toast = awayToast(st.report, shareOn());
         if (toast) notify({ ...toast, level: "info" });
       }
 
@@ -1229,12 +1312,13 @@ export default class Signals extends View {
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");
-    parts.push(...stripCounts(t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null));
+    parts.push(...stripCounts(t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx)));
     const digest = digestLine(t, this.digest, Date.now(), (cx) => this.goDigest(cx));
     if (digest) parts.push(digest);
     if (parts.length === 0) parts.push(div().text_color(t.dim).child("all quiet"));
     const usage = usageItem(t, this.usage);
     if (usage) parts.push(usage);
+    if (this.noHooks) parts.push(div().id("hooks-note").text_color(t.muted).tooltip(HOOKS_TIP).child(HOOKS_NOTE));
     if (this.layoutNote) {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip("Herdr changed its main layout, so the kit layout is out of date. Rerun ./install.sh from the main checkout.").child(this.layoutNote));
     } else if (this.focusFallback && !this.focusTree) {
@@ -1245,22 +1329,24 @@ export default class Signals extends View {
     const sceneKey = shared("kit.scene") ?? null;
     const sceneName = Object.hasOwn(activeScenes(), sceneKey) ? activeScenes()[sceneKey].label : null;
     const width = this.stripPx ?? signalsWidth(null);
-    const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : null;
+    const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : this.noHooks ? HOOKS_NOTE : null;
     const texts = leftTexts({
       problem, note,
       counts: [
         s.blocked > 0 ? blockedLabel(s, Date.now()) : null,
         deckAsks(this.model?.agents ?? [], null).count > 0 ? "☀☀ 00 asks" : null,
-        s.done > 0 ? `✓ ${s.done} DONE` : null,
+        s.done - (s.ready ?? 0) > 0 ? doneLabel(s) : null,
+        s.ready > 0 ? readyLabel(0).replace("0", "00") : null,
         s.held > 0 ? heldLabel(s.held) : null,
       ],
       digest: digest ? "✓ 00 finished while you focused (00m)" : null,
     });
     const left = leftPx(texts, usagePx(this.usage)) + (focusOn(focus) ? 60 : 0);
     const buttons = this.addonData("buttons").buttons;
-    const level = stripFit(width, left, sceneName, grid, buttons);
+    const sharing = shareOn();
+    const level = stripFit(width, left, sceneName, grid, buttons, sharing);
     const pin = pinOf(this.writtenTheme);
-    const b = buttonTexts(level, sceneName, grid, pin, buttons);
+    const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing);
     const btn = (id, text, tip, go) => {
       const el = div().id(id).px(8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => st.text_color(t.foreground))
@@ -1271,6 +1357,7 @@ export default class Signals extends View {
     // Focus <-> grid switch (cmd-shift-g does the same where installed): a request apply() writes.
     parts.push(div().flex_1());
     parts.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
+    parts.push(shareButton(t, sharing, () => this.command("share"), b.share));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     buttons.forEach((ab, i) => parts.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
     parts.push(btn("scene-open", b.scene, sceneName ? `Scene: ${sceneName}${pin ? `, ${pin} look kept` : ""}. Pick another.` : "Pick a scene", () => this.command("scenes")));
