@@ -661,21 +661,61 @@ let n = 0; for (const es of Object.values(s.hooks ?? {})) for (const e of es) fo
 console.log(n);' "$1"
 }
 
-# install touches each mod's main.js so Herdr reloads code a git pull swapped in
+# install re-creates each kit mod's link so Herdr reloads the mod after a git pull: Herdr watches
+# the entries of its mods folder, not the files behind a link, so a touch on main.js did nothing.
+# Each link's own mtime (stat -f %m, no -L) is set to 2020 first; a re-created link gets a new one.
+mods_linked() {
+  n=0
+  for d in "$REPO"/herdr/mods/*/; do
+    [ -f "$d/mod.json" ] && [ -L "$HERDR_APP_HOME/mods/$(basename "$d")" ] && n=$((n + 1))
+  done
+  echo "$n"
+}
+old_links() {
+  for d in "$REPO"/herdr/mods/*/; do
+    [ -f "$d/mod.json" ] && touch -h -t 202001010000 "$HERDR_APP_HOME/mods/$(basename "$d")"
+  done
+}
 fresh
-touch -t 202001010000 "$REPO/herdr/mods/kit-rail/main.js" "$REPO/herdr/mods/herdr-signals/main.js"
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+N="$(mods_linked)"
+old_links
 out="$("$REPO/install.sh" --hooks 2>&1)"
-if [ "$(stat -f %m "$REPO/herdr/mods/kit-rail/main.js")" -gt 1600000000 ] \
-  && [ "$(stat -f %m "$REPO/herdr/mods/herdr-signals/main.js")" -gt 1600000000 ] \
-  && echo "$out" | grep -q "reloaded the kit mods"; then
-  pass "install reloads the mods"
+ok=1
+for d in "$REPO"/herdr/mods/*/; do
+  [ -f "$d/mod.json" ] || continue
+  name="$(basename "$d")"
+  L="$HERDR_APP_HOME/mods/$name"
+  [ -L "$L" ] && [ "$(readlink "$L")" = "${d%/}" ] && [ "$(stat -f %m "$L")" -gt 1600000000 ] || ok=""
+done
+if [ -n "$ok" ] && [ "$N" -gt 0 ] && echo "$out" | grep -q "reloaded $N kit mods"; then
+  pass "install re-creates each kit mod link and says how many"
 else
-  fail "install reloads the mods"
+  fail "install re-creates each kit mod link and says how many"; echo "$out" | tail -3
 fi
-touch -t 202001010000 "$REPO/herdr/mods/kit-rail/main.js"
+
+# a real folder at a mod's name is left as it is: the link loop backs it up (it isn't a link to
+# this checkout), and the reload counts only the links it re-creates
+fresh
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+N="$(mods_linked)"
+rm "$HERDR_APP_HOME/mods/kit-rail" && mkdir "$HERDR_APP_HOME/mods/kit-rail" && echo keep > "$HERDR_APP_HOME/mods/kit-rail/notes.txt"
+old_links
+out="$("$REPO/install.sh" --hooks 2>&1)"
+if [ -L "$HERDR_APP_HOME/mods/kit-rail" ] && [ "$(readlink "$HERDR_APP_HOME/mods/kit-rail")" = "$REPO/herdr/mods/kit-rail" ] \
+  && ls "$HOME"/.config/herdr-kit/backup/*/mods/kit-rail/notes.txt >/dev/null 2>&1 \
+  && echo "$out" | grep -q "reloaded $((N - 1)) kit mods"; then
+  pass "reload leaves a real folder at a mod's name alone"
+else
+  fail "reload leaves a real folder at a mod's name alone"; echo "$out" | tail -3
+fi
+
+# --check doesn't reload the mods
+fresh
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+old_links
 "$REPO/install.sh" --check --verbose >/dev/null 2>&1
-if [ "$(stat -f %m "$REPO/herdr/mods/kit-rail/main.js")" -lt 1600000000 ]; then pass "check doesn't reload the mods"; else fail "check doesn't reload the mods"; fi
-touch "$REPO/herdr/mods/kit-rail/main.js"
+if [ "$(stat -f %m "$HERDR_APP_HOME/mods/kit-rail")" -lt 1600000000 ]; then pass "check doesn't reload the mods"; else fail "check doesn't reload the mods"; fi
 
 # the hook is added for every event, including PermissionRequest and PreToolUse
 fresh
