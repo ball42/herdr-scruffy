@@ -181,11 +181,13 @@ export default class KitSpaces extends View {
       }
       try { today = { day: localDay(now), turns: await read(localDay(now)) }; } catch {}
       this.readingTurns = false;
-      // The command changed or went while this read ran: its turns are no longer wanted.
+      // The command went while this read ran: its turns are no longer wanted. (A changed command is
+      // caught by the next tick, which sees it differ and clears them.)
       if (this.turnsFor !== tag) return;
       this.yesterday = yesterday?.day === before ? yesterday : null;
       this.today = today?.day === localDay(now) ? today : null;
-      if (this.yesterday || this.today) {
+      // Today decides "quiet": without a good read of it the last turns stay (or there is no line).
+      if (this.today) {
         const all = { ...(this.yesterday?.turns ?? {}) };
         for (const [slug, times] of Object.entries(this.today?.turns ?? {})) all[slug] = [...(all[slug] ?? []), ...times];
         this.turns = all;
@@ -720,7 +722,7 @@ export default class KitSpaces extends View {
     for (const a of agents()) (by[a.space] ??= []).push(a.status);
     const ps = this.turns ? panes() : [];
     const view = { now, tones, status: {}, rings: {}, sparks: {}, max: 1, icons: shared("kit.favicons") === true };
-    const hour = Math.floor(now / 3600000);
+    const hour = new Date(now).setMinutes(0, 0, 0); // the local hour's start: half-hour zones too
     if (this.memo?.turns !== this.turns || this.memo.hour !== hour) this.memo = { turns: this.turns, hour, lines: new Map() };
     const memo = this.memo;
     for (const s of sp) {

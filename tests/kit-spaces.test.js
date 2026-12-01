@@ -527,6 +527,19 @@ test("main.js: a failed read of yesterday still draws today's turns", async (tc)
   assert.ok(withCall(out, "id", "spark-a-23").length, "today's line drawn");
 });
 
+test("main.js: a failed read of today is unknown, not quiet", async (tc) => {
+  pinClock();
+  tc.after(unpinClock);
+  const day = dayOf(FIXED);
+  const { view } = await start({ width: 240, spaces: [{ id: "a", name: "busy", status: null, active: true, tabs: [], folder: "/w/busy" }], shared: { "kit.activity": TOOL },
+    exec: async (cmd, args) => (args[1] !== day
+      ? { code: 0, stdout: JSON.stringify({ projects: [{ slug: "-w-busy", turn_times: [FIXED / 1000 - 86400] }] }), stderr: "" }
+      : { code: 1, stdout: "", stderr: "timed out" }) });
+  const out = view.render();
+  assert.ok(!texts(out).includes("quiet today"), "no quiet verdict without today");
+  assert.equal(withCall(out, "id", "spark-a-23").length, 0, "no line yet");
+});
+
 test("main.js: no command set, or one that fails: no line and no quiet", async () => {
   for (const [shared, exec, why] of [
     [{}, null, "no command"],
