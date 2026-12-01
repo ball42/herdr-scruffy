@@ -81,7 +81,7 @@ test("run_log_pipe is published for the Run script", () => {
 const NOTES_DIR = new RegExp("reli" + "quary", "i");
 
 test("no private notes folder in the core's look.js", () => {
-  for (const mod of ["kit-rail", "kit-pane", "kit-tabs", "kit-scenes", "kit-jump"]) {
+  for (const mod of ["kit-rail", "kit-pane", "kit-tabs", "kit-scenes", "kit-jump", "kit-spaces"]) {
     assert.doesNotMatch(readFileSync(join(ROOT, "herdr/mods", mod, "look.js"), "utf8"), NOTES_DIR, mod);
   }
 });

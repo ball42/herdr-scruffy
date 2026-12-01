@@ -27,7 +27,7 @@
       },
       "min": 44,
       "max": 480,
-      "background": "#14111f99",
+      "background": "#14111fb8",
       "resizable": false,
       "children": [
         {
