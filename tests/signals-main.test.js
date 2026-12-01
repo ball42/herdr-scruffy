@@ -356,7 +356,7 @@ test("an interrupted layout pass expires even when its timer never fires", async
   host.files[path] = new Promise((resolve) => { finishNewRead = resolve; });
   host.shared["kit.sceneWant"] = "hoth";
   const fresh = view.apply(cx);
-  assert.deepEqual(host.shared["kit.layoutApplyRecovered"], { at: host.now, stuck: "poll", ran_ms: 10000 });
+  assert.deepEqual(host.shared["kit.layoutApplyRecovered"], [{ at: host.now, stuck: "poll", ran_ms: 10000 }]);
 
   const writes = sets().length;
   finishRead(null);

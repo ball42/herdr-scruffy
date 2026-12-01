@@ -23,10 +23,10 @@ import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, 
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
-import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, trackSeen } from "./hooks-note.js";
+import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
 import { blockedLabel, digestLine, doneLabel, focusButton, readyLabel, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
-import { LAYOUT_NOTE, layoutChanged } from "./layout.js";
+import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
 import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
@@ -109,6 +109,8 @@ function rawAgents() {
     branch: pane[a.pane]?.branch ?? null,
     cwd: pane[a.pane]?.cwd ?? null,
     seq: a.seq,
+    app: a.app ?? null,
+    program: { key: a.program?.key ?? null },
     title: typeof a.title === "string" ? a.title : "",
   }));
 }
@@ -728,7 +730,7 @@ export default class Signals extends View {
     try {
       if (previous) {
         // Which caller started the pass that never finished, and how long it ran: the next stall names its trigger.
-        setShared("kit.layoutApplyRecovered", { at: now, stuck: previous.from, ran_ms: now - previous.started });
+        setShared("kit.layoutApplyRecovered", recoveredAppend(shared("kit.layoutApplyRecovered"), { at: now, stuck: previous.from, ran_ms: now - previous.started }));
         console.log("herdr-signals: resuming after an interrupted layout pass");
       }
       for (let i = 0; i < 4; i++) {
@@ -1080,7 +1082,7 @@ export default class Signals extends View {
       // A background session's file goes to the terminal showing it (folder.js).
       const files = homeBackground(raw, this.files);
       this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
-      const noHooks = this.namesLoaded && hooksMissing(raw.map((a) => a.address), this.seenAt, files, now);
+      const noHooks = this.namesLoaded && hooksMissing(raw.filter(isClaude).map((a) => a.address), this.seenAt, files, now);
       if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
       const resolved = resolveNames(this.namesMemo, { agents: raw, files, now });
       this.namesMemo = resolved.memo;
@@ -1108,7 +1110,7 @@ export default class Signals extends View {
       const snooze = pruned.snooze;
       if (pruned.changed) setShared("kit.snooze", snooze);
       // Settled Claudes (settle.js) wake on their next turn and go when their terminal does.
-      const settled = pruneSettle(shared("kit.settle"), raw, this.settleMissing, now);
+      const settled = pruneSettle(shared("kit.settle"), raw, this.settleMissing, now, files);
       this.settleMissing = settled.missing;
       if (settled.changed) setShared("kit.settle", settled.settle);
       const settle = settled.settle;

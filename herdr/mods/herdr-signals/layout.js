@@ -28,3 +28,16 @@ export function layoutChanged(mainText, sourceText) {
     return false;
   }
 }
+
+export const RECOVERED_KEEP = 10;
+
+/**
+ * `kit.layoutApplyRecovered` after one more record: the last RECOVERED_KEEP
+ * records, oldest first. An old-shape single object becomes the first entry;
+ * anything that isn't a record object is ignored.
+ */
+export function recoveredAppend(prior, record) {
+  const old = Array.isArray(prior) ? prior : prior ? [prior] : [];
+  const kept = old.filter((r) => r !== null && typeof r === "object" && !Array.isArray(r));
+  return [...kept, record].slice(-RECOVERED_KEEP);
+}
