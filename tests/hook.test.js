@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -194,4 +194,47 @@ test("PreToolUse on a plan file records it; the latest wins; other files leave i
   assert.equal(h.read().plan, "/w/PLAN.md");
   h.run("Stop", {});
   assert.equal(h.read().plan, "/w/PLAN.md");
+});
+
+// Overlapping hooks for one terminal must not lose each other's read-modify-write.
+const spawnHook = (h, event, extra) =>
+  new Promise((resolve) => {
+    const p = spawn(process.execPath, [HOOK], {
+      env: { PATH: process.env.PATH, HOME: h.home, HC_TERMINAL_ID: "t1" },
+    });
+    p.on("close", resolve);
+    p.stdin.end(JSON.stringify({ hook_event_name: event, session_id: "s1", transcript_path: h.transcript, ...extra }));
+  });
+
+test("ten concurrent SubagentStart hooks all land in the names file", async () => {
+  const h = setup();
+  h.run("SubagentStart", { agent_id: "seed" });
+  const ids = Array.from({ length: 10 }, (_, i) => `a${i + 1}`);
+  await Promise.all(ids.map((id) => spawnHook(h, "SubagentStart", { agent_id: id, cwd: process.cwd() })));
+  const subs = h.read().subagents.map((s) => s.id ?? s);
+  for (const id of ids) assert.ok(subs.includes(id), `${id} missing from ${JSON.stringify(subs)}`);
+  assert.equal(existsSync(join(h.names, "t1.json.lock")), false);
+});
+
+test("a lock older than 5 s is stale and is broken", () => {
+  const h = setup();
+  const lock = join(h.names, "t1.json.lock");
+  mkdirSync(lock, { recursive: true });
+  const old = new Date(Date.now() - 6000);
+  utimesSync(lock, old, old);
+  const t0 = Date.now();
+  h.run("SubagentStart", { agent_id: "a1" });
+  assert.ok(Date.now() - t0 < 1400, "did not wait out the lock");
+  assert.equal(h.read().subagents.length, 1);
+  assert.equal(existsSync(lock), false);
+});
+
+test("a lock that never frees delays the hook but does not stop it", () => {
+  const h = setup();
+  const lock = join(h.names, "t1.json.lock");
+  mkdirSync(lock, { recursive: true });
+  const r = h.run("SubagentStart", { agent_id: "a1" });
+  assert.equal(r.status, 0);
+  assert.equal(h.read().subagents.length, 1);
+  assert.equal(existsSync(lock), true, "another holder's lock is left alone");
 });

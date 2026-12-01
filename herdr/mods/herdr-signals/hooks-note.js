@@ -23,3 +23,14 @@ export function hooksMissing(addresses, seen, files, now) {
   if (addresses.some((a) => files?.[a])) return false;
   return addresses.some((a) => typeof seen[a] === "number" && now - seen[a] > HOOKS_GRACE_MS);
 }
+
+/**
+ * Whether an agent is a Claude Code one: `app` "claude-code" or program key
+ * "claude". With neither known it counts as one, as every agent did before.
+ */
+export function isClaude(agent) {
+  const app = agent?.app ?? null;
+  const key = agent?.program?.key ?? null;
+  if (app === "claude-code" || key === "claude") return true;
+  return app === null && key === null;
+}

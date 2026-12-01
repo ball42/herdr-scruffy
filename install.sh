@@ -490,6 +490,8 @@ done
 kept=""
 # Mod folders linked where nothing was this run: a later install names them in mods_note.
 NEW_MODS=""
+# Mod names this run linked (the reload below skips them: a fresh link is already read).
+MADE_MODS=""
 for rel in $TARGETS; do
   dst="$APP_HOME/$rel"
   mkdir -p "$(dirname "$dst")"
@@ -510,18 +512,30 @@ for rel in $TARGETS; do
   fi
   ln -s "$SRC/$rel" "$dst"
   echo "linked $dst"
+  case "$rel" in mods/*) MADE_MODS="$MADE_MODS ${rel#mods/}" ;; esac
   [ -n "$fresh" ] && case "$rel" in mods/*) NEW_MODS="$NEW_MODS ${rel#mods/}" ;; esac
 done
 
 # Herdr hot-reloads a mod when one of its files is saved, but a git pull swaps
 # the files in without that, so the old code kept running until a restart (on
 # 2026-11-11, #56's day strip and #60's Run logs stayed off after a pull).
-# Touching each mod's main.js changes only its mtime and reloads it in place.
+# Herdr watches the entries of its mods folder, not the files behind a link, so a
+# touch on main.js is never seen (found 2026-11-30). Re-creating the link Herdr
+# holds for each mod is an entry change: it reloads the mod at once. Only a link
+# to this checkout's mod folder is touched; a real folder at the name is left alone.
+reloaded=0
 if [ -d "$SRC/mods" ]; then
-  for main in "$SRC"/mods/*/main.js; do
-    [ -f "$main" ] && touch "$main"
+  for moddir in "$SRC"/mods/*/; do
+    name="$(basename "$moddir")"
+    dst="$APP_HOME/mods/$name"
+    [ -L "$dst" ] || continue
+    [ "$(readlink "$dst")" = "$SRC/mods/$name" ] || continue
+    case " $MADE_MODS " in *" $name "*) continue ;; esac
+    rm -f "$dst"
+    ln -s "$SRC/mods/$name" "$dst"
+    reloaded=$((reloaded + 1))
   done
-  echo "reloaded the kit mods"
+  if [ "$reloaded" -gt 0 ]; then echo "reloaded $reloaded kit mods"; fi
 fi
 
 mkdir -p "$KIT_HOME"

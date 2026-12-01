@@ -7,6 +7,7 @@ import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, re
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { gitBranch } from "./git.js";
+import { acquireLock } from "./lock.js";
 import { askCards, askText, cardKind, dropRan, isHarnessPrompt, lastAssistantText, lastSaid, menuFromInput, namesKey, nextRuns, turnText } from "./cards.js";
 import { planPathOf, subStarted, subStopped } from "./rollup.js";
 import { latestTitles, summarizeAsk, summarizeTool } from "./titles.js";
@@ -86,6 +87,17 @@ function main() {
 
   const dir = join(homedir(), ".config", "herdr-kit", "names");
   const file = join(dir, `${terminal}.json`);
+  // Serialize this terminal's read-modify-write: overlapping hooks lose updates otherwise.
+  mkdirSync(dir, { recursive: true });
+  const release = acquireLock(`${file}.lock`);
+  try {
+    update(input, terminal, event, fast, dir, file);
+  } finally {
+    release();
+  }
+}
+
+function update(input, terminal, event, fast, dir, file) {
   let prev = null;
   try {
     prev = JSON.parse(readFileSync(file, "utf8"));
@@ -241,7 +253,6 @@ function main() {
   // Same state: skip the write, keeping the old timestamps.
   const strip = (o) => JSON.stringify({ ...o, ask: o.ask?.text ?? null, tool: o.tool?.text ?? null });
   if (prev && strip(prev) === strip(next)) return;
-  mkdirSync(dir, { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(next) + "\n");
   renameSync(tmp, file);

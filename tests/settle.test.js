@@ -113,3 +113,24 @@ test("settled row: label says settled, and the controls offer unsettle", () => {
   // A done one has the settle pill too.
   assert.equal(ids(snoozeControls({}, "x", { ...m.agents[1], status: "done" }, () => {})), 4);
 });
+
+test("pruneSettle: a turn missed between polls wakes a settle (stop_at after it)", () => {
+  const settle = { a: { at: 1000 } };
+  const r = pruneSettle(settle, [ag("a", "done")], {}, 5000, { a: { stop_at: 3000 } });
+  assert.deepEqual(r.settle, {});
+  assert.equal(r.changed, true);
+});
+
+test("pruneSettle: a stop_at before the settle keeps it", () => {
+  const settle = { a: { at: 1000 } };
+  const r = pruneSettle(settle, [ag("a", "done")], {}, 5000, { a: { stop_at: 900 } });
+  assert.deepEqual(r.settle, settle);
+  assert.equal(r.changed, false);
+});
+
+test("pruneSettle: missing names data keeps the old behaviour", () => {
+  const settle = { a: { at: 1000 } };
+  for (const files of [undefined, null, {}, { a: {} }, { a: { stop_at: null } }]) {
+    assert.deepEqual(pruneSettle(settle, [ag("a", "done")], {}, 5000, files).settle, settle);
+  }
+});
