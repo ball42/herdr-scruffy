@@ -159,7 +159,7 @@ export function rowFit({ width, name, git, tree = false }) {
  * INK), named on hover with the state's word.
  *   { avatar, fill, ring, label, active }
  */
-export function railCell({ name, status, color, active }, t, tones = { orange: t.blocked, blue: t.done, ink: "#0d1117" }) {
+export function railCell({ name, status, color, active }, t, tones) {
   const ring = ringFor(status, t, tones);
   return {
     avatar: spaceAvatar(name),
@@ -253,7 +253,9 @@ export function tileFill(color, t) {
 
 /**
  * Text for a quiet or idle row: the theme's dim colour, moved toward its
- * foreground until it clears 4.5:1 on the theme's background (the glass's colour).
+ * foreground until it clears 4.5:1 on the theme's background. That is the
+ * glass's colour; the glass itself is that colour at 72% over the picture, so
+ * the ratio is exact only where the glass is solid.
  */
 export function quietInk(t) {
   const from = t.dim ?? t.muted ?? t.foreground;

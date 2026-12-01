@@ -407,7 +407,11 @@ test("main.js: the current space gets the accent bar, not the grey pill; the gla
   assert.ok(withCall(out, "h", 1).some((el) => el.calls.some(([k, a]) => k === "bg" && a === "#b9a3e6")), "the glass's accent edge");
 });
 
-const DAY_NOW = () => Date.now();
+// The mod reads Date.now(): pin it mid-afternoon so no hour or day boundary falls inside a test.
+const FIXED = new Date(2026, 10, 30, 14, 20).getTime();
+const realNow = Date.now;
+function pinClock() { Date.now = () => FIXED; }
+function unpinClock() { Date.now = realNow; }
 // The activity command as config sets it; `{day}` is the date.
 const TOOL = ["turns-tool", "day", "{day}", "--json"];
 /** An exec fake for the activity command: `turnsFor(day)` is that day's projects. */
@@ -419,14 +423,17 @@ function turnsTool(turnsFor) {
 }
 const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-test("main.js: the activity line, from the configured command in the background; quiet spaces say so", async () => {
-  const now = DAY_NOW();
+test("main.js: the activity line, from the configured command in the background; quiet spaces say so", async (tc) => {
+  pinClock();
+  tc.after(unpinClock);
+  const now = FIXED;
   const today = dayOf(now);
   const thisHour = Math.floor(new Date(now).setMinutes(0, 0, 0) / 1000);
   resetHost();
   const sp = [
     { id: "a", name: "busy", status: "working", active: true, tabs: [], folder: "/w/busy" },
     { id: "b", name: "calm", status: null, active: false, tabs: [], folder: "/w/calm" },
+    { id: "q", name: "waiting", status: "blocked", active: false, tabs: [], folder: "/w/waiting" },
     { id: "r", name: "far", status: null, active: false, tabs: [], folder: "/w/far", machine: "mini" },
   ];
   const { view, cx } = await start({ width: 240, spaces: sp, exec: turnsTool((day) => day === today
@@ -455,6 +462,8 @@ test("main.js: the activity line, from the configured command in the background;
   assert.ok(texts(row("b")).includes("quiet today"), "calm: no turns today");
   assert.equal(sparkIds("b").length, 0);
   assert.ok(withCall(row("b"), "opacity", 0.55).length, "a quiet space dims");
+  assert.ok(texts(row("q")).includes("quiet today"), "a blocked space with no turns today is still quiet");
+  assert.equal(withCall(row("q"), "opacity", 0.55).length, 0, "but its tile doesn't dim: the ✋ keeps its strength");
   assert.ok(!texts(row("r")).includes("quiet today") && sparkIds("r").length === 0, "another machine's space has no line");
   await cx.advance(15_000);
   assert.equal(host.execs.filter(([c]) => c === "turns-tool").length, 2, "not again within three minutes");
@@ -467,6 +476,55 @@ test("main.js: the activity line, from the configured command in the background;
   await cx.advance(400_000);
   assert.equal(host.execs.filter(([c]) => c === "turns-tool").length, 3);
   assert.ok(!texts(view.render()).includes("quiet today"));
+});
+
+test("main.js: a read still running when the command is cleared or changed is dropped", async (tc) => {
+  pinClock();
+  tc.after(unpinClock);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const sp = [{ id: "a", name: "busy", status: null, active: true, tabs: [], folder: "/w/busy" }];
+  // Started by hand: start() waits for every spawned task, and this read waits on the gate.
+  resetHost();
+  host.layout = { id: "root", children: [{ id: "sidebar", size: { px: 240 }, children: [] }] };
+  host.spaces = sp;
+  host.themeJson = JSON.stringify(T);
+  host.shared["kit.activity"] = TOOL;
+  host.exec = async (cmd) => {
+    await gate;
+    return cmd === "turns-tool"
+      ? { code: 0, stdout: JSON.stringify({ projects: [{ slug: "-w-busy", turn_times: [FIXED / 1000 - 60] }] }), stderr: "" }
+      : { code: 1, stdout: "", stderr: "" };
+  };
+  const { default: KitSpaces } = await import(new URL("main.js", MOD).href);
+  const view = new KitSpaces();
+  const cx = fakeCx();
+  view.init({}, cx);
+  host.shared["kit.activity"] = [];
+  view.refreshActivity(cx);
+  release();
+  await cx.settle();
+  assert.equal(view.turns, null, "cleared mid-read: the late turns are dropped");
+  // Back on: read at once, not after the pacing wait.
+  host.shared["kit.activity"] = TOOL;
+  const before = host.execs.length;
+  view.refreshActivity(cx);
+  await cx.settle();
+  assert.ok(host.execs.length > before, "re-enabled: read again straight away");
+  assert.ok(view.turns?.["-w-busy"], "and its turns are kept");
+});
+
+test("main.js: a failed read of yesterday still draws today's turns", async (tc) => {
+  pinClock();
+  tc.after(unpinClock);
+  const day = dayOf(FIXED);
+  const { view } = await start({ width: 240, spaces: [{ id: "a", name: "busy", status: null, active: true, tabs: [], folder: "/w/busy" }], shared: { "kit.activity": TOOL },
+    exec: async (cmd, args) => (args[1] === day
+      ? { code: 0, stdout: JSON.stringify({ projects: [{ slug: "-w-busy", turn_times: [FIXED / 1000 - 60] }] }), stderr: "" }
+      : { code: 1, stdout: "", stderr: "no such day" }) });
+  const out = view.render();
+  assert.ok(!texts(out).includes("quiet today"));
+  assert.ok(withCall(out, "id", "spark-a-23").length, "today's line drawn");
 });
 
 test("main.js: no command set, or one that fails: no line and no quiet", async () => {

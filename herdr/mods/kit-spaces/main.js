@@ -63,7 +63,7 @@ const FAVICON_EVERY = 300000;
 const DIM = 0.55;
 
 // The first of its arguments that is a file: its path and mtime, one per line. One exec per repo.
-const FIND_ICON = 'for p in "$@"; do if [ -f "$p" ]; then printf "%s\\n" "$p"; stat -f %m "$p" 2>/dev/null || stat -c %Y "$p"; exit 0; fi; done';
+const FIND_ICON = 'for p in "$@"; do if [ -f "$p" ] && [ -s "$p" ] && [ -r "$p" ]; then printf "%s\\n" "$p"; stat -f %m "$p" 2>/dev/null || stat -c %Y "$p"; exit 0; fi; done';
 // Copies $1 to $2 under Herdr's home (an SVG as is, anything else as a 64px PNG through sips),
 // drops the older copies of the same icon ($3*), and says ok once $2 is there.
 const COPY_ICON = [
@@ -78,6 +78,12 @@ const COPY_ICON = [
   'echo ok',
 ].join("\n");
 
+/** The same local time a calendar day earlier (not 24 hours: a DST day is 23 or 25). */
+const dayBefore = (ms) => {
+  const d = new Date(ms);
+  d.setDate(d.getDate() - 1);
+  return d.getTime();
+};
 /** `YYYY-MM-DD` for the local day `ms` falls in. */
 const localDay = (ms) => {
   const d = new Date(ms);
@@ -113,7 +119,8 @@ export default class KitSpaces extends View {
     this.machines = [];
     this.turns = null; // Claude Code project folder -> its turns' times (epoch s), today's and yesterday's; null: none read
     this.turnsAt = 0; // when they were last asked for
-    this.yesterday = null; // { key: the command and the day, turns } for the day before, read once a day
+    this.yesterday = null; // { day, turns } for the day before, read once a day per command
+    this.today = null; // { day, turns } from the last good read of today
     this.icons = {}; // a local repo's top -> { at, file: its cached icon under Herdr's home, or null }
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
@@ -144,31 +151,45 @@ export default class KitSpaces extends View {
       if (this.turns) cx.notify();
       this.turns = null;
       this.yesterday = null;
+      this.turnsFor = null;
       return;
     }
     const now = Date.now();
-    const same = this.turnsFor === JSON.stringify(argv);
+    const tag = JSON.stringify(argv);
+    const same = this.turnsFor === tag;
     if (this.readingTurns || (same && now - this.turnsAt < ACTIVITY_EVERY) || window()?.visible === false) return;
     this.readingTurns = true;
     this.turnsAt = now;
-    if (!same) this.turns = null;
-    this.turnsFor = JSON.stringify(argv);
+    if (!same) {
+      this.turns = null;
+      this.yesterday = null;
+      this.today = null;
+    }
+    this.turnsFor = tag;
     cx.spawn(async (cx) => {
-      try {
-        const read = async (day) => {
-          const [cmd, ...args] = argv.map((a) => a.replaceAll("{day}", day));
-          const r = await exec(cmd, args, { timeout: 60000 });
-          if (r.code !== 0) throw new Error(r.stderr);
-          return turnsBySlug(JSON.parse(r.stdout));
-        };
-        const key = JSON.stringify([argv, localDay(now - 86400000)]);
-        if (this.yesterday?.key !== key) this.yesterday = { key, turns: await read(localDay(now - 86400000)) };
-        const today = await read(localDay(now));
-        const all = { ...this.yesterday.turns };
-        for (const [slug, times] of Object.entries(today)) all[slug] = [...(all[slug] ?? []), ...times];
-        this.turns = all;
-      } catch {}
+      const read = async (day) => {
+        const [cmd, ...args] = argv.map((a) => a.replaceAll("{day}", day));
+        const r = await exec(cmd, args, { timeout: 60000 });
+        if (r.code !== 0) throw new Error(r.stderr);
+        return turnsBySlug(JSON.parse(r.stdout));
+      };
+      // Each day on its own: one failing keeps the other, and the last good read of it.
+      const before = localDay(dayBefore(now));
+      let yesterday = this.yesterday, today = this.today;
+      if (yesterday?.day !== before) {
+        try { yesterday = { day: before, turns: await read(before) }; } catch {}
+      }
+      try { today = { day: localDay(now), turns: await read(localDay(now)) }; } catch {}
       this.readingTurns = false;
+      // The command changed or went while this read ran: its turns are no longer wanted.
+      if (this.turnsFor !== tag) return;
+      this.yesterday = yesterday?.day === before ? yesterday : null;
+      this.today = today?.day === localDay(now) ? today : null;
+      if (this.yesterday || this.today) {
+        const all = { ...(this.yesterday?.turns ?? {}) };
+        for (const [slug, times] of Object.entries(this.today?.turns ?? {})) all[slug] = [...(all[slug] ?? []), ...times];
+        this.turns = all;
+      }
       cx.notify();
     });
   }
@@ -191,7 +212,7 @@ export default class KitSpaces extends View {
           const [path, mtime] = r.stdout.split("\n");
           if (r.code !== 0 || !path || !/^\d+$/.test(mtime ?? "")) { this.icons[top].file = null; continue; }
           const file = faviconFile(path, mtime);
-          if (file === was) continue;
+          // Run even when the name is unchanged: the copy is a no-op while it's there, and remade if it went.
           const home = appHome();
           const copy = await exec("/bin/sh", ["-c", COPY_ICON, "sh", path, `${home}/${file}`, `${home}/favicons/${fnv(path)}-`]);
           this.icons[top].file = copy.code === 0 && copy.stdout.trim() === "ok" ? file : null;
@@ -612,7 +633,9 @@ export default class KitSpaces extends View {
     const spark = this.view.sparks[w.id] ?? null;
     const quiet = Boolean(spark?.quiet);
     const line = Boolean(spark) && sparkFits({ width: sidebar, name: w.name, git: g, tree: Boolean(tree) });
-    const ink = ring.dim || quiet ? quietInk(t) : t.foreground;
+    // A quiet space dims only while nothing in it is asking, done or working.
+    const dim = ring.dim || (quiet && !ring.ring);
+    const ink = dim ? quietInk(t) : t.foreground;
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -657,8 +680,8 @@ export default class KitSpaces extends View {
         h_flex()
           .gap(gap.gap)
           .items_center()
-          .when(Boolean(tree), el => el.pl(gap.indent).child(this.stateFrame(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim), 13, ring, t, ring.dim || quiet, `state-${w.id}`)))
-          .when(!tree, el => el.child(this.stateFrame(this.face(spaceAvatar(w.name), fill, this.iconOf(w, g)), AVATAR, ring, t, ring.dim || quiet, `state-${w.id}`)))
+          .when(Boolean(tree), el => el.pl(gap.indent).child(this.stateFrame(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim), 13, ring, t, dim, `state-${w.id}`)))
+          .when(!tree, el => el.child(this.stateFrame(this.face(spaceAvatar(w.name), fill, this.iconOf(w, g)), AVATAR, ring, t, dim, `state-${w.id}`)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(h_flex().min_w(0).gap(gap.gap).items_center()
               // The name keeps its whole width while a tail is shown (rowFit checked it fits); alone, it truncates.
@@ -686,7 +709,7 @@ export default class KitSpaces extends View {
       .when(cell.active, (el) => this.current(el, t, 6))
       .when(!cell.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(this.stateFrame(this.face(cell.avatar, cell.fill, this.iconOf(w, g)), AVATAR, cell.ring, t, cell.ring.dim || quiet)));
+      .child(this.stateFrame(this.face(cell.avatar, cell.fill, this.iconOf(w, g)), AVATAR, cell.ring, t, cell.ring.dim || (quiet && !cell.ring.ring))));
   }
 
   // What every row reads this render: each space's state and ring, its activity line, the line's scale.
@@ -697,6 +720,9 @@ export default class KitSpaces extends View {
     for (const a of agents()) (by[a.space] ??= []).push(a.status);
     const ps = this.turns ? panes() : [];
     const view = { now, tones, status: {}, rings: {}, sparks: {}, max: 1, icons: shared("kit.favicons") === true };
+    const hour = Math.floor(now / 3600000);
+    if (this.memo?.turns !== this.turns || this.memo.hour !== hour) this.memo = { turns: this.turns, hour, lines: new Map() };
+    const memo = this.memo;
     for (const s of sp) {
       const status = mostUrgent([s.status, ...(by[s.id] ?? [])]);
       view.status[s.id] = status;
@@ -704,10 +730,16 @@ export default class KitSpaces extends View {
       if (!this.turns || s.machine) continue;
       const g = this.git[where(s, ps)];
       const slugs = new Set([place(s, ps), g?.top].filter(Boolean).map(slugOf));
-      const times = [...slugs].flatMap((k) => this.turns[k] ?? []);
-      const bars = hourBars(times, now);
-      view.sparks[s.id] = { bars, quiet: turnsToday(times, now) === 0 };
-      view.max = Math.max(view.max, ...bars);
+      // Kept until the turns or the hour change: a render walks no turn lists.
+      const key = [...slugs].sort().join("\n");
+      let spark = memo.lines.get(key);
+      if (!spark) {
+        const times = [...slugs].flatMap((k) => this.turns[k] ?? []);
+        spark = { bars: hourBars(times, now), quiet: turnsToday(times, now) === 0 };
+        memo.lines.set(key, spark);
+      }
+      view.sparks[s.id] = spark;
+      view.max = Math.max(view.max, ...spark.bars);
     }
     this.view = view;
   }
