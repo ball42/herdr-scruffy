@@ -27,8 +27,10 @@ test("glassStrength: the default, a 0..1 number, and false for off", () => {
   assert.equal(glassStrength({ glass: 7 }), GLASS, "out of range falls back");
 });
 
-test("glassTint: the scene's panel colour with alpha, the rail lighter", () => {
-  assert.equal(glassTint("hoth", false, 0.6, "sidebar"), "#0f172699");
+test("glassTint: the scene's panel colour with alpha, the rail lighter, the sidebar denser", () => {
+  assert.equal(glassTint("hoth", false, 0.6, "sidebar"), "#0f1726b8", "72% at the default strength");
+  assert.equal(glassTint("hoth", false, 0.6, "status"), "#0f172699");
+  assert.equal(glassTint("hoth", false, 0.95, "sidebar"), "#0f1726ff", "never past solid");
   assert.equal(glassTint("hoth", true, 0.6, "tabs"), "#f6f9fc99");
   assert.equal(glassTint("hoth", false, 0.6, "rail"), "#0f172673");
 });

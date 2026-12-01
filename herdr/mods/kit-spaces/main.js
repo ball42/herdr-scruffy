@@ -1,19 +1,27 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
-// switch, right-click for its menu, drag to reorder.
+// its first terminal is in now, only where unusual: branch, ahead/behind. Each
+// avatar carries its most urgent Claude's state, and a 24-hour activity line
+// sits under the name. Click to switch, right-click for its menu, drag to reorder.
 //
 // kit-spaces: derived from Herdr's shipped `spaces` mod (Herdr 0.1.18), which is
 // under the Apache License 2.0 (LICENSE beside this file). scruffyherdr changed
-// it: rows give up the ↑N/↓N counts, then the repo·branch text, before the name
-// is cut, and snug their padding below 200px; the compact rail shows each
-// space's coloured avatar and status glyph instead of its index; init and render
-// write nothing while Herdr checks the mod. The row and rail logic is fit.js.
+// it: rows give up the activity line, then the ↑N/↓N counts, then the
+// repo·branch text, before the name is cut, and snug their padding below 200px;
+// each avatar (a repo's own favicon when it has one) wears its space's state as a
+// ring and glyph, in the scene's colours (look.js); the compact rail shows the
+// avatars instead of indexes; init and render write nothing while Herdr checks
+// the mod. The row, rail, colour and activity logic is fit.js.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking } from "herdr";
-import { AVATAR, RAIL_CELL, TAIL_GAP, TAIL_SIZE, fillOf, isRail, railCell as railFor, rowFit, sidebarWidth, spacing, spaceAvatar } from "./fit.js";
+import { v_flex, h_flex, ScrollHandle, Avatar, AvatarImage, AvatarFallback } from "gpui-base";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, appHome } from "herdr";
+import {
+  AVATAR, BADGE, BAR_GAP, BAR_W, RAIL_CELL, RING_GAP, RING_WIDTH, SPARK_H, TAIL_GAP, TAIL_SIZE,
+  barHeight, barHour, barLabel, bestInk, faviconCandidates, faviconFile, fnv, hourBars, isRail, mostUrgent, quietInk,
+  activityCommand, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
+} from "./fit.js";
+import { BLUE, INK, ORANGE, useTheme } from "./look.js";
 
 export { glyph, tone } from "./fit.js";
 
@@ -28,6 +36,8 @@ function place(s, ps) {
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
 const rowHeight = ({ tree }) => (tree ? 28 : 30);
+// A row with its activity line (or "quiet today") under the name.
+const SPARK_ROW = 40;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
@@ -45,6 +55,34 @@ const FALLBACK = 60000;
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
 const AT_ONCE = 6;
+// The activity line's turns are read this often (never in render), by config `activity_command`.
+const ACTIVITY_EVERY = 180000;
+// A repo's favicon is looked for again this often (a changed file gets a new cached copy).
+const FAVICON_EVERY = 300000;
+// A space with no turns today dims, and its tile and the bars' quiet ink take this.
+const DIM = 0.55;
+
+// The first of its arguments that is a file: its path and mtime, one per line. One exec per repo.
+const FIND_ICON = 'for p in "$@"; do if [ -f "$p" ]; then printf "%s\\n" "$p"; stat -f %m "$p" 2>/dev/null || stat -c %Y "$p"; exit 0; fi; done';
+// Copies $1 to $2 under Herdr's home (an SVG as is, anything else as a 64px PNG through sips),
+// drops the older copies of the same icon ($3*), and says ok once $2 is there.
+const COPY_ICON = [
+  'src=$1; dest=$2; old=$3',
+  'if [ ! -s "$dest" ]; then',
+  '  mkdir -p "${dest%/*}" || exit 1',
+  '  tmp="$dest.part"',
+  '  case "$dest" in *.svg) cp "$src" "$tmp" ;; *) sips -s format png -Z 64 "$src" --out "$tmp" >/dev/null 2>&1 ;; esac',
+  '  if [ -s "$tmp" ]; then mv -f "$tmp" "$dest"; else rm -f "$tmp"; exit 1; fi',
+  '  for f in "$old"*; do [ "$f" = "$dest" ] || rm -f "$f"; done',
+  'fi',
+  'echo ok',
+].join("\n");
+
+/** `YYYY-MM-DD` for the local day `ms` falls in. */
+const localDay = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
 async function both(a, b) {
@@ -73,6 +111,10 @@ export default class KitSpaces extends View {
     this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
+    this.turns = null; // Claude Code project folder -> its turns' times (epoch s), today's and yesterday's; null: none read
+    this.turnsAt = 0; // when they were last asked for
+    this.yesterday = null; // { key: the command and the day, turns } for the day before, read once a day
+    this.icons = {}; // a local repo's top -> { at, file: its cached icon under Herdr's home, or null }
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
@@ -85,6 +127,81 @@ export default class KitSpaces extends View {
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
+    this.refreshActivity(cx);
+    // Both look again only when due; the config keys they follow can arrive after this starts.
+    cx.timer.every(15000, (cx) => {
+      this.refreshActivity(cx);
+      this.refreshIcons(cx);
+    });
+  }
+
+  // Claude turns per project for today and yesterday, from config `activity_command` (kit.activity,
+  // `{day}` in its arguments the date): one exec each ACTIVITY_EVERY, two on a new day. With no
+  // command there is no line; a failed read keeps the last turns.
+  refreshActivity(cx) {
+    const argv = activityCommand(shared("kit.activity"));
+    if (!argv) {
+      if (this.turns) cx.notify();
+      this.turns = null;
+      this.yesterday = null;
+      return;
+    }
+    const now = Date.now();
+    const same = this.turnsFor === JSON.stringify(argv);
+    if (this.readingTurns || (same && now - this.turnsAt < ACTIVITY_EVERY) || window()?.visible === false) return;
+    this.readingTurns = true;
+    this.turnsAt = now;
+    if (!same) this.turns = null;
+    this.turnsFor = JSON.stringify(argv);
+    cx.spawn(async (cx) => {
+      try {
+        const read = async (day) => {
+          const [cmd, ...args] = argv.map((a) => a.replaceAll("{day}", day));
+          const r = await exec(cmd, args, { timeout: 60000 });
+          if (r.code !== 0) throw new Error(r.stderr);
+          return turnsBySlug(JSON.parse(r.stdout));
+        };
+        const key = JSON.stringify([argv, localDay(now - 86400000)]);
+        if (this.yesterday?.key !== key) this.yesterday = { key, turns: await read(localDay(now - 86400000)) };
+        const today = await read(localDay(now));
+        const all = { ...this.yesterday.turns };
+        for (const [slug, times] of Object.entries(today)) all[slug] = [...(all[slug] ?? []), ...times];
+        this.turns = all;
+      } catch {}
+      this.readingTurns = false;
+      cx.notify();
+    });
+  }
+
+  // Each local repo's favicon, looked for at most every FAVICON_EVERY and copied into Herdr's home,
+  // where image() can reach it (it resolves paths there; an absolute path is refused).
+  refreshIcons(cx) {
+    if (shared("kit.favicons") !== true || this.findingIcons) return;
+    const now = Date.now();
+    const tops = [...new Set(Object.entries(this.git).filter(([k, g]) => g?.top && JSON.parse(k)[0] === null).map(([, g]) => g.top))]
+      .filter((top) => now - (this.icons[top]?.at ?? 0) > FAVICON_EVERY);
+    if (!tops.length) return;
+    this.findingIcons = true;
+    cx.spawn(async (cx) => {
+      for (const top of tops) {
+        const was = this.icons[top]?.file ?? null;
+        this.icons[top] = { at: Date.now(), file: was };
+        try {
+          const r = await exec("/bin/sh", ["-c", FIND_ICON, "sh", ...faviconCandidates(top)]);
+          const [path, mtime] = r.stdout.split("\n");
+          if (r.code !== 0 || !path || !/^\d+$/.test(mtime ?? "")) { this.icons[top].file = null; continue; }
+          const file = faviconFile(path, mtime);
+          if (file === was) continue;
+          const home = appHome();
+          const copy = await exec("/bin/sh", ["-c", COPY_ICON, "sh", path, `${home}/${file}`, `${home}/favicons/${fnv(path)}-`]);
+          this.icons[top].file = copy.code === 0 && copy.stdout.trim() === "ok" ? file : null;
+        } catch {
+          this.icons[top].file = null;
+        }
+      }
+      this.findingIcons = false;
+      cx.notify();
+    });
   }
 
   checkNew(cx) {
@@ -215,6 +332,7 @@ export default class KitSpaces extends View {
         }));
       }
       this.refreshing = false;
+      this.refreshIcons(cx);
       cx.notify();
     });
   }
@@ -247,7 +365,7 @@ export default class KitSpaces extends View {
       );
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
+      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
@@ -429,23 +547,81 @@ export default class KitSpaces extends View {
       .children(fit.counts.map((c) => div().flex_none().text_color(c.startsWith("\u2191") ? t.ansi2 : t.ansi1).child(c)));
   }
 
+  // A tile's face: the repo's cached favicon over its letter (the letter shows when the image can't), or the letter alone.
+  face(letter, fill, icon) {
+    const ink = bestInk(fill);
+    if (!icon) {
+      return h_flex().size(AVATAR).flex_none().rounded(5).bg(fill).items_center().justify_center()
+        .text_size(10.5).font_bold().text_color(ink).child(letter);
+    }
+    return Avatar.new().size(AVATAR).flex_none().rounded(5).overflow_hidden()
+      .image(AvatarImage.new(icon).size_full())
+      .fallback(AvatarFallback.new().size_full().bg(fill).items_center().justify_center()
+        .text_size(10.5).font_bold().text_color(ink).child(letter));
+  }
+
+  // `face` (`size` px square) in its state: a ring past a surface gap (dashed while working), a
+  // corner badge holding the state's glyph, and dimmed when `dim`. `id`, when given, names the
+  // frame so it can say the state on hover.
+  stateFrame(face, size, ring, t, dim, id = null) {
+    const out = RING_GAP + RING_WIDTH;
+    return div().relative().size(size).flex_none()
+      .when(Boolean(id && ring.word), (el) => el.id(id).tooltip(ring.word))
+      .when(Boolean(ring.ring) && !ring.dashed, (el) => el.child(div().absolute().left(-out).top(-out).size(size + 2 * out)
+        .rounded(5 + out).border_2().border_color(ring.ring)))
+      .when(Boolean(ring.ring) && ring.dashed, (el) => el.child(div().absolute().left(1 - out).top(1 - out).size(size + 2 * out - 2)
+        .rounded(4 + out).border_1().border_dashed().border_color(ring.ring)))
+      .child(dim ? face.opacity(DIM) : face)
+      .when(Boolean(ring.badge), (el) => el.child(h_flex().absolute().right(-6).bottom(-6).size(BADGE + 4).rounded(BADGE)
+        .border_2().border_color(t.background).bg(ring.badge).items_center().justify_center()
+        .text_size(7.5).font_bold().text_color(ring.badgeInk).child(ring.glyph)));
+  }
+
+  // The current space's mark: a faint accent tint and the accent bar at its left edge.
+  current(el, t, radius) {
+    return el.child(div().absolute().inset_0().rounded(radius).bg(t.accent).opacity(0.14))
+      .child(div().absolute().left(0).top(7).bottom(7).w(3).rounded(3).bg(t.accent));
+  }
+
+  // The 24-hour line: one neutral ink, the current hour bright, each hour's turns on hover.
+  spark(id, bars, t) {
+    const { max, now } = this.view;
+    const ink = t.muted ?? t.foreground;
+    return h_flex().h(SPARK_H).flex_none().items_end().gap(BAR_GAP).children(bars.map((n, i) => {
+      const nowBar = i === bars.length - 1;
+      return div().id(`spark-${id}-${i}`).w(BAR_W).h(SPARK_H).flex_none().flex().items_end()
+        .tooltip(barLabel(barHour(i, now), n))
+        .child(div().w(BAR_W).h(barHeight(n, max)).rounded(1).bg(nowBar ? t.foreground : ink).opacity(nowBar ? 1 : n ? 0.5 : 0.16));
+    }));
+  }
+
+  // A space's favicon, while the config allows them and it's on this computer.
+  iconOf(w, g) {
+    return this.view.icons && !w.machine && g?.top ? (this.icons[g.top]?.file ?? null) : null;
+  }
+
   row({ w, i, g, tree }, t, sidebar) {
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
-    const fill = fillOf(colors[w.id], t);
+    const fill = tileFill(colors[w.id], t);
     const gap = spacing(sidebar);
     const fit = rowFit({ width: sidebar, name: w.name, git: g, tree: Boolean(tree) });
     const tail = Boolean(fit.where) || fit.counts.length > 0;
+    const ring = this.view.rings[w.id] ?? ringFor(null, t, this.view.tones);
+    const spark = this.view.sparks[w.id] ?? null;
+    const quiet = Boolean(spark?.quiet);
+    const line = Boolean(spark) && sparkFits({ width: sidebar, name: w.name, git: g, tree: Boolean(tree) });
+    const ink = ring.dim || quiet ? quietInk(t) : t.foreground;
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
       .px(gap.row)
-      .h(rowHeight({ tree }))
+      .h(line ? SPARK_ROW : rowHeight({ tree }))
       .flex_none()
       .justify_center()
       .rounded(8)
-      .when(on, (el) => el.bg(t.selected))
+      .when(on, (el) => this.current(el, t, 8))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
@@ -481,36 +657,64 @@ export default class KitSpaces extends View {
         h_flex()
           .gap(gap.gap)
           .items_center()
-          .when(Boolean(tree), el => el.pl(gap.indent).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(AVATAR).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
-          // The name keeps its whole width while a tail is shown (rowFit checked it fits); alone, it truncates.
-          .child(div().flex_initial().min_w(0).truncate().text_color(t.foreground).child(w.name))
-          .when(tail, el => el.child(this.gitTail(fit, t))),
+          .when(Boolean(tree), el => el.pl(gap.indent).child(this.stateFrame(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim), 13, ring, t, ring.dim || quiet, `state-${w.id}`)))
+          .when(!tree, el => el.child(this.stateFrame(this.face(spaceAvatar(w.name), fill, this.iconOf(w, g)), AVATAR, ring, t, ring.dim || quiet, `state-${w.id}`)))
+          .child(v_flex().flex_1().min_w(0).gap(3)
+            .child(h_flex().min_w(0).gap(gap.gap).items_center()
+              // The name keeps its whole width while a tail is shown (rowFit checked it fits); alone, it truncates.
+              .child(div().flex_initial().min_w(0).truncate().text_color(ink).child(w.name))
+              .when(tail, el => el.child(this.gitTail(fit, t))))
+            .when(line, el => el.child(quiet
+              ? div().text_size(10).text_color(quietInk(t)).child("quiet today")
+              : this.spark(w.id, spark.bars, t)))),
       );
   }
 
-  // A rail cell: the space's coloured avatar, as its full row shows it, and its status glyph in the corner.
-  compact({ w }, t) {
-    const cell = railFor({ name: w.name, status: w.status, color: (shared("space.colors") ?? {})[w.id], active: w.active }, t);
+  // A rail cell: the space's avatar in its state, as its full row shows it, the name and state on hover.
+  compact({ w, g }, t) {
+    const cell = railFor({ name: w.name, status: this.view.status[w.id] ?? w.status, color: (shared("space.colors") ?? {})[w.id], active: w.active }, t, this.view.tones);
+    const quiet = Boolean(this.view.sparks[w.id]?.quiet);
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
       .w(RAIL_CELL)
-      .h(26)
+      .h(30)
       .rounded(6)
-      .pl(4)
       .items_center()
+      .justify_center()
       .tooltip(cell.label)
-      .when(cell.active, (el) => el.bg(t.selected))
+      .when(cell.active, (el) => this.current(el, t, 6))
       .when(!cell.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(h_flex().size(AVATAR).flex_none().rounded(5).bg(cell.fill).items_center().justify_center()
-        .text_size(10.5).font_bold().text_color("#ffffff").child(cell.avatar))
-      .child(div().absolute().right(2).text_color(cell.glyphColor).child(cell.glyph)));
+      .child(this.stateFrame(this.face(cell.avatar, cell.fill, this.iconOf(w, g)), AVATAR, cell.ring, t, cell.ring.dim || quiet)));
+  }
+
+  // What every row reads this render: each space's state and ring, its activity line, the line's scale.
+  prepare(t, sp) {
+    const now = Date.now();
+    const tones = { orange: ORANGE, blue: BLUE, ink: INK };
+    const by = {};
+    for (const a of agents()) (by[a.space] ??= []).push(a.status);
+    const ps = this.turns ? panes() : [];
+    const view = { now, tones, status: {}, rings: {}, sparks: {}, max: 1, icons: shared("kit.favicons") === true };
+    for (const s of sp) {
+      const status = mostUrgent([s.status, ...(by[s.id] ?? [])]);
+      view.status[s.id] = status;
+      view.rings[s.id] = ringFor(status, t, tones);
+      if (!this.turns || s.machine) continue;
+      const g = this.git[where(s, ps)];
+      const slugs = new Set([place(s, ps), g?.top].filter(Boolean).map(slugOf));
+      const times = [...slugs].flatMap((k) => this.turns[k] ?? []);
+      const bars = hourBars(times, now);
+      view.sparks[s.id] = { bars, quiet: turnsToday(times, now) === 0 };
+      view.max = Math.max(view.max, ...bars);
+    }
+    this.view = view;
   }
 
   render() {
     const t = theme();
+    useTheme(t, shared("kit.scene"), shared("kit.tones"));
     const sidebar = width();
     const collapsed = isRail(sidebar);
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -525,6 +729,7 @@ export default class KitSpaces extends View {
       changed = true;
     }
     if (changed && !checking()) setShared("space.colors", kept);
+    this.prepare(t, sp);
     const list = this.grouped(t, collapsed, sidebar);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
@@ -534,6 +739,8 @@ export default class KitSpaces extends View {
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+      // The glass's top edge, in the scene's accent (dress.js tints the glass itself, from the scene's panel colour).
+      .child(div().h(1).flex_none().bg(t.accent).opacity(0.45))
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))

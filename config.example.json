@@ -9,6 +9,8 @@
   "deck_port": 47651,
   "auto_spotlight": false,
   "away_toast": true,
+  "favicons": true,
+  "activity_command": [],
   "deck": false,
   "readme_tabs": false,
   "focus_max_minutes": 120,

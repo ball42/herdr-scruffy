@@ -3,11 +3,16 @@
 // the compact rail shows each space's avatar and status glyph, not its index.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import {
-  NAME_SIZE, RAIL_BELOW, SIDE_MIN, glyph, isRail, nameRoom, railCell, rowFit, sidebarWidth, spaceAvatar, spacing, tailText, textWidth,
+  MARK, NAME_SIZE, RAIL_BELOW, SIDE_MIN, SPARK_BELOW, SPARK_W, TILE_BLEND, barHeight, barHour, barLabel, bestInk, contrast, faviconCandidates,
+  activityCommand, faviconFile, glyph, hourBars, isRail, mix, mostUrgent, nameRoom, quietInk, railCell, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar,
+  sparkFits, spacing, tailText, textWidth, tileFill, turnsBySlug, turnsToday,
 } from "../herdr/mods/kit-spaces/fit.js";
+// look.js imports gpui-kit, which resolves only once the stub has registered: import it after.
+const look = await import("../herdr/mods/kit-spaces/look.js");
+const { TONES, useTheme } = look;
 
 const MOD = new URL("../herdr/mods/kit-spaces/", import.meta.url);
 const T = { blocked: "#ff8800", done: "#58a6ff", working: "#00aaff", idle: "#888888", unknown: "#777777", ansi2: "#00ff00", ansi1: "#ff00ff", dim: "#555555" };
@@ -111,24 +116,162 @@ test("the sidebar's width comes from the layout; unknown means the full list", (
   assert.deepEqual(spacing(180), { list: 2, row: 4, gap: 7, indent: 10 });
 });
 
-test("a rail cell is the space's coloured avatar and status glyph", () => {
-  const c = railCell({ name: "herdr-kit", status: "blocked", color: "ansi3", active: true }, T);
-  assert.deepEqual(c, { avatar: "H", fill: "#e3814f", glyph: "●", glyphColor: T.blocked, label: "herdr-kit", active: true });
+test("a rail cell is the space's avatar in its state, named with the state on hover", () => {
+  const tones = { orange: "#fd9f01", blue: "#58a6ff", ink: "#0d1117" };
+  const c = railCell({ name: "herdr-kit", status: "blocked", color: "ansi3", active: true }, T, tones);
+  assert.equal(c.avatar, "H");
+  assert.equal(c.fill, "#e3814f", "no accent in T: the stored colour as is");
+  assert.equal(c.ring.glyph, "\u270b");
+  assert.equal(c.ring.ring, tones.orange);
+  assert.equal(c.label, "herdr-kit \u00b7 needs you");
+  assert.equal(c.active, true);
   assert.equal(railCell({ name: "🚀 launch", status: "idle", color: "#123456" }, T).avatar, "🚀");
   assert.equal(railCell({ name: "notes", status: "idle", color: "#123456" }, T).fill, "#123456");
-  assert.equal(railCell({ name: "x", status: "weird" }, T).glyphColor, T.unknown);
-  assert.equal(railCell({ name: "x", status: "done" }, T).glyph, "●");
-  assert.equal(railCell({ name: "x", status: "working" }, T).glyph, "·");
+  assert.equal(railCell({ name: "x", status: "weird" }, T).ring.ring, null);
+  assert.equal(railCell({ name: "x", status: null }, T).label, "x");
+  assert.equal(railCell({ name: "x", status: "done" }, T, tones).ring.glyph, "\u2713");
+  assert.equal(railCell({ name: "x", status: "working" }, T, tones).ring.dashed, true);
   assert.equal(spaceAvatar(""), "?");
   assert.equal(glyph("blocked"), "●");
 });
 
+// ---- The state ring ----
+
+const TONE = { orange: "#fd9f01", blue: "#58a6ff", ink: "#0d1117" };
+
+test("each state maps to its ring and glyph, and none is told by colour alone", () => {
+  const t = { ...T, muted: "#c9c3d8" };
+  assert.deepEqual(ringFor("blocked", t, TONE), { ring: TONE.orange, dashed: false, glyph: "\u270b", badge: TONE.orange, badgeInk: TONE.ink, dim: false, word: "needs you" });
+  const done = ringFor("done", t, TONE);
+  assert.equal(done.ring, TONE.blue);
+  assert.equal(done.glyph, "\u2713");
+  assert.ok(contrast(done.badgeInk, TONE.blue) >= 4.5, "the ✓ reads on its disc");
+  assert.deepEqual(ringFor("working", t, TONE), { ring: "#c9c3d8", dashed: true, glyph: "", badge: null, badgeInk: null, dim: false, word: "working" });
+  assert.deepEqual(ringFor("idle", t, TONE), { ring: null, dashed: false, glyph: "", badge: null, badgeInk: null, dim: true, word: "idle" });
+  assert.deepEqual(ringFor(null, t, TONE), { ring: null, dashed: false, glyph: "", badge: null, badgeInk: null, dim: false, word: "" });
+  // Colour-blind rule: each state that differs has a glyph, a dash or a dim of its own, and a word.
+  const cue = (r) => [r.glyph, r.dashed, r.dim].join("|");
+  const states = ["blocked", "done", "working", "idle"].map((s) => ringFor(s, t, TONE));
+  assert.equal(new Set(states.map(cue)).size, 4, "four states, four shapes");
+  for (const r of states) assert.ok(r.word, "each state has a word");
+  assert.notEqual(states[0].glyph, states[1].glyph, "blocked and done are no longer the same ●");
+});
+
+test("the most urgent state wins across several Claudes", () => {
+  assert.equal(mostUrgent(["idle", "working", "blocked", "done"]), "blocked");
+  assert.equal(mostUrgent(["working", "done", "idle"]), "done");
+  assert.equal(mostUrgent(["idle", "working"]), "working");
+  assert.equal(mostUrgent(["idle", null, "idle"]), "idle");
+  assert.equal(mostUrgent([null, "nonsense"]), null);
+  assert.equal(mostUrgent([]), null);
+});
+
+// ---- Scene colours ----
+
+const themeOf = (name) => {
+  const j = JSON.parse(readFileSync(new URL(`../herdr/themes/${name}.json`, import.meta.url), "utf8"));
+  return { background: j.background, foreground: j.foreground, accent: j.colors.accent, dim: j.colors.idle, muted: j.colors.working, blocked: j.colors.blocked, done: j.colors.done };
+};
+
+test("a dark and a light scene: tiles lean 30% toward the accent, rings take the scene's needs-you, text keeps 4.5:1", () => {
+  for (const [name, mode] of [["tatooine-night", "dark"], ["tatooine-day", "light"], ["hoth-night", "dark"], ["hoth-day", "light"]]) {
+    const t = themeOf(name);
+    const scene = name.split("-")[0];
+    useTheme(t, scene, null);
+    const tones = { orange: look.ORANGE, blue: look.BLUE, ink: look.INK };
+    assert.equal(tones.orange, TONES[scene][mode].orange, `${name}: look.js gives the scene's needs-you`);
+    assert.equal(ringFor("blocked", t, tones).ring, TONES[scene][mode].orange);
+    assert.equal(ringFor("done", t, tones).ring, TONES[scene][mode].blue);
+    assert.equal(tileFill("ansi6", t), mix(MARK.ansi6, t.accent, TILE_BLEND), name);
+    assert.notEqual(tileFill("ansi6", t), MARK.ansi6, `${name}: the tile moved toward the accent`);
+    assert.ok(contrast(quietInk(t), t.background) >= 4.5, `${name}: quiet text ${quietInk(t)} on ${t.background}`);
+    assert.ok(contrast(t.foreground, t.background) >= 4.5, `${name}: names`);
+  }
+  assert.equal(mix("#000000", "#ffffff", 0.3), "#4d4d4d");
+  assert.equal(mix("#123456", "chrome", 0.3), "#123456", "a non-hex accent leaves the tile alone");
+});
+
+test("every scene theme keeps its letters and quiet text at 4.5:1", () => {
+  const dir = new URL("../herdr/themes/", import.meta.url);
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+    const t = themeOf(f.slice(0, -5));
+    for (const c of Object.keys(MARK)) {
+      const fill = tileFill(c, t);
+      assert.ok(contrast(bestInk(fill), fill) >= 4.5, `${f} ${c}: letter on ${fill}`);
+    }
+    assert.ok(contrast(quietInk(t), t.background) >= 4.5, `${f}: quiet text`);
+  }
+});
+
+// ---- The activity line ----
+
+// 2026-11-30 14:20 local.
+const NOW = new Date(2026, 10, 30, 14, 20).getTime();
+const at = (h, m = 0, dayOff = 0) => new Date(2026, 10, 30 + dayOff, h, m).getTime() / 1000;
+
+test("turns are bucketed per local hour over the last 24, the current hour last", () => {
+  const times = [at(14, 1), at(14, 19), at(13, 59), at(13, 0), at(15, 0, -1), at(14, 59, -1), at(14, 30)];
+  const bars = hourBars(times, NOW);
+  assert.equal(bars.length, 24);
+  assert.equal(bars[23], 3, "14:00-15:00 today: two before now and one later this hour");
+  assert.equal(bars[22], 2, "13:00-14:00");
+  assert.equal(bars[0], 1, "15:00 yesterday opens the window");
+  assert.equal(bars.reduce((a, b) => a + b), 6, "14:59 yesterday is past the window");
+  assert.equal(barHour(23, NOW), 14);
+  assert.equal(barHour(0, NOW), 15);
+  assert.equal(barLabel(14, 14), "2 \u2013 3 pm \u00b7 14 turns");
+  assert.equal(barLabel(11, 1), "11 am \u2013 12 pm \u00b7 1 turn");
+  assert.equal(barLabel(0, 0), "12 \u2013 1 am \u00b7 0 turns");
+  assert.equal(barHeight(0, 14), 1);
+  assert.equal(barHeight(1, 14), 2);
+  assert.equal(barHeight(14, 14), 10);
+});
+
+test("quiet today: turns before midnight don't count", () => {
+  assert.equal(turnsToday([at(23, 0, -1), at(10, 0, -1)], NOW), 0);
+  assert.equal(turnsToday([at(23, 0, -1), at(0, 5)], NOW), 1);
+  assert.equal(turnsToday([], NOW), 0);
+});
+
+test("the activity command's day is read as turn times per project folder; the command is a list of strings", () => {
+  assert.deepEqual(activityCommand(["turns-tool", "day", "{day}"]), ["turns-tool", "day", "{day}"]);
+  for (const bad of [[], "turns-tool", [""], [1], null, undefined]) assert.equal(activityCommand(bad), null, JSON.stringify(bad));
+  assert.deepEqual(turnsBySlug({ projects: [{ slug: "-a", turn_times: [1, 2, "x"] }, { slug: "-b", turn_times: [] }, { name: "no slug" }, null] }), { "-a": [1, 2], "-b": [] });
+  assert.deepEqual(turnsBySlug(null), {});
+  assert.equal(slugOf("/home/me/code/my-app/"), "-home-me-code-my-app");
+  assert.equal(slugOf("/a/.herdr/wt_x"), "-a--herdr-wt-x");
+});
+
+test("the activity line drops first: before the counts, and below SPARK_BELOW", () => {
+  for (const space of [behind, ahead, { name: "api", git: { name: "monorepo", branch: "spike-rate-limits", ahead: 4, behind: 9 } }, { name: "notes", git: null }]) {
+    let last = Infinity;
+    for (let w = 420; w >= RAIL_BELOW; w -= 1) {
+      const f = rowFit({ width: w, ...space });
+      const line = sparkFits({ width: w, ...space });
+      const r = (line ? 1 : 0) + (f.counts.length ? 3 : f.where ? 2 : 1);
+      assert.ok(r <= last, `${space.name}: at ${w}px it kept more than at ${w + 1}px`);
+      last = r;
+      if (line && space.git && (space.git.ahead || space.git.behind)) assert.ok(f.counts.length, `${space.name} at ${w}px: the line outlived the counts`);
+      if (w < SPARK_BELOW) assert.equal(line, false, `${w}px`);
+    }
+  }
+  // Where the counts go, the line went first, at least SPARK_SLACK earlier.
+  const lastCounts = (sp) => { for (let w = RAIL_BELOW; w <= 600; w++) if (rowFit({ width: w, ...sp }).counts.length) return w; };
+  const lastLine = (sp) => { for (let w = RAIL_BELOW; w <= 600; w++) if (sparkFits({ width: w, ...sp })) return w; };
+  assert.ok(lastLine(ahead) > lastCounts(ahead), "the line needs more room than the counts");
+  assert.equal(sparkFits({ width: 200, name: "notes", git: null }), true, "a row with no counts keeps its line at the kit's 200px");
+  assert.ok(nameRoom(RAIL_BELOW) >= SPARK_W, "the bars fit under a name down to the rail");
+});
+
 // ---- main.js under the stubs ----
 
+// An Avatar's slots hold elements too.
+const SLOTS = new Set(["image", "fallback"]);
 /** Every string child under `el`, depth first. */
 function texts(el, out = []) {
   for (const [k, ...a] of el?.calls ?? []) {
     if (k === "child") (typeof a[0] === "string" ? out.push(a[0]) : texts(a[0], out));
+    if (SLOTS.has(k)) texts(a[0], out);
     if (k === "children") for (const c of a[0]) texts(c, out);
   }
   return out;
@@ -138,15 +281,17 @@ function withCall(el, name, arg, out = []) {
   const calls = el?.calls ?? [];
   if (calls.some(([k, a]) => k === name && a === arg)) out.push(el);
   for (const [k, ...a] of calls) {
-    if (k === "child" && typeof a[0] !== "string") withCall(a[0], name, arg, out);
+    if ((k === "child" || SLOTS.has(k)) && typeof a[0] !== "string") withCall(a[0], name, arg, out);
     if (k === "children") for (const c of a[0]) withCall(c, name, arg, out);
   }
   return out;
 }
 
-async function start({ width, spaces, checking = false }) {
+async function start({ width, spaces, checking = false, exec = null, shared = {} }) {
   resetHost();
   host.checking = checking;
+  if (exec) host.exec = exec;
+  Object.assign(host.shared, shared);
   host.layout = { id: "root", children: [{ id: "sidebar", size: { px: width }, children: [] }] };
   host.spaces = spaces;
   host.themeJson = JSON.stringify(T);
@@ -174,12 +319,12 @@ test("main.js: the compact rail draws each space's avatar and glyph, and no inde
   const cells = SPACES.map((s) => withCall(out, "id", `space-${s.id}`)[0]);
   cells.forEach((cell, i) => {
     assert.ok(cell, `cell for ${SPACES[i].id}`);
-    const t = texts(cell);
-    assert.equal(t.length, 2, `avatar and glyph only: ${t}`);
-    assert.ok(cell.calls.some(([k, a]) => k === "tooltip" && a === SPACES[i].name), "names the space on hover");
+    assert.ok(cell.calls.some(([k, a]) => k === "tooltip" && typeof a === "string" && a.startsWith(SPACES[i].name)), "names the space on hover");
   });
-  assert.deepEqual(texts(cells[0]), ["H", "●"]);
-  assert.deepEqual(texts(cells[1]), ["B", "·"]);
+  assert.deepEqual(texts(cells[0]), ["H", "\u270b"], "blocked: the letter and ✋");
+  assert.deepEqual(texts(cells[1]), ["B"], "idle: the letter alone, dimmed");
+  assert.deepEqual(texts(cells[2]), ["🚀", "\u2713"], "done: ✓");
+  assert.ok(withCall(cells[1], "opacity", 0.55).length, "the idle tile dims");
   // The avatar's fill is the space's stored colour.
   assert.ok(withCall(cells[1], "bg", "#e3814f").length, "bb-memoria's avatar is ansi3's mark");
 });
@@ -234,6 +379,173 @@ test("main.js: while Herdr checks the mod, a list out of order is not moved", as
     const moves = host.runs.filter(([a]) => a === "space.move");
     if (checking) assert.deepEqual(moves, [], "checking: no move");
     else assert.ok(moves.length > 0, "live: the worktree is moved under its repo");
+  }
+});
+
+test("main.js: a space's row wears its most urgent Claude's state", async () => {
+  const sp = [
+    { id: "a", name: "alpha", status: "working", active: false, tabs: [] },
+    { id: "b", name: "beta", status: "idle", active: false, tabs: [] },
+  ];
+  const { view } = await start({ width: 240, spaces: sp });
+  // Several Claudes in alpha: one blocked among them wins over the space's own working.
+  host.agents = [{ space: "a", status: "idle" }, { space: "a", status: "blocked" }, { space: "a", status: "working" }, { space: "b", status: "done" }];
+  const out = view.render();
+  const row = (id) => withCall(out, "id", `space-${id}`)[0];
+  assert.ok(texts(row("a")).includes("\u270b"), "alpha: ✋");
+  assert.ok(texts(row("b")).includes("\u2713"), "beta: ✓ from its done Claude");
+  assert.ok(withCall(row("a"), "tooltip", "needs you").length, "the tile says its state on hover");
+});
+
+test("main.js: the current space gets the accent bar, not the grey pill; the glass has an accent edge", async () => {
+  const { view } = await start({ width: 240, spaces: SPACES });
+  host.themeJson = JSON.stringify({ ...T, accent: "#b9a3e6", selected: "#333333" });
+  const out = view.render();
+  const row = withCall(out, "id", "space-a")[0];
+  assert.equal(withCall(row, "bg", "#333333").length, 0, "no grey pill");
+  assert.ok(withCall(row, "w", 3).some((el) => el.calls.some(([k, a]) => k === "bg" && a === "#b9a3e6")), "an accent bar");
+  assert.ok(withCall(out, "h", 1).some((el) => el.calls.some(([k, a]) => k === "bg" && a === "#b9a3e6")), "the glass's accent edge");
+});
+
+const DAY_NOW = () => Date.now();
+// The activity command as config sets it; `{day}` is the date.
+const TOOL = ["turns-tool", "day", "{day}", "--json"];
+/** An exec fake for the activity command: `turnsFor(day)` is that day's projects. */
+function turnsTool(turnsFor) {
+  return async (cmd, args) => {
+    if (cmd !== "turns-tool") return { code: 1, stdout: "", stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ projects: turnsFor(args[1]) }), stderr: "" };
+  };
+}
+const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+test("main.js: the activity line, from the configured command in the background; quiet spaces say so", async () => {
+  const now = DAY_NOW();
+  const today = dayOf(now);
+  const thisHour = Math.floor(new Date(now).setMinutes(0, 0, 0) / 1000);
+  resetHost();
+  const sp = [
+    { id: "a", name: "busy", status: "working", active: true, tabs: [], folder: "/w/busy" },
+    { id: "b", name: "calm", status: null, active: false, tabs: [], folder: "/w/calm" },
+    { id: "r", name: "far", status: null, active: false, tabs: [], folder: "/w/far", machine: "mini" },
+  ];
+  const { view, cx } = await start({ width: 240, spaces: sp, exec: turnsTool((day) => day === today
+    ? [{ slug: "-w-busy", turn_times: [thisHour + 1, thisHour + 2] }]
+    : [{ slug: "-w-calm", turn_times: [Math.floor(now / 1000) - 86400 + 3600] }, { slug: "-w-far", turn_times: [Math.floor(now / 1000) - 60] }]), shared: { "kit.activity": TOOL } });
+  const reads = host.execs.filter(([c]) => c === "turns-tool");
+  assert.equal(reads.length, 2, "yesterday and today, once each");
+  assert.deepEqual(reads.map(([, a]) => a.slice(2)), [["--json"], ["--json"]]);
+  assert.equal(reads[1][1][1], today);
+  const before = host.execs.length;
+  const out = view.render();
+  assert.equal(host.execs.length, before, "render runs nothing");
+  const row = (id) => withCall(out, "id", `space-${id}`)[0];
+  const sparkIds = (id) => {
+    const found = [];
+    const walk = (el) => { for (const [k, ...a] of el?.calls ?? []) {
+      if (k === "id" && String(a[0]).startsWith(`spark-${id}-`)) found.push(a[0]);
+      if (k === "child" && typeof a[0] !== "string") walk(a[0]);
+      if (k === "children") a[0].forEach(walk);
+    } };
+    walk(row(id));
+    return found;
+  };
+  assert.equal(sparkIds("a").length, 24, "busy: 24 bars");
+  assert.ok(withCall(row("a"), "tooltip", barLabel(new Date(now).getHours(), 2)).length, "the current hour's bar names its hour and turns");
+  assert.ok(texts(row("b")).includes("quiet today"), "calm: no turns today");
+  assert.equal(sparkIds("b").length, 0);
+  assert.ok(withCall(row("b"), "opacity", 0.55).length, "a quiet space dims");
+  assert.ok(!texts(row("r")).includes("quiet today") && sparkIds("r").length === 0, "another machine's space has no line");
+  await cx.advance(15_000);
+  assert.equal(host.execs.filter(([c]) => c === "turns-tool").length, 2, "not again within three minutes");
+  // A later read takes only today. (The mod paces itself by the real clock: wind it back three minutes.)
+  view.turnsAt -= 180_000;
+  await cx.advance(15_000);
+  assert.equal(host.execs.filter(([c]) => c === "turns-tool").length, 3, "one more read, today's");
+  // The command taken out of the config: the line goes, and nothing more runs.
+  host.shared["kit.activity"] = [];
+  await cx.advance(400_000);
+  assert.equal(host.execs.filter(([c]) => c === "turns-tool").length, 3);
+  assert.ok(!texts(view.render()).includes("quiet today"));
+});
+
+test("main.js: no command set, or one that fails: no line and no quiet", async () => {
+  for (const [shared, exec, why] of [
+    [{}, null, "no command"],
+    [{ "kit.activity": TOOL }, async () => { throw new Error("no such program"); }, "the program is missing"],
+  ]) {
+    const { view } = await start({ width: 240, spaces: [{ id: "a", name: "busy", status: null, active: true, tabs: [], folder: "/w/busy" }], exec, shared });
+    const out = view.render();
+    assert.ok(!texts(out).includes("quiet today"), why);
+    assert.ok(withCall(out, "h", 30).some((el) => el.calls.some(([k, a]) => k === "id" && a === "space-a")), `${why}: the row keeps its height`);
+    if (!shared["kit.activity"]) assert.deepEqual(host.execs, [], `${why}: nothing runs`);
+  }
+});
+
+// ---- Favicons ----
+
+test("a repo's icon is looked for in order: each name in each folder, the root last", () => {
+  const c = faviconCandidates("/r/");
+  assert.equal(c[0], "/r/public/favicon.svg");
+  assert.equal(c[5], "/r/favicon.svg");
+  assert.equal(c[6], "/r/public/favicon.png");
+  assert.equal(c.at(-1), "/r/apple-touch-icon.png");
+  assert.equal(c.length, 30);
+  assert.ok(c.indexOf("/r/src/app/favicon.ico") < c.indexOf("/r/public/icon.svg"), "favicon.ico anywhere beats icon.svg");
+});
+
+test("the cached icon's name keys on its path and mtime; an SVG stays one, the rest become PNG", () => {
+  const a = faviconFile("/r/public/favicon.ico", "100");
+  assert.match(a, /^favicons\/[0-9a-f]{8}-100\.png$/);
+  assert.notEqual(a, faviconFile("/r/public/favicon.ico", "101"), "a changed file gets a new copy");
+  assert.notEqual(a, faviconFile("/s/public/favicon.ico", "100"), "another repo's icon its own");
+  assert.match(faviconFile("/r/favicon.svg", "7"), /\.svg$/);
+});
+
+/** An exec fake for favicons: `found` is what the lookup prints, `copied` whether the copy succeeds. */
+function icons({ found, copied = true }) {
+  return async (cmd, args) => {
+    if (cmd === "/bin/sh" && args[1].includes("stat")) return found ? { code: 0, stdout: `${found}\n1700000000\n`, stderr: "" } : { code: 0, stdout: "", stderr: "" };
+    if (cmd === "/bin/sh") return copied ? { code: 0, stdout: "ok\n", stderr: "" } : { code: 1, stdout: "", stderr: "sips: bad" };
+    return { code: 1, stdout: "", stderr: "" };
+  };
+}
+
+async function withIcon(opts, favicons = true, machine = null) {
+  resetHost();
+  const sp = [{ id: "a", name: "site", status: "blocked", active: true, tabs: [], folder: "/w/site", machine }];
+  const { view, cx } = await start({ width: 240, spaces: sp, exec: icons(opts), shared: { "kit.favicons": favicons } });
+  // The git look is main.js's own (its folder watch never settles under the stub), so its answer is set here.
+  view.git[JSON.stringify([machine, "/w/site"])] = { name: "site", branch: "main", ahead: 0, behind: 0, repo: "R", linked: false, top: "/w/site" };
+  view.refreshIcons(cx);
+  await cx.settle();
+  return { view, cx, out: view.render() };
+}
+
+test("main.js: a repo's favicon becomes its avatar, copied under Herdr's home, the state ring still around it", async () => {
+  const { out } = await withIcon({ found: "/w/site/public/favicon.ico" });
+  const copy = host.execs.find(([c, a]) => c === "/bin/sh" && a[1].includes("sips"));
+  assert.ok(copy, "converted");
+  const file = faviconFile("/w/site/public/favicon.ico", "1700000000");
+  assert.equal(copy[1][4], `/app/${file}`, "into Herdr's home");
+  assert.ok(withCall(out, "src", file).length, "the image is the cached copy, a path under Herdr's home");
+  assert.ok(texts(out).includes("\u270b"), "the ring's badge still draws");
+  assert.ok(texts(out).includes("S"), "the letter stays as the fallback");
+  const lookup = host.execs.find(([c, a]) => c === "/bin/sh" && a[1].includes("stat"));
+  assert.deepEqual(lookup[1].slice(3), faviconCandidates("/w/site"));
+});
+
+test("main.js: no icon, a failed copy, favicons off or another machine: the letter tile", async () => {
+  for (const [opts, on, machine, why] of [
+    [{ found: null }, true, null, "none found"],
+    [{ found: "/w/site/favicon.png", copied: false }, true, null, "the copy failed"],
+    [{ found: "/w/site/favicon.png" }, false, null, "config favicons: false"],
+    [{ found: "/w/site/favicon.png" }, true, "mini", "a space on another machine"],
+  ]) {
+    const { out } = await withIcon(opts, on, machine);
+    assert.equal(withCall(out, "src", faviconFile("/w/site/favicon.png", "1700000000")).length, 0, why);
+    assert.ok(texts(out).includes("S"), why);
+    if (!on || machine) assert.equal(host.execs.filter(([c]) => c === "/bin/sh").length, 0, `${why}: no lookup at all`);
   }
 });
 

@@ -82,6 +82,9 @@ export const div = el;
 export const svg = el;
 export const h_flex = el;
 export const v_flex = el;
+export const Avatar = { new: el };
+export const AvatarImage = { new: (...a) => { const e = el(); e.src(...a); return e; } };
+export const AvatarFallback = { new: el };
 `;
 
 registerHooks({
