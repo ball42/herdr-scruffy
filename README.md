@@ -94,6 +94,8 @@ Install links the files under `herdr/` into `~/.config/herdr-app/`, builds the `
 
 **Claude Code hooks.** The rail learns each Claude's name, question and tool from a hook in `~/.claude/settings.json`. On a terminal, install asks once before adding it and wrapping your status line (below); Enter adds both. `./install.sh --hooks` adds it without asking and `./install.sh --no-hooks` skips it. With no terminal and no flag, install skips it and tells you how to add it later. Restart running Claude sessions to load the hook.
 
+**Code Mode.** With Claude Code's Code Mode on, Claude runs its tool calls from a script, and each call still reaches the hook under its usual name. A script's shell command can start with `cd '<its folder>' && `: the rail's one-line tool and permission summaries leave that off (the full command still shows where you approve it), and a command that brings no description of its own shows the script's on the deck. The hook runs in the background on every event, and its `PreToolUse` and `PermissionRequest` entries carry a 5 s `timeout` with `onFailure: continue`, so a slow hook never refuses a call (`--check` calls an entry without them drift).
+
 **The plugin (a gallery install).** Installed the layout from Herdr's gallery, without this repo's `./install.sh`? The name hook also ships as a Claude Code plugin. In Claude Code run:
 
 ```

@@ -6,7 +6,8 @@
 // Only our own entries are touched. A key the user bound to something else
 // is left alone and reported. Malformed JSON is left alone.
 //   node scripts/merge-config.js hooks|unhooks <settings.json> <command> [events] [-- <command> [events]]...
-//   (events: comma-separated hook events, each optionally "Name:async"; hooks defaults
+//   (events: comma-separated hook events, each optionally "Name:async", and
+//   ":timeout=<s>" and ":onFailure=continue|block" after it; hooks defaults
 //   to all of HOOK_EVENTS, synchronous.
 //   Several commands in one call make one backup and one write.)
 //   node scripts/merge-config.js hooks-check <settings.json> ...same as hooks...
@@ -87,22 +88,36 @@ const legacyOf = (command) => command.replace(/^node "([^"]*)"$/, "node $1");
 const isOurs = (command) => (h) =>
   h && h.type === "command" && (h.command === command || h.command === legacyOf(command));
 
-/** "PreToolUse:async" to {ev: "PreToolUse", async: true}; a bare name is synchronous. */
+/**
+ * "PreToolUse:async:timeout=5:onFailure=continue" to {ev: "PreToolUse", async: true,
+ * timeout: 5, onFailure: "continue"}; a bare name is synchronous, and a field the
+ * token doesn't give is null.
+ */
 export function parseEvent(token) {
-  const [ev, flag] = String(token).split(":");
-  return { ev, async: flag === "async" };
+  const [ev, ...flags] = String(token).split(":");
+  const out = { ev, async: false, timeout: null, onFailure: null };
+  for (const f of flags) {
+    if (f === "async") out.async = true;
+    const t = /^timeout=(\d+(?:\.\d+)?)$/.exec(f);
+    if (t && Number(t[1]) > 0) out.timeout = Number(t[1]);
+    const o = /^onFailure=(continue|block)$/.exec(f);
+    if (o) out.onFailure = o[1];
+  }
+  return out;
 }
 
 /**
  * Adds one hook entry per event for `command`; idempotent. An event written
  * "Name:async" gets `"async": true`, so Claude Code runs it in the background
  * instead of waiting on it; a bare name drops a stale `async` from our entry.
+ * ":timeout=<s>" and ":onFailure=..." set those fields; a token without one
+ * leaves the entry's own (an overlay sets the card hook's timeout itself).
  */
 export function addHooks(settings, command, events = HOOK_EVENTS) {
   const out = structuredClone(settings);
   out.hooks = out.hooks ?? {};
   for (const token of events) {
-    const { ev, async } = parseEvent(token);
+    const { ev, async, timeout, onFailure } = parseEvent(token);
     const entries = out.hooks[ev] ?? [];
     let found = false;
     for (const e of entries) {
@@ -111,11 +126,18 @@ export function addHooks(settings, command, events = HOOK_EVENTS) {
           h.command = command;
           if (async) h.async = true;
           else delete h.async;
+          if (timeout !== null) h.timeout = timeout;
+          if (onFailure !== null) h.onFailure = onFailure;
           found = true;
         }
       }
     }
-    if (!found) entries.push({ hooks: [{ type: "command", command, ...(async ? { async: true } : {}) }] });
+    if (!found) {
+      const h = { type: "command", command, ...(async ? { async: true } : {}) };
+      if (timeout !== null) h.timeout = timeout;
+      if (onFailure !== null) h.onFailure = onFailure;
+      entries.push({ hooks: [h] });
+    }
     out.hooks[ev] = entries;
   }
   return out;

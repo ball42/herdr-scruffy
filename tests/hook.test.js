@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, utimes
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { summarizeAsk, summarizeTool, truncate } from "../claude/titles.js";
+import { dropCd, summarizeAsk, summarizeTool, truncate } from "../claude/titles.js";
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "claude", "name-hook.mjs");
 const lone = /[\ud800-\udbff](?![\udc00-\udfff])/;
@@ -69,6 +69,72 @@ test("PermissionRequest records a Bash description in perm, and only for Bash", 
   assert.deepEqual(h.read().perm, { tool: "Bash", detail: "ls" });
   h.run("PermissionRequest", { tool_name: "Write", tool_input: { file_path: "/a/b.js", description: "x" } });
   assert.deepEqual(h.read().perm, { tool: "Write", detail: "/a/b.js" });
+});
+
+// Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1): a script's shell calls reach the
+// hooks as Bash, with the script's folder in front and no description of their own.
+test("dropCd takes one leading cd <folder> && off, quoted or not", () => {
+  assert.equal(dropCd("cd '/private/tmp/x/w-perm' && touch out2/done.txt"), "touch out2/done.txt");
+  assert.equal(dropCd("cd 'out2' && npm init -y"), "npm init -y");
+  assert.equal(dropCd("cd /a/b && ls"), "ls");
+  assert.equal(dropCd('cd "/a b" && ls'), "ls");
+  assert.equal(dropCd("cd 'it'\\''s' && ls"), "ls");
+  assert.equal(dropCd("cd 'a' && cd 'b' && ls"), "cd 'b' && ls", "only one");
+  assert.equal(dropCd("cd x"), "cd x");
+  assert.equal(dropCd("cd x &&"), "cd x &&", "nothing after it: kept whole");
+  assert.equal(dropCd("npm test && cd x && ls"), "npm test && cd x && ls");
+  assert.equal(dropCd("cd a; rm -rf b"), "cd a; rm -rf b");
+  // A path that runs or writes anything stays in view.
+  for (const c of ["cd $(x) && ls", "cd `x` && ls", 'cd "$HOME" && ls', 'cd "`x`" && ls', "cd x>f && ls", "cd $HOME && ls"]) {
+    assert.equal(dropCd(c), c, c);
+  }
+  assert.equal(dropCd("cd '$(x)' && ls"), "ls", "nothing expands in single quotes");
+});
+
+test("summaries of a Code Mode Bash call drop the folder", () => {
+  const command = "cd '/home/dev/src/some-long-repository' && touch out2/done.txt";
+  assert.equal(summarizeTool("Bash", { command }), "Bash: touch out2/done.txt");
+  assert.equal(summarizeAsk("Bash", { command }), "Bash: touch out2/done.txt");
+  assert.equal(summarizeAsk("WebFetch", { url: "cd x && y" }), "WebFetch: cd x && y", "only a command");
+});
+
+test("Code Mode: a Bash permission with no description borrows the script's", () => {
+  const h = setup();
+  h.run("SessionStart");
+  h.run("UserPromptSubmit", { prompt: "make out2" });
+  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "await $`mkdir out2`;", description: "Create out2, npm init, touch done.txt" } });
+  h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "mkdir out2" } });
+  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "cd 'out2' && npm init -y" } });
+  let f = h.read();
+  assert.deepEqual(f.perm, { tool: "Bash", detail: "cd 'out2' && npm init -y", description: "Create out2, npm init, touch done.txt" });
+  assert.equal(f.ask.text, "Bash: npm init -y");
+  // The command's own description still wins.
+  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "ls", description: "List" } });
+  assert.equal(h.read().perm.description, "List");
+  // A later script's description replaces it; other tools never borrow it.
+  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "1", description: "Second script" } });
+  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "cd '/private/tmp/w' && touch out2/done.txt" } });
+  assert.equal(h.read().perm.description, "Second script");
+  h.run("PermissionRequest", { tool_name: "Write", tool_input: { file_path: "/a/b.js" } });
+  assert.deepEqual(h.read().perm, { tool: "Write", detail: "/a/b.js" });
+  // A script left running past Stop keeps it; the user's next prompt clears it.
+  h.run("Stop", { last_assistant_message: "Started it." });
+  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "touch x" } });
+  assert.equal(h.read().perm.description, "Second script");
+  h.run("UserPromptSubmit", { prompt: "next" });
+  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "touch y" } });
+  f = h.read();
+  assert.deepEqual(f.perm, { tool: "Bash", detail: "touch y" });
+  assert.equal(f.script, null);
+});
+
+test("Code Mode: a REPL with no description leaves the last one", () => {
+  const h = setup();
+  h.run("SessionStart");
+  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "1", description: "First" } });
+  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "2" } });
+  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "ls" } });
+  assert.equal(h.read().perm.description, "First");
 });
 
 test("Stop clears tool and ask", () => {
@@ -137,7 +203,16 @@ test("install runs the name hook async on every event, so Claude never waits on 
   const sh = readFileSync(join(dirname(HOOK), "..", "install.sh"), "utf8");
   const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",");
   assert.deepEqual(events.map((e) => e.split(":")[0]), ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop"]);
-  for (const e of events) assert.match(e, /:async$/, `${e} is synchronous`);
+  for (const e of events) assert.match(e, /^\w+:async(:|$)/, `${e} is synchronous`);
+});
+
+// Under Code Mode, a PreToolUse hook that doesn't finish refuses the tool call.
+test("install gives the name hook's PreToolUse and PermissionRequest a 5 s timeout that lets the call go ahead", () => {
+  const sh = readFileSync(join(dirname(HOOK), "..", "install.sh"), "utf8");
+  const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",");
+  for (const ev of ["PreToolUse", "PermissionRequest"]) {
+    assert.ok(events.includes(`${ev}:async:timeout=5:onFailure=continue`), ev);
+  }
 });
 
 test("Stop stamps stop_at and resets sub-agents; a new prompt keeps the stamp", () => {

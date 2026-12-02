@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEvent } from "../scripts/merge-config.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const json = (p) => JSON.parse(readFileSync(join(ROOT, p), "utf8"));
@@ -17,13 +18,16 @@ test("the marketplace lists one plugin, the repo itself", () => {
   assert.equal(json(".claude-plugin/plugin.json").name, "scruffyherdr");
 });
 
-test("the plugin's hooks are install.sh's name hook: same script, same events, all async", () => {
+test("the plugin's hooks are install.sh's name hook: same script, same events, same fields", () => {
   const sh = readFileSync(join(ROOT, "install.sh"), "utf8");
-  const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",").map((e) => e.split(":"));
+  const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",").map(parseEvent);
   const { hooks } = json("hooks/hooks.json");
-  assert.deepEqual(Object.keys(hooks).sort(), events.map(([e]) => e).sort());
-  for (const [ev, flag] of events) {
-    assert.deepEqual(hooks[ev], [{ hooks: [{ type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs"', async: flag === "async" }] }], ev);
+  assert.deepEqual(Object.keys(hooks).sort(), events.map(({ ev }) => ev).sort());
+  for (const { ev, async, timeout, onFailure } of events) {
+    const h = { type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs"', async };
+    if (timeout !== null) h.timeout = timeout;
+    if (onFailure !== null) h.onFailure = onFailure;
+    assert.deepEqual(hooks[ev], [{ hooks: [h] }], ev);
   }
   assert.ok(existsSync(join(ROOT, "claude/name-hook.mjs")));
 });
