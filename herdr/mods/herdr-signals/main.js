@@ -38,7 +38,7 @@ import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
 import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
-import { gridAddresses, gridLanding, gridLeave, landPick, landed, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
+import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
@@ -119,7 +119,6 @@ const RETIRED_PROBLEM = "herdr-signals: this layout is retired; switch to scruff
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
 const LAND_CHECK_MS = 150;
-const LAND_TRIES = 24;
 const LAYOUT_READ_TIMEOUT_MS = 5000;
 const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
 const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
@@ -210,6 +209,9 @@ export default class Signals extends View {
       await this.loadConfig();
       // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
+      // Shared state also outlives a restart for these two, which only mean something while it runs:
+      // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
+      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); }
       cx.notify();
       await this.checkLayout();
       await this.loadSizes();
@@ -1015,19 +1017,26 @@ export default class Signals extends View {
   // the cursor, so the rail's own focus call isn't enough there.
   landKeyboard(now) {
     const want = shared("kit.land") ?? null;
-    if (!want) return;
+    if (!want) { this.landMem = null; return; }
+    // A new request (its own at) starts its count afresh.
+    if (this.landMem?.at !== want.at) this.landMem = { at: want.at, mem: null };
     const f = focused();
     const view = shared("kit.view");
     const pick = landPick(want, { space: f?.space ?? null, view }, now);
     if (!pick) return;
-    // Sent again on each check until Herdr reports the keyboard there, for about two polls: a call
-    // sent before the grid re-tiles the space lands on the model pane behind it. Once a call has gone
-    // out, a keyboard on another terminal means the person moved on: stop.
-    const tries = want.tries ?? 0;
-    const movedOn = tries > 0 && f?.terminal !== pick;
-    if (pick === "drop" || landed(f, pick, view) || movedOn || tries >= LAND_TRIES) { setShared("kit.land", null); return; }
-    run("pane.focus", { terminal: pick });
-    setShared("kit.land", { ...want, tries: tries + 1 });
+    if (pick === "drop") { setShared("kit.land", null); this.landMem = null; return; }
+    // Sent again until Herdr reports the keyboard there: a call sent before the grid re-tiles the
+    // space lands on the model pane behind it, and the re-tile comes with the next poll.
+    const g = shared("kit.grid") ?? null;
+    const step = landStep(pick, {
+      f, view,
+      tiled: view === "grid" && g?.space === f?.space && (g?.tiles ?? []).includes(pick),
+      blocked: Boolean(shared("kit.keysOpen")),
+      maxTries: Math.ceil((this.cfg.poll_ms + 1000) / LAND_CHECK_MS),
+    }, this.landMem.mem);
+    this.landMem.mem = step.mem;
+    if (step.send) run("pane.focus", { terminal: pick });
+    if (step.done) { setShared("kit.land", null); this.landMem = null; }
   }
 
   // After a pass in the grid: record a re-tile, and focus what it was for.

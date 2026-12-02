@@ -19,7 +19,8 @@ export default class KitKeys extends View {
     this.state = keysStart();
     this.scroll = ScrollHandle.new();
     // herdr-signals reads this to make a second cmd-. close the sheet.
-    setShared("kit.keysOpen", props()?.overlay ?? true);
+    this.mine = props()?.overlay ?? true;
+    setShared("kit.keysOpen", this.mine);
     // Scripted keys ("kit-keys:down" ...), so a test or the deck can drive it.
     cx.spawn(async (acx) => {
       for (;;) {
@@ -32,7 +33,7 @@ export default class KitKeys extends View {
 
   async close() {
     this.closed = true;
-    if (shared("kit.keysOpen") !== undefined) setShared("kit.keysOpen", null);
+    this.release();
     this.scroll?.release();
     this.scroll = null;
   }
@@ -41,9 +42,14 @@ export default class KitKeys extends View {
     return flatten(buildSheet(keys(), this.state.query));
   }
 
+  /** Clears the open flag only while it is this sheet's: a newer sheet may have set its own. */
+  release() {
+    if (this.mine !== undefined && shared("kit.keysOpen") === this.mine) setShared("kit.keysOpen", null);
+  }
+
   shut() {
     this.closed = true;
-    setShared("kit.keysOpen", null);
+    this.release();
     closeOverlay(props()?.overlay);
   }
 

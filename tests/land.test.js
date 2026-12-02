@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./support/gpui-stub.js";
 import { keyboardLanding } from "../herdr/mods/kit-rail/land.js";
-import { landPick, landed } from "../herdr/mods/herdr-signals/grid.js";
+import { landPick, landStep, landed } from "../herdr/mods/herdr-signals/grid.js";
 
 const { cardClick } = await import("../herdr/mods/kit-rail/look.js");
 
@@ -51,4 +51,35 @@ test("landed: in the grid only the tile counts, not the model pane behind it", (
   assert.equal(landed({ terminal: "t5", pane: "p1" }, "t5", "focus"), true);
   assert.equal(landed({ terminal: "t1", pane: null }, "t5", "grid"), false);
   assert.equal(landed(null, "t5", "focus"), false);
+});
+
+const st = (o = {}) => ({ f: { terminal: "t5", pane: "p1" }, view: "grid", tiled: false, blocked: false, maxTries: 20, ...o });
+
+test("landStep sends until landed, remembering where the person came from", () => {
+  let r = landStep("t5", st({ f: { terminal: "t1", pane: null } }), null);
+  assert.equal(r.send, true);
+  assert.equal(r.mem.from, "t1");
+  r = landStep("t5", st(), r.mem);
+  assert.equal(r.send, true);
+  r = landStep("t5", st({ f: { terminal: "t5", pane: null } }), r.mem);
+  assert.deepEqual([r.send, r.done], [false, true]);
+});
+
+test("landStep: a null or stale reading right after a send is not moving on", () => {
+  let r = landStep("t5", st({ f: { terminal: "t1", pane: null } }), null);
+  r = landStep("t5", st({ f: null }), r.mem);
+  assert.equal(r.done, false);
+  r = landStep("t5", st({ f: { terminal: "t1", pane: null } }), r.mem);
+  assert.equal(r.done, false, "still the terminal the click came from");
+  r = landStep("t5", st({ f: { terminal: "t9", pane: null } }), r.mem);
+  assert.deepEqual([r.send, r.done], [false, true], "a third terminal: the person moved on");
+});
+
+test("landStep stops two sends after the tile is published, at the cap, and while a kit dialog is up", () => {
+  let r = landStep("t5", st({ tiled: true }), null);
+  r = landStep("t5", st({ tiled: true }), r.mem);
+  r = landStep("t5", st({ tiled: true }), r.mem);
+  assert.deepEqual([r.send, r.done], [false, true]);
+  assert.equal(landStep("t5", st({ maxTries: 2 }), { tries: 2, from: null, afterTile: 0 }).done, true);
+  assert.deepEqual(landStep("t5", st({ blocked: true }), null).send, false);
 });

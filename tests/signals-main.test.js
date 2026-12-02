@@ -431,3 +431,12 @@ test("the landing stops once the person has moved on to another terminal", async
   assert.equal(host.shared["kit.land"], null);
   host.focused = null;
 });
+
+test("a restart clears a stale key-sheet flag and a stale keyboard landing", async () => {
+  resetHost();
+  host.shared["kit.keysOpen"] = "ov-old";
+  host.shared["kit.land"] = { address: "t1", space: "s1", grid: false, at: 1 };
+  await start({ layout: "scruffy" }, { tree: coreTree() });
+  assert.equal(host.shared["kit.keysOpen"], null);
+  assert.equal(host.shared["kit.land"], null);
+});

@@ -218,6 +218,34 @@ export function landed(f, address, view) {
 }
 
 /**
+ * One landing check once landPick has named `pick`: whether to send
+ * pane.focus again, and whether the request is done. `mem` is
+ * {tries, from, afterTile}: sends so far, the terminal focused() named at the
+ * first send, and sends since that space's tiles were published. `st` is
+ * {f, view, tiled, blocked, maxTries}: focused(), the view, whether the published
+ * grid tiles this space with `pick` in it, whether a kit dialog holds the
+ * keyboard, and the send cap. Returns {send, done, mem}.
+ *   done: it landed; a dialog is up; the person is on a terminal that is
+ *         neither the target nor where they came from (a null or stale reading
+ *         is not moving on); the cap is hit; or two sends went out after the tile.
+ */
+export function landStep(pick, st, mem) {
+  const m = mem ?? { tries: 0, from: null, afterTile: 0 };
+  const t = st.f?.terminal ?? null;
+  const movedOn = m.tries > 0 && t !== null && t !== pick && t !== m.from;
+  if (landed(st.f, pick, st.view) || st.blocked || movedOn || m.tries >= st.maxTries || m.afterTile >= LAND_AFTER_TILE) {
+    return { send: false, done: true, mem: m };
+  }
+  return {
+    send: true, done: false,
+    mem: { tries: m.tries + 1, from: m.tries === 0 ? t : m.from, afterTile: m.afterTile + (st.tiled ? 1 : 0) },
+  };
+}
+
+/** Sends allowed once the space's tiles are published: the re-tile race is over by then. */
+const LAND_AFTER_TILE = 2;
+
+/**
  * Returns a copy of `base` whose `main` node holds the grid for `spec` in a `kit-grid` node. Tiles and
  * rows keep the `size` they have in `base` (matched by id), so a tile the user
  * resized survives a re-tile.

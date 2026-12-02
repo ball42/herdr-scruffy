@@ -63,3 +63,11 @@ test("kit-keys while herdr-app is checking: init sets nothing and render draws a
   assert.deepEqual(host.sets, []);
   assert.ok(view.render(cx));
 });
+
+test("kit-keys: a closing sheet leaves a newer sheet's open flag alone", async () => {
+  const { view } = start();
+  assert.equal(host.shared["kit.keysOpen"], "ov1");
+  host.shared["kit.keysOpen"] = "ov2"; // a newer sheet opened before this one's close ran
+  await view.close();
+  assert.equal(host.shared["kit.keysOpen"], "ov2");
+});

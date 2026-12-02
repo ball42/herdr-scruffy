@@ -465,7 +465,9 @@ export default class Rail extends View {
     const here = focused()?.terminal;
     this.flares.update(agents.map((a) => ({ key: a.address, kind: a.attention.kind, since: a.attention.since, pulse: a.attention.pulse, snoozed: Boolean(a.snoozed) })), cx);
     if (model && !this.share) this.answer.sync(agents, cx);
-    const keys = (el) => el.track_focus(this.handle).on_key_down((e, kcx) => { if (!this.multi.key(e, kcx, Boolean(this.answer.open))) this.answer.key(e, kcx); });
+    // A press anywhere on the rail means the person is working here: drop a pending keyboard landing
+    // (a card click sets a new one on release, after this).
+    const keys = (el) => el.on_mouse_down("left", () => { if (shared("kit.land")) setShared("kit.land", null); }).track_focus(this.handle).on_key_down((e, kcx) => { if (!this.multi.key(e, kcx, Boolean(this.answer.open))) this.answer.key(e, kcx); });
 
     if (props()?.strip) {
       const spot = shared("kit.grid")?.spotlight;
