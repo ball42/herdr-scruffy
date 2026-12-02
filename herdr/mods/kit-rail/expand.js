@@ -239,7 +239,7 @@ function expandedCard(rail, a, t, x) {
  * card open at a time: {address, key, q, answers, perm, shown, tail, read,
  * error, moved, sending, denyOpen, permPick, tailOpen, gen, asked}. Build it
  * in the view's init: it makes the text boxes, which need a live host call.
- * `handle` is the rail's focus handle; `jumpTo(a)` does what a click on a
+ * `handle` is the rail's focus handle; `jumpTo(a, cx)` does what a click on a
  * collapsed card used to (focus, grid or spotlight).
  */
 export class OpenCard {
@@ -320,7 +320,7 @@ export class OpenCard {
   clicked(a, e, cx) {
     if ((e?.click_count ?? 1) >= 2) {
       if (this.open?.address === a.address) this.collapse(cx, false);
-      this.jumpTo(a);
+      this.jumpTo(a, cx);
       return;
     }
     if (this.open?.address === a.address) { this.collapse(cx, true); return; }
@@ -445,7 +445,7 @@ export class OpenCard {
 
   jump(a, cx) {
     this.collapse(cx, false);
-    this.jumpTo(a);
+    this.jumpTo(a, cx);
   }
 
   openDeny(cx) {

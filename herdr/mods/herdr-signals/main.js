@@ -35,10 +35,10 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
+import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
-import { gridAddresses, gridLanding, gridLeave, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
+import { gridAddresses, gridLanding, gridLeave, landPick, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
@@ -318,6 +318,24 @@ export default class Signals extends View {
     }
   }
 
+  // The key sheet (kit-keys, cmd-.): a second press closes it. kit-keys keeps shared "kit.keysOpen" while it is up, so a sheet closed with esc doesn't swallow the next press.
+  openKeys() {
+    if (shared("kit.keysOpen")) {
+      try { closeOverlay(this.keysOverlay ?? shared("kit.keysOpen")); } catch { /* already closed */ }
+      this.keysOverlay = null;
+      setShared("kit.keysOpen", null);
+      return;
+    }
+    const msg = "keys: restart Herdr to load kit-keys";
+    try {
+      this.keysOverlay = openOverlay({ mod: "kit-keys", kind: "dialog", width: KEYS_DIALOG.width, height: KEYS_DIALOG.height });
+      if (this.problem === msg) this.problem = null;
+    } catch (e) {
+      console.log(`herdr-signals: key sheet failed to open (${e})`);
+      this.problem = msg;
+    }
+  }
+
   // Tells add-ons a button of theirs was pressed: they watch kit.addon.press.
   press(id) {
     if (!this.owns()) return;
@@ -352,6 +370,7 @@ export default class Signals extends View {
     if (c === "view-focus" || c === "view-grid") { setShared("kit.viewWant", c.slice(5)); this.kick(cx); return; }
     if (c === "scenes") { this.openScenes(); return; }
     if (c === "jump") { this.openJump(); return; }
+    if (c === "keys") { this.openKeys(); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
     if (c === "settle") {
       const here = focused()?.terminal;
@@ -1000,6 +1019,11 @@ export default class Signals extends View {
       this.spotApplied = spec.spotlight;
     }
     if (land === "focus") run("agent.focus", { terminal: req.address });
+    // The rail asked for the keyboard on this Claude (kit.land): hand it over once the tile is in place.
+    const want = shared("kit.land") ?? null;
+    const pick = landPick(want, { land, req, spotlight: spec.spotlight, retiled }, Date.now());
+    if (pick) setShared("kit.land", null);
+    if (pick && pick !== "drop") run("pane.focus", { terminal: pick });
   }
 
   // The README a folder's repo has (git root, else the folder itself), cached.

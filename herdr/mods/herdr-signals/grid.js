@@ -194,6 +194,22 @@ export function gridLanding(req, agents, currentSpace, all, tiles, now) {
 }
 
 /**
+ * Whether the keyboard should land on a Claude's terminal after this grid pass:
+ * the rail asked (shared "kit.land" {address, at}, kit-rail/land.js) after a
+ * card click. Returns the address to focus, "drop" for a stale request (the
+ * grid switch it was for never happened), or null to wait for a later pass.
+ * `st` is {land, req, spotlight, retiled}: this pass's gridLanding result,
+ * the landing request, the spotlight the plan applies, and whether it re-tiled.
+ */
+export function landPick(want, st, now) {
+  if (!want?.address) return null;
+  if (now - want.at > LANDING_TTL_MS) return "drop";
+  if ((st.land === "focus" || st.land === "spotlight") && st.req?.address === want.address) return want.address;
+  if (st.retiled && st.spotlight === want.address) return want.address;
+  return null;
+}
+
+/**
  * Returns a copy of `base` whose `main` node holds the grid for `spec` in a `kit-grid` node. Tiles and
  * rows keep the `size` they have in `base` (matched by id), so a tile the user
  * resized survives a re-tile.

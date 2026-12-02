@@ -15,6 +15,7 @@ import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
+import { LAND_AFTER_MS, keyboardLanding } from "./land.js";
 import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -95,9 +96,17 @@ function saidPeek(a, t) {
     .child(`“${saidGist(a)}”`);
 }
 
-function click(a) {
+/**
+ * A card or chip was clicked: jump to the Claude, then, when `cx` is given, put the
+ * keyboard on its terminal (land.js). The alert arrow passes no `cx`: it switches
+ * but leaves the keyboard where it is.
+ */
+function click(a, cx = null) {
   const g = { ...(shared("kit.grid") ?? {}), view: shared("kit.view") };
   const act = cardClick(a.address, a.space, g);
+  const land = cx ? keyboardLanding(act, { spotlight: shared("kit.grid")?.spotlight ?? null }) : null;
+  if (land?.via === "signals") setShared("kit.land", { address: land.terminal, at: Date.now() });
+  else if (land) cx.timer.after(LAND_AFTER_MS, () => run("pane.focus", { terminal: land.terminal }));
   if (act.spotlight) setShared("kit.spotlight", act.spotlight);
   else if (act.grid) {
     // Focus first (it switches spaces), then open the grid; herdr-signals
@@ -303,7 +312,7 @@ export default class Rail extends View {
       .hover((s) => s.bg(t.hover))
       .on_mouse_down("left", () => this.answer.remember())
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
-      .on_click((e, cx) => (this.share ? click(a) : this.answer.clicked(a, e, cx)))
+      .on_click((e, cx) => (this.share ? click(a, cx) : this.answer.clicked(a, e, cx)))
       .when(Boolean(a.snoozed), (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
         .when(!this.share && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
@@ -341,7 +350,7 @@ export default class Rail extends View {
       .hover((s) => s.bg(t.hover))
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
-      .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a)))
+      .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a, cx)))
       .when(Boolean(a.snoozed), (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
         .when(expandable && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
@@ -403,7 +412,7 @@ export default class Rail extends View {
     const el = h_flex().id(`chip-${a.address}`).relative().h(24).pl(HERE_PAD.chip).pr(8).gap(6).flex_none().items_center().rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .hover((s) => s.bg(t.hover))
-      .on_click(() => click(a))
+      .on_click((_e, cx) => click(a, cx))
       .when(Boolean(glyph), (e) => e.child(glyph))
       .when(Boolean(a.card), (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
       .when(Boolean(badge), (e) => e.child(badge))

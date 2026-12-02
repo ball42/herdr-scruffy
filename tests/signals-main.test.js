@@ -369,3 +369,33 @@ test("an interrupted layout pass expires even when its timer never fires", async
   assert.equal(host.shared["kit.scene"], "hoth");
   assert.equal(host.shared["kit.sceneWant"], null);
 });
+
+test("cmd-. opens the key sheet, and a second press while it is up closes it", async () => {
+  const { view } = await start({ layout: "scruffy" }, { tree: coreTree() });
+  host.overlays = [];
+  host.closed = [];
+  view.command("keys");
+  assert.equal(host.overlays.length, 1);
+  assert.equal(host.overlays[0].mod, "kit-keys");
+  host.shared["kit.keysOpen"] = "ov1"; // kit-keys sets it while it is up
+  view.command("keys");
+  assert.deepEqual(host.closed, ["ov1"]);
+  assert.equal(host.shared["kit.keysOpen"], null);
+  view.command("keys"); // closed by esc, flag cleared by kit-keys: the next press opens again
+  assert.equal(host.overlays.length, 2);
+});
+
+test("a grid pass that lands a rail click also hands the keyboard to that terminal, once", async () => {
+  const { view } = await start({ layout: "scruffy" }, { tree: coreTree() });
+  view.model = { current_space: "s1" };
+  host.runs = [];
+  host.shared["kit.land"] = { address: "t1", at: Date.now() };
+  const plan = { spec: { spotlight: null, tiles: [] }, land: "focus", req: { address: "t1" }, sig: "x" };
+  view.gridDone(plan, false);
+  assert.deepEqual(host.runs.map(([a]) => a), ["agent.focus", "pane.focus"]);
+  assert.deepEqual(host.runs[1][1], { terminal: "t1" });
+  assert.equal(host.shared["kit.land"], null);
+  host.runs = [];
+  view.gridDone(plan, false);
+  assert.equal(host.runs.some(([a]) => a === "pane.focus"), false);
+});

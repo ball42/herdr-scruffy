@@ -55,6 +55,9 @@ const allTexts = (b) => [b.focus, b.share, ...b.addons, b.scene, b.view];
 /** The scene picker dialog's size in px. kit-scenes/picker.js dialogSize() is the source (a test checks they agree); herdr-signals can't import it. */
 export const SCENES_DIALOG = { width: 834, height: 436 };
 
+/** The key sheet's dialog (kit-keys/keys.js `dialogSize` is the same, a test keeps them equal). */
+export const KEYS_DIALOG = { width: 660, height: 502 };
+
 /** The jump picker's dialog (kit-jump/jump.js `dialogSize` is the same, a test keeps them equal). */
 export const JUMP_DIALOG = { width: 560, height: 432 };
 
