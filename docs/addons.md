@@ -156,7 +156,7 @@ Paths are relative to the core's folder. Each one keeps `merge-config.js`'s cont
 
 - `node scripts/merge-config.js addkeys <keys.json> <bindings.json>`: merges a bindings table (`{ "global": { key: action }, "layout:<name>": { ... } }`) into Herdr's `keys.json`. A key the user bound differently is left alone and printed.
 - `node scripts/merge-config.js rmkeys <keys.json> <bindings.json>`: removes exactly those bindings, where they still hold the table's action.
-- `node scripts/merge-config.js hooks <settings.json> <command> <events> [-- <command> <events>]...`: adds Claude Code hook commands to `~/.claude/settings.json`. `<events>` is a comma list, each event optionally `:async` (`SessionStart,Stop`).
+- `node scripts/merge-config.js hooks <settings.json> <command> <events> [-- <command> <events>]...`: adds Claude Code hook commands to `~/.claude/settings.json`. `<events>` is a comma list, each event optionally `:async`, then `:timeout=<seconds>` and `:onFailure=continue|block` (`SessionStart,Stop:async:timeout=5`). A field the token doesn't name is left as the entry has it, so an overlay can set its own hook's `timeout` after the call.
 - `node scripts/merge-config.js unhooks <settings.json> <command> [-- <command>]...`: removes those commands from every event.
 - `node scripts/merge-config.js hooks-check <settings.json> <command> <events> [-- ...]`: writes nothing, and exits 0 when `hooks` would change nothing, else 1.
 - `node scripts/make-layout.js --list`: prints the core layout's name (`scruffy`).

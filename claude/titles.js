@@ -28,6 +28,19 @@ export function truncate(s, max) {
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const base = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() ?? "";
 
+// Code Mode runs a script's shell calls in the script's folder, so a Bash
+// command can reach the hooks as `cd '/abs/path' && touch out/done.txt`.
+// The path says nothing the pane doesn't, and would fill the summary. Only a
+// plain path goes: one with a $, a backtick or a redirect stays in view.
+const CD_PREFIX = /^cd\s+(?:'[^']*'(?:\\''[^']*')*|"(?:[^"\\$`]|\\[^$`])*"|[\w@%+=:,./~-]+)\s*&&\s*/;
+
+/** A command without one leading `cd <folder> && `, quoted or not. */
+export function dropCd(command) {
+  const s = squash(command);
+  const rest = s.replace(CD_PREFIX, "");
+  return rest || s;
+}
+
 /** PermissionRequest text: "<tool>: <summary>", at most 80 characters. */
 export function summarizeAsk(toolName, input) {
   const i = input ?? {};
@@ -36,7 +49,8 @@ export function summarizeAsk(toolName, input) {
   if (q) return truncate(squash(q.question), 80);
   const raw = [i.command, i.file_path, i.url, i.pattern, i.description].find((v) => typeof v === "string" && v);
   const name = squash(toolName) || "Tool";
-  return truncate(raw ? `${name}: ${squash(raw)}` : name, 80);
+  const text = raw === i.command ? dropCd(raw) : squash(raw);
+  return truncate(raw ? `${name}: ${text}` : name, 80);
 }
 
 /** PreToolUse text: "Edit grid.js" or "Bash: npm test", at most 60 characters. */
@@ -44,7 +58,7 @@ export function summarizeTool(toolName, input) {
   const i = input ?? {};
   const name = squash(toolName) || "Tool";
   if (name === "Bash" && typeof i.command === "string" && squash(i.command)) {
-    return truncate(`Bash: ${Array.from(squash(i.command)).slice(0, 40).join("")}`, 60);
+    return truncate(`Bash: ${Array.from(dropCd(i.command)).slice(0, 40).join("")}`, 60);
   }
   if (["Edit", "Write", "Read", "MultiEdit", "NotebookEdit"].includes(name) && typeof i.file_path === "string" && i.file_path) {
     return truncate(`${name} ${base(i.file_path)}`, 60);

@@ -733,6 +733,20 @@ for ev in SessionStart UserPromptSubmit Stop Notification PermissionRequest PreT
   [ "$(jget "$HOME/.claude/settings.json" hooks.$ev.0.hooks.0.async)" = "true" ] || async_all=no
 done
 if [ "$async_all" = "yes" ]; then pass "name hook is async on every event"; else fail "name hook is async on every event"; fi
+# PreToolUse and PermissionRequest carry a short timeout that lets the call go ahead (Code Mode)
+to_ok=yes
+for ev in PermissionRequest PreToolUse; do
+  [ "$(jget "$HOME/.claude/settings.json" hooks.$ev.0.hooks.0.timeout)" = "5" ] || to_ok=no
+  [ "$(jget "$HOME/.claude/settings.json" hooks.$ev.0.hooks.0.onFailure)" = "continue" ] || to_ok=no
+done
+[ -z "$(jget "$HOME/.claude/settings.json" hooks.Stop.0.hooks.0.timeout)" ] || to_ok=no
+if [ "$to_ok" = "yes" ]; then pass "name hook's PreToolUse and PermissionRequest have timeout 5, onFailure continue"; else fail "name hook's PreToolUse and PermissionRequest have timeout 5, onFailure continue"; fi
+# an install from before the timeout: --check calls it drift, and install puts it back
+S0="$HOME/.claude/settings.json"
+node -e 'const f=process.argv[1],s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const e of s.hooks.PreToolUse)for(const h of e.hooks){delete h.timeout;delete h.onFailure}require("fs").writeFileSync(f,JSON.stringify(s))' "$S0"
+if "$REPO/install.sh" --check --verbose 2>&1 | grep -q "DRIFT $S0 (name hook missing or out of date"; then pass "check reports a name hook without its timeout"; else fail "check reports a name hook without its timeout"; fi
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ "$(jget "$S0" hooks.PreToolUse.0.hooks.0.timeout)" = "5" ] && "$REPO/install.sh" --check --verbose 2>&1 | grep -q "ok    $S0 (name hook)"; then pass "install puts the timeout back"; else fail "install puts the timeout back"; fi
 
 # the new key bindings are added, and cmd-shift-g toggles the view
 fresh

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addHooks, removeHooks, addLayoutKeys, removeLayoutKeys, layoutKeyNotices, HOOK_EVENTS,
+  addHooks, removeHooks, addLayoutKeys, removeLayoutKeys, layoutKeyNotices, HOOK_EVENTS, parseEvent,
   addTableKeys, bindingsTable, removeTableKeys, tableKeyNotices,
 } from "../scripts/merge-config.js";
 
@@ -144,6 +144,30 @@ test("an event written Name:async gets async: true, and a bare name clears it", 
   assert.deepEqual(addHooks(out, CMD, ["Stop", "PreToolUse:async"]), out, "idempotent");
   const back = addHooks(out, CMD, ["Stop", "PreToolUse"]);
   assert.equal("async" in ours(back, "PreToolUse"), false);
+  assert.deepEqual(removeHooks(out, CMD), existing);
+});
+
+test("parseEvent reads async, timeout and onFailure; junk flags are ignored", () => {
+  assert.deepEqual(parseEvent("Stop"), { ev: "Stop", async: false, timeout: null, onFailure: null });
+  assert.deepEqual(parseEvent("PreToolUse:async:timeout=5:onFailure=continue"), { ev: "PreToolUse", async: true, timeout: 5, onFailure: "continue" });
+  assert.deepEqual(parseEvent("Stop:timeout=0:onFailure=maybe:x"), { ev: "Stop", async: false, timeout: null, onFailure: null });
+});
+
+test("timeout and onFailure are written, checked and left alone when a token doesn't give them", () => {
+  const ours = (s, ev) => s.hooks[ev].flatMap((e) => e.hooks).find((h) => h.command === CMD);
+  const evs = ["Stop", "PreToolUse:async:timeout=5:onFailure=continue"];
+  const out = addHooks(existing, CMD, evs);
+  assert.deepEqual(ours(out, "PreToolUse"), { type: "command", command: CMD, async: true, timeout: 5, onFailure: "continue" });
+  assert.equal("timeout" in ours(out, "Stop"), false);
+  assert.deepEqual(addHooks(out, CMD, evs), out, "idempotent");
+  // An entry from before the timeout: adding it is a change, so hooks-check calls it drift.
+  const old = addHooks(existing, CMD, ["Stop", "PreToolUse:async"]);
+  assert.notDeepEqual(addHooks(old, CMD, evs), old);
+  assert.deepEqual(addHooks(old, CMD, evs), out);
+  // A timeout set by someone else (an overlay's card hook) stays when the token has none.
+  const set = structuredClone(out);
+  ours(set, "Stop").timeout = 10;
+  assert.equal(ours(addHooks(set, CMD, evs), "Stop").timeout, 10);
   assert.deepEqual(removeHooks(out, CMD), existing);
 });
 

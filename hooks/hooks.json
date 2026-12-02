@@ -1,5 +1,5 @@
 {
-  "description": "The name hook, as ./install.sh adds it: every event async, since it tells Claude nothing.",
+  "description": "The name hook, as ./install.sh adds it: every event async, since it tells Claude nothing; PermissionRequest and PreToolUse also carry install's 5 s timeout and onFailure continue.",
   "hooks": {
     "SessionStart": [
       {
@@ -51,7 +51,9 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs\"",
-            "async": true
+            "async": true,
+            "timeout": 5,
+            "onFailure": "continue"
           }
         ]
       }
@@ -62,7 +64,9 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs\"",
-            "async": true
+            "async": true,
+            "timeout": 5,
+            "onFailure": "continue"
           }
         ]
       }

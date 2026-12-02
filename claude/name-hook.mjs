@@ -159,6 +159,11 @@ function update(input, terminal, event, fast, dir, file) {
   next.stop_at = keep("stop_at");
   next.subagents = keep("subagents") ?? [];
   next.plan = keep("plan");
+  // Code Mode: the description of the latest script (the REPL tool) this turn.
+  // Its Bash calls carry no description of their own, so a permission box for
+  // one borrows the script's. Kept past Stop for a script left running in the
+  // background; a new prompt from the user clears it.
+  next.script = keep("script");
 
   // Which card the session is on: Decide while AskUserQuestion is up, then
   // whatever the last message ended with, or Run while an earlier Run card is
@@ -188,6 +193,7 @@ function update(input, terminal, event, fast, dir, file) {
     next.perm = null;
     next.ask_text = null;
     next.said = null;
+    next.script = null;
   } else if (event === "Stop") {
     const text = typeof input.last_assistant_message === "string" && input.last_assistant_message ? input.last_assistant_message : lastAssistantText(tail);
     // An action items section is the whole open set; a message
@@ -213,10 +219,13 @@ function update(input, terminal, event, fast, dir, file) {
     next.perm = { tool: String(input.tool_name ?? ""), detail: String(detail ?? "") };
     // Bash's own description of the command: the one extra line its permission box shows, so the deck can tell it from a second command line.
     if (input.tool_name === "Bash" && typeof ti?.description === "string" && ti.description.trim()) next.perm.description = ti.description;
+    else if (input.tool_name === "Bash" && next.script) next.perm.description = next.script;
   } else if (event === "PreToolUse") {
     next.menu = null;
     next.perm = null;
     next.plan = planPathOf(input.tool_name, input.tool_input, input.cwd) ?? next.plan;
+    const d = input.tool_input?.description;
+    if (input.tool_name === "REPL" && typeof d === "string" && d.trim()) next.script = d;
   } else if (event === "SubagentStart") {
     next.subagents = subStarted(next.subagents, input.agent_id, now);
   } else if (event === "SubagentStop") {

@@ -78,7 +78,12 @@ CARD_CMD="node \"$REPO/claude/card-hook.mjs\""
 # and past Claude's 30 s hook timeout on a loaded one. The card hook stays
 # synchronous: its Stop answer is what makes Claude rewrite a reply, and its
 # UserPromptSubmit answer hands Claude the rail's open Run cards.
-NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:async,PermissionRequest:async,PreToolUse:async,SubagentStart:async,SubagentStop:async
+# PermissionRequest and PreToolUse also carry a 5 s timeout and onFailure=continue.
+# Claude Code ignores both on an async hook today, but under Code Mode a PreToolUse
+# hook that doesn't finish refuses the tool call, so should one ever run in the
+# foreground, a stuck name hook lets the call go ahead within 5 s
+# (the lock waits 1.5 s at most, node's start the rest) instead of refusing it.
+NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:async,PermissionRequest:async:timeout=5:onFailure=continue,PreToolUse:async:timeout=5:onFailure=continue,SubagentStart:async,SubagentStop:async
 CARD_EVENTS=SessionStart,UserPromptSubmit,Stop
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 # The status line install replaced, kept for statusline.mjs and for --uninstall.
