@@ -1,27 +1,24 @@
 // Where the keyboard goes after the rail opens a Claude. A click on a rail
 // card or chip leaves the keyboard on the rail (its root tracks focus), so
-// typing would go nowhere. After the jump the rail hands the keyboard to that
-// Claude's terminal with pane.focus {terminal} (Herdr's focused() notes: it
-// prefers the visible layout terminal block). Pure: main.js does the calls.
-
-/** How long after the jump the rail asks for the terminal, so the click's own focus handling is done first. */
-export const LAND_AFTER_MS = 60;
-
-/** A pending landing older than this is dropped (the grid switch it was for never happened). */
-export const LAND_TTL_MS = 5000;
+// typing would go nowhere. The rail hands the keyboard to that Claude's
+// terminal with pane.focus {terminal} right after the jump (Herdr's focused()
+// notes: it prefers the visible layout terminal block). Pure: main.js does the calls.
+//
+// That first call can miss: a jump to another space reloads the rail (any timer
+// it set is stranded), and the grid's re-tile of the new space can move the
+// cursor onto the model pane behind it. So the rail also leaves a request in
+// shared "kit.land" for herdr-signals, which checks it every LAND_CHECK_MS and
+// sends pane.focus again until Herdr reports the keyboard there
+// (herdr-signals/grid.js landPick).
 
 /**
- * What to do once cardClick's `act` ({focus}, {grid} or {spotlight}) has run.
- * `g` is {view, spotlight} from shared state. Returns {terminal, via}:
- *   "now"     the terminal is already on screen: ask for it after LAND_AFTER_MS;
- *   "signals" the layout has to change first (the grid is built, or a new spotlight
- *             applied): leave a request in shared "kit.land" for herdr-signals,
- *             which asks once the tile is in place (grid.js landPick).
+ * What to do once cardClick's `act` ({focus}, {grid} or {spotlight}) has run
+ * for a Claude in `space`. Returns {terminal, request}: the terminal to focus
+ * now, and the "kit.land" value (without its `at`) to leave for herdr-signals;
  * null when there is nothing to land on.
  */
-export function keyboardLanding(act, g) {
-  if (act?.focus) return { terminal: act.focus, via: "now" };
-  if (act?.grid) return { terminal: act.grid, via: "signals" };
-  if (act?.spotlight) return { terminal: act.spotlight, via: g?.spotlight === act.spotlight ? "now" : "signals" };
-  return null;
+export function keyboardLanding(act, space = null) {
+  const terminal = act?.focus ?? act?.grid ?? act?.spotlight ?? null;
+  if (!terminal) return null;
+  return { terminal, request: { address: terminal, space, grid: Boolean(act.grid) } };
 }

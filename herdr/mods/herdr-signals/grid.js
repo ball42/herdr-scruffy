@@ -194,19 +194,27 @@ export function gridLanding(req, agents, currentSpace, all, tiles, now) {
 }
 
 /**
- * Whether the keyboard should land on a Claude's terminal after this grid pass:
- * the rail asked (shared "kit.land" {address, at}, kit-rail/land.js) after a
- * card click. Returns the address to focus, "drop" for a stale request (the
- * grid switch it was for never happened), or null to wait for a later pass.
- * `st` is {land, req, spotlight, retiled}: this pass's gridLanding result,
- * the landing request, the spotlight the plan applies, and whether it re-tiled.
+ * Whether to send the keyboard to a Claude's terminal now: the rail asked
+ * (shared "kit.land" {address, space, grid, at}, kit-rail/land.js) after a card
+ * click. `st` is {space, view}: the shown space and the view. Returns the
+ * address once its space is shown (and the grid, when the click opened it),
+ * "drop" for a request older than LANDING_TTL_MS, or null to wait.
  */
 export function landPick(want, st, now) {
   if (!want?.address) return null;
   if (now - want.at > LANDING_TTL_MS) return "drop";
-  if ((st.land === "focus" || st.land === "spotlight") && st.req?.address === want.address) return want.address;
-  if (st.retiled && st.spotlight === want.address) return want.address;
-  return null;
+  if (want.space && st.space !== want.space) return null;
+  if (want.grid && st.view !== "grid") return null;
+  return want.address;
+}
+
+/**
+ * Whether Herdr reports the keyboard on `address`: `f` is focused(). In the
+ * grid the Claude is a layout terminal block, which focused() reports with no
+ * pane; with a pane set the keyboard is on the model pane behind the grid.
+ */
+export function landed(f, address, view) {
+  return f?.terminal === address && (view !== "grid" || f.pane == null);
 }
 
 /**

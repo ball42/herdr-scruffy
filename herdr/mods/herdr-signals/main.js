@@ -38,7 +38,7 @@ import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
 import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, signalsWidth, stripFit, usagePx } from "./strip-fit.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
-import { gridAddresses, gridLanding, gridLeave, landPick, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
+import { gridAddresses, gridLanding, gridLeave, landPick, landed, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
@@ -118,6 +118,8 @@ function rawAgents() {
 const RETIRED_PROBLEM = "herdr-signals: this layout is retired; switch to scruffy";
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
+const LAND_CHECK_MS = 150;
+const LAND_TRIES = 24;
 const LAYOUT_READ_TIMEOUT_MS = 5000;
 const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
 const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
@@ -219,6 +221,8 @@ export default class Signals extends View {
         await this.reloadRunState();
       }
       cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
+      // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
+      cx.timer.every(LAND_CHECK_MS, () => { if (shared("kit.land")) this.landKeyboard(Date.now()); });
       cx.timer.every(RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
         if (this.retired) return;
         await this.pruneRunState();
@@ -1006,6 +1010,26 @@ export default class Signals extends View {
     return { spec, sig: gridSignature(spec), land, req };
   }
 
+  // The rail asked for the keyboard on a Claude it opened (shared "kit.land", kit-rail/land.js): hand it
+  // over once that Claude's space, view and tile are in place. A re-tile after a space switch can move
+  // the cursor, so the rail's own focus call isn't enough there.
+  landKeyboard(now) {
+    const want = shared("kit.land") ?? null;
+    if (!want) return;
+    const f = focused();
+    const view = shared("kit.view");
+    const pick = landPick(want, { space: f?.space ?? null, view }, now);
+    if (!pick) return;
+    // Sent again on each check until Herdr reports the keyboard there, for about two polls: a call
+    // sent before the grid re-tiles the space lands on the model pane behind it. Once a call has gone
+    // out, a keyboard on another terminal means the person moved on: stop.
+    const tries = want.tries ?? 0;
+    const movedOn = tries > 0 && f?.terminal !== pick;
+    if (pick === "drop" || landed(f, pick, view) || movedOn || tries >= LAND_TRIES) { setShared("kit.land", null); return; }
+    run("pane.focus", { terminal: pick });
+    setShared("kit.land", { ...want, tries: tries + 1 });
+  }
+
   // After a pass in the grid: record a re-tile, and focus what it was for.
   gridDone(plan, retiled) {
     const { spec, land, req } = plan;
@@ -1019,11 +1043,6 @@ export default class Signals extends View {
       this.spotApplied = spec.spotlight;
     }
     if (land === "focus") run("agent.focus", { terminal: req.address });
-    // The rail asked for the keyboard on this Claude (kit.land): hand it over once the tile is in place.
-    const want = shared("kit.land") ?? null;
-    const pick = landPick(want, { land, req, spotlight: spec.spotlight, retiled }, Date.now());
-    if (pick) setShared("kit.land", null);
-    if (pick && pick !== "drop") run("pane.focus", { terminal: pick });
   }
 
   // The README a folder's repo has (git root, else the folder itself), cached.

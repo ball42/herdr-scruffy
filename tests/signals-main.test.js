@@ -385,17 +385,49 @@ test("cmd-. opens the key sheet, and a second press while it is up closes it", a
   assert.equal(host.overlays.length, 2);
 });
 
-test("a grid pass that lands a rail click also hands the keyboard to that terminal, once", async () => {
+test("the rail's keyboard landing waits for the Claude's space, then focuses it once it holds", async () => {
   const { view } = await start({ layout: "scruffy" }, { tree: coreTree() });
-  view.model = { current_space: "s1" };
   host.runs = [];
-  host.shared["kit.land"] = { address: "t1", at: Date.now() };
-  const plan = { spec: { spotlight: null, tiles: [] }, land: "focus", req: { address: "t1" }, sig: "x" };
-  view.gridDone(plan, false);
-  assert.deepEqual(host.runs.map(([a]) => a), ["agent.focus", "pane.focus"]);
-  assert.deepEqual(host.runs[1][1], { terminal: "t1" });
-  assert.equal(host.shared["kit.land"], null);
-  host.runs = [];
-  view.gridDone(plan, false);
+  host.shared["kit.view"] = "grid";
+  host.shared["kit.land"] = { address: "t5", space: "s2", grid: false, at: Date.now() };
+  host.focused = { space: "s1", terminal: "t1", pane: null };
+  view.landKeyboard(Date.now());
   assert.equal(host.runs.some(([a]) => a === "pane.focus"), false);
+  host.focused = { space: "s2", terminal: "t5", pane: null }; // the rail's own call already landed
+  view.landKeyboard(Date.now());
+  assert.equal(host.runs.some(([a]) => a === "pane.focus"), false);
+  assert.equal(host.shared["kit.land"], null);
+  host.focused = null;
+});
+
+test("the landing goes out again until Herdr reports the keyboard on the tile", async () => {
+  const { view } = await start({ layout: "scruffy" }, { tree: coreTree() });
+  host.runs = [];
+  host.shared["kit.view"] = "grid";
+  host.shared["kit.grid"] = { space: "s2", spotlight: null, tiles: ["t2"] };
+  host.shared["kit.land"] = { address: "t2", space: "s2", grid: false, at: Date.now() };
+  host.focused = { space: "s2", terminal: "t2", pane: "p-model" }; // the model pane behind the grid
+  view.landKeyboard(Date.now());
+  view.landKeyboard(Date.now());
+  assert.equal(host.runs.filter(([a]) => a === "pane.focus").length, 2);
+  host.focused = { space: "s2", terminal: "t2", pane: null }; // the tile has it
+  view.landKeyboard(Date.now());
+  assert.equal(host.runs.filter(([a]) => a === "pane.focus").length, 2);
+  assert.equal(host.shared["kit.land"], null);
+  host.focused = null;
+});
+
+test("the landing stops once the person has moved on to another terminal", async () => {
+  const { view } = await start({ layout: "scruffy" }, { tree: coreTree() });
+  host.runs = [];
+  host.shared["kit.view"] = "grid";
+  host.shared["kit.land"] = { address: "t2", space: "s2", grid: false, at: Date.now() };
+  host.focused = { space: "s2", terminal: "t2", pane: "p-model" }; // the model pane behind the grid
+  view.landKeyboard(Date.now());
+  assert.equal(host.runs.filter(([a]) => a === "pane.focus").length, 1);
+  host.focused = { space: "s2", terminal: "t9", pane: null }; // clicked another terminal
+  view.landKeyboard(Date.now());
+  assert.equal(host.runs.filter(([a]) => a === "pane.focus").length, 1);
+  assert.equal(host.shared["kit.land"], null);
+  host.focused = null;
 });

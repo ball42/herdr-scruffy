@@ -28,6 +28,7 @@ export const host = {
   machines: [], // machines()
   hcs: [], // each hc() argument list
   keys: [], // keys()
+  focused: null, // focused()
 };
 
 globalThis.__herdrHost = host;
@@ -51,7 +52,7 @@ export const run = (a, args) => { h.runs.push([a, args]); if (a === "layout.set"
 // nextCommand and watchFolder never resolve: main.js loops on them, so a resolving stub would spin. A test that needs a command or a folder event must not rely on them.
 export const nextCommand = () => new Promise(() => {});
 export const watchFolder = () => new Promise(() => {});
-export const focused = () => null;
+export const focused = () => h.focused;
 export const setAgentOrder = () => null;
 export const settings = () => ({});
 export const spaces = () => h.spaces;

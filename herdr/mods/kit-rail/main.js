@@ -15,7 +15,7 @@ import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
-import { LAND_AFTER_MS, keyboardLanding } from "./land.js";
+import { keyboardLanding } from "./land.js";
 import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -104,9 +104,8 @@ function saidPeek(a, t) {
 function click(a, cx = null) {
   const g = { ...(shared("kit.grid") ?? {}), view: shared("kit.view") };
   const act = cardClick(a.address, a.space, g);
-  const land = cx ? keyboardLanding(act, { spotlight: shared("kit.grid")?.spotlight ?? null }) : null;
-  if (land?.via === "signals") setShared("kit.land", { address: land.terminal, at: Date.now() });
-  else if (land) cx.timer.after(LAND_AFTER_MS, () => run("pane.focus", { terminal: land.terminal }));
+  const land = cx ? keyboardLanding(act, a.space) : null;
+  if (land?.request) setShared("kit.land", { ...land.request, at: Date.now() });
   if (act.spotlight) setShared("kit.spotlight", act.spotlight);
   else if (act.grid) {
     // Focus first (it switches spaces), then open the grid; herdr-signals
@@ -115,6 +114,7 @@ function click(a, cx = null) {
     setShared("kit.gridFocus", { address: act.grid, at: Date.now() });
     setShared("kit.viewWant", "grid");
   } else run("agent.focus", { terminal: act.focus });
+  if (land) run("pane.focus", { terminal: land.terminal });
 }
 
 /** Hides one Run card on the rail and the pane header. */
