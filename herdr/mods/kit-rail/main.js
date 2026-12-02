@@ -15,6 +15,7 @@ import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
+import { keyboardLanding } from "./land.js";
 import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -95,9 +96,16 @@ function saidPeek(a, t) {
     .child(`“${saidGist(a)}”`);
 }
 
-function click(a) {
+/**
+ * A card or chip was clicked: jump to the Claude, then, when `cx` is given, put the
+ * keyboard on its terminal (land.js). The alert arrow passes no `cx`: it switches
+ * but leaves the keyboard where it is.
+ */
+function click(a, cx = null) {
   const g = { ...(shared("kit.grid") ?? {}), view: shared("kit.view") };
   const act = cardClick(a.address, a.space, g);
+  const land = cx ? keyboardLanding(act, a.space) : null;
+  if (land?.request) setShared("kit.land", { ...land.request, at: Date.now() });
   if (act.spotlight) setShared("kit.spotlight", act.spotlight);
   else if (act.grid) {
     // Focus first (it switches spaces), then open the grid; herdr-signals
@@ -106,6 +114,7 @@ function click(a) {
     setShared("kit.gridFocus", { address: act.grid, at: Date.now() });
     setShared("kit.viewWant", "grid");
   } else run("agent.focus", { terminal: act.focus });
+  if (land) run("pane.focus", { terminal: land.terminal });
 }
 
 /** Hides one Run card on the rail and the pane header. */
@@ -303,7 +312,7 @@ export default class Rail extends View {
       .hover((s) => s.bg(t.hover))
       .on_mouse_down("left", () => this.answer.remember())
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
-      .on_click((e, cx) => (this.share ? click(a) : this.answer.clicked(a, e, cx)))
+      .on_click((e, cx) => (this.share ? click(a, cx) : this.answer.clicked(a, e, cx)))
       .when(Boolean(a.snoozed), (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
         .when(!this.share && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
@@ -341,7 +350,7 @@ export default class Rail extends View {
       .hover((s) => s.bg(t.hover))
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
-      .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a)))
+      .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a, cx)))
       .when(Boolean(a.snoozed), (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
         .when(expandable && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
@@ -403,7 +412,7 @@ export default class Rail extends View {
     const el = h_flex().id(`chip-${a.address}`).relative().h(24).pl(HERE_PAD.chip).pr(8).gap(6).flex_none().items_center().rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .hover((s) => s.bg(t.hover))
-      .on_click(() => click(a))
+      .on_click((_e, cx) => click(a, cx))
       .when(Boolean(glyph), (e) => e.child(glyph))
       .when(Boolean(a.card), (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
       .when(Boolean(badge), (e) => e.child(badge))
@@ -456,7 +465,9 @@ export default class Rail extends View {
     const here = focused()?.terminal;
     this.flares.update(agents.map((a) => ({ key: a.address, kind: a.attention.kind, since: a.attention.since, pulse: a.attention.pulse, snoozed: Boolean(a.snoozed) })), cx);
     if (model && !this.share) this.answer.sync(agents, cx);
-    const keys = (el) => el.track_focus(this.handle).on_key_down((e, kcx) => { if (!this.multi.key(e, kcx, Boolean(this.answer.open))) this.answer.key(e, kcx); });
+    // A press anywhere on the rail means the person is working here: drop a pending keyboard landing
+    // (a card click sets a new one on release, after this).
+    const keys = (el) => el.on_mouse_down("left", () => { if (shared("kit.land")) setShared("kit.land", null); }).track_focus(this.handle).on_key_down((e, kcx) => { if (!this.multi.key(e, kcx, Boolean(this.answer.open))) this.answer.key(e, kcx); });
 
     if (props()?.strip) {
       const spot = shared("kit.grid")?.spotlight;

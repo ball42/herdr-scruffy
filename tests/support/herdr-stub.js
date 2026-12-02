@@ -27,6 +27,8 @@ export const host = {
   spaces: [], // spaces()
   machines: [], // machines()
   hcs: [], // each hc() argument list
+  keys: [], // keys()
+  focused: null, // focused()
 };
 
 globalThis.__herdrHost = host;
@@ -50,7 +52,7 @@ export const run = (a, args) => { h.runs.push([a, args]); if (a === "layout.set"
 // nextCommand and watchFolder never resolve: main.js loops on them, so a resolving stub would spin. A test that needs a command or a folder event must not rely on them.
 export const nextCommand = () => new Promise(() => {});
 export const watchFolder = () => new Promise(() => {});
-export const focused = () => null;
+export const focused = () => h.focused;
 export const setAgentOrder = () => null;
 export const settings = () => ({});
 export const spaces = () => h.spaces;
@@ -62,6 +64,7 @@ export const props = () => h.props;
 export const closeOverlay = (id) => { h.closed.push(id); return null; };
 export const setBadge = (text) => { h.badges.push(text); return null; };
 export const checking = () => h.checking;
+export const keys = () => h.keys;
 `;
 
 const GPUI = `
@@ -139,6 +142,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [],
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [],
   });
 }

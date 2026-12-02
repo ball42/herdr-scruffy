@@ -48,6 +48,7 @@ const LAYOUT_KEYS = {
     "cmd-shift-e": "herdr-signals.settle",
     "cmd-shift-k": "herdr-signals.jump",
     "cmd-shift-h": "herdr-signals.share",
+    "cmd-.": "herdr-signals.keys",
     "cmd-shift-s": { command: "layout.switch", args: { name: KIT_LAYOUT } },
   },
 };
