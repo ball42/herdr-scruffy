@@ -6,7 +6,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { checking, exec, focused, home, readTextFile, run, shared, writeTextFile } from "herdr";
 import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock } from "./look.js";
-import { HERE_PAD } from "./here.js";
+import { OPEN_PAD, hereOutline } from "./here.js";
 import {
   blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
   parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCompact, staleShown, tailLines,
@@ -175,7 +175,7 @@ function menuReadOnly(a, t) {
 
 /**
  * The open card. `x` carries what main.js draws for every card: {glyph, mark,
- * ctx, edge, meta: [elements], runs: [elements], font, overlay}, plus ready (menu
+ * chip, ctx, edge, meta: [elements], runs: [elements], font, overlay}, plus ready (menu
  * answers complete) and hasText (a reply typed).
  */
 function expandedCard(rail, a, t, x) {
@@ -210,11 +210,12 @@ function expandedCard(rail, a, t, x) {
     .when(Boolean(x.glyph), (el) => el.child(x.glyph))
     .when(Boolean(x.mark), (el) => el.child(x.mark))
     .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(a.name))
+    .child(x.chip)
     .when(Boolean(x.ctx), (el) => el.child(x.ctx))
     .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), t.muted))
     .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), t.muted));
 
-  const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(HERE_PAD.open).pr(11).py(10).gap(2).rounded(7).bg(t.selected)
+  const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(2).rounded(7).bg(t.selected)
     .child(head)
     .children(x.meta)
     .when(Boolean(said), (el) => el.child(said))
@@ -231,7 +232,7 @@ function expandedCard(rail, a, t, x) {
     // The focused card's bar, inside the outline (here.js).
     .when(Boolean(x.here), (el) => el.child(x.here))
     .child(x.overlay);
-  return outline(body, a.attention.kind, t);
+  return hereOutline(outline(body, a.attention.kind, t), x.current, a.attention.kind, x.hereTones, t, OPEN_PAD);
 }
 
 /**

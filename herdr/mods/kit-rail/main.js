@@ -10,13 +10,14 @@ import { View, div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { focused, nextCommand, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
+import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
-import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
+import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
 import { keyboardLanding } from "./land.js";
-import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -162,6 +163,15 @@ export default class Rail extends View {
     });
   }
 
+  /**
+   * The model chip of a Claude at the width its row has: the strip's cards are 220
+   * wide, the rail reports its own (on_size_change in render), and none yet is "full".
+   */
+  modelChip(a, t) {
+    const width = props()?.strip ? 220 : this.width;
+    return modelChip(a.model ?? null, t, chipSize(width, a.name.length));
+  }
+
   /** The open card, drawn by expand.js. */
   expanded(a, t, current = false) {
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
@@ -175,6 +185,7 @@ export default class Rail extends View {
     return this.answer.draw(a, t, {
       glyph,
       mark: a.card ? cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE) : null,
+      chip: modelChip(a.model ?? null, t, "full"),
       ctx: ctxBadge(a, t),
       edge: ctxEdge(ctxMeter(a.ctx_left), t, 7),
       meta,
@@ -182,6 +193,8 @@ export default class Rail extends View {
       font: typeof settings()?.font_family === "string" ? settings().font_family : null,
       overlay: this.flares.overlay(a.address),
       here: current ? hereBar(shared("kit.here"), t) : null,
+      current,
+      hereTones: shared("kit.here"),
     });
   }
 
@@ -307,7 +320,8 @@ export default class Rail extends View {
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : statusGlyph(a, t);
     const m = ctxMeter(a.ctx_left);
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
-    return div().id(`rail-${a.address}`).relative().w_full().pl(HERE_PAD.card).pr(10).py(3).rounded(6)
+    const withTool = a.status === "working" && Boolean(a.tool);
+    const el = div().id(`rail-${a.address}`).relative().w_full().pl(QUIET_PAD.l).pr(QUIET_PAD.r).py(QUIET_PAD.y).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.chrome)
       .hover((s) => s.bg(t.hover))
       .on_mouse_down("left", () => this.answer.remember())
@@ -317,18 +331,22 @@ export default class Rail extends View {
       .child(h_flex().gap(7).items_center()
         .when(!this.share && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
-        .child(div().flex_none().max_w_full().truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name))
-        .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
-        .when(!(a.status === "working" && a.tool), (el) => el.child(div().flex_1()))
+        // The name gives way before the chip and ctx figure: it shrinks (min_w 0) and truncates; with no tool text it also takes the spare room.
+        .child(withTool
+          ? div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name)
+          : div().flex_1().min_w(0).truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name))
+        .when(withTool, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
         .children(marks(a, t))
         .when(!this.share && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
         .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), t.dim)))
+        .child(this.modelChip(a, t))
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
       .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))))
       .when(Boolean(m), (el) => el.child(ctxEdge(m, t)))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
-      .border(1).border_color(current ? t.border : t.chrome);
+      .border(1).border_color(t.chrome);
+    return hereOutline(el, current, a.attention.kind, shared("kit.here"), t, QUIET_PAD);
   }
 
   /** The "⟲ compact" pill of a Claude at critical context. */
@@ -345,7 +363,7 @@ export default class Rail extends View {
   card(a, t, current, expandable = false) {
     const badge = asksFor(a);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
-    const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(HERE_PAD.card).pr(10).py(6).gap(2).rounded(6)
+    const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .hover((s) => s.bg(t.hover))
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
@@ -360,6 +378,7 @@ export default class Rail extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(a.name))
         .children(marks(a, t))
         .when(expandable && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
+        .child(this.modelChip(a, t))
         .when(Boolean(ctxBadge(a, t)), (el) => el.child(ctxBadge(a, t))))
       .when(Boolean(a.hint), (el) => el.child(hintLine(a, t)))
       .when(Boolean(prLine(a, t)), (el) => el.child(prLine(a, t)))
@@ -377,7 +396,8 @@ export default class Rail extends View {
       .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address));
-    return outline(body, a.attention.kind, t);
+    const out = outline(body, a.attention.kind, t);
+    return hereOutline(out, current, a.attention.kind, shared("kit.here"), t, CARD_PAD);
   }
 
   /**
@@ -409,7 +429,7 @@ export default class Rail extends View {
   chip(a, t, current) {
     const badge = asksFor(a);
     const glyph = a.snoozed ? snoozeGlyph(t.dim) : badge && a.attention.kind === "blocked" ? null : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
-    const el = h_flex().id(`chip-${a.address}`).relative().h(24).pl(HERE_PAD.chip).pr(8).gap(6).flex_none().items_center().rounded(6)
+    const el = h_flex().id(`chip-${a.address}`).relative().h(24).pl(CHIP_PAD.l).pr(CHIP_PAD.r).gap(6).flex_none().items_center().rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => click(a, cx))
@@ -417,9 +437,11 @@ export default class Rail extends View {
       .when(Boolean(a.card), (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
       .when(Boolean(badge), (e) => e.child(badge))
       .child(div().max_w(160).truncate().text_size(12).text_color(t.foreground).child(a.name))
+      .child(modelChip(a.model ?? null, t, "letter"))
       .when(current, (e) => e.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address));
-    return outline(el, a.attention.kind, t);
+    const out = outline(el, a.attention.kind, t);
+    return hereOutline(out, current, a.attention.kind, shared("kit.here"), t, CHIP_PAD);
   }
 
   /**
@@ -516,7 +538,12 @@ export default class Rail extends View {
     const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(8).gap(5)
       .overflow_y_scrollbar().track_scroll(this.scroll).children(rows);
     const edge = (el, top) => el && div().flex_none().w_full().px(8).when(top, (d) => d.pt(8)).when(!top, (d) => d.pb(8)).child(el);
-    return keys(v_flex().id("kit-rail")).size_full().bg(t.chrome).border_l(1).border_color(t.border)
+    // The rail's width picks each chip's word (fit.js); size is in window px, the zoom divides out.
+    const fit = (el) => el.on_size_change((size, scx) => {
+      const w = size.width / (settings()?.zoom || 1);
+      if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
+    });
+    return fit(keys(v_flex().id("kit-rail"))).size_full().bg(t.chrome).border_l(1).border_color(t.border)
       .children([edge(ends.before, true), list, edge(ends.after, false)].filter(Boolean));
   }
 }

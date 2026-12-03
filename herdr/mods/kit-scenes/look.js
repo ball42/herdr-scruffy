@@ -12,96 +12,354 @@ import { h_flex, v_flex } from "gpui-base";
 // Tatooine, moss lemon on Endor; each scene's is in herdr-signals/scenes.js),
 // always warm against the blue so they stay apart for colour-blind eyes. The keys are the kit scenes, in herdr-signals/scenes.js's
 // order (a mod can't import another's files; tests/scenes.test.js checks they match).
+// `models` holds each model family's chip fill and ink, chosen per scene and mode so
+// the six families stay apart from each other, from needs-you, done and the
+// theme's working colour, and from the card fills a chip sits on (raised, chrome,
+// selected) with deuteranopia (tests/model-tones.test.js). They colour
+// chips only, never a card. `unknown` is the fallback for a theme without chrome
+// or muted: its chip is drawn dashed in the theme's own colours.
 export const TONES = {
   tatooine: {
     glyph: "suns",
-    dark: { orange: "#fd9f01", blue: "#58a6ff", sun: "#f6c15b", count: "#fd9f01", badge: "#5a3815", ink: "#0d1117" },
-    light: { orange: "#b35900", blue: "#0969da", sun: "#e8a35a", count: "#9d4d00", badge: "#f6f0ef", ink: "#ffffff" },
+    dark: {
+      orange: "#fd9f01", blue: "#58a6ff", sun: "#f6c15b", count: "#fd9f01", badge: "#5a3815", ink: "#0d1117",
+      models: {
+        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#36737d", ink: "#ffffff" }, haiku: { fill: "#c0f2d0", ink: "#0d1117" },
+        fable: { fill: "#b63d6b", ink: "#ffffff" }, codex: { fill: "#88929d", ink: "#0d1117" }, other: { fill: "#9e662e", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#b35900", blue: "#0969da", sun: "#e8a35a", count: "#9d4d00", badge: "#f6f0ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#1a4a4d", ink: "#ffffff" }, haiku: { fill: "#79a970", ink: "#0d1117" },
+        fable: { fill: "#d94cc9", ink: "#0d1117" }, codex: { fill: "#67727e", ink: "#ffffff" }, other: { fill: "#623911", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   endor: {
     glyph: "fireflies",
-    dark: { orange: "#c9c510", blue: "#58a6ff", sun: "#fff0a8", tree: "#7fd4b0", count: "#c9c510", badge: "#525116", ink: "#0d1117" },
-    light: { orange: "#8b8810", blue: "#0969da", sun: "#d9a521", tree: "#2f7a5c", count: "#7a770d", badge: "#fcfcfa", ink: "#0d1117" },
+    dark: {
+      orange: "#c9c510", blue: "#58a6ff", sun: "#fff0a8", tree: "#7fd4b0", count: "#c9c510", badge: "#525116", ink: "#0d1117",
+      models: {
+        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#2d8186", ink: "#ffffff" }, haiku: { fill: "#baebca", ink: "#0d1117" },
+        fable: { fill: "#d9267a", ink: "#ffffff" }, codex: { fill: "#9da2af", ink: "#0d1117" }, other: { fill: "#9e662e", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#8b8810", blue: "#0969da", sun: "#d9a521", tree: "#2f7a5c", count: "#7a770d", badge: "#fcfcfa", ink: "#0d1117",
+      models: {
+        opus: { fill: "#3213ac", ink: "#ffffff" }, sonnet: { fill: "#0aa9c2", ink: "#0d1117" }, haiku: { fill: "#568f69", ink: "#0d1117" },
+        fable: { fill: "#701054", ink: "#ffffff" }, codex: { fill: "#67727e", ink: "#ffffff" }, other: { fill: "#5b534b", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   hoth: {
     glyph: "beacon",
-    dark: { orange: "#ffe5de", blue: "#58a6ff", sun: "#ffd1bd", flake: "#b5e3ff", count: "#ffe5de", badge: "#6a5f5d", ink: "#0d1117" },
-    light: { orange: "#d76549", blue: "#0969da", sun: "#e8896a", flake: "#2f6fb0", count: "#b1523b", badge: "#faf1f0", ink: "#0d1117" },
+    dark: {
+      orange: "#ffe5de", blue: "#58a6ff", sun: "#ffd1bd", flake: "#b5e3ff", count: "#ffe5de", badge: "#6a5f5d", ink: "#0d1117",
+      models: {
+        opus: { fill: "#8759c0", ink: "#ffffff" }, sonnet: { fill: "#507677", ink: "#ffffff" }, haiku: { fill: "#80b388", ink: "#0d1117" },
+        fable: { fill: "#ac3956", ink: "#ffffff" }, codex: { fill: "#979eaa", ink: "#0d1117" }, other: { fill: "#a87631", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#d76549", blue: "#0969da", sun: "#e8896a", flake: "#2f6fb0", count: "#b1523b", badge: "#faf1f0", ink: "#0d1117",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#084245", ink: "#ffffff" }, haiku: { fill: "#678b73", ink: "#0d1117" },
+        fable: { fill: "#d94cbd", ink: "#0d1117" }, codex: { fill: "#626c77", ink: "#ffffff" }, other: { fill: "#634d42", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   dagobah: {
     glyph: "rocks",
-    dark: { orange: "#b4cc1d", blue: "#58a6ff", sun: "#fff0c0", stone: "#9fab8c", count: "#b4cc1d", badge: "#495418", ink: "#0d1117" },
-    light: { orange: "#63710b", blue: "#0969da", sun: "#d99a3a", stone: "#5b6849", count: "#566308", badge: "#f1f1ef", ink: "#ffffff" },
+    dark: {
+      orange: "#b4cc1d", blue: "#58a6ff", sun: "#fff0c0", stone: "#9fab8c", count: "#b4cc1d", badge: "#495418", ink: "#0d1117",
+      models: {
+        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#29717c", ink: "#ffffff" }, haiku: { fill: "#206d39", ink: "#ffffff" },
+        fable: { fill: "#cf3d81", ink: "#ffffff" }, codex: { fill: "#9cabbd", ink: "#0d1117" }, other: { fill: "#a4794f", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#63710b", blue: "#0969da", sun: "#d99a3a", stone: "#5b6849", count: "#566308", badge: "#f1f1ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#0b4136", ink: "#ffffff" }, haiku: { fill: "#709f60", ink: "#0d1117" },
+        fable: { fill: "#942b76", ink: "#ffffff" }, codex: { fill: "#7a8992", ink: "#0d1117" }, other: { fill: "#523814", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   coruscant: {
     glyph: "skyline",
-    dark: { orange: "#f775ad", blue: "#58a6ff", sun: "#ffe0a8", towers: "#c8a6ff", count: "#f775ad", badge: "#4a2436", ink: "#0d1117" },
-    light: { orange: "#c64882", blue: "#0969da", sun: "#e09a40", towers: "#6a3fb0", count: "#ae3e72", badge: "#f8f0f2", ink: "#ffffff" },
+    dark: {
+      orange: "#f775ad", blue: "#58a6ff", sun: "#ffe0a8", towers: "#c8a6ff", count: "#f775ad", badge: "#4a2436", ink: "#0d1117",
+      models: {
+        opus: { fill: "#251197", ink: "#ffffff" }, sonnet: { fill: "#75dff0", ink: "#0d1117" }, haiku: { fill: "#73b96d", ink: "#0d1117" },
+        fable: { fill: "#bf4071", ink: "#ffffff" }, codex: { fill: "#565c9f", ink: "#ffffff" }, other: { fill: "#9e662e", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#c64882", blue: "#0969da", sun: "#e09a40", towers: "#6a3fb0", count: "#ae3e72", badge: "#f8f0f2", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#033a3d", ink: "#ffffff" }, haiku: { fill: "#709f60", ink: "#0d1117" },
+        fable: { fill: "#91154f", ink: "#ffffff" }, codex: { fill: "#8394bc", ink: "#0d1117" }, other: { fill: "#86592d", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   bespin: {
     glyph: "cloudCity",
-    dark: { orange: "#fd8a8f", blue: "#58a6ff", sun: "#ffe2d6", city: "#ffb59e", count: "#fd8a8f", badge: "#5a3135", ink: "#0d1117" },
-    light: { orange: "#aa4049", blue: "#0969da", sun: "#e7c3c9", city: "#a0466a", count: "#95373f", badge: "#f5eff0", ink: "#ffffff" },
+    dark: {
+      orange: "#fd8a8f", blue: "#58a6ff", sun: "#ffe2d6", city: "#ffb59e", count: "#fd8a8f", badge: "#5a3135", ink: "#0d1117",
+      models: {
+        opus: { fill: "#8b50d3", ink: "#ffffff" }, sonnet: { fill: "#2a7b7e", ink: "#ffffff" }, haiku: { fill: "#559e21", ink: "#0d1117" },
+        fable: { fill: "#8a2e4e", ink: "#ffffff" }, codex: { fill: "#919191", ink: "#0d1117" }, other: { fill: "#7e551b", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#aa4049", blue: "#0969da", sun: "#e7c3c9", city: "#a0466a", count: "#95373f", badge: "#f5eff0", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#063938", ink: "#ffffff" }, haiku: { fill: "#62a63f", ink: "#0d1117" },
+        fable: { fill: "#d94cbd", ink: "#0d1117" }, codex: { fill: "#868686", ink: "#0d1117" }, other: { fill: "#523314", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   naboo: {
     glyph: "palace",
-    dark: { orange: "#cc930d", blue: "#58a6ff", sun: "#ffe4c4", palace: "#c8d2e6", count: "#cc930d", badge: "#3d2c16", ink: "#0d1117" },
-    light: { orange: "#ae7c04", blue: "#0969da", sun: "#e0a060", palace: "#4f6680", count: "#996c03", badge: "#fcfbfa", ink: "#0d1117" },
+    dark: {
+      orange: "#cc930d", blue: "#58a6ff", sun: "#ffe4c4", palace: "#c8d2e6", count: "#cc930d", badge: "#3d2c16", ink: "#0d1117",
+      models: {
+        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#467981", ink: "#ffffff" }, haiku: { fill: "#78ae81", ink: "#0d1117" },
+        fable: { fill: "#953255", ink: "#ffffff" }, codex: { fill: "#979eaa", ink: "#0d1117" }, other: { fill: "#946638", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#ae7c04", blue: "#0969da", sun: "#e0a060", palace: "#4f6680", count: "#996c03", badge: "#fcfbfa", ink: "#0d1117",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#0ba4ce", ink: "#0d1117" }, haiku: { fill: "#568f64", ink: "#0d1117" },
+        fable: { fill: "#783a67", ink: "#ffffff" }, codex: { fill: "#6d8285", ink: "#0d1117" }, other: { fill: "#544438", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   scarif: {
     glyph: "lagoon",
-    dark: { orange: "#aba700", blue: "#58a6ff", sun: "#ffe0b0", palm: "#7fd0b0", tower: "#a8b8cc", count: "#aba700", badge: "#3b3b15", ink: "#0d1117" },
-    light: { orange: "#8b8810", blue: "#0969da", sun: "#d08a40", palm: "#1f7a5a", tower: "#5a6a80", count: "#7a770d", badge: "#fcfcfa", ink: "#0d1117" },
+    dark: {
+      orange: "#aba700", blue: "#58a6ff", sun: "#ffe0b0", palm: "#7fd0b0", tower: "#a8b8cc", count: "#aba700", badge: "#3b3b15", ink: "#0d1117",
+      models: {
+        opus: { fill: "#8b50d3", ink: "#ffffff" }, sonnet: { fill: "#2a7b7e", ink: "#ffffff" }, haiku: { fill: "#5bb078", ink: "#0d1117" },
+        fable: { fill: "#ac3962", ink: "#ffffff" }, codex: { fill: "#8f9ba3", ink: "#0d1117" }, other: { fill: "#936525", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#8b8810", blue: "#0969da", sun: "#d08a40", palm: "#1f7a5a", tower: "#5a6a80", count: "#7a770d", badge: "#fcfcfa", ink: "#0d1117",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#084245", ink: "#ffffff" }, haiku: { fill: "#568f69", ink: "#0d1117" },
+        fable: { fill: "#a63f81", ink: "#ffffff" }, codex: { fill: "#8f9ca3", ink: "#0d1117" }, other: { fill: "#5b534b", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   kamino: {
     glyph: "storm",
-    dark: { orange: "#d1bc8a", blue: "#58a6ff", sun: "#bcdcec", pod: "#a8bccc", count: "#d1bc8a", badge: "#494333", ink: "#0d1117" },
-    light: { orange: "#958151", blue: "#0969da", sun: "#5a8aa8", pod: "#4e6070", count: "#837146", badge: "#f9f9f8", ink: "#0d1117" },
+    dark: {
+      orange: "#d1bc8a", blue: "#58a6ff", sun: "#bcdcec", pod: "#a8bccc", count: "#d1bc8a", badge: "#494333", ink: "#0d1117",
+      models: {
+        opus: { fill: "#6c55ec", ink: "#ffffff" }, sonnet: { fill: "#074d83", ink: "#ffffff" }, haiku: { fill: "#57755e", ink: "#ffffff" },
+        fable: { fill: "#c6539c", ink: "#0d1117" }, codex: { fill: "#b3bccc", ink: "#0d1117" }, other: { fill: "#a6733f", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#958151", blue: "#0969da", sun: "#5a8aa8", pod: "#4e6070", count: "#837146", badge: "#f9f9f8", ink: "#0d1117",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#36737d", ink: "#ffffff" }, haiku: { fill: "#14451c", ink: "#ffffff" },
+        fable: { fill: "#ce57c0", ink: "#0d1117" }, codex: { fill: "#939393", ink: "#0d1117" }, other: { fill: "#70645c", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   mustafar: {
     glyph: "volcano",
-    dark: { orange: "#ffd84d", blue: "#58a6ff", sun: "#ff9a6a", rock: "#a8968e", count: "#ffd84d", badge: "#6a5924", ink: "#0d1117" },
-    light: { orange: "#8a6a00", blue: "#0969da", sun: "#c4602e", rock: "#5a4a44", count: "#795c00", badge: "#f3f1ef", ink: "#ffffff" },
+    dark: {
+      orange: "#ffd84d", blue: "#58a6ff", sun: "#ff9a6a", rock: "#a8968e", count: "#ffd84d", badge: "#6a5924", ink: "#0d1117",
+      models: {
+        opus: { fill: "#8357ce", ink: "#ffffff" }, sonnet: { fill: "#29787c", ink: "#ffffff" }, haiku: { fill: "#377722", ink: "#ffffff" },
+        fable: { fill: "#cf3d75", ink: "#ffffff" }, codex: { fill: "#8f97a3", ink: "#0d1117" }, other: { fill: "#b98046", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#8a6a00", blue: "#0969da", sun: "#c4602e", rock: "#5a4a44", count: "#795c00", badge: "#f3f1ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#1a4a4d", ink: "#ffffff" }, haiku: { fill: "#41bd28", ink: "#0d1117" },
+        fable: { fill: "#d94cc9", ink: "#0d1117" }, codex: { fill: "#67727e", ink: "#ffffff" }, other: { fill: "#9e826e", ink: "#0d1117" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   "asteroid-belt": {
     glyph: "asteroids",
-    dark: { orange: "#fd9f01", blue: "#58a6ff", sun: "#e8dcc0", rock: "#aaa49a", count: "#fd9f01", badge: "#5a3815", ink: "#0d1117" },
-    light: { orange: "#a76700", blue: "#0969da", sun: "#9a8460", rock: "#5e5a54", count: "#935a00", badge: "#f5f1ef", ink: "#ffffff" },
+    dark: {
+      orange: "#fd9f01", blue: "#58a6ff", sun: "#e8dcc0", rock: "#aaa49a", count: "#fd9f01", badge: "#5a3815", ink: "#0d1117",
+      models: {
+        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#418c98", ink: "#0d1117" }, haiku: { fill: "#3a783f", ink: "#ffffff" },
+        fable: { fill: "#d65c8b", ink: "#0d1117" }, codex: { fill: "#abb3c7", ink: "#0d1117" }, other: { fill: "#b08243", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#a76700", blue: "#0969da", sun: "#9a8460", rock: "#5e5a54", count: "#935a00", badge: "#f5f1ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#36737d", ink: "#ffffff" }, haiku: { fill: "#7ea970", ink: "#0d1117" },
+        fable: { fill: "#741943", ink: "#ffffff" }, codex: { fill: "#8f93a3", ink: "#0d1117" }, other: { fill: "#85716d", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   "small-moon": {
     glyph: "layered",
-    dark: { orange: "#c8be9a", blue: "#58a6ff", sun: "#ffd6b0", body: "#b4bcc8", count: "#c8be9a", badge: "#464338", ink: "#0d1117" },
-    light: { orange: "#89805e", blue: "#0969da", sun: "#c98a5a", body: "#5a6474", count: "#787052", badge: "#f6f6f5", ink: "#0d1117" },
+    dark: {
+      orange: "#c8be9a", blue: "#58a6ff", sun: "#ffd6b0", body: "#b4bcc8", count: "#c8be9a", badge: "#464338", ink: "#0d1117",
+      models: {
+        opus: { fill: "#6b4ce6", ink: "#ffffff" }, sonnet: { fill: "#3a6c5e", ink: "#ffffff" }, haiku: { fill: "#3db326", ink: "#0d1117" },
+        fable: { fill: "#bf409b", ink: "#ffffff" }, codex: { fill: "#a3afc2", ink: "#0d1117" }, other: { fill: "#926646", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#89805e", blue: "#0969da", sun: "#c98a5a", body: "#5a6474", count: "#787052", badge: "#f6f6f5", ink: "#0d1117",
+      models: {
+        opus: { fill: "#1a14b8", ink: "#ffffff" }, sonnet: { fill: "#044a55", ink: "#ffffff" }, haiku: { fill: "#6cb326", ink: "#0d1117" },
+        fable: { fill: "#d94cc9", ink: "#0d1117" }, codex: { fill: "#67707e", ink: "#ffffff" }, other: { fill: "#625850", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   lothal: {
     glyph: "spire",
-    dark: { orange: "#ffd36b", blue: "#58a6ff", sun: "#ffe2a0", spire: "#b8c4d8", count: "#ffd36b", badge: "#6a572f", ink: "#0d1117" },
-    light: { orange: "#8a6200", blue: "#0969da", sun: "#c98a3a", spire: "#4f5a6a", count: "#795500", badge: "#f3f1ef", ink: "#ffffff" },
+    dark: {
+      orange: "#ffd36b", blue: "#58a6ff", sun: "#ffe2a0", spire: "#b8c4d8", count: "#ffd36b", badge: "#6a572f", ink: "#0d1117",
+      models: {
+        opus: { fill: "#4c2ff4", ink: "#ffffff" }, sonnet: { fill: "#177482", ink: "#ffffff" }, haiku: { fill: "#70b043", ink: "#0d1117" },
+        fable: { fill: "#a14568", ink: "#ffffff" }, codex: { fill: "#88929d", ink: "#0d1117" }, other: { fill: "#8b6735", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#8a6200", blue: "#0969da", sun: "#c98a3a", spire: "#4f5a6a", count: "#795500", badge: "#f3f1ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#1a4a4d", ink: "#ffffff" }, haiku: { fill: "#6a9f60", ink: "#0d1117" },
+        fable: { fill: "#d94cc9", ink: "#0d1117" }, codex: { fill: "#67727e", ink: "#ffffff" }, other: { fill: "#57390f", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   crait: {
     glyph: "streak",
-    dark: { orange: "#ff6a55", blue: "#58a6ff", sun: "#ffd0c4", salt: "#e6e2ee", count: "#ff6a55", badge: "#4d2120", ink: "#0d1117" },
-    light: { orange: "#b3261e", blue: "#0969da", sun: "#d76a55", salt: "#6b6478", count: "#9d2019", badge: "#f6efef", ink: "#ffffff" },
+    dark: {
+      orange: "#ff6a55", blue: "#58a6ff", sun: "#ffd0c4", salt: "#e6e2ee", count: "#ff6a55", badge: "#4d2120", ink: "#0d1117",
+      models: {
+        opus: { fill: "#6c55ec", ink: "#ffffff" }, sonnet: { fill: "#074d83", ink: "#ffffff" }, haiku: { fill: "#9fc6a6", ink: "#0d1117" },
+        fable: { fill: "#c24978", ink: "#ffffff" }, codex: { fill: "#758fa3", ink: "#0d1117" }, other: { fill: "#94682b", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#b3261e", blue: "#0969da", sun: "#d76a55", salt: "#6b6478", count: "#9d2019", badge: "#f6efef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#0b413f", ink: "#ffffff" }, haiku: { fill: "#6ba44f", ink: "#0d1117" },
+        fable: { fill: "#c84376", ink: "#ffffff" }, codex: { fill: "#8594ad", ink: "#0d1117" }, other: { fill: "#634d42", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   yavin: {
     glyph: "temple",
-    dark: { orange: "#ff8a3d", blue: "#58a6ff", sun: "#ffc08a", stone: "#a8b0a0", count: "#ff8a3d", badge: "#5b311d", ink: "#0d1117" },
-    light: { orange: "#b04a00", blue: "#0969da", sun: "#c46a2a", stone: "#4f5a4a", count: "#9b4000", badge: "#f6f0ef", ink: "#ffffff" },
+    dark: {
+      orange: "#ff8a3d", blue: "#58a6ff", sun: "#ffc08a", stone: "#a8b0a0", count: "#ff8a3d", badge: "#5b311d", ink: "#0d1117",
+      models: {
+        opus: { fill: "#8b50d3", ink: "#ffffff" }, sonnet: { fill: "#0c576e", ink: "#ffffff" }, haiku: { fill: "#53ac71", ink: "#0d1117" },
+        fable: { fill: "#b82167", ink: "#ffffff" }, codex: { fill: "#818a98", ink: "#0d1117" }, other: { fill: "#94602b", ink: "#ffffff" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#b04a00", blue: "#0969da", sun: "#c46a2a", stone: "#4f5a4a", count: "#9b4000", badge: "#f6f0ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#0b3e41", ink: "#ffffff" }, haiku: { fill: "#5bb05b", ink: "#0d1117" },
+        fable: { fill: "#e4418d", ink: "#0d1117" }, codex: { fill: "#7583a3", ink: "#0d1117" }, other: { fill: "#62462a", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   hyperspace: {
     glyph: "streaks",
-    dark: { orange: "#ffe9a8", blue: "#58a6ff", sun: "#dfe6ff", count: "#ffe9a8", badge: "#6a6147", ink: "#0d1117" },
-    light: { orange: "#8a6a00", blue: "#0969da", sun: "#4e5a8c", count: "#795c00", badge: "#f3f1ef", ink: "#ffffff" },
+    dark: {
+      orange: "#ffe9a8", blue: "#58a6ff", sun: "#dfe6ff", count: "#ffe9a8", badge: "#6a6147", ink: "#0d1117",
+      models: {
+        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#29717c", ink: "#ffffff" }, haiku: { fill: "#6cc82a", ink: "#0d1117" },
+        fable: { fill: "#a33660", ink: "#ffffff" }, codex: { fill: "#939393", ink: "#0d1117" }, other: { fill: "#a4794f", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#8a6a00", blue: "#0969da", sun: "#4e5a8c", count: "#795c00", badge: "#f3f1ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#1e0f8a", ink: "#ffffff" }, sonnet: { fill: "#124746", ink: "#ffffff" }, haiku: { fill: "#5b976a", ink: "#0d1117" },
+        fable: { fill: "#a63f6f", ink: "#ffffff" }, codex: { fill: "#7d8ea8", ink: "#0d1117" }, other: { fill: "#635036", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   kessel: {
     glyph: "maelstrom",
-    dark: { orange: "#ffcf5c", blue: "#58a6ff", sun: "#7fd4c8", count: "#ffcf5c", badge: "#6a5629", ink: "#0d1117" },
-    light: { orange: "#8a6100", blue: "#0969da", sun: "#2a7a72", count: "#795400", badge: "#f3f1ef", ink: "#ffffff" },
+    dark: {
+      orange: "#ffcf5c", blue: "#58a6ff", sun: "#7fd4c8", count: "#ffcf5c", badge: "#6a5629", ink: "#0d1117",
+      models: {
+        opus: { fill: "#202bf3", ink: "#ffffff" }, sonnet: { fill: "#077283", ink: "#ffffff" }, haiku: { fill: "#7ece92", ink: "#0d1117" },
+        fable: { fill: "#ac3965", ink: "#ffffff" }, codex: { fill: "#818b98", ink: "#0d1117" }, other: { fill: "#a4794f", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#8a6100", blue: "#0969da", sun: "#2a7a72", count: "#795400", badge: "#f3f1ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#3213ac", ink: "#ffffff" }, sonnet: { fill: "#044946", ink: "#ffffff" }, haiku: { fill: "#609f65", ink: "#0d1117" },
+        fable: { fill: "#b2346f", ink: "#ffffff" }, codex: { fill: "#7d91a8", ink: "#0d1117" }, other: { fill: "#62412a", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
   utapau: {
     glyph: "sinkhole",
-    dark: { orange: "#ffb347", blue: "#58a6ff", sun: "#ffd9a0", rock: "#a9b4c2", count: "#ffb347", badge: "#6a4a22", ink: "#0d1117" },
-    light: { orange: "#9a5a00", blue: "#0969da", sun: "#c98a3a", rock: "#5d6878", count: "#874e00", badge: "#f4f0ef", ink: "#ffffff" },
+    dark: {
+      orange: "#ffb347", blue: "#58a6ff", sun: "#ffd9a0", rock: "#a9b4c2", count: "#ffb347", badge: "#6a4a22", ink: "#0d1117",
+      models: {
+        opus: { fill: "#7157db", ink: "#ffffff" }, sonnet: { fill: "#064574", ink: "#ffffff" }, haiku: { fill: "#7ece98", ink: "#0d1117" },
+        fable: { fill: "#d45283", ink: "#0d1117" }, codex: { fill: "#6e849e", ink: "#0d1117" }, other: { fill: "#a6733f", ink: "#0d1117" },
+        unknown: { fill: "#21262d", ink: "#8b949e" },
+      },
+    },
+    light: {
+      orange: "#9a5a00", blue: "#0969da", sun: "#c98a3a", rock: "#5d6878", count: "#874e00", badge: "#f4f0ef", ink: "#ffffff",
+      models: {
+        opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#0b413f", ink: "#ffffff" }, haiku: { fill: "#809f60", ink: "#0d1117" },
+        fable: { fill: "#bc376a", ink: "#ffffff" }, codex: { fill: "#88929d", ink: "#0d1117" }, other: { fill: "#62412a", ink: "#ffffff" },
+        unknown: { fill: "#f6f8fa", ink: "#59636e" },
+      },
+    },
   },
 };
 /** The tree behind Endor's fireflies, tinted with the text color. */
@@ -153,6 +411,7 @@ export let BLUE = TONES.tatooine.dark.blue;
 /** Text on an ORANGE fill. */
 export let INK = TONES.tatooine.dark.ink;
 let tone = TONES.tatooine.dark;
+let models = TONES.tatooine.dark.models;
 let scene = "tatooine";
 let glyph = TONES.tatooine.glyph;
 
@@ -187,6 +446,8 @@ export function useTheme(t, sceneKey = null, resolved = null) {
   // A carried scene need only name orange, blue and ink: its glyph's body and sun take the blue and orange.
   if (carried) tone = { body: tone.blue, sun: tone.orange, ...tone };
   ORANGE = tone.orange; BLUE = tone.blue; INK = tone.ink;
+  // An overlay's scene may name no model tones: Tatooine's stand in.
+  models = tone.models ?? TONES.tatooine[mode].models;
 }
 // The flare rises in 120 ms, so hold long enough to reach full strength.
 const FLARE_HOLD = 450;
@@ -1104,6 +1365,25 @@ export function pill(t, id, label, action, color) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((e, cx) => { cx.stop_propagation(); action(e, cx); })
     .child(label);
+}
+
+/**
+ * A model chip: a rounded pill with the model's word on its family's fill from
+ * the active scene (set by useTheme). `size` picks the word: "full" (the label,
+ * "Opus 5.5"), "short" ("Opus") or "letter" ("O"). An unknown model, or none,
+ * is a dashed pill in the theme's dim on its chrome, the word muted, so the
+ * rail never drops the chip.
+ * @param m an agent's `model` (herdr-signals/models.js modelChip)
+ */
+export function modelChip(m, t, size = "full") {
+  const word = (size === "letter" ? m?.letter : size === "short" ? m?.short : m?.label) ?? (size === "full" ? "model ?" : "?");
+  const chip = div().flex_none().px(5).rounded(8).text_size(10.5).font_medium();
+  const tones = m && m.family !== "unknown" ? models[m.family] ?? models.other : null;
+  if (!tones) {
+    const u = models.unknown;
+    return chip.border_1().border_dashed().border_color(t?.dim ?? u.ink).bg(t?.chrome ?? u.fill).text_color(t?.muted ?? u.ink).child(word);
+  }
+  return chip.bg(tones.fill).text_color(tones.ink).child(word);
 }
 
 /** The last reply's rows as plain text, one line per row (bullets kept). */

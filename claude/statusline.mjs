@@ -22,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { writeCtx } from "./ctx.js";
+import { writeModel } from "./model.js";
 import { writeLimits } from "./limits.js";
 
 const TIMEOUT_MS = Number(process.env.HERDR_KIT_STATUSLINE_TIMEOUT_MS) || 5000;
@@ -42,7 +43,7 @@ try {
 } catch {
   // junk input: the old status line still runs
 }
-for (const write of [writeCtx, writeLimits]) {
+for (const write of [writeCtx, writeModel, writeLimits]) {
   try {
     if (parsed) write(parsed);
   } catch {
