@@ -175,7 +175,7 @@ function menuReadOnly(a, t) {
 
 /**
  * The open card. `x` carries what main.js draws for every card: {glyph, mark,
- * ctx, edge, meta: [elements], runs: [elements], font, overlay}, plus ready (menu
+ * chip, ctx, edge, meta: [elements], runs: [elements], font, overlay}, plus ready (menu
  * answers complete) and hasText (a reply typed).
  */
 function expandedCard(rail, a, t, x) {
@@ -210,6 +210,7 @@ function expandedCard(rail, a, t, x) {
     .when(Boolean(x.glyph), (el) => el.child(x.glyph))
     .when(Boolean(x.mark), (el) => el.child(x.mark))
     .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(a.name))
+    .child(x.chip)
     .when(Boolean(x.ctx), (el) => el.child(x.ctx))
     .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), t.muted))
     .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), t.muted));

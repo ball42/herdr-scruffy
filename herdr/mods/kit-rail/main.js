@@ -10,13 +10,14 @@ import { View, div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { focused, nextCommand, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
+import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { HERE_PAD, hereBar, hereFill, railRows, scrollStep } from "./here.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
 import { keyboardLanding } from "./land.js";
-import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -162,6 +163,15 @@ export default class Rail extends View {
     });
   }
 
+  /**
+   * The model chip of a Claude at the width its row has: the strip's cards are 220
+   * wide, the rail reports its own (on_size_change in render), and none yet is "full".
+   */
+  modelChip(a, t) {
+    const width = props()?.strip ? 220 : this.width;
+    return modelChip(a.model ?? null, t, chipSize(width, a.name.length));
+  }
+
   /** The open card, drawn by expand.js. */
   expanded(a, t, current = false) {
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
@@ -175,6 +185,7 @@ export default class Rail extends View {
     return this.answer.draw(a, t, {
       glyph,
       mark: a.card ? cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE) : null,
+      chip: modelChip(a.model ?? null, t, "full"),
       ctx: ctxBadge(a, t),
       edge: ctxEdge(ctxMeter(a.ctx_left), t, 7),
       meta,
@@ -323,6 +334,7 @@ export default class Rail extends View {
         .children(marks(a, t))
         .when(!this.share && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
         .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), t.dim)))
+        .child(this.modelChip(a, t))
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
       .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))))
@@ -360,6 +372,7 @@ export default class Rail extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(a.name))
         .children(marks(a, t))
         .when(expandable && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
+        .child(this.modelChip(a, t))
         .when(Boolean(ctxBadge(a, t)), (el) => el.child(ctxBadge(a, t))))
       .when(Boolean(a.hint), (el) => el.child(hintLine(a, t)))
       .when(Boolean(prLine(a, t)), (el) => el.child(prLine(a, t)))
@@ -417,6 +430,7 @@ export default class Rail extends View {
       .when(Boolean(a.card), (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
       .when(Boolean(badge), (e) => e.child(badge))
       .child(div().max_w(160).truncate().text_size(12).text_color(t.foreground).child(a.name))
+      .child(modelChip(a.model ?? null, t, "letter"))
       .when(current, (e) => e.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address));
     return outline(el, a.attention.kind, t);
@@ -516,7 +530,12 @@ export default class Rail extends View {
     const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(8).gap(5)
       .overflow_y_scrollbar().track_scroll(this.scroll).children(rows);
     const edge = (el, top) => el && div().flex_none().w_full().px(8).when(top, (d) => d.pt(8)).when(!top, (d) => d.pb(8)).child(el);
-    return keys(v_flex().id("kit-rail")).size_full().bg(t.chrome).border_l(1).border_color(t.border)
+    // The rail's width picks each chip's word (fit.js); size is in window px, the zoom divides out.
+    const fit = (el) => el.on_size_change((size, scx) => {
+      const w = size.width / (settings()?.zoom || 1);
+      if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
+    });
+    return fit(keys(v_flex().id("kit-rail"))).size_full().bg(t.chrome).border_l(1).border_color(t.border)
       .children([edge(ends.before, true), list, edge(ends.after, false)].filter(Boolean));
   }
 }

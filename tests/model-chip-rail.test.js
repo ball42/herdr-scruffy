@@ -1,0 +1,80 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
+
+const { chipSize } = await import("../herdr/mods/kit-rail/fit.js");
+const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
+
+test("chipSize: full on a wide rail, short in the middle, letter at the narrowest, never null", () => {
+  assert.equal(chipSize(368, 12), "full");
+  assert.equal(chipSize(250, 14), "short");
+  assert.equal(chipSize(220, 14), "letter");
+  assert.equal(chipSize(120, 30), "letter");
+  assert.equal(chipSize(220, 4), "full");
+  for (const w of [undefined, null, 0, NaN, -5]) assert.equal(chipSize(w, 10), "full", "no width yet");
+  for (const w of [1, 100, 200, 300, 500, 2000]) for (const n of [0, 5, 14, 99]) assert.ok(["full", "short", "letter"].includes(chipSize(w, n)));
+  assert.equal(chipSize(300, undefined), "full");
+});
+
+/** Every string and number in an element's builder calls, in order, children included. */
+function words(el, out = []) {
+  const calls = el?.calls;
+  if (!Array.isArray(calls)) { if (typeof el === "string") out.push(el); return out; }
+  for (const [, ...args] of calls) for (const a of args) if (a && typeof a === "object" && !Array.isArray(a) && Array.isArray(a.calls)) words(a, out); else if (typeof a === "string") out.push(a); else if (Array.isArray(a)) a.forEach((x) => words(x, out));
+  return out;
+}
+
+function agent(over = {}) {
+  return {
+    address: "t1", name: "alpha-repo", space: "s1", space_name: "S", status: "idle", tool: null, ctx_left: 80,
+    attention: { kind: null }, card: null, ask: null, ask_text: null, hint: null, pr: null, runs: [], snoozed: null,
+    model: { family: "haiku", label: "Haiku 5.5", short: "Haiku", letter: "H", provider: "anthropic", known: true },
+    ...over,
+  };
+}
+
+function rail() {
+  resetHost();
+  host.themeJson = JSON.stringify({ colors: {} });
+  const r = new Rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  r.init({}, cx);
+  const t = { foreground: "#fff", muted: "#aaa", dim: "#888", chrome: "#111", raised: "#222", hover: "#333", border: "#444", selected: "#555", background: "#000" };
+  return { r, t };
+}
+
+test("card and quiet put the chip after the name and before the ctx figure", () => {
+  const { r, t } = rail();
+  for (const draw of [(a) => r.card(a, t, false), (a) => r.quiet(a, t, false)]) {
+    const w = words(draw(agent({ ctx_left: 8 })));
+    const name = w.indexOf("alpha-repo");
+    const chip = w.indexOf("Haiku 5.5");
+    const ctx = w.findIndex((x) => /8%|\b8\b/.test(x));
+    assert.ok(name >= 0 && chip > name, "chip after the name");
+    assert.ok(ctx > chip, "ctx figure after the chip: " + JSON.stringify(w));
+  }
+});
+
+test("card and quiet show the chip; no record or an unknown family shows model ?", () => {
+  const { r, t } = rail();
+  for (const draw of [(a) => r.card(a, t, false), (a) => r.quiet(a, t, false)]) {
+    assert.ok(words(draw(agent())).includes("Haiku 5.5"));
+    assert.ok(words(draw(agent({ model: null }))).includes("model ?"), "no record");
+    assert.ok(words(draw(agent({ model: { family: "unknown", label: "model ?", short: "?", letter: "?", known: false } }))).includes("model ?"), "unknown family");
+  }
+});
+
+test("the rail's width picks the word; before a width it is the full label", () => {
+  const { r, t } = rail();
+  assert.ok(words(r.quiet(agent(), t, false)).includes("Haiku 5.5"));
+  r.width = 220;
+  assert.ok(words(r.quiet(agent({ name: "a-long-repo-name" }), t, false)).includes("H"));
+  r.width = 250;
+  assert.ok(words(r.quiet(agent({ name: "a-long-repo-name" }), t, false)).includes("Haiku"));
+});
+
+test("the compact cell carries the letter", () => {
+  const { r, t } = rail();
+  assert.ok(words(r.chip(agent(), t, false)).includes("H"));
+  assert.ok(words(r.chip(agent({ model: null }), t, false)).includes("?"));
+});
