@@ -442,7 +442,7 @@ test("a restart clears a stale key-sheet flag and a stale keyboard landing", asy
 });
 
 // Model chips: each published agent carries the chip of its terminal's model record.
-async function publishedAgents(modelFiles) {
+async function publishedAgents(modelFiles, after = null) {
   host.agents = [{ address: "t1", status: "idle", focused: false, tab: "tb1", tab_name: "x", space: "s1", space_name: "S", pane: "p1", seq: 1, app: "claude-code" }];
   host.spaces = [{ id: "s1", tabs: [{ id: "tb1", named: false }] }];
   host.exec = async (cmd, args) => {
@@ -452,8 +452,8 @@ async function publishedAgents(modelFiles) {
   };
   const files = { "/home/test/.config/herdr-kit/names/t1.json": JSON.stringify({ session_id: "s1", name: "work", at: host.now }) };
   for (const [f, text] of Object.entries(modelFiles ?? {})) files[`/home/test/.config/herdr-kit/model/${f}`] = text;
-  await start({ layout: "scruffy" }, { tree: coreTree(), files });
-  await Promise.resolve();
+  const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files });
+  if (after) await after(cx);
   return host.shared["herdr-kit"]?.agents ?? [];
 }
 const rec = (session) => JSON.stringify({ app: "claude-code", session, id: "claude-haiku-5-5", provider: "anthropic" });
@@ -474,4 +474,17 @@ test("junk files, tmp files and a missing model folder leave every agent unknown
   assert.equal((await publishedAgents({ t1: "{not json" }))[0].model.family, "unknown");
   assert.equal((await publishedAgents(null))[0].model.family, "unknown");
   assert.equal((await publishedAgents({ "t1.tmp": rec("s1") }))[0].model.family, "unknown");
+});
+
+test("a model folder that goes away drops its records, and a /model switch shows within a few polls", async () => {
+  const gone = async (cx) => {
+    host.exec = async (cmd, args) => (cmd === "ls" && args.at(-1).endsWith("/model") ? { code: 1, stdout: "", stderr: "" } : { code: 0, stdout: cmd === "find" ? "1.0 10 /home/test/.config/herdr-kit/names/t1.json\n" : "", stderr: "" });
+    const log = console.log;
+    console.log = () => {};
+    try { await cx.advance(6_000); await cx.settle(); } finally { console.log = log; }
+  };
+  const before = await publishedAgents({ t1: rec("s1") });
+  assert.equal(before[0].model.label, "Haiku 5.5");
+  const after = await publishedAgents({ t1: rec("s1") }, gone);
+  assert.equal(after[0].model.label, "model ?");
 });

@@ -80,6 +80,7 @@ const DECK_HEARTBEAT_MS = 30000;
 const AUTO_SPOTLIGHT_IDLE_S = 5;
 
 const NAMES_RELOAD_POLLS = 15; // safety net if a folder event is missed
+const MODELS_RELOAD_POLLS = 3; // a /model switch shows within a few seconds
 const PLAN_REREAD_POLLS = 5; // a plan file is reread this often (and once when first named)
 const PR_REFRESH_POLLS = 30; // ~60 s at the default poll; PR state moves slowly
 
@@ -595,7 +596,7 @@ export default class Signals extends View {
     const models = {};
     try {
       const r = await exec("ls", ["-1", this.modelDir]);
-      if (r.code !== 0) return; // no folder yet: no status line has written a model
+      if (r.code !== 0) { this.models = {}; return; } // no folder: no records, not stale ones
       const files = r.stdout.split("\n").filter((f) => /^[A-Za-z0-9_-]+$/.test(f));
       const texts = await Promise.all(files.map((f) => readTextFile(`${this.modelDir}/${f}`).catch(() => null)));
       files.forEach((f, i) => {
@@ -1159,7 +1160,11 @@ export default class Signals extends View {
     if (this.retired) { this.leaveRetired(); return; }
     this.useScenes();
     cx.spawn(async (cx) => {
-      if (++this.polls % NAMES_RELOAD_POLLS === 0) await Promise.all([this.reloadNames(), this.reloadCtx(), this.reloadModels(), this.reloadRunState()]);
+      this.polls++;
+      const reads = [];
+      if (this.polls % NAMES_RELOAD_POLLS === 0) reads.push(this.reloadNames(), this.reloadCtx(), this.reloadRunState());
+      if (this.polls % MODELS_RELOAD_POLLS === 0) reads.push(this.reloadModels());
+      if (reads.length) await Promise.all(reads);
       const raw = rawAgents();
       const now = Date.now();
 
@@ -1177,7 +1182,10 @@ export default class Signals extends View {
       this.refreshPrs(cx, prWanted);
       const addon = this.addonData();
       const names = Object.fromEntries(Object.entries(withBadges(this.withPrs(resolved.names, prWanted), addon.badges))
-        .map(([addr, n]) => [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, model: modelChip(pickRecord(this.models[addr], raw.find((a) => a.address === addr)?.app, files[addr]?.session_id), raw.find((a) => a.address === addr)?.app), ...this.rollups(n, raw.find((a) => a.address === addr)?.status, now) }])
+        .map(([addr, n]) => {
+          const ra = raw.find((a) => a.address === addr);
+          return [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, model: modelChip(pickRecord(this.models[addr], ra?.app, files[addr]?.session_id), ra?.app), ...this.rollups(n, ra?.status, now) }];
+        })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 
       // Pins on Claudes gone for PIN_GRACE_MS are dropped, so kit.pins doesn't grow forever.
