@@ -12,7 +12,7 @@ import { focused, nextCommand, panes, props, run, settings, setShared, shared, t
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
-import { HERE_PAD, hereBar, hereBorder, hereFill, railRows, scrollStep } from "./here.js";
+import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
@@ -193,6 +193,8 @@ export default class Rail extends View {
       font: typeof settings()?.font_family === "string" ? settings().font_family : null,
       overlay: this.flares.overlay(a.address),
       here: current ? hereBar(shared("kit.here"), t) : null,
+      current,
+      hereTones: shared("kit.here"),
     });
   }
 
@@ -318,7 +320,7 @@ export default class Rail extends View {
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : statusGlyph(a, t);
     const m = ctxMeter(a.ctx_left);
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
-    const el = div().id(`rail-${a.address}`).relative().w_full().pl(HERE_PAD.card).pr(10).py(3).rounded(6)
+    const el = div().id(`rail-${a.address}`).relative().w_full().pl(QUIET_PAD.l).pr(QUIET_PAD.r).py(QUIET_PAD.y).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.chrome)
       .hover((s) => s.bg(t.hover))
       .on_mouse_down("left", () => this.answer.remember())
@@ -341,7 +343,7 @@ export default class Rail extends View {
       .when(Boolean(m), (el) => el.child(ctxEdge(m, t)))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .border(1).border_color(t.chrome);
-    return current ? hereBorder(el, shared("kit.here"), t, { l: HERE_PAD.card, r: 10, y: 3 }) : el;
+    return hereOutline(el, current, a.attention.kind, shared("kit.here"), t, QUIET_PAD);
   }
 
   /** The "⟲ compact" pill of a Claude at critical context. */
@@ -358,7 +360,7 @@ export default class Rail extends View {
   card(a, t, current, expandable = false) {
     const badge = asksFor(a);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
-    const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(HERE_PAD.card).pr(10).py(6).gap(2).rounded(6)
+    const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .hover((s) => s.bg(t.hover))
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
@@ -392,7 +394,7 @@ export default class Rail extends View {
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address));
     const out = outline(body, a.attention.kind, t);
-    return current && a.attention.kind !== "blocked" ? hereBorder(out, shared("kit.here"), t, { l: HERE_PAD.card, r: 10, y: 6 }) : out;
+    return hereOutline(out, current, a.attention.kind, shared("kit.here"), t, CARD_PAD);
   }
 
   /**
@@ -424,7 +426,7 @@ export default class Rail extends View {
   chip(a, t, current) {
     const badge = asksFor(a);
     const glyph = a.snoozed ? snoozeGlyph(t.dim) : badge && a.attention.kind === "blocked" ? null : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
-    const el = h_flex().id(`chip-${a.address}`).relative().h(24).pl(HERE_PAD.chip).pr(8).gap(6).flex_none().items_center().rounded(6)
+    const el = h_flex().id(`chip-${a.address}`).relative().h(24).pl(CHIP_PAD.l).pr(CHIP_PAD.r).gap(6).flex_none().items_center().rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => click(a, cx))
@@ -436,7 +438,7 @@ export default class Rail extends View {
       .when(current, (e) => e.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address));
     const out = outline(el, a.attention.kind, t);
-    return current && a.attention.kind !== "blocked" ? hereBorder(out, shared("kit.here"), t, { l: HERE_PAD.chip, r: 8 }) : out;
+    return hereOutline(out, current, a.attention.kind, shared("kit.here"), t, CHIP_PAD);
   }
 
   /**

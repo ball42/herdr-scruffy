@@ -27,10 +27,30 @@ export function hereBorder(el, tones, t, pad) {
 }
 
 /**
+ * The border for a focused card, or the card unchanged: a state outline
+ * (blocked, done: whatever outline() in look.js draws in colour) always
+ * wins, and a card that isn't focused has none.
+ */
+export function hereOutline(el, current, kind, tones, t, pad) {
+  if (!current || kind === "blocked" || kind === "done") return el;
+  return hereBorder(el, tones, t, pad);
+}
+
+/**
  * The left padding every card keeps, focused or not, so its text doesn't
  * move when the bar arrives: the bar's 6 px plus the card's usual gap.
  */
 export const HERE_PAD = { card: 16, chip: 14, open: 17 };
+
+/**
+ * Each card's padding, shared by the card's own element and its here border
+ * so the two can't drift: l is the bar's room, r and y the usual right and
+ * vertical padding (y unset for the compact cell, which has a fixed height).
+ */
+export const CARD_PAD = { l: HERE_PAD.card, r: 10, y: 6 };
+export const QUIET_PAD = { l: HERE_PAD.card, r: 10, y: 3 };
+export const CHIP_PAD = { l: HERE_PAD.chip, r: 8 };
+export const OPEN_PAD = { l: HERE_PAD.open, r: 11, y: 10 };
 
 /** The focused Claude's card fill. */
 export function hereFill(tones, t) {
