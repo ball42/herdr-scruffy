@@ -44,7 +44,7 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 - Merge `keys.json`. Its global `cmd-shift-s` switches to `scruffy`.
 - **Without the hooks you get Herdr's names.** The rail shows Herdr's own names ("Claude Code"), with no questions, permission details or context meters. The name hook comes as a Claude Code plugin: run `/plugin marketplace add ball42/scruffyherdr`, then `/plugin install scruffyherdr@scruffyherdr`, in Claude Code and restart your sessions. A plugin can't feed the status line, so the context meters still need the repo's `./install.sh --hooks`, which wraps it (and adds no second name hook beside the plugin's).
 - **Herdr updates.** This copy is one build from Herdr 0.1.15's main layout. When Herdr's main layout changes, the copy doesn't follow; `./install.sh` from the repo rebuilds it.
-- macOS only; tested with Herdr 0.1.19.
+- macOS only; tested with Herdr 0.1.20.
 - Herdr refuses a mod's command argument nested more than 16 levels deep, so the grid's tree stays shallow: the grid node takes `main`'s place.
 
 **Done when:**

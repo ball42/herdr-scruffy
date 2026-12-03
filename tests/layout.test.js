@@ -561,3 +561,36 @@ test("make-layout drops a malformed link_handlers", () => {
     assert.equal("link_handlers" in read(f), false, JSON.stringify(bad));
   }
 });
+
+const FIXTURE = (v) => fileURLToPath(new URL(`./fixtures/herdr-${v}-main.json`, import.meta.url));
+
+test("buildBase keeps a main with a status row and takes the classic shape for one without", async () => {
+  const { buildBase } = await import("../scripts/make-layout.js");
+  const classic = read(FIXTURE("0.1.15"));
+  const old = read(FIXTURE("0.1.15"));
+  const sheet = read(FIXTURE("0.1.20"));
+  assert.equal(buildBase(old, classic), old);
+  assert.equal(buildBase(sheet, classic), classic);
+  assert.equal(buildBase(null, classic), classic);
+});
+
+test("make-layout on Herdr 0.1.20's main (no status row) builds the classic scruffy and records Herdr's own main as the source", () => {
+  const h = homes();
+  writeFileSync(h.main, readFileSync(FIXTURE("0.1.20"), "utf8"));
+  const r = build(h);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /no status row/);
+  const out = read(join(h.dir, "scruffy.json"));
+  const ids = [];
+  (function walk(n) { if (n && typeof n === "object") { if (n.id) ids.push(n.id); (n.children ?? []).forEach(walk); } })(out);
+  for (const id of ["status", "signals", "rail", "work-body"]) assert.ok(ids.includes(id), id);
+  const c = new URL("../herdr/mods/herdr-signals/layout.js", import.meta.url).pathname;
+  return import(c).then(({ canonical }) => {
+    assert.equal(readFileSync(join(h.kit, "layout-source.json"), "utf8").trim(), canonical(read(FIXTURE("0.1.20"))));
+    // A rebuild from the classic copy and one from 0.1.20's main write the same layout.
+    const h2 = homes();
+    writeFileSync(h2.main, readFileSync(FIXTURE("0.1.15"), "utf8"));
+    assert.equal(build(h2).status, 0);
+    assert.deepEqual(read(join(h2.dir, "scruffy.json")), out);
+  });
+});
