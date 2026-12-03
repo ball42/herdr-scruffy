@@ -4,19 +4,33 @@
 import { div } from "gpui-kit";
 
 /**
- * The 3-px bar on the left edge of the focused Claude's card: a pill inset
- * from the card's ends and edge, so it clears the rounded corners and sits
- * inside a needs-you outline. Draw it inside the card's own bordered element.
+ * The 5-px bar on the left edge of the focused Claude's card, the card's
+ * full height inside its border, so it sits inside a needs-you outline too.
+ * Draw it inside the card's own bordered element.
  */
 export function hereBar(tones, t) {
-  return div().absolute().left(1).top(4).bottom(4).w(3).rounded_full().bg(tones?.here ?? t.foreground);
+  return div().absolute().left(1).top(2).bottom(2).w(5).rounded_full().bg(tones?.here ?? t.foreground);
+}
+
+/** The focused card's border width, a half pixel over the usual 1. */
+export const HERE_BORDER = 1.5;
+
+/**
+ * The focused, unblocked card's border in kit.here's colour (a blocked one
+ * keeps its needs-you outline). The border is 0.5 px thicker than the usual
+ * 1, so the padding (`pad`: the card's own l, r and optional y) gives it back
+ * and the card's size and text don't move when focus arrives.
+ */
+export function hereBorder(el, tones, t, pad) {
+  el = el.border(HERE_BORDER).border_color(tones?.here ?? t.foreground).pl(pad.l - 0.5).pr(pad.r - 0.5);
+  return pad.y === undefined ? el : el.py(pad.y - 0.5);
 }
 
 /**
  * The left padding every card keeps, focused or not, so its text doesn't
- * move when the bar arrives: the bar's 4 px plus the card's usual gap.
+ * move when the bar arrives: the bar's 6 px plus the card's usual gap.
  */
-export const HERE_PAD = { card: 14, chip: 12, open: 15 };
+export const HERE_PAD = { card: 16, chip: 14, open: 17 };
 
 /** The focused Claude's card fill. */
 export function hereFill(tones, t) {
