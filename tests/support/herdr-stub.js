@@ -86,6 +86,14 @@ export const svg = el;
 export const h_flex = el;
 export const v_flex = el;
 export const Avatar = { new: el };
+// Used by kit-rail's open card (expand.js); only imported, never driven here.
+export const Input = { new: el };
+export const InputState = { new: el };
+export const Textarea = { new: el };
+export const TextareaState = { new: el };
+export const Scrollbar = { new: el };
+export const VirtualListScrollHandle = { new: el };
+export const v_virtual_list = el;
 export const AvatarImage = { new: (...a) => { const e = el(); e.src(...a); return e; } };
 export const AvatarFallback = { new: el };
 `;

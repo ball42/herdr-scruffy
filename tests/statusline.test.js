@@ -36,6 +36,13 @@ function run(home, prev, input, env = NO_DEADLINE) {
 }
 const home = () => mkdtempSync(join(tmpdir(), "statusline-"));
 
+test("the wrapper writes model/<terminal> from the status JSON", () => {
+  const h = home();
+  const r = run(h, null, { model: { id: "claude-opus-5-5", display_name: "Opus 5.5" }, session_id: "s1" });
+  assert.equal(r.status, 0);
+  assert.equal(JSON.parse(readFileSync(join(h, ".config", "herdr-kit", "model", "t1"), "utf8")).id, "claude-opus-5-5");
+});
+
 test("wrap points statusLine at the wrapper and returns the old line", () => {
   const { settings, prev } = wrapStatusLine({ model: "x", statusLine: TRICKY }, "node", "/My Repos/kit");
   assert.equal(settings.statusLine.type, "command");

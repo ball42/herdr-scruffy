@@ -100,7 +100,8 @@ export function mix(a, b, t) {
 
 import { isLight } from "./grid.js";
 
-const CLASH = 15;
+/** How far apart (deltaESim) two kit colours must sit to read as different. */
+export const CLASH = 15;
 const FILL_STEPS = [0.2, 0.15, 0.1, 0.05];
 const isHex = (h) => typeof h === "string" && /^#[0-9a-fA-F]{6}$/.test(h);
 

@@ -95,6 +95,7 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
       runs,
       tool: a.status === "working" ? (n.tool ?? null) : null,
       ctx_left: n.ctx_left ?? null,
+      model: n.model ?? null, // the chip (models.js modelChip), set by main.js
       // Minutes since its turn ended once its prompt cache is cold, else null; running sub-agents; plan checkbox progress.
       cold: n.cold ?? null,
       subagents: n.subagents ?? 0,

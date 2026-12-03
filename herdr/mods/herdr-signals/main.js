@@ -43,6 +43,7 @@ import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery
 import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
+import { indexRecords, modelChip, recordFor } from "./models.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -79,6 +80,7 @@ const DECK_HEARTBEAT_MS = 30000;
 const AUTO_SPOTLIGHT_IDLE_S = 5;
 
 const NAMES_RELOAD_POLLS = 15; // safety net if a folder event is missed
+const MODELS_RELOAD_POLLS = 3; // a /model switch shows within a few seconds
 const PLAN_REREAD_POLLS = 5; // a plan file is reread this often (and once when first named)
 const PR_REFRESH_POLLS = 30; // ~60 s at the default poll; PR state moves slowly
 
@@ -185,6 +187,8 @@ export default class Signals extends View {
     this.namesDir = `${home()}/.config/herdr-kit/names`;
     this.ctxDir = `${home()}/.config/herdr-kit/ctx`; // written by the Claude status line
     this.ctx = {};
+    this.modelDir = `${home()}/.config/herdr-kit/model`; // written by the Claude status line
+    this.models = {};
     this.plans = {}; // plan path -> planProgress() of its last read, or null
     this.limitsPath = `${home()}/.cache/herdr-chat/claude-limits.json`; // written by the Claude status line
     this.pace = null; // the 5h window's readings (usage.js paceAdd)
@@ -217,6 +221,7 @@ export default class Signals extends View {
       await this.loadSizes();
       await exec("mkdir", ["-p", this.namesDir]).catch(() => null);
       await this.reloadNames();
+      await this.reloadModels();
       if (this.cfg.run_cards) {
         await exec("mkdir", ["-p", this.runDir]).catch(() => null);
         if (!this.retired) await this.pruneRunState();
@@ -229,6 +234,7 @@ export default class Signals extends View {
         if (this.retired) return;
         await this.pruneRunState();
         await this.pruneCtx();
+        await this.pruneModels();
       }));
       // Config edits (alert_colors among them) apply without a restart.
       cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadConfig()) { this.kick(cx); cx.notify(); } }));
@@ -583,6 +589,33 @@ export default class Signals extends View {
   // line redraw writes its file again.
   async pruneCtx() {
     await exec("find", pruneCtxArgs(this.ctxDir)).catch(() => null);
+  }
+
+  // model/<terminal>: {app, session, id, name, provider, at}. Junk or a missing folder: no record.
+  async reloadModels() {
+    const models = {};
+    try {
+      const r = await exec("ls", ["-1", this.modelDir]);
+      if (r.code !== 0) { this.models = {}; return; } // no folder: no records, not stale ones
+      const files = r.stdout.split("\n").filter((f) => /^[A-Za-z0-9_-]+$/.test(f));
+      const texts = await Promise.all(files.map((f) => readTextFile(`${this.modelDir}/${f}`).catch(() => null)));
+      files.forEach((f, i) => {
+        try {
+          const rec = JSON.parse(texts[i] ?? "");
+          if (rec && typeof rec === "object" && !Array.isArray(rec)) models[f] = rec;
+        } catch {
+          // half-written or junk: no record for this terminal
+        }
+      });
+    } catch {
+      return;
+    }
+    this.models = models;
+  }
+
+  // Like ctx/: nothing else deletes a closed terminal's file.
+  async pruneModels() {
+    await exec("find", pruneCtxArgs(this.modelDir)).catch(() => null);
   }
 
   // Usage limits: a missing or malformed file means no meter, never an error.
@@ -1127,7 +1160,11 @@ export default class Signals extends View {
     if (this.retired) { this.leaveRetired(); return; }
     this.useScenes();
     cx.spawn(async (cx) => {
-      if (++this.polls % NAMES_RELOAD_POLLS === 0) await Promise.all([this.reloadNames(), this.reloadCtx(), this.reloadRunState()]);
+      this.polls++;
+      const reads = [];
+      if (this.polls % NAMES_RELOAD_POLLS === 0) reads.push(this.reloadNames(), this.reloadCtx(), this.reloadRunState());
+      if (this.polls % MODELS_RELOAD_POLLS === 0) reads.push(this.reloadModels());
+      if (reads.length) await Promise.all(reads);
       const raw = rawAgents();
       const now = Date.now();
 
@@ -1144,8 +1181,14 @@ export default class Signals extends View {
       const prWanted = this.prWanted(raw, resolved.names);
       this.refreshPrs(cx, prWanted);
       const addon = this.addonData();
+      const modelIndex = indexRecords(this.models);
       const names = Object.fromEntries(Object.entries(withBadges(this.withPrs(resolved.names, prWanted), addon.badges))
-        .map(([addr, n]) => [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, ...this.rollups(n, raw.find((a) => a.address === addr)?.status, now) }])
+        .map(([addr, n]) => {
+          const ra = raw.find((a) => a.address === addr);
+          // A Herdr app of null is a Claude too (hooks-note.js isClaude): records say "claude-code".
+          const app = ra?.app ?? (ra && isClaude(ra) ? "claude-code" : null);
+          return [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, model: modelChip(recordFor(modelIndex, this.models, addr, app, files[addr]?.session_id), app), ...this.rollups(n, ra?.status, now) }];
+        })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 
       // Pins on Claudes gone for PIN_GRACE_MS are dropped, so kit.pins doesn't grow forever.

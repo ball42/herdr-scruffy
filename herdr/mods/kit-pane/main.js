@@ -7,7 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, setShared, shared, theme, home } from "herdr";
-import { BLUE, Flares, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, visibleRuns, waited, withCard } from "./look.js";
+import { BLUE, Flares, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, visibleRuns, waited, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -111,6 +111,7 @@ export default class KitPane extends View {
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
       .when(Boolean(kit?.hint), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
       .child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd)))
+      .when(Boolean(kit), (el) => el.child(modelChip(kit.model ?? null, t, "full")))
       .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(kind === "blocked", (el) => el
         .child(mark("blocked", kit.attention.pulse))

@@ -4,19 +4,53 @@
 import { div } from "gpui-kit";
 
 /**
- * The 3-px bar on the left edge of the focused Claude's card: a pill inset
- * from the card's ends and edge, so it clears the rounded corners and sits
- * inside a needs-you outline. Draw it inside the card's own bordered element.
+ * The 5-px bar on the left edge of the focused Claude's card, the card's
+ * full height inside its border, so it sits inside a needs-you outline too.
+ * Draw it inside the card's own bordered element.
  */
 export function hereBar(tones, t) {
-  return div().absolute().left(1).top(4).bottom(4).w(3).rounded_full().bg(tones?.here ?? t.foreground);
+  return div().absolute().left(1).top(2).bottom(2).w(5).rounded_full().bg(tones?.here ?? t.foreground);
+}
+
+/** The focused card's border width, a half pixel over the usual 1. */
+export const HERE_BORDER = 1.5;
+
+/**
+ * The focused, unblocked card's border in kit.here's colour (a blocked one
+ * keeps its needs-you outline). The border is 0.5 px thicker than the usual
+ * 1, so the padding (`pad`: the card's own l, r and optional y) gives it back
+ * and the card's size and text don't move when focus arrives.
+ */
+export function hereBorder(el, tones, t, pad) {
+  el = el.border(HERE_BORDER).border_color(tones?.here ?? t.foreground).pl(pad.l - 0.5).pr(pad.r - 0.5);
+  return pad.y === undefined ? el : el.py(pad.y - 0.5);
+}
+
+/**
+ * The border for a focused card, or the card unchanged: a state outline
+ * (blocked, done: whatever outline() in look.js draws in colour) always
+ * wins, and a card that isn't focused has none.
+ */
+export function hereOutline(el, current, kind, tones, t, pad) {
+  if (!current || kind === "blocked" || kind === "done") return el;
+  return hereBorder(el, tones, t, pad);
 }
 
 /**
  * The left padding every card keeps, focused or not, so its text doesn't
- * move when the bar arrives: the bar's 4 px plus the card's usual gap.
+ * move when the bar arrives: the bar's 6 px plus the card's usual gap.
  */
-export const HERE_PAD = { card: 14, chip: 12, open: 15 };
+export const HERE_PAD = { card: 16, chip: 14, open: 17 };
+
+/**
+ * Each card's padding, shared by the card's own element and its here border
+ * so the two can't drift: l is the bar's room, r and y the usual right and
+ * vertical padding (y unset for the compact cell, which has a fixed height).
+ */
+export const CARD_PAD = { l: HERE_PAD.card, r: 10, y: 6 };
+export const QUIET_PAD = { l: HERE_PAD.card, r: 10, y: 3 };
+export const CHIP_PAD = { l: HERE_PAD.chip, r: 8 };
+export const OPEN_PAD = { l: HERE_PAD.open, r: 11, y: 10 };
 
 /** The focused Claude's card fill. */
 export function hereFill(tones, t) {

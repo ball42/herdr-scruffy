@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./support/gpui-stub.js";
 
-const { HERE_PAD, hereBar, hereFill, railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
+const { div } = await import("gpui-kit");
+const { HERE_BORDER, HERE_PAD, hereBar, hereBorder, hereFill, railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
 
 test("scrollStep: no scroll on the first render", () => {
   assert.deepEqual(scrollStep(undefined, "t1", 3), { index: null, prev: "t1" });
@@ -37,9 +38,9 @@ test("scrollStep: focus lost (null) doesn't scroll", () => {
   assert.equal(scrollStep(null, "t2", 3).index, 3, "focus coming back scrolls");
 });
 
-test("hereBar: a 3-px bar in kit.here's colour, else foreground", () => {
+test("hereBar: a 5-px bar in kit.here's colour, else foreground", () => {
   const calls = hereBar({ here: "#5fd4d0" }, { foreground: "#ffffff" }).calls;
-  assert.ok(calls.some((c) => c[0] === "w" && c[1] === 3));
+  assert.ok(calls.some((c) => c[0] === "w" && c[1] === 5));
   assert.ok(calls.some((c) => c[0] === "bg" && c[1] === "#5fd4d0"));
   assert.ok(calls.some((c) => c[0] === "absolute"));
   assert.ok(hereBar(null, { foreground: "#fff" }).calls.some((c) => c[0] === "bg" && c[1] === "#fff"));
@@ -50,13 +51,14 @@ test("hereFill: kit.here's fill, else the theme's selected", () => {
   assert.equal(hereFill(null, { selected: "#222" }), "#222");
 });
 
-test("hereBar: inset from the card's ends and edge, so it clears the corners and the outline", () => {
+test("hereBar: the card's full height inside its border, clear of a needs-you outline", () => {
   const calls = hereBar({ here: "#5fd4d0" }, { foreground: "#fff" }).calls;
   const at = (k) => calls.find((c) => c[0] === k)?.[1];
-  assert.ok(at("top") >= 3 && at("bottom") >= 3, "clear of the rounded corners");
+  assert.ok(at("top") >= 2 && at("bottom") >= 2, "inside a 2-px outline");
+  assert.ok(at("top") <= 2 && at("bottom") <= 2, "nearly the card's full height");
   assert.ok(at("left") >= 1, "inside a 2-px outline");
   assert.ok(calls.some((c) => c[0] === "rounded_full"));
-  assert.ok(HERE_PAD.card > 3 + at("left") && HERE_PAD.chip > 3 + at("left"), "every card reserves the bar's width");
+  assert.ok(HERE_PAD.card > 5 + at("left") && HERE_PAD.chip > 5 + at("left") && HERE_PAD.open > 5 + at("left"), "every card reserves the bar's width");
 });
 
 const claude = (address, space) => ({ address, space });
@@ -74,4 +76,16 @@ test("railRows: no bar and no Claudes is one empty row; rowOf is empty", () => {
   const { rows, rowOf } = railRows([], { bar: false, loose: [] });
   assert.deepEqual(rows.map((r) => r.kind), ["empty"]);
   assert.deepEqual(rowOf, {});
+});
+
+test("hereBorder: a 1.5-px border in kit.here's colour, else foreground, with padding that gives the half pixel back", () => {
+  const calls = hereBorder(div(), { here: "#5fd4d0" }, { foreground: "#fff" }, { l: 16, r: 10, y: 6 }).calls;
+  const at = (k) => calls.find((c) => c[0] === k)?.[1];
+  assert.equal(HERE_BORDER, 1.5);
+  assert.equal(at("border"), 1.5);
+  assert.equal(at("border_color"), "#5fd4d0");
+  assert.deepEqual([at("pl"), at("pr"), at("py")], [15.5, 9.5, 5.5]);
+  const bare = hereBorder(div(), null, { foreground: "#fff" }, { l: 14, r: 8 }).calls;
+  assert.equal(bare.find((c) => c[0] === "border_color")[1], "#fff");
+  assert.ok(!bare.some((c) => c[0] === "py"), "no y padding unless the card has one");
 });

@@ -1,0 +1,182 @@
+{
+  "asteroid-belt-day": {
+    "raised": "#edecea",
+    "chrome": "#eeede8",
+    "selected": "#00000012"
+  },
+  "asteroid-belt-night": {
+    "raised": "#25282d",
+    "chrome": "#0a0d10",
+    "selected": "#ffffff17"
+  },
+  "bespin-day": {
+    "raised": "#f2eded",
+    "chrome": "#f0eeea",
+    "selected": "#00000012"
+  },
+  "bespin-night": {
+    "raised": "#2b273a",
+    "chrome": "#0f0c1a",
+    "selected": "#ffffff17"
+  },
+  "coruscant-day": {
+    "raised": "#efedf2",
+    "chrome": "#eeeeec",
+    "selected": "#00000012"
+  },
+  "coruscant-night": {
+    "raised": "#272536",
+    "chrome": "#0c0a17",
+    "selected": "#ffffff17"
+  },
+  "crait-day": {
+    "raised": "#eeebea",
+    "chrome": "#eeede8",
+    "selected": "#00000012"
+  },
+  "crait-night": {
+    "raised": "#292730",
+    "chrome": "#0e0c13",
+    "selected": "#ffffff17"
+  },
+  "dagobah-day": {
+    "raised": "#eaebe4",
+    "chrome": "#ecede6",
+    "selected": "#00000012"
+  },
+  "dagobah-night": {
+    "raised": "#232a27",
+    "chrome": "#090e0c",
+    "selected": "#ffffff17"
+  },
+  "endor-day": {
+    "raised": "#ebefeb",
+    "chrome": "#edeee9",
+    "selected": "#00000012"
+  },
+  "endor-night": {
+    "raised": "#222f2d",
+    "chrome": "#081210",
+    "selected": "#ffffff17"
+  },
+  "hoth-day": {
+    "raised": "#edf0f3",
+    "chrome": "#eeefec",
+    "selected": "#00000012"
+  },
+  "hoth-night": {
+    "raised": "#252c3a",
+    "chrome": "#0a101a",
+    "selected": "#ffffff17"
+  },
+  "hyperspace-day": {
+    "raised": "#ebecf2",
+    "chrome": "#ededec",
+    "selected": "#00000012"
+  },
+  "hyperspace-night": {
+    "raised": "#20222d",
+    "chrome": "#070810",
+    "selected": "#ffffff17"
+  },
+  "kamino-day": {
+    "raised": "#eaecee",
+    "chrome": "#ecedea",
+    "selected": "#00000012"
+  },
+  "kamino-night": {
+    "raised": "#212930",
+    "chrome": "#070e13",
+    "selected": "#ffffff17"
+  },
+  "kessel-day": {
+    "raised": "#efebf1",
+    "chrome": "#eeedec",
+    "selected": "#00000012"
+  },
+  "kessel-night": {
+    "raised": "#282330",
+    "chrome": "#0d0913",
+    "selected": "#ffffff17"
+  },
+  "lothal-day": {
+    "raised": "#eeebe2",
+    "chrome": "#eeede5",
+    "selected": "#00000012"
+  },
+  "lothal-night": {
+    "raised": "#262830",
+    "chrome": "#0b0d13",
+    "selected": "#ffffff17"
+  },
+  "mustafar-day": {
+    "raised": "#efedea",
+    "chrome": "#eeeee9",
+    "selected": "#00000012"
+  },
+  "mustafar-night": {
+    "raised": "#282321",
+    "chrome": "#0d0907",
+    "selected": "#ffffff17"
+  },
+  "naboo-day": {
+    "raised": "#ecefeb",
+    "chrome": "#edeee9",
+    "selected": "#00000012"
+  },
+  "naboo-night": {
+    "raised": "#242b3b",
+    "chrome": "#0a0f1b",
+    "selected": "#ffffff17"
+  },
+  "scarif-day": {
+    "raised": "#eaf0ef",
+    "chrome": "#ecefeb",
+    "selected": "#00000012"
+  },
+  "scarif-night": {
+    "raised": "#202b3a",
+    "chrome": "#070f1a",
+    "selected": "#ffffff17"
+  },
+  "small-moon-day": {
+    "raised": "#ebecee",
+    "chrome": "#ededea",
+    "selected": "#00000012"
+  },
+  "small-moon-night": {
+    "raised": "#202229",
+    "chrome": "#07080e",
+    "selected": "#ffffff17"
+  },
+  "tatooine-day": {
+    "raised": "#f2ece7",
+    "chrome": "#f0ede7",
+    "selected": "#00000012"
+  },
+  "tatooine-night": {
+    "raised": "#292633",
+    "chrome": "#0e0c15",
+    "selected": "#ffffff17"
+  },
+  "utapau-day": {
+    "raised": "#eceae7",
+    "chrome": "#edece7",
+    "selected": "#00000012"
+  },
+  "utapau-night": {
+    "raised": "#27292d",
+    "chrome": "#0c0e10",
+    "selected": "#ffffff17"
+  },
+  "yavin-day": {
+    "raised": "#eaede9",
+    "chrome": "#eceee8",
+    "selected": "#00000012"
+  },
+  "yavin-night": {
+    "raised": "#252b29",
+    "chrome": "#0a0f0e",
+    "selected": "#ffffff17"
+  }
+}
