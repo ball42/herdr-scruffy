@@ -13,8 +13,9 @@ import { h_flex, v_flex } from "gpui-base";
 // always warm against the blue so they stay apart for colour-blind eyes. The keys are the kit scenes, in herdr-signals/scenes.js's
 // order (a mod can't import another's files; tests/scenes.test.js checks they match).
 // `models` holds each model family's chip fill and ink, chosen per scene and mode so
-// the six families stay apart from each other and from needs-you, done and the
-// theme's working colour with deuteranopia (tests/model-tones.test.js). They colour
+// the six families stay apart from each other, from needs-you, done and the
+// theme's working colour, and from the card fills a chip sits on (raised, chrome,
+// selected) with deuteranopia (tests/model-tones.test.js). They colour
 // chips only, never a card. `unknown` is the fallback for a theme without chrome
 // or muted: its chip is drawn dashed in the theme's own colours.
 export const TONES = {
@@ -61,8 +62,8 @@ export const TONES = {
     dark: {
       orange: "#ffe5de", blue: "#58a6ff", sun: "#ffd1bd", flake: "#b5e3ff", count: "#ffe5de", badge: "#6a5f5d", ink: "#0d1117",
       models: {
-        opus: { fill: "#8759c0", ink: "#ffffff" }, sonnet: { fill: "#3e7174", ink: "#ffffff" }, haiku: { fill: "#80b388", ink: "#0d1117" },
-        fable: { fill: "#b34d6b", ink: "#ffffff" }, codex: { fill: "#88929d", ink: "#0d1117" }, other: { fill: "#a87631", ink: "#0d1117" },
+        opus: { fill: "#8759c0", ink: "#ffffff" }, sonnet: { fill: "#507677", ink: "#ffffff" }, haiku: { fill: "#80b388", ink: "#0d1117" },
+        fable: { fill: "#ac3956", ink: "#ffffff" }, codex: { fill: "#979eaa", ink: "#0d1117" }, other: { fill: "#a87631", ink: "#0d1117" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
     },
@@ -99,8 +100,8 @@ export const TONES = {
     dark: {
       orange: "#f775ad", blue: "#58a6ff", sun: "#ffe0a8", towers: "#c8a6ff", count: "#f775ad", badge: "#4a2436", ink: "#0d1117",
       models: {
-        opus: { fill: "#8357ce", ink: "#ffffff" }, sonnet: { fill: "#75dff0", ink: "#0d1117" }, haiku: { fill: "#73b96d", ink: "#0d1117" },
-        fable: { fill: "#bf4071", ink: "#ffffff" }, codex: { fill: "#4d6273", ink: "#ffffff" }, other: { fill: "#9e662e", ink: "#ffffff" },
+        opus: { fill: "#251197", ink: "#ffffff" }, sonnet: { fill: "#75dff0", ink: "#0d1117" }, haiku: { fill: "#73b96d", ink: "#0d1117" },
+        fable: { fill: "#bf4071", ink: "#ffffff" }, codex: { fill: "#565c9f", ink: "#ffffff" }, other: { fill: "#9e662e", ink: "#ffffff" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
     },
@@ -118,8 +119,8 @@ export const TONES = {
     dark: {
       orange: "#fd8a8f", blue: "#58a6ff", sun: "#ffe2d6", city: "#ffb59e", count: "#fd8a8f", badge: "#5a3135", ink: "#0d1117",
       models: {
-        opus: { fill: "#8759c0", ink: "#ffffff" }, sonnet: { fill: "#13686c", ink: "#ffffff" }, haiku: { fill: "#559e21", ink: "#0d1117" },
-        fable: { fill: "#b6556a", ink: "#ffffff" }, codex: { fill: "#7a8792", ink: "#0d1117" }, other: { fill: "#7e551b", ink: "#ffffff" },
+        opus: { fill: "#8b50d3", ink: "#ffffff" }, sonnet: { fill: "#2a7b7e", ink: "#ffffff" }, haiku: { fill: "#559e21", ink: "#0d1117" },
+        fable: { fill: "#8a2e4e", ink: "#ffffff" }, codex: { fill: "#919191", ink: "#0d1117" }, other: { fill: "#7e551b", ink: "#ffffff" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
     },
@@ -137,8 +138,8 @@ export const TONES = {
     dark: {
       orange: "#cc930d", blue: "#58a6ff", sun: "#ffe4c4", palace: "#c8d2e6", count: "#cc930d", badge: "#3d2c16", ink: "#0d1117",
       models: {
-        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#1f6e7a", ink: "#ffffff" }, haiku: { fill: "#78ae81", ink: "#0d1117" },
-        fable: { fill: "#aa496e", ink: "#ffffff" }, codex: { fill: "#8f97a3", ink: "#0d1117" }, other: { fill: "#946638", ink: "#ffffff" },
+        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#467981", ink: "#ffffff" }, haiku: { fill: "#78ae81", ink: "#0d1117" },
+        fable: { fill: "#953255", ink: "#ffffff" }, codex: { fill: "#979eaa", ink: "#0d1117" }, other: { fill: "#946638", ink: "#ffffff" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
     },
@@ -156,8 +157,8 @@ export const TONES = {
     dark: {
       orange: "#aba700", blue: "#58a6ff", sun: "#ffe0b0", palm: "#7fd0b0", tower: "#a8b8cc", count: "#aba700", badge: "#3b3b15", ink: "#0d1117",
       models: {
-        opus: { fill: "#8759c0", ink: "#ffffff" }, sonnet: { fill: "#13686c", ink: "#ffffff" }, haiku: { fill: "#5bb078", ink: "#0d1117" },
-        fable: { fill: "#b63d6b", ink: "#ffffff" }, codex: { fill: "#88929d", ink: "#0d1117" }, other: { fill: "#94682b", ink: "#ffffff" },
+        opus: { fill: "#8b50d3", ink: "#ffffff" }, sonnet: { fill: "#2a7b7e", ink: "#ffffff" }, haiku: { fill: "#5bb078", ink: "#0d1117" },
+        fable: { fill: "#ac3962", ink: "#ffffff" }, codex: { fill: "#8f9ba3", ink: "#0d1117" }, other: { fill: "#936525", ink: "#ffffff" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
     },
@@ -175,7 +176,7 @@ export const TONES = {
     dark: {
       orange: "#d1bc8a", blue: "#58a6ff", sun: "#bcdcec", pod: "#a8bccc", count: "#d1bc8a", badge: "#494333", ink: "#0d1117",
       models: {
-        opus: { fill: "#8357ce", ink: "#ffffff" }, sonnet: { fill: "#13686c", ink: "#ffffff" }, haiku: { fill: "#57755e", ink: "#ffffff" },
+        opus: { fill: "#6c55ec", ink: "#ffffff" }, sonnet: { fill: "#074d83", ink: "#ffffff" }, haiku: { fill: "#57755e", ink: "#ffffff" },
         fable: { fill: "#c6539c", ink: "#0d1117" }, codex: { fill: "#b3bccc", ink: "#0d1117" }, other: { fill: "#a6733f", ink: "#0d1117" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
@@ -251,7 +252,7 @@ export const TONES = {
     dark: {
       orange: "#ffd36b", blue: "#58a6ff", sun: "#ffe2a0", spire: "#b8c4d8", count: "#ffd36b", badge: "#6a572f", ink: "#0d1117",
       models: {
-        opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#156a77", ink: "#ffffff" }, haiku: { fill: "#70b043", ink: "#0d1117" },
+        opus: { fill: "#4c2ff4", ink: "#ffffff" }, sonnet: { fill: "#177482", ink: "#ffffff" }, haiku: { fill: "#70b043", ink: "#0d1117" },
         fable: { fill: "#a14568", ink: "#ffffff" }, codex: { fill: "#88929d", ink: "#0d1117" }, other: { fill: "#8b6735", ink: "#ffffff" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
@@ -270,7 +271,7 @@ export const TONES = {
     dark: {
       orange: "#ff6a55", blue: "#58a6ff", sun: "#ffd0c4", salt: "#e6e2ee", count: "#ff6a55", badge: "#4d2120", ink: "#0d1117",
       models: {
-        opus: { fill: "#8357ce", ink: "#ffffff" }, sonnet: { fill: "#0d6e73", ink: "#ffffff" }, haiku: { fill: "#9fc6a6", ink: "#0d1117" },
+        opus: { fill: "#6c55ec", ink: "#ffffff" }, sonnet: { fill: "#074d83", ink: "#ffffff" }, haiku: { fill: "#9fc6a6", ink: "#0d1117" },
         fable: { fill: "#c24978", ink: "#ffffff" }, codex: { fill: "#758fa3", ink: "#0d1117" }, other: { fill: "#94682b", ink: "#ffffff" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
@@ -289,7 +290,7 @@ export const TONES = {
     dark: {
       orange: "#ff8a3d", blue: "#58a6ff", sun: "#ffc08a", stone: "#a8b0a0", count: "#ff8a3d", badge: "#5b311d", ink: "#0d1117",
       models: {
-        opus: { fill: "#8759c0", ink: "#ffffff" }, sonnet: { fill: "#236069", ink: "#ffffff" }, haiku: { fill: "#53ac71", ink: "#0d1117" },
+        opus: { fill: "#8b50d3", ink: "#ffffff" }, sonnet: { fill: "#0c576e", ink: "#ffffff" }, haiku: { fill: "#53ac71", ink: "#0d1117" },
         fable: { fill: "#b82167", ink: "#ffffff" }, codex: { fill: "#818a98", ink: "#0d1117" }, other: { fill: "#94602b", ink: "#ffffff" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
@@ -327,7 +328,7 @@ export const TONES = {
     dark: {
       orange: "#ffcf5c", blue: "#58a6ff", sun: "#7fd4c8", count: "#ffcf5c", badge: "#6a5629", ink: "#0d1117",
       models: {
-        opus: { fill: "#8759c0", ink: "#ffffff" }, sonnet: { fill: "#13686c", ink: "#ffffff" }, haiku: { fill: "#7ece92", ink: "#0d1117" },
+        opus: { fill: "#202bf3", ink: "#ffffff" }, sonnet: { fill: "#077283", ink: "#ffffff" }, haiku: { fill: "#7ece92", ink: "#0d1117" },
         fable: { fill: "#ac3965", ink: "#ffffff" }, codex: { fill: "#818b98", ink: "#0d1117" }, other: { fill: "#a4794f", ink: "#0d1117" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },
@@ -346,7 +347,7 @@ export const TONES = {
     dark: {
       orange: "#ffb347", blue: "#58a6ff", sun: "#ffd9a0", rock: "#a9b4c2", count: "#ffb347", badge: "#6a4a22", ink: "#0d1117",
       models: {
-        opus: { fill: "#7157db", ink: "#ffffff" }, sonnet: { fill: "#0b6367", ink: "#ffffff" }, haiku: { fill: "#7ece98", ink: "#0d1117" },
+        opus: { fill: "#7157db", ink: "#ffffff" }, sonnet: { fill: "#064574", ink: "#ffffff" }, haiku: { fill: "#7ece98", ink: "#0d1117" },
         fable: { fill: "#d45283", ink: "#0d1117" }, codex: { fill: "#6e849e", ink: "#0d1117" }, other: { fill: "#a6733f", ink: "#0d1117" },
         unknown: { fill: "#21262d", ink: "#8b949e" },
       },

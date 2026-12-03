@@ -53,6 +53,32 @@ test("no family fill sits near the scene's needs-you, done or working colour", (
   }
 });
 
+// The card fills a chip sits on, as Herdr derives them from each theme file (the
+// files name none). From themes() under `herdr-app check`; regenerate after a
+// theme or Herdr change. `selected` is a tint, laid over `raised` here.
+const PANELS = JSON.parse(readFileSync(new URL("./fixtures/theme-panels.json", import.meta.url), "utf8"));
+const over = (tint, base) => {
+  const a = parseInt(tint.slice(7, 9), 16) / 255;
+  const ch = (i) => Math.round(parseInt(tint.slice(i, i + 2), 16) * a + parseInt(base.slice(i, i + 2), 16) * (1 - a));
+  return "#" + [1, 3, 5].map((i) => ch(i).toString(16).padStart(2, "0")).join("");
+};
+
+test("no family fill sits near the card fills it is drawn on", () => {
+  for (const k of Object.keys(SCENES)) {
+    for (const [mode, file] of MODES) {
+      const p = PANELS[`${k}-${file}`];
+      assert.ok(p, `${k}-${file} is in tests/fixtures/theme-panels.json`);
+      const cards = { raised: p.raised, chrome: p.chrome, ...(p.selected ? { selected: p.selected.length === 9 ? over(p.selected, p.raised) : p.selected } : {}) };
+      for (const f of FAMILIES) {
+        for (const [name, c] of Object.entries(cards)) {
+          const d = deltaESim(TONES[k][mode].models[f].fill, c);
+          assert.ok(d >= CLASH, `${k} ${mode}: ${f} is ${d.toFixed(1)} from ${name} ${c}`);
+        }
+      }
+    }
+  }
+});
+
 test("every chip's word reads 4.5:1 on its fill", () => {
   for (const k of Object.keys(SCENES)) {
     for (const [mode] of MODES) {
@@ -91,6 +117,16 @@ test("modelChip fills from the active scene's tones, never a border", () => {
       assert.equal(calls(el, "rounded").length, 1);
     }
   }
+});
+
+test("a family the table doesn't list draws with the other tones", () => {
+  useTheme(DARK, "hoth");
+  const el = modelChip({ family: "zephyr", label: "Zephyr 2", short: "Zephyr", letter: "Z", provider: null, known: true }, DARK, "short");
+  assert.equal(text(el), "Zephyr");
+  assert.deepEqual(calls(el, "bg"), [["bg", TONES.hoth.dark.models.other.fill]]);
+  assert.deepEqual(calls(el, "text_color"), [["text_color", TONES.hoth.dark.models.other.ink]]);
+  assert.equal(calls(el, "border_dashed").length, 0);
+  useTheme(DARK, "tatooine");
 });
 
 test("the unknown chip is dashed in dim on chrome, its word muted", () => {
