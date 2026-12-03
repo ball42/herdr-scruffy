@@ -7,6 +7,7 @@ export const FAMILIES = ["opus", "sonnet", "haiku", "fable", "codex", "other"];
 // parts ("-5-5"); a trailing date or "-v1:0" is not a version.
 const CLAUDE = /(opus|sonnet|haiku|fable)(?:-(\d{1,2})(?!\d)(?:-(\d{1,2})(?!\d))?)?/;
 const GPT = /^gpt-\d+(?:\.\d+)?/;
+const CODEX_ID = /^(?:gpt-|o\d)/;
 
 const text = (v) => (typeof v === "string" && v ? v : null);
 const title = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -16,6 +17,7 @@ export function modelFamily(app, id) {
   if (app === "codex") return "codex";
   const s = text(id);
   if (!s) return "unknown";
+  if (CODEX_ID.test(s.toLowerCase())) return "codex";
   const m = CLAUDE.exec(s.toLowerCase());
   return m ? m[1] : "other";
 }
@@ -26,11 +28,34 @@ export function pickRecord(record, app, session) {
   return record.app === app && record.session === session ? record : null;
 }
 
+/** Records by `${app}|${session}`; where two files hold one session, the newest `at` wins. */
+export function indexRecords(models) {
+  const out = new Map();
+  for (const rec of Object.values(models ?? {})) {
+    if (!rec || !text(rec.app) || !text(rec.session)) continue;
+    const key = `${rec.app}|${rec.session}`;
+    const old = out.get(key);
+    if (!old || (Number(rec.at) || 0) >= (Number(old.at) || 0)) out.set(key, rec);
+  }
+  return out;
+}
+
+/**
+ * The record for an agent: the one whose app and session match its names-file
+ * session (a record is written under the terminal that started the session,
+ * which a background session's terminal isn't), else model/<address> when it
+ * also passes pickRecord.
+ */
+export function recordFor(index, models, address, app, session) {
+  if (!app || !session) return null;
+  return index?.get(`${app}|${session}`) ?? pickRecord(models?.[address], app, session);
+}
+
 /** The chip for an agent: family, label, short word, letter, provider, known. */
 export function modelChip(record, app) {
   const id = text(record?.id);
   if (!record || !id) {
-    const label = text(app) && app !== "claude-code" ? app : "model ?";
+    const label = text(app) && app !== "claude-code" && app !== "codex" ? app : "model ?";
     return { family: "unknown", label, short: label === "model ?" ? "?" : label, letter: label === "model ?" ? "?" : label.charAt(0).toUpperCase(), provider: null, known: false };
   }
   const family = modelFamily(record.app ?? app, id);

@@ -488,3 +488,50 @@ test("a model folder that goes away drops its records, and a /model switch shows
   const after = await publishedAgents({ t1: rec("s1") }, gone);
   assert.equal(after[0].model.label, "model ?");
 });
+
+// Which record an agent shows: by its names-file session, not only by address.
+async function publishedWith({ agents, names, models }) {
+  host.agents = agents.map((a, i) => ({ status: "idle", focused: false, tab: "tb" + a.address, tab_name: "x", space: "s1", space_name: "S", pane: "p" + a.address, seq: i + 1, ...a }));
+  host.spaces = [{ id: "s1", tabs: agents.map((a) => ({ id: "tb" + a.address, named: false })) }];
+  const dir = "/home/test/.config/herdr-kit";
+  host.exec = async (cmd, args) => {
+    if (cmd === "ls" && args.at(-1).endsWith("/model")) return { code: 0, stdout: Object.keys(models).join("\n") + "\n", stderr: "" };
+    if (cmd === "find" && args[0].endsWith("/names")) return { code: 0, stdout: Object.keys(names).map((k) => `1.0 10 ${dir}/names/${k}.json`).join("\n") + "\n", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const files = {};
+  for (const [k, v] of Object.entries(names)) files[`${dir}/names/${k}.json`] = JSON.stringify({ name: k, at: host.now, ...v });
+  for (const [k, v] of Object.entries(models)) files[`${dir}/model/${k}`] = JSON.stringify(v);
+  await start({ layout: "scruffy" }, { tree: coreTree(), files });
+  return Object.fromEntries((host.shared["herdr-kit"]?.agents ?? []).map((a) => [a.address, a]));
+}
+const mrec = (session, id, at = 1) => ({ app: "claude-code", session, id, provider: "anthropic", at });
+
+test("a Claude whose Herdr app is null still gets its record", async () => {
+  const out = await publishedWith({ agents: [{ address: "t1", app: null }], names: { t1: { session_id: "s1" } }, models: { t1: mrec("s1", "claude-haiku-5-5") } });
+  assert.equal(out.t1.model.label, "Haiku 5.5");
+});
+
+test("a record under the origin terminal shows on the terminal whose names file has its session", async () => {
+  const out = await publishedWith({
+    agents: [{ address: "t1", app: "claude-code", title: "origin" }, { address: "t5", app: "claude-code", title: "bgwork" }],
+    names: { t1: { session_id: "s1", name: "origin" }, "bg-s9": { session_id: "s9", name: "bgwork" } },
+    models: { t1: mrec("s9", "claude-opus-5-5", 5) },
+  });
+  assert.equal(out.t5.model.label, "Opus 5.5");
+  assert.equal(out.t1.model.label, "model ?");
+});
+
+test("two sessions alternately writing model/t1 never show the wrong one", async () => {
+  const names = { t1: { session_id: "s1" }, t2: { session_id: "s2" } };
+  const agents = [{ address: "t1", app: "claude-code" }, { address: "t2", app: "claude-code" }];
+  for (const [file, s2rec] of [["t1", mrec("s2", "claude-opus-5-5", 9)], ["t1", mrec("s1", "claude-haiku-5-5", 9)]]) {
+    const models = { [file]: s2rec };
+    const out = await publishedWith({ agents, names, models });
+    const want = { s1: "Haiku 5.5", s2: "Opus 5.5" }[s2rec.session];
+    const owner = s2rec.session === "s1" ? "t1" : "t2";
+    const other = owner === "t1" ? "t2" : "t1";
+    assert.equal(out[owner].model.label, want);
+    assert.equal(out[other].model.label, "model ?");
+  }
+});

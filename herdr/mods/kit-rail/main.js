@@ -320,6 +320,7 @@ export default class Rail extends View {
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : statusGlyph(a, t);
     const m = ctxMeter(a.ctx_left);
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
+    const withTool = a.status === "working" && Boolean(a.tool);
     const el = div().id(`rail-${a.address}`).relative().w_full().pl(QUIET_PAD.l).pr(QUIET_PAD.r).py(QUIET_PAD.y).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.chrome)
       .hover((s) => s.bg(t.hover))
@@ -330,9 +331,11 @@ export default class Rail extends View {
       .child(h_flex().gap(7).items_center()
         .when(!this.share && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
-        .child(div().flex_none().max_w_full().truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name))
-        .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
-        .when(!(a.status === "working" && a.tool), (el) => el.child(div().flex_1()))
+        // The name gives way before the chip and ctx figure: it shrinks (min_w 0) and truncates; with no tool text it also takes the spare room.
+        .child(withTool
+          ? div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name)
+          : div().flex_1().min_w(0).truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name))
+        .when(withTool, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
         .children(marks(a, t))
         .when(!this.share && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
         .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), t.dim)))

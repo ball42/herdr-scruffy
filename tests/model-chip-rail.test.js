@@ -78,3 +78,27 @@ test("the compact cell carries the letter", () => {
   assert.ok(words(r.chip(agent(), t, false)).includes("H"));
   assert.ok(words(r.chip(agent({ model: null }), t, false)).includes("?"));
 });
+
+/** The first element in a tree with a direct string child. */
+function holding(el, text) {
+  for (const [k, ...args] of el?.calls ?? []) {
+    if (k === "child" && args[0] === text) return el;
+    for (const a of args) for (const x of Array.isArray(a) ? a : [a]) if (x && Array.isArray(x.calls)) { const f = holding(x, text); if (f) return f; }
+  }
+  return null;
+}
+const called = (el) => (el?.calls ?? []).map((c) => c[0]);
+
+test("quiet: a long name shrinks and truncates, so the chip and ctx figure stay in the row", () => {
+  const { r, t } = rail();
+  const long = "a-very-long-repository-name-that-overflows";
+  for (const over of [{}, { status: "working", tool: "Bash" }]) {
+    const el = r.quiet(agent({ name: long, ...over }), t, false);
+    const name = called(holding(el, long));
+    assert.ok(!name.includes("flex_none"), "the name is not flex_none: " + name);
+    assert.ok(name.includes("min_w") && name.includes("truncate"));
+    assert.ok(name.includes("flex_1") || name.includes("flex_shrink_1"));
+    assert.ok(!name.includes("max_w_full"));
+  }
+  assert.ok(called(holding(r.quiet(agent({ name: long }), t, false), long)).includes("flex_1"), "no tool: the name takes the spare room");
+});

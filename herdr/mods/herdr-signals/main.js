@@ -43,7 +43,7 @@ import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery
 import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
-import { modelChip, pickRecord } from "./models.js";
+import { indexRecords, modelChip, recordFor } from "./models.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -1181,10 +1181,13 @@ export default class Signals extends View {
       const prWanted = this.prWanted(raw, resolved.names);
       this.refreshPrs(cx, prWanted);
       const addon = this.addonData();
+      const modelIndex = indexRecords(this.models);
       const names = Object.fromEntries(Object.entries(withBadges(this.withPrs(resolved.names, prWanted), addon.badges))
         .map(([addr, n]) => {
           const ra = raw.find((a) => a.address === addr);
-          return [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, model: modelChip(pickRecord(this.models[addr], ra?.app, files[addr]?.session_id), ra?.app), ...this.rollups(n, ra?.status, now) }];
+          // A Herdr app of null is a Claude too (hooks-note.js isClaude): records say "claude-code".
+          const app = ra?.app ?? (ra && isClaude(ra) ? "claude-code" : null);
+          return [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, model: modelChip(recordFor(modelIndex, this.models, addr, app, files[addr]?.session_id), app), ...this.rollups(n, ra?.status, now) }];
         })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 
