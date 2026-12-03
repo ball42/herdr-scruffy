@@ -7,10 +7,13 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+// A flag is on unless it is unset, empty, "0" or "false" (any case).
+const flag = (v) => typeof v === "string" && !["", "0", "false"].includes(v.trim().toLowerCase());
+
 function providerOf(id, env) {
-  if (env?.CLAUDE_CODE_USE_BEDROCK) return "bedrock";
-  if (env?.CLAUDE_CODE_USE_VERTEX) return "vertex";
-  if (env?.CLAUDE_CODE_USE_FOUNDRY) return "foundry";
+  if (flag(env?.CLAUDE_CODE_USE_BEDROCK)) return "bedrock";
+  if (flag(env?.CLAUDE_CODE_USE_VERTEX)) return "vertex";
+  if (flag(env?.CLAUDE_CODE_USE_FOUNDRY)) return "foundry";
   if (id.startsWith("us.anthropic.") || id.startsWith("anthropic.")) return "bedrock";
   if (id.includes("@")) return "vertex";
   return "anthropic";

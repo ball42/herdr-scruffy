@@ -20,6 +20,14 @@ test("modelRecord: provider from env flags, then from the id", () => {
   assert.equal(modelRecord(input("claude-opus-5-5@20260101"), {}).provider, "vertex");
 });
 
+test("modelRecord: an env flag that is empty, 0 or false (any case) is unset", () => {
+  for (const v of ["", "0", "false", "FALSE", "False"]) {
+    assert.equal(modelRecord(input(), { CLAUDE_CODE_USE_BEDROCK: v, CLAUDE_CODE_USE_VERTEX: v, CLAUDE_CODE_USE_FOUNDRY: v }).provider, "anthropic", v);
+  }
+  assert.equal(modelRecord(input("claude-opus-5-5@1"), { CLAUDE_CODE_USE_BEDROCK: "0" }).provider, "vertex");
+  assert.equal(modelRecord(input(), { CLAUDE_CODE_USE_BEDROCK: "true" }).provider, "bedrock");
+});
+
 test("modelRecord: null without a model id", () => {
   assert.equal(modelRecord({ session_id: "s1" }, {}), null);
   assert.equal(modelRecord({ model: { id: 5 } }, {}), null);

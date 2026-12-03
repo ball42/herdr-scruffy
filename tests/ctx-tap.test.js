@@ -52,4 +52,5 @@ test("ctx tap does nothing outside Herdr, on junk, or on a bad terminal id, and 
     assert.equal(r.stdout, "");
   }
   assert.equal(existsSync(join(home, ".config/herdr-kit/ctx")), false);
+  assert.equal(existsSync(join(home, ".config/herdr-kit/model")), false);
 });
