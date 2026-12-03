@@ -188,8 +188,16 @@ const readText = (f) => {
 const MAIN_SCRIPT = Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 const OPS = ["--changed", "--pick", "--list", "--legacy", "--old", "--view", "--gallery", "--gallery-keys"];
 
-// The tested Herdr's main layout, which the gallery copy is built from.
-const GALLERY_MAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "herdr-0.1.15-main.json");
+// The classic shape of Herdr's main layout (0.1.15 to 0.1.18: spaces, agents, tabs, pane and
+// workspace-status, which Herdr still ships). The gallery copy is built from it, and so is every
+// build on a Herdr whose main layout has no status row (0.1.19 rebuilt it around sheet-* mods).
+const CLASSIC_MAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "herdr-0.1.15-main.json");
+const GALLERY_MAIN = CLASSIC_MAIN;
+
+/** The main layout to build from: Herdr's own while it has a status row, else the classic shape. */
+export function buildBase(live, classic) {
+  return isObj(live) && find(live, "status") ? live : classic;
+}
 
 /**
  * The gallery's one build (herdr/layouts/scruffy.json): `main` with the strip
@@ -266,7 +274,9 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   if (cfg && existsSync(cfg) && !isObj(config)) console.error(`warning: ${cfg} isn't valid JSON; building with the default look`);
   const { look, problems } = validLook(isObj(config) ? config.look : undefined);
   for (const p of problems) console.error(`warning: ${p}`);
-  const main = JSON.parse(readFileSync(src, "utf8"));
+  const live = JSON.parse(readFileSync(src, "utf8"));
+  const main = buildBase(live, JSON.parse(readFileSync(CLASSIC_MAIN, "utf8")));
+  if (main !== live) console.log("Herdr's main layout has no status row (Herdr 0.1.19 and later): built from the classic shape");
   let base = withSignals(main, scenesPath ? SIGNALS_PROPS(scenesPath) : null);
   try {
     base = withKitChrome(base);
@@ -333,6 +343,7 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   if (cfg) {
     // herdr-signals goes back to focus from this, and compares main.json with the source to say when it's out of date.
     writeFileSync(focusPath(cfg), JSON.stringify(base, null, 2) + "\n");
-    writeFileSync(sourcePath(cfg), canonical(main) + "\n");
+    // Herdr's own main, even when the build used the classic shape, so a later change to it still shows.
+    writeFileSync(sourcePath(cfg), canonical(live) + "\n");
   }
 }
