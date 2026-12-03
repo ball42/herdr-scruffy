@@ -21,7 +21,7 @@ const row = (n, space, extra = {}) => ({
   perm: { tool: "mcp__acme__drop", detail: "rm -rf /acme" },
   runs: [{ label: "deploy acme", command: "ssh acme.example deploy", id: "r1", step: 1, of: 2, state: { state: "done", exit: 0 } }, { label: "no id", command: "ls /acme" }],
   tool: "Edit /acme/secret.js", plan_progress: { done: 1, total: 4, file: "acme-plan.md", next: "email Acme" },
-  status: "blocked", attention: { kind: "blocked", since: 5, pulse: true }, ctx_left: 12, cold: 7, subagents: 2, card: "decide",
+  status: "blocked", attention: { kind: "blocked", since: 5, pulse: true }, ctx_left: 12, model: { family: "haiku", label: "Haiku 5.5", short: "Haiku", letter: "H", provider: null, known: true }, cold: 7, subagents: 2, card: "decide",
   ...extra,
 });
 const model = () => ({
@@ -69,7 +69,7 @@ test("every text field of a row is masked", () => {
 test("states, glyph-carrying fields, counts, timers and meters are untouched", () => {
   const a = row(1, "s1");
   const out = maskRow(a, 0, "space A");
-  for (const k of ["address", "tab", "space", "status", "attention", "ctx_left", "cold", "subagents", "card"]) assert.deepEqual(out[k], a[k], k);
+  for (const k of ["address", "tab", "space", "status", "attention", "ctx_left", "model", "cold", "subagents", "card"]) assert.deepEqual(out[k], a[k], k);
   assert.deepEqual({ ...out.plan_progress, file: 0, next: 0 }, { ...a.plan_progress, file: 0, next: 0 });
   assert.equal(out.pr.state, "OPEN");
   assert.equal(out.pr.checks, "pass");

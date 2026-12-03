@@ -440,3 +440,38 @@ test("a restart clears a stale key-sheet flag and a stale keyboard landing", asy
   assert.equal(host.shared["kit.keysOpen"], null);
   assert.equal(host.shared["kit.land"], null);
 });
+
+// Model chips: each published agent carries the chip of its terminal's model record.
+async function publishedAgents(modelFiles) {
+  host.agents = [{ address: "t1", status: "idle", focused: false, tab: "tb1", tab_name: "x", space: "s1", space_name: "S", pane: "p1", seq: 1, app: "claude-code" }];
+  host.spaces = [{ id: "s1", tabs: [{ id: "tb1", named: false }] }];
+  host.exec = async (cmd, args) => {
+    if (cmd === "ls" && args.at(-1).endsWith("/model")) return modelFiles ? { code: 0, stdout: Object.keys(modelFiles).join("\n") + "\n", stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    if (cmd === "find" && args[0].endsWith("/names")) return { code: 0, stdout: "1.0 10 /home/test/.config/herdr-kit/names/t1.json\n", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const files = { "/home/test/.config/herdr-kit/names/t1.json": JSON.stringify({ session_id: "s1", name: "work", at: host.now }) };
+  for (const [f, text] of Object.entries(modelFiles ?? {})) files[`/home/test/.config/herdr-kit/model/${f}`] = text;
+  await start({ layout: "scruffy" }, { tree: coreTree(), files });
+  await Promise.resolve();
+  return host.shared["herdr-kit"]?.agents ?? [];
+}
+const rec = (session) => JSON.stringify({ app: "claude-code", session, id: "claude-haiku-5-5", provider: "anthropic" });
+
+test("a published agent carries the chip of its model record", async () => {
+  const agents = await publishedAgents({ t1: rec("s1") });
+  assert.equal(agents.length, 1);
+  assert.equal(agents[0].model.label, "Haiku 5.5");
+  assert.equal(agents[0].model.family, "haiku");
+});
+
+test("a record from another session reads as model ?", async () => {
+  const agents = await publishedAgents({ t1: rec("s0") });
+  assert.equal(agents[0].model.label, "model ?");
+});
+
+test("junk files, tmp files and a missing model folder leave every agent unknown", async () => {
+  assert.equal((await publishedAgents({ t1: "{not json" }))[0].model.family, "unknown");
+  assert.equal((await publishedAgents(null))[0].model.family, "unknown");
+  assert.equal((await publishedAgents({ "t1.tmp": rec("s1") }))[0].model.family, "unknown");
+});
