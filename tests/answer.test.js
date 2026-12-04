@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TEXT_METHOD, parsePermission, permissionSteps, menuSteps, replySteps, nextToOpen, canAutoOpen, isRemote, sendAnswer, KEY_GAP_MS, CONFIRM_MS,
+import { TEXT_METHOD, parsePermission, permissionSteps, parseCodexPermission, sendCodexPermission, menuSteps, replySteps, nextToOpen, canAutoOpen, isRemote, sendAnswer, KEY_GAP_MS, CONFIRM_MS,
   TAIL_LINES, tailLines, dropEnter, blankAnswers, pickOption, promptKey, blockKind, canAnswer, permTool, kindLabel, freshPicks, staleShown } from "../herdr/mods/kit-rail/answer.js";
 
 const PERM = ` Do you want to proceed?
@@ -339,4 +339,59 @@ test("staleShown: a status change asks for one read, once", () => {
   assert.equal(staleShown("idle", shown, "idle"), false, "already asked");
   assert.equal(staleShown("done", shown, null), false);
   assert.equal(staleShown("idle", null, null), false, "nothing read yet");
+});
+
+const CODEX_SCREEN = `
+  Would you like to run the following command?
+
+  Environment: local
+
+  $ pwd
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with
+     \`pwd\` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+[hc] only its screen: it is blocked; history is not scrolled in this state
+`;
+
+test("Codex permission parser keeps the command and wrapped choices, and requires a current dialog", () => {
+  const prompt = parseCodexPermission(CODEX_SCREEN);
+  assert.equal(prompt.detail, "Environment: local\n\n$ pwd");
+  assert.equal(prompt.deny, 3);
+  assert.deepEqual(prompt.options.map(({ n, key }) => [n, key]), [[1, "y"], [2, "p"], [3, "esc"]]);
+  assert.match(prompt.options[1].label, /starts? with \`pwd\`/);
+  assert.deepEqual(parseCodexPermission(CODEX_SCREEN.replace("› 1.", "  1.").replace("  3.", "› 3.")), prompt);
+  assert.equal(parseCodexPermission(CODEX_SCREEN + "\n› Ask Codex to do anything"), null);
+  assert.equal(parseCodexPermission(CODEX_SCREEN.replace(" (p)", "")), null);
+  assert.equal(parseCodexPermission(CODEX_SCREEN.replace("Press enter to confirm", "Click to approve")), null);
+});
+
+test("Codex permission rereads the displayed action and sends only the chosen shortcut", async () => {
+  const shown = { app: "codex", state: "blocked", kind: "permission", msg: "approval" };
+  const prompt = parseCodexPermission(CODEX_SCREEN);
+  function harness(screen) {
+    const calls = [];
+    let answered = false;
+    return { calls, sleep: async () => {}, hc: async (args) => {
+      calls.push(args);
+      if (args[0] === "read") return { code: 0, stdout: screen };
+      if (args[0] === "get") return { code: 0, stdout: JSON.stringify({ status: answered ? { state: "working" } : shown }) };
+      answered = true;
+      return { code: 0 };
+    } };
+  }
+  for (const { n, key } of prompt.options) {
+    const h = harness(CODEX_SCREEN);
+    assert.equal(await sendCodexPermission("t7", prompt, n, shown, h), "sent");
+    assert.deepEqual(h.calls.filter(([action]) => action === "keys"), [["keys", "t7", key]]);
+  }
+  const changed = harness(CODEX_SCREEN.replace("$ pwd", "$ ls"));
+  assert.equal(await sendCodexPermission("t7", prompt, 1, shown, changed), "moved");
+  assert.equal(changed.calls.some(([action]) => action === "keys"), false);
+  const indentChanged = harness(CODEX_SCREEN.replace("  $ pwd", "    $ pwd"));
+  assert.equal(await sendCodexPermission("t7", prompt, 1, shown, indentChanged), "moved");
+  assert.equal(indentChanged.calls.some(([action]) => action === "keys"), false);
 });

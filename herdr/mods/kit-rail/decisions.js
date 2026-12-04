@@ -60,7 +60,7 @@ export function decisionOf(kind, a, o, text) {
     if (!p || o.permPick == null) return null;
     const label = p.options.find((x) => x.n === o.permPick)?.label ?? String(o.permPick);
     const reason = o.permPick === p.deny ? String(text ?? "").trim() : "";
-    return { kind, question: clip(permQuestion(a, o.shown)), answer: clip(reason ? `${label}: ${reason}` : label) };
+    return { kind, question: clip(p.detail || permQuestion(a, o.shown)), answer: clip(reason ? `${label}: ${reason}` : label) };
   }
   if (kind === "menu") {
     const qs = a.menu?.questions ?? [];
