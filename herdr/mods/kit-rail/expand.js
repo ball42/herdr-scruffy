@@ -8,13 +8,12 @@ import { checking, exec, focused, home, readTextFile, run, shared, writeTextFile
 import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock } from "./look.js";
 import { OPEN_PAD, hereOutline } from "./here.js";
 import {
-  blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
-  parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCompact, staleShown, tailLines,
+  PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
+  parseCodexPermission, parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 
 const TAIL_EVERY = 2000; // ms between screen reads while a card is open
-const READ_LINES = "40";
 const MENU_MAX = 4;      // the name hook keeps at most 4 questions
 const NOT_SENT = "didn't go through, ↗ open to finish";
 
@@ -118,16 +117,26 @@ function tail(rail, a, t, font) {
 function permControls(rail, a, t, font) {
   const o = rail.open;
   const p = o.perm;
+  const codex = p.app === "codex";
+  const pick = o.permPick;
+  const current = () => rail.open === o && o.perm === p;
   const rows = p.options.map((opt) => {
-    const deny = opt.n === p.deny;
+    const deny = !codex && opt.n === p.deny;
     return optRow(t, `perm-${a.address}-${opt.n}`, [numKey(t, opt.n, font)], deny ? "Deny…" : opt.label, null,
       o.permPick === opt.n, opt.n === 1,
-      (_e, cx) => (deny ? rail.openDeny(cx) : rail.permAnswer(opt.n, cx)));
+      (_e, cx) => {
+        if (codex && !current()) return;
+        if (deny) rail.openDeny(cx);
+        else rail.permAnswer(opt.n, cx);
+      });
   });
   const out = [v_flex().mt(9).gap(5).children(rows)];
   if (o.denyOpen) out.push(box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny"));
-  const hint = `1–${p.options.length} pick · ⏎ send · Tab reason · Esc close`;
-  out.push(actions(t, o, o.denyOpen || o.permPick ? goButton(t, `perm-go-${a.address}`, o.permPick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => rail.send(cx)) : null, hint));
+  const hint = `1–${p.options.length} pick · ⏎ send${codex ? "" : " · Tab reason"} · Esc close`;
+  const go = o.denyOpen || pick ? goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
+    if (!codex || (current() && o.permPick === pick)) rail.send(cx);
+  }) : null;
+  out.push(actions(t, o, go, hint));
   return out;
 }
 
@@ -187,11 +196,11 @@ function expandedCard(rail, a, t, x) {
   const blocked = a.status === "blocked";
 
   let question = null;
-  if (kind === "permission") question = a.ask ?? o.shown?.msg ?? null;
+  if (kind === "permission") question = o.perm?.question ?? a.ask ?? o.shown?.msg ?? null;
   else if (kind === "menu" && !a.menu) question = a.ask ?? o.shown?.msg ?? null;
   else if (kind === "reply") question = a.ask_text;
   else if (blocked) question = a.ask ?? o.shown?.msg ?? null;
-  const detail = kind === "permission" ? a.perm?.detail || null : null;
+  const detail = kind === "permission" ? o.perm?.detail ?? a.perm?.detail ?? null : null;
   const said = replyBlock(t, a.address, saidLines(a), rail.copied, (key, text, cx) => copyCommand(rail, key, text, cx));
 
   let controls = [];
@@ -371,7 +380,7 @@ export class OpenCard {
     if (!o) return;
     const gen = ++o.gen;
     cx.spawn(async (acx) => {
-      const [g, r] = await Promise.all([hcPlain(["get", o.address, "--json"]), hcPlain(["read", o.address, "--lines", READ_LINES])]);
+      const [g, r] = await Promise.all([hcPlain(["get", o.address, "--json"]), hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES])]);
       if (this.open !== o || o.gen !== gen) return;
       o.shown = statusOf(g) ?? o.shown;
       o.asked = null;
@@ -385,7 +394,7 @@ export class OpenCard {
     const o = this.open;
     if (!o || o.sending) return;
     cx.spawn(async (acx) => {
-      const r = await hcPlain(["read", o.address, "--lines", READ_LINES]);
+      const r = await hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES]);
       if (this.open === o && this.takeScreen(o, r)) acx.notify();
     });
   }
@@ -396,12 +405,14 @@ export class OpenCard {
     const lines = tailLines(r.stdout);
     const tailChanged = lines.join("\n") !== o.tail.join("\n");
     const a = this.agent(o.address);
-    const perm = a && blockKind(a, o.shown) === "permission" ? parsePermission(r.stdout) : null;
+    const parser = a?.app === "codex" ? parseCodexPermission : parsePermission;
+    const perm = a && blockKind(a, o.shown) === "permission" ? parser(r.stdout) : null;
     const permChanged = JSON.stringify(perm) !== JSON.stringify(o.perm);
     o.tail = lines;
     o.read = true;
-    o.perm = perm;
-    if (permChanged && o.permPick !== null && !perm?.options.some((x) => x.n === o.permPick)) o.permPick = null;
+    if (permChanged) o.perm = perm;
+    if (permChanged && o.permPick !== null &&
+      (a?.app === "codex" || !perm?.options.some((x) => x.n === o.permPick))) o.permPick = null;
     if (tailChanged) this.tailScroll.scroll_to_bottom();
     return tailChanged || permChanged;
   }
@@ -451,7 +462,7 @@ export class OpenCard {
 
   openDeny(cx) {
     const o = this.open;
-    if (!o?.perm || o.sending) return;
+    if (!o?.perm || o.perm.app === "codex" || o.sending) return;
     o.denyOpen = true;
     o.permPick = o.perm.deny;
     this.inputs.deny.focus();
@@ -463,7 +474,8 @@ export class OpenCard {
     if (!o || o.sending) return;
     o.permPick = n;
     o.denyOpen = false;
-    this.send(cx);
+    if (o.perm?.app === "codex") cx.notify();
+    else this.send(cx);
   }
 
   menuPick(qi, n, cx) {
@@ -513,7 +525,7 @@ export class OpenCard {
     else if (digit && can && kind === "permission") {
       // The Deny number does what Tab does: pick it and open the reason box.
       if (o.sending) { /* picks wait for the send */ }
-      else if (digit === o.perm.deny) this.openDeny(cx);
+      else if (digit === o.perm.deny && o.perm.app !== "codex") this.openDeny(cx);
       else if (o.perm.options.some((x) => x.n === digit)) {
         o.permPick = digit;
         o.denyOpen = false;
@@ -521,7 +533,7 @@ export class OpenCard {
     } else if (digit && can && kind === "menu") this.menuPick(o.q, digit, cx);
     else if ((ks === "down" || ks === "up") && kind === "menu" && a.menu) {
       o.q = Math.max(0, Math.min(a.menu.questions.length - 1, o.q + (ks === "down" ? 1 : -1)));
-    } else if (ks === "tab" && can && kind === "permission") this.openDeny(cx);
+    } else if (ks === "tab" && can && kind === "permission" && o.perm.app !== "codex") this.openDeny(cx);
     else handled = false;
     if (handled) { cx.stop_propagation(); cx.notify(); }
   }
@@ -541,12 +553,14 @@ export class OpenCard {
     if (!a) return;
     const kind = blockKind(a, o.shown);
     if (!canAnswer(kind, a, o.perm)) return;
+    const codexPermission = kind === "permission" && o.perm?.app === "codex" ? o.perm : null;
+    const choice = o.permPick;
     let steps = null;
     let typed = "";
     if (kind === "permission") {
       if (o.permPick === null) return;
       typed = o.permPick === o.perm.deny && o.denyOpen ? this.inputs.deny.value() : "";
-      steps = o.permPick === o.perm.deny
+      if (!codexPermission) steps = o.permPick === o.perm.deny
         ? permissionSteps(o.perm, { deny: typed })
         : permissionSteps(o.perm, { n: o.permPick });
     } else if (kind === "menu") steps = menuSteps(a.menu, o.answers);
@@ -554,7 +568,7 @@ export class OpenCard {
       typed = this.replyText();
       steps = typed ? replySteps(typed) : null;
     }
-    if (!steps?.length) return;
+    if (!codexPermission && !steps?.length) return;
     // What was asked and answered, read now: the card moves on once it's sent.
     const decided = decisionOf(kind, a, o, typed);
     const who = a.name;
@@ -566,7 +580,11 @@ export class OpenCard {
     cx.spawn(async (acx) => {
       const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
       let res;
-      try { res = await sendAnswer(address, steps, shown, h); } catch { res = "failed"; }
+      try {
+        res = codexPermission
+          ? await sendCodexPermission(address, codexPermission, choice, shown, h)
+          : await sendAnswer(address, steps, shown, h);
+      } catch { res = "failed"; }
       if (res === "sent") { logDecision(decided, who); }
       if (this.open !== o) return;
       o.sending = false;

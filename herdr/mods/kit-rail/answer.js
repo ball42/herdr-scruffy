@@ -3,6 +3,7 @@
 
 // How free text reaches a focused input: pasted as one block (the paste presses Enter itself).
 export const TEXT_METHOD = "paste";
+export const PERMISSION_READ_LINES = "40";
 
 export function isRemote(address) {
   return String(address).includes("/");
@@ -24,6 +25,42 @@ export function parsePermission(screen) {
   const no = options.find((o) => /^No\b/.test(o.label));
   if (options.length < 2 || !no) return null;
   return { options, deny: no.n };
+}
+
+// Only the local Codex command and file-edit dialogs use these choices.
+const CODEX_PERMISSION = /^Would you like to (?:run the following command|make the following edits)\?$/;
+const CODEX_CONFIRM = /^Press enter to confirm or esc to cancel(?: or .+ to open (?:the )?thread)?$/i;
+const CODEX_OPTION = /^(?:[›❯]\s*)?([1-9])\.\s+(.+)$/;
+
+export function parseCodexPermission(screen) {
+  const raw = String(screen || "").split("\n");
+  const lines = raw.map((line) => line.trim());
+  const start = lines.findLastIndex((line) => CODEX_PERMISSION.test(line));
+  if (start < 0) return null;
+  const end = lines.findIndex((line, index) => index > start && CODEX_CONFIRM.test(line));
+  if (end < 0 || lines.slice(end + 1).some((line) => line && !/^\[hc\] only its screen:/.test(line))) return null;
+  const body = lines.slice(start + 1, end);
+  const menu = body.findIndex((line) => /^(?:[›❯]\s*)?1\. Yes, proceed\s*\(y\)$/.test(line));
+  if (menu < 1) return null;
+  const options = [];
+  for (const line of body.slice(menu).filter(Boolean)) {
+    const item = CODEX_OPTION.exec(line);
+    if (item) options.push({ n: Number(item[1]), label: item[2] });
+    else if (options.length) options.at(-1).label += ` ${line}`;
+  }
+  for (const [index, option] of options.entries()) {
+    const action = option.label.match(/\s*\((y|p|a|esc)\)$/);
+    if (!action || option.n !== index + 1) return null;
+    option.key = action[1];
+    option.label = option.label.slice(0, action.index);
+  }
+  const deny = options.at(-1);
+  if (options.length < 2 || options.length > 3 || deny.key !== "esc" || !/^No, and tell Codex\b/.test(deny.label)) return null;
+  if (options.length === 3 && (!["p", "a"].includes(options[1].key) || !/^Yes, and don.t ask again\b/.test(options[1].label))) return null;
+  const request = raw.slice(start + 1, start + 1 + menu).join("\n");
+  const detail = body.slice(0, menu).join("\n").trim();
+  if (!detail) return null;
+  return { app: "codex", options, deny: deny.n, question: lines[start], detail, request };
 }
 
 export function permissionSteps(p, choice) {
@@ -112,16 +149,18 @@ function stepArgs(address, step) {
   return null;
 }
 
-// Check the prompt is still the one shown, send the steps, then wait for the session to move on.
-// Resolves "sent" | "moved" | "stuck" | "failed". Never sends esc.
-export async function sendAnswer(address, steps, shown, h) {
-  if (!steps.length) return "failed";
-  const argsList = steps.map((s) => stepArgs(address, s));
-  if (argsList.includes(null)) return "failed";
-  if (steps.some((s) => s.keys && s.keys.includes("esc"))) return "failed";
+// Confirm the status and (for Codex) reread the displayed command and options.
+async function deliverAnswer(address, argsList, shown, h, permission = null) {
   const now = await readStatus(address, h);
   if (!now) return "failed";
   if (now.state !== shown.state || now.kind !== shown.kind || now.msg !== shown.msg) return "moved";
+  if (permission) {
+    if (now.app !== "codex" || now.state !== "blocked" || now.kind !== "permission") return "moved";
+    let screen;
+    try { screen = await h.hc(["read", address, "--lines", PERMISSION_READ_LINES]); } catch { return "failed"; }
+    if (screen.code !== 0) return "failed";
+    if (JSON.stringify(parseCodexPermission(screen.stdout)) !== JSON.stringify(permission)) return "moved";
+  }
   for (let i = 0; i < argsList.length; i++) {
     if (i > 0) await h.sleep(KEY_GAP_MS);
     let r;
@@ -134,6 +173,20 @@ export async function sendAnswer(address, steps, shown, h) {
     if (s && (s.state !== shown.state || s.msg !== shown.msg)) return "sent";
   }
   return "stuck";
+}
+
+/** Resolves "sent", "moved", "stuck" or "failed". Generic replies never send Escape. */
+export async function sendAnswer(address, steps, shown, h) {
+  if (!steps.length || steps.some((s) => s.keys?.includes("esc"))) return "failed";
+  const args = steps.map((s) => stepArgs(address, s));
+  return args.includes(null) ? "failed" : deliverAnswer(address, args, shown, h);
+}
+
+/** Send only the shortcut the verified Codex permission prompt advertised for this choice. */
+export async function sendCodexPermission(address, permission, choice, shown, h) {
+  const option = permission?.options.find((item) => item.n === choice);
+  if (isRemote(address) || permission?.app !== "codex" || !["y", "p", "a", "esc"].includes(option?.key)) return "failed";
+  return deliverAnswer(address, [["keys", address, option.key]], shown, h, permission);
 }
 
 /**
