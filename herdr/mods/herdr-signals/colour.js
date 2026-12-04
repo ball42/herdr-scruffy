@@ -109,7 +109,7 @@ const isHex = (h) => typeof h === "string" && /^#[0-9a-fA-F]{6}$/.test(h);
  * The active card's bar and fill for one theme. The bar is the theme's accent
  * unless, seen with deuteranopia, it is within CLASH of done or needs-you;
  * then it is the foreground. The fill is the base card fill blended toward
- * the bar, as far as the foreground keeps 4.5:1 on it.
+ * the bar, aiming for 7:1 foreground contrast so small command and link text stays clear.
  * The mode is the shown theme's (its background), as look.js picks it, not
  * the OS appearance: a pinned night theme on a light Mac draws dark colours.
  * @param colors a theme() record
@@ -126,6 +126,8 @@ export function hereTones(colors, needs, doneColours = DONE) {
   const clashes = !isHex(accent) || deltaESim(accent, done) < CLASH || (isHex(need) && deltaESim(accent, need) < CLASH);
   const here = clashes ? fg : accent;
   const base = [colors?.selected, colors?.raised, colors?.background].find(isHex) ?? (light ? "#ffffff" : "#0d1117");
-  const hereFill = FILL_STEPS.map((t) => mix(base, here, t)).find((c) => contrast(c, fg) >= 4.5) ?? base;
+  const neutral = contrast("#000000", fg) > contrast("#ffffff", fg) ? "#000000" : "#ffffff";
+  const fills = [...FILL_STEPS.map((t) => mix(base, here, t)), base, mix(base, neutral, 0.25), mix(base, neutral, 0.5), neutral];
+  const hereFill = fills.find((c) => contrast(c, fg) >= 7) ?? fills.find((c) => contrast(c, fg) >= 4.5) ?? neutral;
   return { here, hereFill };
 }

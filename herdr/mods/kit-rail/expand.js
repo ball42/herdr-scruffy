@@ -6,7 +6,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { checking, exec, focused, home, readTextFile, run, shared, writeTextFile } from "herdr";
 import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock } from "./look.js";
-import { OPEN_PAD, hereOutline } from "./here.js";
+import { OPEN_PAD, hereFill, hereOutline } from "./here.js";
 import {
   PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
   parseCodexPermission, parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
@@ -224,7 +224,7 @@ function expandedCard(rail, a, t, x) {
     .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), t.muted))
     .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), t.muted));
 
-  const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(2).rounded(7).bg(t.selected)
+  const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(2).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : t.selected)
     .child(head)
     .children(x.meta)
     .when(Boolean(said), (el) => el.child(said))

@@ -71,3 +71,27 @@ test("hereOutline: a state outline wins, and no focus means no border", () => {
     assert.equal(e.calls.length, 0);
   }
 });
+
+test("focused and snoozed cards keep commands and actionable links at full foreground", () => {
+  const a = { ...agent(null), snoozed: true, hint: "Item 12 Ready", badge: { url: "https://example.com/item/12", tone: "dim" },
+    pr: { number: 12, url: "https://example.com/pr/12", state: "OPEN" }, runs: [{ id: "test", label: "Check", command: "pwd" }] };
+  function byId(el, id) {
+    if (!el?.calls) return null;
+    if (last(el, "id") === id) return el;
+    for (const [, child] of el.calls) {
+      for (const item of Array.isArray(child) ? child : [child]) {
+        const found = byId(item, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  for (const draw of [draws.card, draws.open]) {
+    const el = draw(rail(), a, true);
+    assert.equal(last(el, "bg"), "#1d2a33");
+    assert.equal(last(el, "opacity"), undefined);
+    for (const id of ["hint-t1", "pr-t1", "run-cmd-t1-test"]) {
+      assert.equal(last(byId(el, id), "text_color"), t.foreground, id);
+    }
+  }
+});
