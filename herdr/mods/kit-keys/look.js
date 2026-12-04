@@ -529,7 +529,7 @@ export function ctxMeter(left) {
  * on a question, and never for a remote one (no hc path to it).
  */
 export function canCompact(a) {
-  if (!a || (a.status !== "done" && a.status !== "idle")) return false;
+  if (!a || a.app === "codex" || (a.status !== "done" && a.status !== "idle")) return false;
   if (String(a.address).includes("/")) return false;
   return ctxMeter(a.ctx_left)?.tone === "critical";
 }
@@ -1383,7 +1383,10 @@ export function modelChip(m, t, size = "full") {
     const u = models.unknown;
     return chip.border_1().border_dashed().border_color(t?.dim ?? u.ink).bg(t?.chrome ?? u.fill).text_color(t?.muted ?? u.ink).child(word);
   }
-  return chip.bg(tones.fill).text_color(tones.ink).child(word);
+  const tip = m.effort ? `${m.label} · reasoning effort: ${m.effort}` : m.label;
+  return chip.bg(tones.fill).text_color(tones.ink)
+    .when(Boolean(tip) && (size !== "full" || Boolean(m.effort)), (el) => el.tooltip(tip))
+    .child(word);
 }
 
 /** The last reply's rows as plain text, one line per row (bullets kept). */

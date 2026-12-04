@@ -43,7 +43,7 @@ import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery
 import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
-import { indexRecords, modelChip, recordFor } from "./models.js";
+import { codexTelemetry, indexRecords, modelChip, recordFor } from "./models.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -1166,6 +1166,7 @@ export default class Signals extends View {
       if (this.polls % MODELS_RELOAD_POLLS === 0) reads.push(this.reloadModels());
       if (reads.length) await Promise.all(reads);
       const raw = rawAgents();
+      const codexFeed = shared("kit.codexTelemetry");
       const now = Date.now();
 
       // A background session's file goes to the terminal showing it (folder.js).
@@ -1187,7 +1188,11 @@ export default class Signals extends View {
           const ra = raw.find((a) => a.address === addr);
           // A Herdr app of null is a Claude too (hooks-note.js isClaude): records say "claude-code".
           const app = ra?.app ?? (ra && isClaude(ra) ? "claude-code" : null);
-          return [addr, { ...n, ctx_left: this.ctx[addr] ?? null, session: files[addr]?.session_id ?? null, model: modelChip(recordFor(modelIndex, this.models, addr, app, files[addr]?.session_id), app), ...this.rollups(n, ra?.status, now) }];
+          const session = files[addr]?.session_id ?? null;
+          const live = codexTelemetry(codexFeed, addr, app, session, now);
+          const record = live?.record ?? recordFor(modelIndex, this.models, addr, app, session);
+          const ctxLeft = app === "codex" ? live?.ctxLeft ?? null : this.ctx[addr] ?? null;
+          return [addr, { ...n, ctx_left: ctxLeft, session, model: modelChip(record, app), ...this.rollups(n, ra?.status, now) }];
         })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 

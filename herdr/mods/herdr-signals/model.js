@@ -65,6 +65,7 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
     const runs = (n.runs ?? []).map((r) => ({ ...r, state: (r.id && runstate[`${a.address}-${r.id}`]) || null }));
     return {
       address: a.address,
+      ...(a.app ? { app: a.app } : {}),
       tab: a.tab,
       space: a.space,
       space_name: a.space_name,
