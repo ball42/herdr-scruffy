@@ -57,7 +57,7 @@ export function codexTelemetry(feed, address, app, session, now) {
   const entry = feed.sessions?.[address];
   if (entry?.session !== session || !text(entry.id)) return null;
   const ctxLeft = Number.isInteger(entry.ctxLeft) && entry.ctxLeft >= 0 && entry.ctxLeft <= 100 ? entry.ctxLeft : null;
-  return { record: { app, session, id: entry.id, provider: text(entry.provider), effort: text(entry.effort) }, ctxLeft };
+  return { record: { app, session, id: entry.id, provider: text(entry.provider), effort: text(entry.effort) }, ctxLeft, ...(entry.limits ? { limits: entry.limits } : {}) };
 }
 
 /** The chip for an agent: family, label, short word, letter, provider, known. */
