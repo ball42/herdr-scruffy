@@ -535,3 +535,26 @@ test("two sessions alternately writing model/t1 never show the wrong one", async
     assert.equal(out[other].model.label, "model ?");
   }
 });
+
+test("a live Codex reading reaches the rail model only for the current session", async () => {
+  resetHost();
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  host.agents = [{ address: "t7", pane: "p7", tab: "tab", tab_name: "dev",
+    space: "sp", space_name: "Dev", status: "idle", app: "codex" }];
+  view.files = { t7: { provider: "codex", session_id: "s7" } };
+  view.models = { t7: { app: "codex", session: "s7", id: "gpt-6.2-astra" } };
+  view.ctx = { t7: 4 };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: {
+    t7: { session: "s7", id: "gpt-6.2-sol", effort: "low", ctxLeft: 80 },
+  } };
+  const agent = () => host.shared["herdr-kit"].agents.find((a) => a.address === "t7");
+  view.polls = 0; // keep the injected disk snapshots for both polls
+  await cx.advance(2_000);
+  assert.equal(agent().model.label, "Codex gpt-6.2-sol");
+  assert.equal(agent().model.effort, "low");
+  assert.equal(agent().ctx_left, 80);
+  host.shared["kit.codexTelemetry"].sessions.t7.session = "old";
+  await cx.advance(2_000);
+  assert.equal(agent().model.label, "Codex gpt-6.2-astra");
+  assert.equal(agent().ctx_left, null);
+});

@@ -51,6 +51,15 @@ export function recordFor(index, models, address, app, session) {
   return index?.get(`${app}|${session}`) ?? pickRecord(models?.[address], app, session);
 }
 
+/** Supplement a local Codex pane only while its live feed matches the names-file session. */
+export function codexTelemetry(feed, address, app, session, now) {
+  if (app !== "codex" || !session || !Number.isFinite(feed?.at) || feed.at > now || now - feed.at > 15_000) return null;
+  const entry = feed.sessions?.[address];
+  if (entry?.session !== session || !text(entry.id)) return null;
+  const ctxLeft = Number.isInteger(entry.ctxLeft) && entry.ctxLeft >= 0 && entry.ctxLeft <= 100 ? entry.ctxLeft : null;
+  return { record: { app, session, id: entry.id, provider: text(entry.provider), effort: text(entry.effort) }, ctxLeft };
+}
+
 /** The chip for an agent: family, label, short word, letter, provider, known. */
 export function modelChip(record, app) {
   const id = text(record?.id);
@@ -66,7 +75,7 @@ export function modelChip(record, app) {
   if (family === "codex") {
     short = "Codex";
     const g = GPT.exec(id.toLowerCase());
-    base = `Codex ${g ? g[0] : id}`;
+    base = `Codex ${app === "codex" ? id : g?.[0] ?? id}`;
   } else if (family === "other") {
     base = text(record.name) ?? id;
     short = base.split(/\s+/)[0];
@@ -75,6 +84,7 @@ export function modelChip(record, app) {
     const v = CLAUDE.exec(id.toLowerCase());
     base = v[2] ? `${short} ${v[2]}${v[3] ? `.${v[3]}` : ""}` : short;
   }
+  const effort = app === "codex" ? text(record.effort) : null;
   return {
     family,
     label: provider ? `${base} · ${title(provider)}` : base,
@@ -82,5 +92,6 @@ export function modelChip(record, app) {
     letter: short.charAt(0).toUpperCase(),
     provider,
     known: true,
+    ...(effort ? { effort } : {}),
   };
 }

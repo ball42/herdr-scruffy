@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FAMILIES, modelFamily, pickRecord, modelChip, indexRecords, recordFor } from "../herdr/mods/herdr-signals/models.js";
+import { FAMILIES, modelFamily, pickRecord, modelChip, indexRecords, recordFor, codexTelemetry } from "../herdr/mods/herdr-signals/models.js";
 
 const cc = (id, provider = "anthropic", extra = {}) => modelChip({ app: "claude-code", id, provider, ...extra }, "claude-code");
 
@@ -29,8 +29,8 @@ test("claude labels", () => {
 
 test("codex labels", () => {
   const chip = modelChip({ app: "codex", id: "gpt-6.2-sol", provider: "openai" }, "codex");
-  assert.deepEqual(chip, { family: "codex", label: "Codex gpt-6.2", short: "Codex", letter: "C", provider: null, known: true });
-  assert.equal(modelChip({ app: "codex", id: "gpt-6.2-sol", provider: "azure" }, "codex").label, "Codex gpt-6.2 · Azure");
+  assert.deepEqual(chip, { family: "codex", label: "Codex gpt-6.2-sol", short: "Codex", letter: "C", provider: null, known: true });
+  assert.equal(modelChip({ app: "codex", id: "gpt-6.2-sol", provider: "azure" }, "codex").label, "Codex gpt-6.2-sol · Azure");
 });
 
 test("other family uses the display name", () => {
@@ -71,4 +71,14 @@ test("recordFor finds a record by app and session, newest first, else the addres
   assert.equal(recordFor(idx, models, "t1", "codex", "s1"), null);
   assert.equal(recordFor(idx, models, "t1", "claude-code", "s7"), null);
   assert.deepEqual([...indexRecords({ x: { app: "a" }, y: null }).keys()], []);
+});
+
+test("live Codex telemetry joins only to its current names-file session", () => {
+  const feed = { at: 1_000, sessions: { t7: { session: "s1", id: "gpt-6.2-sol", effort: "low", ctxLeft: 88 } } };
+  const reading = codexTelemetry(feed, "t7", "codex", "s1", 2_000);
+  assert.equal(reading.ctxLeft, 88);
+  assert.equal(modelChip(reading.record, "codex").effort, "low");
+  assert.equal(codexTelemetry(feed, "t7", "codex", "s2", 2_000), null);
+  assert.equal(codexTelemetry(feed, "t7", "claude-code", "s1", 2_000), null);
+  assert.equal(codexTelemetry(feed, "t7", "codex", "s1", 17_000), null);
 });

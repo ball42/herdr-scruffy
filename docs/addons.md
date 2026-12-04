@@ -201,3 +201,12 @@ An overlay can add scenes of its own to scruffy: the scene picker shows them on 
 **Config is shared.** A key under `alert_colors.scenes` may name a core scene or a scene of the file; only a key in neither is named on the strip.
 
 An overlay that imports or copies a core file (`claude/ctx-tap.mjs`, `claude/cards.js`, the mods' `look.js`, `herdr-signals/addons.js`) should guard the copy with a test, since those files aren't part of this contract.
+
+## Codex telemetry
+
+A local integration can publish `kit.codexTelemetry` as
+`{at, sessions: {[terminal]: {session, id, provider, effort, ctxLeft}}}`.
+`at` is the epoch time in milliseconds. Herdr checks that the terminal is
+running Codex, the session matches its names file, and the feed is at most
+15 seconds old. `effort` and `ctxLeft` can be null. With no matching feed,
+Herdr uses the hook’s model record and leaves the Codex context meter empty.

@@ -25,6 +25,7 @@ test("canCompact: not above critical, without data, or for a remote Claude", () 
   assert.equal(canCompact(claude("done", 60)), false);
   assert.equal(canCompact(claude("done", null)), false);
   assert.equal(canCompact(claude("done", 5, "host/1:2")), false);
+  assert.equal(canCompact({ ...claude("done", 5), app: "codex" }), false);
   assert.equal(canCompact(null), false);
 });
 
