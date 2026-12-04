@@ -113,7 +113,7 @@ export function usageItem(t, view, compact = false, provider = null) {
   if (!view) return null;
   const part = (w) => div().text_color(w.over ? t.blocked : t.muted).child(w.text);
   const el = div().id("strip-usage").flex().flex_none().items_center().gap(compact ? 4 : 6).px(compact ? 0 : 4).tooltip(provider ? `${provider} usage\n${view.tip}` : view.tip);
-  if (provider && !compact) el.child(div().text_color(t.muted).child(provider));
+  if (provider) el.child(div().text_color(t.muted).child(provider));
   if (view.five) {
     el.child(part(view.five));
     if (!compact && view.five.used !== null) el.child(usageBar(t, view.five.used, view.five.over));
@@ -126,6 +126,8 @@ export function usageItem(t, view, compact = false, provider = null) {
 
 /** Context left belongs to the focused Codex session, independently of quota. */
 export function codexContextItem(t, left, compact) {
+  if (left === null) return div().id("strip-codex-context").flex_none().text_color(t.muted)
+    .tooltip("Waiting for context from the focused Codex session").child("ctx —");
   if (!Number.isInteger(left) || left < 0 || left > 100) return null;
   const el = div().id("strip-codex-context").flex().flex_none().items_center().gap(6)
     .tooltip(`Codex context remaining: ${left}%`)

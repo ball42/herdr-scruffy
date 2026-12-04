@@ -20,7 +20,7 @@ test("status bar becomes a row with the signals strip", () => {
   assert.deepEqual(status.size, { px: 28 });
   assert.equal(status.children[0].content.mod, "workspace-status");
   assert.equal(status.children[1].content.mod, "herdr-signals");
-  assert.deepEqual(status.children[1].size, { px: 300 });
+  assert.deepEqual(status.children[1].size, { px: 540 });
 });
 
 test("does not mutate the input", () => {

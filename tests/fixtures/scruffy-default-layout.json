@@ -76,7 +76,7 @@
               "id": "signals",
               "type": "block",
               "size": {
-                "px": 300
+                "px": 540
               },
               "content": {
                 "mod": "herdr-signals"

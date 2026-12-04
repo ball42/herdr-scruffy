@@ -12,9 +12,9 @@ export const METRICS = {
 };
 
 /** The strip block's width when the layout doesn't say (make-layout.js SIGNALS). */
-export const DEFAULT_STRIP_PX = 300;
+export const DEFAULT_STRIP_PX = 540;
 
-/** The strip's own width in px: the `signals` node's `size.px` in a layout tree, else 300 (a weight or no node). */
+/** The strip's own width in px: the `signals` node's `size.px` in a layout tree, else the default (a weight or no node). */
 export function signalsWidth(tree) {
   const find = (n) => {
     if (!n || typeof n !== "object") return null;
