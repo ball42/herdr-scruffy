@@ -14,7 +14,7 @@ import {
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, fitDeck, readyNext, summary } from "./policy.js";
-import { paceAdd, parseLimits, usageView } from "./usage.js";
+import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
 import { initialCardState, cardStep, buildCard } from "./card.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
@@ -24,7 +24,7 @@ import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
-import { blockedLabel, digestLine, doneLabel, focusButton, readyLabel, shareButton, stripCounts, usageItem } from "./strip.js";
+import { blockedLabel, codexContextItem, digestLine, doneLabel, focusButton, readyLabel, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -1238,7 +1238,7 @@ export default class Signals extends View {
       if (label !== this.stripLabel) { this.stripLabel = label; cx.notify(); }
       this.syncBadge(counts.blocked);
       await this.reloadUsage(now);
-      const usageSig = JSON.stringify(this.usage);
+      const usageSig = JSON.stringify([this.usage, codexFeed?.sessions]);
       if (usageSig !== this.usageSig) { this.usageSig = usageSig; cx.notify(); }
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
 
@@ -1466,8 +1466,6 @@ export default class Signals extends View {
     const digest = digestLine(t, this.digest, Date.now(), (cx) => this.goDigest(cx));
     if (digest) parts.push(digest);
     if (parts.length === 0) parts.push(div().text_color(t.dim).child("all quiet"));
-    const usage = usageItem(t, this.usage);
-    if (usage) parts.push(usage);
     if (this.noHooks) parts.push(div().id("hooks-note").text_color(t.muted).tooltip(HOOKS_TIP).child(HOOKS_NOTE));
     if (this.layoutNote) {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip("Herdr changed its main layout, so the kit layout is out of date. Rerun ./install.sh from the main checkout.").child(this.layoutNote));
@@ -1491,29 +1489,43 @@ export default class Signals extends View {
       ],
       digest: digest ? "✓ 00 finished while you focused (00m)" : null,
     });
-    const left = leftPx(texts, usagePx(this.usage)) + (focusOn(focus) ? 60 : 0);
+    const terminal = focused()?.terminal;
+    const active = this.model?.agents.find((a) => a.address === terminal);
+    const isCodex = active?.app === "codex";
+    const now = Date.now();
+    const feed = shared("kit.codexTelemetry");
+    const live = codexTelemetry(feed, terminal, active?.app, active?.session, now);
+    const quota = isCodex ? (this.cfg?.usage_meter ? usageView(normalizeLimits(live?.limits), null, now) : null) : this.usage;
+    const context = live?.ctxLeft ?? null;
+    const metersPx = usagePx(quota) + (isCodex && quota ? 48 : 0) + (context === null ? 0 : 108);
+    const left = leftPx(texts, metersPx) + (focusOn(focus) ? 60 : 0);
     const buttons = this.addonData("buttons").buttons;
     const sharing = shareOn();
     const level = stripFit(width, left, sceneName, grid, buttons, sharing);
     const pin = pinOf(this.writtenTheme);
     const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing);
     const btn = (id, text, tip, go) => {
-      const el = div().id(id).px(8).rounded(4).cursor_pointer().text_color(t.muted)
+      const el = div().id(id).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => st.text_color(t.foreground))
         .child(text)
         .on_click((_e, bcx) => go(bcx));
       return level === "full" ? el : el.tooltip(tip);
     };
     // Focus <-> grid switch (cmd-shift-g does the same where installed): a request apply() writes.
-    parts.push(div().flex_1());
-    parts.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
-    parts.push(shareButton(t, sharing, () => this.command("share"), b.share));
+    const compact = level !== "full";
+    const meters = [codexContextItem(t, context, compact), usageItem(t, quota, compact, isCodex ? "Codex" : null)].filter(Boolean);
+    const right = [];
+    right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
+    right.push(shareButton(t, sharing, () => this.command("share"), b.share));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
-    buttons.forEach((ab, i) => parts.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
-    parts.push(btn("scene-open", b.scene, sceneName ? `Scene: ${sceneName}${pin ? `, ${pin} look kept` : ""}. Pick another.` : "Pick a scene", () => this.command("scenes")));
-    parts.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
+    buttons.forEach((ab, i) => right.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
+    right.push(btn("scene-open", b.scene, sceneName ? `Scene: ${sceneName}${pin ? `, ${pin} look kept` : ""}. Pick another.` : "Pick a scene", () => this.command("scenes")));
+    right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
 
-    return h_flex().id("root").size_full().bg(t.chrome).px(12).gap(16).items_center()
-      .text_size(12).children(parts);
+    return h_flex().id("root").size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()
+      .text_size(12)
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(16).items_center().children(parts))
+      .when(meters.length > 0, (el) => el.child(h_flex().min_w(0).flex_shrink_1().overflow_hidden().gap(compact ? 6 : 12).items_center().children(meters)))
+      .child(h_flex().flex_none().gap(compact ? 4 : 16).items_center().children(right));
   }
 }

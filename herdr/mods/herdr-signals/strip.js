@@ -109,16 +109,26 @@ function usageBar(t, used, over) {
  * then "wk 50%". Muted; orange with a glyph over a threshold; dimmed when the
  * reading is stale. Null without a meter (usage.js usageView).
  */
-export function usageItem(t, view) {
+export function usageItem(t, view, compact = false, provider = null) {
   if (!view) return null;
   const part = (w) => div().text_color(w.over ? t.blocked : t.muted).child(w.text);
-  const el = div().id("strip-usage").flex().items_center().gap(6).px(4).tooltip(view.tip);
+  const el = div().id("strip-usage").flex().flex_none().items_center().gap(compact ? 4 : 6).px(compact ? 0 : 4).tooltip(provider ? `${provider} usage\n${view.tip}` : view.tip);
+  if (provider && !compact) el.child(div().text_color(t.muted).child(provider));
   if (view.five) {
     el.child(part(view.five));
-    if (view.five.used !== null) el.child(usageBar(t, view.five.used, view.five.over));
+    if (!compact && view.five.used !== null) el.child(usageBar(t, view.five.used, view.five.over));
   }
-  if (view.out) el.child(div().text_color(t.blocked).child(view.out));
-  if (view.five && view.week) el.child(div().text_color(t.muted).child("·"));
+  if (view.out && !compact) el.child(div().text_color(t.blocked).child(view.out));
+  if (view.five && view.week && !compact) el.child(div().text_color(t.muted).child("·"));
   if (view.week) el.child(part(view.week));
   return view.stale ? el.opacity(0.5) : el;
+}
+
+/** Context left belongs to the focused Codex session, independently of quota. */
+export function codexContextItem(t, left, compact) {
+  if (!Number.isInteger(left) || left < 0 || left > 100) return null;
+  const el = div().id("strip-codex-context").flex().flex_none().items_center().gap(6)
+    .tooltip(`Codex context remaining: ${left}%`)
+    .child(div().text_color(left <= 15 ? t.blocked : t.muted).child(`ctx ${left}%`));
+  return compact ? el : el.child(usageBar(t, left, left <= 15));
 }

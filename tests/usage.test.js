@@ -4,7 +4,7 @@ import "./support/gpui-stub.js";
 
 const U = await import("../herdr/mods/herdr-signals/usage.js");
 const { deckUsage } = await import("../herdr/mods/herdr-signals/policy.js");
-const { usageItem } = await import("../herdr/mods/herdr-signals/strip.js");
+const { codexContextItem, usageItem } = await import("../herdr/mods/herdr-signals/strip.js");
 
 const REAL = '{"limits": [{"minutes": 300, "used": 14, "resets": 1794417600}, {"minutes": 10080, "used": 50, "resets": 1794718800}], "at": 1794404535.8}';
 const MIN = 60_000;
@@ -231,4 +231,17 @@ test("paceAdd keeps one reading a minute, so a busy hour still has 30+ minutes o
   for (let i = 0; i <= 3600; i += 5) h = U.paceAdd(h, { used: 10 + i / 360, resets: 9e9 }, t0 + i * 1000);
   assert.ok(h.points.length <= 61, String(h.points.length));
   assert.ok(h.points[h.points.length - 1].at - h.points[0].at >= 30 * 60_000);
+});
+
+test("compact footer keeps both quota figures and moves the bar and forecast out of the row", () => {
+  const v = U.usageView(lim({ used: 40, resets: at(15) }, { used: 92, resets: at(15) + 86400 }, NOW / 1000), null, NOW);
+  const el = usageItem(DARK, { ...v, out: "forecast" }, true, "Codex");
+  const children = bar(el);
+  assert.deepEqual(children.map((c) => call(c, "child")?.[0]), ["5h 40%", "⚠ wk 92%"]);
+  assert.match(call(el, "tooltip")[0], /^Codex usage/);
+  const context = codexContextItem(DARK, 15, true);
+  assert.equal(call(bar(context)[0], "child")[0], "ctx 15%");
+  assert.equal(call(bar(context)[0], "text_color")[0], DARK.blocked);
+  assert.notEqual(codexContextItem(DARK, 0, false), null);
+  assert.equal(codexContextItem(DARK, null, false), null);
 });

@@ -19,6 +19,10 @@ const WINDOWS = { five: 300, week: 10080 };
 export function parseLimits(text) {
   let v;
   try { v = JSON.parse(text); } catch { return null; }
+  return normalizeLimits(v);
+}
+
+export function normalizeLimits(v) {
   if (!v || typeof v !== "object" || !Array.isArray(v.limits)) return null;
   if (!Number.isFinite(v.at)) return null;
   const pick = (minutes) => {
