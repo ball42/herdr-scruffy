@@ -63,6 +63,9 @@ export function decisionOf(kind, a, o, text) {
     return { kind, question: clip(p.detail || permQuestion(a, o.shown)), answer: clip(reason ? `${label}: ${reason}` : label) };
   }
   if (kind === "menu") {
+    if (o.agyQuestion && o.agyPick != null) {
+      return { kind, question: clip(o.agyQuestion.question), answer: clip(o.agyQuestion.options[o.agyPick]) };
+    }
     const qs = a.menu?.questions ?? [];
     if (!qs.length) return null;
     const question = qs.map((q) => q.question || q.header).filter(Boolean).join(" · ");
