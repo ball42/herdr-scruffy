@@ -109,7 +109,7 @@ test("the expanded Antigravity question shows choices and clears a selection whe
   host.shared["herdr-kit"] = { agents: [a] };
   const shown = { app: "antigravity", state: "blocked", kind: "question", msg: "Which fruit?" };
   r.answer.open = { address: a.address, shown, tail: [], agyQuestion: null, agyPick: null };
-  const stdout = "Question 1/1: Which fruit?\n> 1. Apple\n2. Pear\n3. Write-in...\n↑/↓ Navigate · enter Select · esc Skip";
+  const stdout = "Question 1/1: Which\nfruit?\n> 1. Apple\n2. Pear\n3. Write-in...\n↑/↓ Navigate · enter Select · esc Skip";
   assert.equal(r.answer.takeScreen(r.answer.open, { code: 0, stdout }), true);
   const card = r.expanded(a, t);
   const labels = words(card);

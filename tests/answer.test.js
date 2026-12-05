@@ -438,3 +438,36 @@ test("Antigravity rechecks the native question and navigates from the current hi
   assert.equal(calls.some(([command]) => command === "keys"), false);
   assert.equal(await sendAntigravityQuestion("remote/t7", question, 0, shown, h), "failed");
 });
+
+
+test("Antigravity joins question and choice rows wrapped by a narrow terminal", () => {
+  const screen = `? Which rollout style should we use for the next
+provider integration?
+
+Question
+────────────────────────────────────────────────────
+
+Question 1/1: Which rollout style should we use for
+the next provider integration?
+
+> 1. Release to a small group before enabling for
+everybody
+  2. Enable it for all workspaces once the checks
+finish
+  3. Keep the current behavior while collecting
+feedback
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel        auto · Gemini 4 Hydrogen · high
+[hc] incomplete: older output may be missing`;
+  assert.deepEqual(parseAntigravityQuestion(screen), {
+    question: "Which rollout style should we use for the next provider integration?",
+    options: [
+      "Release to a small group before enabling for everybody",
+      "Enable it for all workspaces once the checks finish",
+      "Keep the current behavior while collecting feedback",
+    ],
+    cursor: 0,
+  });
+});

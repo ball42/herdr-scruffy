@@ -9,7 +9,7 @@ import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock }
 import { OPEN_PAD, hereOutline } from "./here.js";
 import {
   PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
-  parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
+  matchesAntigravityQuestion, parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 
@@ -426,10 +426,9 @@ export class OpenCard {
     const a = this.agent(o.address);
     const parser = a?.app === "codex" ? parseCodexPermission : parsePermission;
     const perm = a && blockKind(a, o.shown) === "permission" ? parser(r.stdout) : null;
-    const parsed = a?.app === "antigravity" && o.shown?.app === "antigravity" &&
-      a.status === "blocked" && o.shown.state === "blocked" && o.shown.kind === "question"
-      ? parseAntigravityQuestion(r.stdout) : null;
-    const agyQuestion = parsed?.question === o.shown?.msg ? parsed : null;
+    const parsed = a?.status === "blocked" && o.shown?.app === "antigravity" &&
+      o.shown.kind === "question" ? parseAntigravityQuestion(r.stdout) : null;
+    const agyQuestion = matchesAntigravityQuestion(parsed, o.shown) ? parsed : null;
     const agyChanged = JSON.stringify(agyQuestion) !== JSON.stringify(o.agyQuestion);
     if (agyChanged && !sameAntigravityQuestion(agyQuestion, o.agyQuestion)) o.agyPick = null;
     o.agyQuestion = agyQuestion;
