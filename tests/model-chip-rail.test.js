@@ -102,3 +102,23 @@ test("quiet: a long name shrinks and truncates, so the chip and ctx figure stay 
   }
   assert.ok(called(holding(r.quiet(agent({ name: long }), t, false), long)).includes("flex_1"), "no tool: the name takes the spare room");
 });
+
+test("the expanded Antigravity question shows choices and clears a selection when the menu changes", () => {
+  const { r, t } = rail();
+  const a = agent({ app: "antigravity", status: "blocked", attention: { kind: "blocked" } });
+  host.shared["herdr-kit"] = { agents: [a] };
+  const shown = { app: "antigravity", state: "blocked", kind: "question", msg: "Which fruit?" };
+  r.answer.open = { address: a.address, shown, tail: [], agyQuestion: null, agyPick: null };
+  const stdout = "Question 1/1: Which fruit?\n> 1. Apple\n2. Pear\n3. Write-in...\n↑/↓ Navigate · enter Select · esc Skip";
+  assert.equal(r.answer.takeScreen(r.answer.open, { code: 0, stdout }), true);
+  const card = r.expanded(a, t);
+  const labels = words(card);
+  assert.ok(labels.includes("Apple"));
+  assert.ok(labels.includes("Pear"));
+  assert.ok(labels.includes("Submit ⏎"));
+  assert.equal(labels.includes("Write-in..."), false);
+  r.answer.key({ keystroke: "2" }, { ...fakeCx(), stop_propagation() {} });
+  assert.equal(r.answer.open.agyPick, 1);
+  assert.equal(r.answer.takeScreen(r.answer.open, { code: 0, stdout: stdout.replace("Pear", "Plum") }), true);
+  assert.equal(r.answer.open.agyPick, null);
+});

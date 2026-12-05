@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TEXT_METHOD, parsePermission, permissionSteps, parseCodexPermission, sendCodexPermission, menuSteps, replySteps, nextToOpen, canAutoOpen, isRemote, sendAnswer, KEY_GAP_MS, CONFIRM_MS,
+import { TEXT_METHOD, parseAntigravityQuestion, sendAntigravityQuestion, parsePermission, permissionSteps, parseCodexPermission, sendCodexPermission, menuSteps, replySteps, nextToOpen, canAutoOpen, isRemote, sendAnswer, KEY_GAP_MS, CONFIRM_MS,
   TAIL_LINES, tailLines, dropEnter, blankAnswers, pickOption, promptKey, blockKind, canAnswer, permTool, kindLabel, freshPicks, staleShown } from "../herdr/mods/kit-rail/answer.js";
 
 const PERM = ` Do you want to proceed?
@@ -394,4 +394,47 @@ test("Codex permission rereads the displayed action and sends only the chosen sh
   const indentChanged = harness(CODEX_SCREEN.replace("  $ pwd", "    $ pwd"));
   assert.equal(await sendCodexPermission("t7", prompt, 1, shown, indentChanged), "moved");
   assert.equal(indentChanged.calls.some(([action]) => action === "keys"), false);
+});
+
+const AGY = `Question
+────────────────────────────
+Question 1/1: Which fruit?
+
+> 1. Apple
+  2. Pear
+  3. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                 auto · Gemini 4 Hydrogen · high
+[hc] incomplete: older output may be missing`;
+
+test("Antigravity parses the native single-question menu and rejects stale or unsupported layouts", () => {
+  assert.deepEqual(parseAntigravityQuestion(AGY), { question: "Which fruit?", options: ["Apple", "Pear"], cursor: 0 });
+  assert.equal(parseAntigravityQuestion(AGY.replace("1/1", "1/2")), null);
+  assert.equal(parseAntigravityQuestion(AGY + "\n> Idle prompt"), null);
+  assert.equal(parseAntigravityQuestion(AGY.replace("> 1.", "  1.")), null);
+});
+
+test("Antigravity rechecks the native question and navigates from the current highlight", async () => {
+  const shown = { app: "antigravity", state: "blocked", kind: "question", msg: "Which fruit?" };
+  const question = parseAntigravityQuestion(AGY);
+  const calls = [];
+  let screen = AGY.replace("> 1. Apple\n  2. Pear", "  1. Apple\n> 2. Pear");
+  const h = {
+    sleep: async () => {},
+    hc: async (args) => {
+      calls.push(args);
+      if (args[0] === "read") return { code: 0, stdout: screen };
+      if (args[0] === "keys") return { code: 0 };
+      const status = calls.some(([command]) => command === "keys") ? { state: "done" } : shown;
+      return { code: 0, stdout: JSON.stringify({ status }) };
+    },
+  };
+  assert.equal(await sendAntigravityQuestion("t7", question, 0, shown, h), "sent");
+  assert.deepEqual(calls[2], ["keys", "t7", "up", "enter"]);
+  calls.length = 0;
+  screen = AGY.replace("Pear", "Plum");
+  assert.equal(await sendAntigravityQuestion("t7", question, 0, shown, h), "moved");
+  assert.equal(calls.some(([command]) => command === "keys"), false);
+  assert.equal(await sendAntigravityQuestion("remote/t7", question, 0, shown, h), "failed");
 });

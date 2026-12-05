@@ -9,7 +9,7 @@ import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock }
 import { OPEN_PAD, hereOutline } from "./here.js";
 import {
   PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
-  parseCodexPermission, parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
+  parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 
@@ -33,7 +33,7 @@ function statusOf(r) {
   if (r.code !== 0) return null;
   try {
     const s = JSON.parse(r.stdout)?.status;
-    return s && typeof s === "object" ? { state: s.state, kind: s.kind, msg: s.msg } : null;
+    return s && typeof s === "object" ? { app: s.app, state: s.state, kind: s.kind, msg: s.msg } : null;
   } catch { return null; }
 }
 
@@ -140,6 +140,23 @@ function permControls(rail, a, t, font) {
   return out;
 }
 
+function antigravityControls(rail, a, t, font) {
+  const o = rail.open;
+  const question = o.agyQuestion;
+  const rows = question.options.map((label, i) =>
+    optRow(t, `agy-choice-${a.address}-${i}`, [numKey(t, i + 1, font)], label, null,
+      o.agyPick === i, false, (_e, cx) => {
+        if (rail.open !== o || o.sending || !sameAntigravityQuestion(question, o.agyQuestion)) return;
+        o.agyPick = i;
+        cx.notify();
+      }));
+  const pick = o.agyPick;
+  const button = goButton(t, `agy-go-${a.address}`, "Submit ⏎", pick !== null, (_e, cx) => {
+    if (rail.open === o && o.agyPick === pick && sameAntigravityQuestion(question, o.agyQuestion)) rail.send(cx);
+  });
+  return [v_flex().mt(9).gap(5).children(rows), actions(t, o, button, "numbers pick · ⏎ submit")];
+}
+
 function menuControls(rail, a, t, font, ready) {
   const o = rail.open;
   const qs = a.menu.questions;
@@ -190,7 +207,8 @@ function menuReadOnly(a, t) {
 function expandedCard(rail, a, t, x) {
   const o = rail.open;
   const kind = blockKind(a, o.shown);
-  const can = canAnswer(kind, a, o.perm);
+  const agy = kind === "menu" && o.agyQuestion && !isRemote(a.address);
+  const can = agy || canAnswer(kind, a, o.perm);
   const tone = a.attention.kind === "done" ? BLUE : ORANGE;
   const label = kindLabel(kind, a, o.shown);
   const blocked = a.status === "blocked";
@@ -205,6 +223,7 @@ function expandedCard(rail, a, t, x) {
 
   let controls = [];
   if (can && kind === "permission") controls = permControls(rail, a, t, x.font);
+  else if (agy) controls = antigravityControls(rail, a, t, x.font);
   else if (can && kind === "menu") controls = menuControls(rail, a, t, x.font, x.ready);
   else if (can && kind === "reply") controls = replyControls(rail, a, t, x.hasText);
   else if (kind === "menu") controls = menuReadOnly(a, t);
@@ -342,7 +361,7 @@ export class OpenCard {
     this.stopTail();
     this.clearInputs();
     this.open = {
-      address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, shown: null,
+      address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
       tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: null,
     };
     this.handle.focus();
@@ -407,6 +426,13 @@ export class OpenCard {
     const a = this.agent(o.address);
     const parser = a?.app === "codex" ? parseCodexPermission : parsePermission;
     const perm = a && blockKind(a, o.shown) === "permission" ? parser(r.stdout) : null;
+    const parsed = a?.app === "antigravity" && o.shown?.app === "antigravity" &&
+      a.status === "blocked" && o.shown.state === "blocked" && o.shown.kind === "question"
+      ? parseAntigravityQuestion(r.stdout) : null;
+    const agyQuestion = parsed?.question === o.shown?.msg ? parsed : null;
+    const agyChanged = JSON.stringify(agyQuestion) !== JSON.stringify(o.agyQuestion);
+    if (agyChanged && !sameAntigravityQuestion(agyQuestion, o.agyQuestion)) o.agyPick = null;
+    o.agyQuestion = agyQuestion;
     const permChanged = JSON.stringify(perm) !== JSON.stringify(o.perm);
     o.tail = lines;
     o.read = true;
@@ -414,7 +440,7 @@ export class OpenCard {
     if (permChanged && o.permPick !== null &&
       (a?.app === "codex" || !perm?.options.some((x) => x.n === o.permPick))) o.permPick = null;
     if (tailChanged) this.tailScroll.scroll_to_bottom();
-    return tailChanged || permChanged;
+    return tailChanged || permChanged || agyChanged;
   }
 
   /**
@@ -447,7 +473,7 @@ export class OpenCard {
 
   /** A new prompt: fresh picks, empty boxes, read it again. */
   refresh(o, a, cx) {
-    Object.assign(o, { ...freshPicks(a?.menu), perm: null, moved: false });
+    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false });
     cx.timer.after(0, (acx) => {
       if (this.open !== o) return;
       this.clearInputs();
@@ -530,6 +556,8 @@ export class OpenCard {
         o.permPick = digit;
         o.denyOpen = false;
       }
+    } else if (digit && kind === "menu" && o.agyQuestion && !isRemote(a.address)) {
+      if (!o.sending && o.agyQuestion.options[digit - 1]) o.agyPick = digit - 1;
     } else if (digit && can && kind === "menu") this.menuPick(o.q, digit, cx);
     else if ((ks === "down" || ks === "up") && kind === "menu" && a.menu) {
       o.q = Math.max(0, Math.min(a.menu.questions.length - 1, o.q + (ks === "down" ? 1 : -1)));
@@ -552,7 +580,9 @@ export class OpenCard {
     const a = this.agent(o.address);
     if (!a) return;
     const kind = blockKind(a, o.shown);
-    if (!canAnswer(kind, a, o.perm)) return;
+    const agyQuestion = kind === "menu" && !isRemote(a.address) ? o.agyQuestion : null;
+    const agyPick = o.agyPick;
+    if (agyQuestion ? agyPick === null : !canAnswer(kind, a, o.perm)) return;
     const codexPermission = kind === "permission" && o.perm?.app === "codex" ? o.perm : null;
     const choice = o.permPick;
     let steps = null;
@@ -563,12 +593,12 @@ export class OpenCard {
       if (!codexPermission) steps = o.permPick === o.perm.deny
         ? permissionSteps(o.perm, { deny: typed })
         : permissionSteps(o.perm, { n: o.permPick });
-    } else if (kind === "menu") steps = menuSteps(a.menu, o.answers);
+    } else if (kind === "menu" && !agyQuestion) steps = menuSteps(a.menu, o.answers);
     else if (kind === "reply") {
       typed = this.replyText();
       steps = typed ? replySteps(typed) : null;
     }
-    if (!codexPermission && !steps?.length) return;
+    if (!agyQuestion && !codexPermission && !steps?.length) return;
     // What was asked and answered, read now: the card moves on once it's sent.
     const decided = decisionOf(kind, a, o, typed);
     const who = a.name;
@@ -581,7 +611,9 @@ export class OpenCard {
       const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
       let res;
       try {
-        res = codexPermission
+        res = agyQuestion
+          ? await sendAntigravityQuestion(address, agyQuestion, agyPick, shown, h)
+          : codexPermission
           ? await sendCodexPermission(address, codexPermission, choice, shown, h)
           : await sendAnswer(address, steps, shown, h);
       } catch { res = "failed"; }

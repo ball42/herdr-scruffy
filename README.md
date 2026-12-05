@@ -185,6 +185,12 @@ Numbered cards run in sequence. An action items section replaces the open
 set and an unchanged card keeps its result. A completed card stays visible
 until your next ordinary prompt.
 
+### Antigravity CLI questions
+
+When a local Antigravity pane asks a single multiple-choice question, open its
+rail card, pick a listed answer, and submit. For write-in answers or a question
+with multiple pages, open the pane and answer there.
+
 ## Config
 
 `~/.config/herdr-kit/config.json` holds these keys. `install.sh` creates the file from `config.example.json` only when it's missing, so add a new key by hand if your file is older. Most keys apply within 10 s of a save. `poll_ms` and `run_cards` are read when Herdr starts, so restart Herdr after changing them; `addons` and the `jira_` keys need `./install.sh` rerun, as their rows say.
