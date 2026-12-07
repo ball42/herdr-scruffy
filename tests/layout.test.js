@@ -202,6 +202,22 @@ test("make-layout keeps panel sizes from the existing file and its .state, and n
   assert.equal(statSync(state).mtimeMs, before);
 });
 
+test("make-layout widens a strip left at the old 300 px default, and keeps any other width", () => {
+  const h = homes();
+  build(h);
+  const f = join(h.dir, "scruffy.json");
+  const t = read(f);
+  node(t, "signals").size = { px: 300 };
+  writeFileSync(f, JSON.stringify(t));
+  build(h);
+  assert.deepEqual(node(read(f), "signals").size, { px: 540 });
+  const t2 = read(f);
+  node(t2, "signals").size = { px: 420 };
+  writeFileSync(f, JSON.stringify(t2));
+  build(h);
+  assert.deepEqual(node(read(f), "signals").size, { px: 420 });
+});
+
 test("make-layout survives a malformed existing file or .state", () => {
   const h = homes();
   writeFileSync(join(h.dir, "scruffy.json"), "{");
