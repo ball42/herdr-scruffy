@@ -28,6 +28,18 @@ export function signalsWidth(tree) {
 
 export const LEVELS = ["full", "short", "icons"];
 
+/** The words the footer meters draw (strip.js draws these same strings, so the budget counts what is drawn). */
+export const METER_TEXT = {
+  claude: "Claude",
+  codex: "Codex",
+  codexWaiting: "Codex —", // a Codex pane exists but no quota reading yet
+  ctxWaiting: "ctx —", // the focused Codex pane has no context reading yet
+  ctx: (left) => `ctx ${left}%`,
+};
+
+/** Whether the meters carry their "Claude"/"Codex" labels. Icons drops them (the tooltips keep them) to buy room. */
+export const metersLabelled = (level) => level !== "icons";
+
 /**
  * The buttons' texts at a level: full words, the scene button without its name, or glyphs only.
  * The scene glyph is ◐ while the scene follows the appearance, ☀ or ☾ while its day or night look is pinned.
@@ -76,28 +88,55 @@ export function leftPx(texts, usagePx = 0) {
   return texts.reduce((sum, t) => sum + (String(t).length * METRICS.CHAR_PX + 8 + METRICS.GAP), 0) + usagePx;
 }
 
-/** Approximate px for the usage item (null view gives 0). */
-export function usagePx(view) {
+/**
+ * Approximate px for the usage item (null view gives 0). `compact` is any
+ * level but full: no bar, no "out ~" text, no dot. `label` is the provider
+ * word drawn before the readings, or null.
+ */
+export function usagePx(view, { compact = false, label = null } = {}) {
   if (!view) return 0;
-  let n = 0;
-  if (view.five) n += view.five.text.length * METRICS.CHAR_PX + (view.five.used !== null ? METRICS.BAR_PX : 0) + 8;
-  if (view.out) n += view.out.length * METRICS.CHAR_PX + 6;
-  if (view.five && view.week) n += METRICS.CHAR_PX + 6;
+  let n = label ? label.length * METRICS.CHAR_PX + 6 : 0;
+  if (view.five) n += view.five.text.length * METRICS.CHAR_PX + (view.five.used !== null && !compact ? METRICS.BAR_PX : 0) + 8;
+  if (view.out && !compact) n += view.out.length * METRICS.CHAR_PX + 6;
+  if (view.five && view.week && !compact) n += METRICS.CHAR_PX + 6;
   if (view.week) n += view.week.text.length * METRICS.CHAR_PX + 6;
   return n + METRICS.GAP;
+}
+
+/**
+ * Approximate px for every footer meter at a level: the Claude and Codex
+ * usage items with their labels, the "Codex —" placeholder while a Codex pane
+ * has no quota yet, and the focused Codex pane's context item or its
+ * "ctx —" placeholder. `codex` is models.js footerCodex's result.
+ */
+export function metersPx(level, { usage = null, quota = null, codex = {}, usageMeter = false } = {}) {
+  const compact = level !== "full";
+  const labelled = metersLabelled(level);
+  let n = usagePx(usage, { compact, label: labelled && codex.present ? METER_TEXT.claude : null });
+  n += usagePx(quota, { compact, label: labelled ? METER_TEXT.codex : null });
+  if (!quota && codex.present && usageMeter) n += METER_TEXT.codexWaiting.length * METRICS.CHAR_PX + METRICS.GAP;
+  if (codex.focused) {
+    const left = codex.ctxLeft;
+    if (left === null || left === undefined) n += METER_TEXT.ctxWaiting.length * METRICS.CHAR_PX + METRICS.GAP;
+    else if (Number.isInteger(left) && left >= 0 && left <= 100) {
+      n += METER_TEXT.ctx(left).length * METRICS.CHAR_PX + METRICS.GAP + (compact ? 0 : METRICS.BAR_PX);
+    }
+  }
+  return n;
 }
 
 /**
  * The most words that fit: "full", "short" or "icons". `width` is the strip's
  * width in px (null or not a number when unknown, which gives "short": the
  * scene name is the first to go); `left` is leftPx(...) of what sits before
- * the buttons. Icons is the floor, whether or not it fits.
+ * the buttons, or a function of the level for what's drawn differently per
+ * level (the meters). Icons is the floor, whether or not it fits.
  */
 export function stripFit(width, left, scene, grid, addons = [], share = false) {
   if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return "short";
   for (const level of LEVELS) {
     const b = allTexts(buttonTexts(level, scene, grid, null, addons, share));
-    const need = METRICS.MARGIN + left + b.reduce((s, t) => s + t.length * METRICS.CHAR_PX + METRICS.BTN_PAD, 0) + METRICS.GAP * b.length;
+    const need = METRICS.MARGIN + (typeof left === "function" ? left(level) : left) + b.reduce((s, t) => s + t.length * METRICS.CHAR_PX + METRICS.BTN_PAD, 0) + METRICS.GAP * b.length;
     if (need <= width) return level;
   }
   return "icons";

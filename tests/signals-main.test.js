@@ -563,6 +563,7 @@ test("the footer renders both quota meters while focused Codex context is unknow
   resetHost();
   const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
   view.cfg.usage_meter = true;
+  view.stripPx = 1200; // labels show above the icons level
   view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
   view.model = { agents: [
     { address: "t1", app: "codex", session: "s1" },
@@ -584,3 +585,41 @@ test("the footer renders both quota meters while focused Codex context is unknow
   walk(view.render(cx));
   for (const text of ["Claude", "5h 12%", "Codex", "5h 27%", "ctx —"]) assert.ok(texts.includes(text), text);
 });
+
+
+// The strip's flat 100/108 px Codex allowance ignored the "Claude" and "Codex" labels and the "—" placeholders.
+for (const [name, quotaOn] of [["both quota meters and ctx", true], ["the Codex and ctx placeholders", false]]) {
+  test(`at 300 px the footer's ${name} fit beside the buttons`, async () => {
+    resetHost();
+    const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+    view.cfg.usage_meter = true;
+    view.stripPx = 300;
+    view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+    view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }, { address: "t2", app: "codex", session: "s2" }] };
+    host.focused = { terminal: "t2" };
+    host.shared["kit.codexTelemetry"] = { at: host.now, sessions: quotaOn ? { t1: { session: "s1", id: "gpt-6.2-sol", ctxLeft: 83, limits: {
+      at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }],
+    } } } : {} };
+    const root = view.render(cx);
+    // Draw widths from the drawn strings alone: the meters group is the root's flex_shrink_1 child, the buttons the flex_none one.
+    const groups = root.calls.filter(([op]) => op === "child").map(([, g]) => g).slice(1); // after the left text, which shrinks away
+    const textsOf = (el, out = []) => {
+      for (const [op, arg] of el?.calls ?? []) {
+        if (op === "child" && typeof arg === "string") out.push(arg);
+        else if (op === "child" || op === "children") for (const c of Array.isArray(arg) ? arg : [arg]) textsOf(c, out);
+      }
+      return out;
+    };
+    const drawn = groups.map((g) => textsOf(g));
+    const all = drawn.flat();
+    for (const word of quotaOn ? ["5h 27%", "ctx 83%"] : ["Codex —", "ctx —"]) assert.ok(all.some((x) => x.startsWith(word.split(" ")[0])), word);
+    const CHAR = 7.4;
+    // Left text shrinks away (flex_1, min_w 0); the meters and the buttons must fit what's left. Each item: its chars, plus a bar (36) in full.
+    const buttons = ["◎", "◍", "◐", "▦"];
+    const meterTexts = all.filter((x) => !buttons.some((b) => x.startsWith(b)));
+    const level = all.includes("◎ focus") ? "full" : all.includes("◎") ? "icons" : "short";
+    const need = 16 + meterTexts.reduce((s, x) => s + x.length * CHAR + 6, 0) + buttons.length * (CHAR + 16 + 4);
+    assert.equal(level, "icons");
+    assert.ok(need <= 300, `meters + buttons need ~${Math.round(need)} px of 300 (${meterTexts.join(" | ")})`);
+  });
+}
