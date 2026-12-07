@@ -176,6 +176,8 @@ Codex in a Herdr terminal can publish Run cards. Set `run_cards` to `true` in `~
 }
 ```
 
+The same hook records which model each Codex pane runs, so the rail chip and pane header name it. It does this with `run_cards` off too: it writes the model to `~/.config/herdr-kit/model/<terminal>` (from the hook's `model`, else the rollout's latest turn) and the session's rollout path to `names/<terminal>.json`, which an integration can read for the telemetry feed (`docs/addons.md`, Codex telemetry). With `run_cards` off and no model or rollout in the event, it writes nothing.
+
 In Codex, review and trust the hooks through `/hooks`, then start or resume a
 session in a Herdr pane. Ask Codex for a Run card for `pwd`. The rail should
 show Run and Copy. Click Run to execute the command in the pane's working

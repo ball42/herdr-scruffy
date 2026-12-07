@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { acquireLock } from "../claude/lock.js";
 import { dropRan, isRunNote, lastSaid, nextRuns } from "../claude/cards.js";
+import { writeModelRecord } from "../claude/model.js";
+import { readRollout, rolloutProvider } from "./rollout.mjs";
 
 const RUN_SPEC = `When the user needs to run a shell command, end your final reply with a "## Your action items" section. Give each command a "**▶ Run:** <short label>" line followed by one fenced sh block. The user can click Run in Herdr to execute the entire block in the session's working directory. The block must work as written, without placeholders or shell prompt characters. Optionally add an "**Expect:** <success condition>" line after the block.
 
@@ -27,34 +29,62 @@ function ranClean(runs, dir, terminal) {
   }).map(({ id }) => id));
 }
 
+const str = (v) => (typeof v === "string" && v ? v : null);
+
+// The model Codex reports: the hook's own field, else the rollout's latest turn
+// context. The provider comes from the hook, else the rollout's session_meta.
+function codexModel(input) {
+  const id = str(input.model);
+  const provider = str(input.model_provider) ?? (id ? rolloutProvider(input.transcript_path, input.session_id) : null);
+  const rollout = id && provider ? null : readRollout(input.transcript_path, input.session_id);
+  const modelId = id ?? rollout?.id;
+  return modelId ? {
+    app: "codex", id: modelId, name: null,
+    provider: provider ?? rollout?.provider ?? rollout?.turnProvider ?? "openai",
+  } : null;
+}
+
 function main() {
   const terminal = process.env.HC_TERMINAL_ID;
   if (!terminal || !/^[A-Za-z0-9_-]+$/.test(terminal)) return;
   const dir = join(homedir(), ".config", "herdr-kit");
-  if (readRecord(join(dir, "config.json"))?.run_cards !== true) return;
+  const runCards = readRecord(join(dir, "config.json"))?.run_cards === true;
 
   const input = JSON.parse(readFileSync(0, "utf8"));
   const event = input?.hook_event_name;
   const session = input?.session_id;
   if (typeof session !== "string" || !session || input.agent_id) return;
   if (!["SessionStart", "UserPromptSubmit", "Stop"].includes(event)) return;
+  const model = codexModel(input);
   const names = join(dir, "names");
   const file = join(names, `${terminal}.json`);
   mkdirSync(names, { recursive: true });
   const release = acquireLock(`${file}.lock`);
   try {
-    publish(input, dir, terminal, file);
+    publish(input, dir, terminal, file, runCards, model);
   } finally {
     release();
   }
 }
 
-function publish(input, dir, terminal, file) {
+function publish(input, dir, terminal, file, runCards, model) {
   const { hook_event_name: event, session_id: session, turn_id: turn } = input;
   const prev = readRecord(file);
   const same = prev?.provider === "codex" && prev.session_id === session;
-  // A Stop from another session or a superseded turn cannot replace current cards.
+  // A Stop from another session or a superseded turn cannot replace current cards or the model.
   if (event === "Stop" && prev && (!same || (prev.turn_id && turn && prev.turn_id !== turn))) return;
+  const path = str(input.transcript_path);
+  const rollout = path && isAbsolute(path) ? path : same ? prev.codex_rollout ?? null : null;
+  // With cards off, the names file still pairs the terminal with its model and
+  // rollout, but a pane that tells us nothing about Codex gets no file.
+  if (!runCards && !model && !rollout && prev?.provider !== "codex") return;
+  if (model) {
+    try {
+      writeModelRecord({ ...model, session }, terminal, homedir());
+    } catch {
+      // best effort
+    }
+  }
   const now = Date.now();
   const next = {
     provider: "codex",
@@ -66,10 +96,18 @@ function publish(input, dir, terminal, file) {
     runs: [],
     note_turn: false,
     said: null,
+    codex_rollout: rollout,
+    codex_model: str(input.model) && model
+      ? { id: model.id, provider: str(input.model_provider), at: now }
+      : same ? prev.codex_model ?? null : null,
   };
-  const kept = same && Array.isArray(prev.runs) ? prev.runs : [];
+  // Run cards stay until they run clean or the session ends: a new session
+  // starts empty, and every event of this one starts from its open cards.
+  const kept = runCards && same && Array.isArray(prev.runs) ? prev.runs : [];
   next.runs = kept;
-  if (event === "SessionStart") {
+  if (!runCards) {
+    // Cards are off: the runs stay empty.
+  } else if (event === "SessionStart") {
     next.said = same ? prev.said ?? null : null;
     next.note_turn = same && prev.note_turn === true;
   } else if (event === "UserPromptSubmit" && same && isRunNote(input.prompt)) {
@@ -90,13 +128,13 @@ function publish(input, dir, terminal, file) {
     next.card = "run";
     next.card_at = same && prev.card === "run" ? prev.card_at ?? now : now;
   }
-  if (event !== "SessionStart" || !same || input.source !== "compact") {
+  if (!runCards || event !== "SessionStart" || !same || input.source !== "compact") {
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(next) + "\n");
     renameSync(tmp, file);
   }
 
-  if (event === "SessionStart") {
+  if (runCards && event === "SessionStart") {
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: RUN_SPEC },
     }) + "\n");
