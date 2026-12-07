@@ -54,14 +54,14 @@ test("strip fit: usagePx copes with no meter and a reset window", () => {
 
 const tree = (size) => ({ id: "root", type: "column", children: [{ id: "body", type: "row", children: [{ id: "signals", type: "block", ...(size ? { size } : {}) }] }] });
 
-test("signalsWidth: the signals node's px, else 300", () => {
+test("signalsWidth: the signals node's px, else 540", () => {
   assert.equal(signalsWidth(tree({ px: 300 })), 300);
   assert.equal(signalsWidth(tree({ px: 420 })), 420);
-  assert.equal(signalsWidth(tree({ weight: 2 })), 300);
-  assert.equal(signalsWidth(tree(null)), 300);
-  assert.equal(signalsWidth(tree({ px: -5 })), 300);
-  assert.equal(signalsWidth({ id: "root" }), 300);
-  assert.equal(signalsWidth(null), 300);
+  assert.equal(signalsWidth(tree({ weight: 2 })), 540);
+  assert.equal(signalsWidth(tree(null)), 540);
+  assert.equal(signalsWidth(tree({ px: -5 })), 540);
+  assert.equal(signalsWidth({ id: "root" }), 540);
+  assert.equal(signalsWidth(null), 540);
 });
 
 test("strip fit: at 300px with counts and the usage meter showing it is compact, never full", () => {

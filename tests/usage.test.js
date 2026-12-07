@@ -237,11 +237,11 @@ test("compact footer keeps both quota figures and moves the bar and forecast out
   const v = U.usageView(lim({ used: 40, resets: at(15) }, { used: 92, resets: at(15) + 86400 }, NOW / 1000), null, NOW);
   const el = usageItem(DARK, { ...v, out: "forecast" }, true, "Codex");
   const children = bar(el);
-  assert.deepEqual(children.map((c) => call(c, "child")?.[0]), ["5h 40%", "⚠ wk 92%"]);
+  assert.deepEqual(children.map((c) => call(c, "child")?.[0]), ["Codex", "5h 40%", "⚠ wk 92%"]);
   assert.match(call(el, "tooltip")[0], /^Codex usage/);
   const context = codexContextItem(DARK, 15, true);
   assert.equal(call(bar(context)[0], "child")[0], "ctx 15%");
   assert.equal(call(bar(context)[0], "text_color")[0], DARK.blocked);
   assert.notEqual(codexContextItem(DARK, 0, false), null);
-  assert.equal(codexContextItem(DARK, null, false), null);
+  assert.equal(call(codexContextItem(DARK, null, false), "child")[0], "ctx —");
 });

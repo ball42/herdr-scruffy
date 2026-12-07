@@ -60,6 +60,18 @@ export function codexTelemetry(feed, address, app, session, now) {
   return { record: { app, session, id: entry.id, provider: text(entry.provider), effort: text(entry.effort) }, ctxLeft, ...(entry.limits ? { limits: entry.limits } : {}) };
 }
 
+/** Context is per pane. Account windows can come from another verified live pane. */
+export function footerCodex(feed, agents, terminal, now) {
+  const panes = agents.filter((a) => a.app === "codex" && !a.address.includes("/"));
+  const reading = (a) => codexTelemetry(feed, a.address, a.app, a.session, now);
+  const active = panes.find((a) => a.address === terminal);
+  const live = active ? reading(active) : null;
+  const latest = panes.map((a) => reading(a)?.limits)
+    .filter((limits) => Number.isFinite(limits?.at))
+    .sort((a, b) => b.at - a.at)[0];
+  return { present: panes.length > 0, focused: Boolean(active), ctxLeft: live?.ctxLeft ?? null, limits: Number.isFinite(live?.limits?.at) ? live.limits : latest ?? null };
+}
+
 /** The chip for an agent: family, label, short word, letter, provider, known. */
 export function modelChip(record, app) {
   const id = text(record?.id);

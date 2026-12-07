@@ -558,3 +558,29 @@ test("a live Codex reading reaches the rail model only for the current session",
   assert.equal(agent().model.label, "Codex gpt-6.2-astra");
   assert.equal(agent().ctx_left, null);
 });
+
+test("the footer renders both quota meters while focused Codex context is unknown", async () => {
+  resetHost();
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  view.cfg.usage_meter = true;
+  view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+  view.model = { agents: [
+    { address: "t1", app: "codex", session: "s1" },
+    { address: "t2", app: "codex", session: "s2" },
+  ] };
+  host.focused = { terminal: "t2" };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: {
+    t1: { session: "s1", id: "gpt-6.2-sol", ctxLeft: 83, limits: {
+      at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }],
+    } },
+  } };
+  const texts = [];
+  const walk = (el) => {
+    for (const [op, arg] of el?.calls ?? []) {
+      if (op === "child" && typeof arg === "string") texts.push(arg);
+      else for (const child of Array.isArray(arg) ? arg : [arg]) walk(child);
+    }
+  };
+  walk(view.render(cx));
+  for (const text of ["Claude", "5h 12%", "Codex", "5h 27%", "ctx —"]) assert.ok(texts.includes(text), text);
+});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FAMILIES, modelFamily, pickRecord, modelChip, indexRecords, recordFor, codexTelemetry } from "../herdr/mods/herdr-signals/models.js";
+import { footerCodex, FAMILIES, modelFamily, pickRecord, modelChip, indexRecords, recordFor, codexTelemetry } from "../herdr/mods/herdr-signals/models.js";
 
 const cc = (id, provider = "anthropic", extra = {}) => modelChip({ app: "claude-code", id, provider, ...extra }, "claude-code");
 
@@ -81,4 +81,20 @@ test("live Codex telemetry joins only to its current names-file session", () => 
   assert.equal(codexTelemetry(feed, "t7", "codex", "s2", 2_000), null);
   assert.equal(codexTelemetry(feed, "t7", "claude-code", "s1", 2_000), null);
   assert.equal(codexTelemetry(feed, "t7", "codex", "s1", 17_000), null);
+});
+
+test("footer keeps account usage when the focused Codex pane cannot report context", () => {
+  const panes = [
+    { address: "t1", app: "codex", session: "s1" },
+    { address: "t2", app: "codex", session: "s2" },
+    { address: "t3", app: "claude-code", session: "s3" },
+  ];
+  const limits = { at: 1, limits: [] };
+  const feed = { at: 1_000, sessions: {
+    t1: { session: "s1", id: "gpt-6.2-sol", ctxLeft: 88, limits },
+    t2: { session: "other", id: "gpt-6.2-sol", ctxLeft: 52, limits: { at: 2 } },
+  } };
+  assert.deepEqual(footerCodex(feed, panes, "t2", 2_000), { present: true, focused: true, ctxLeft: null, limits });
+  assert.deepEqual(footerCodex(feed, panes, "t3", 2_000), { present: true, focused: false, ctxLeft: null, limits });
+  assert.deepEqual(footerCodex(feed, panes, "t1", 2_000), { present: true, focused: true, ctxLeft: 88, limits });
 });

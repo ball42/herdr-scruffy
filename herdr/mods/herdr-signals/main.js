@@ -43,7 +43,7 @@ import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery
 import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
-import { codexTelemetry, indexRecords, modelChip, recordFor } from "./models.js";
+import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -1489,15 +1489,10 @@ export default class Signals extends View {
       ],
       digest: digest ? "✓ 00 finished while you focused (00m)" : null,
     });
-    const terminal = focused()?.terminal;
-    const active = this.model?.agents.find((a) => a.address === terminal);
-    const isCodex = active?.app === "codex";
     const now = Date.now();
-    const feed = shared("kit.codexTelemetry");
-    const live = codexTelemetry(feed, terminal, active?.app, active?.session, now);
-    const quota = isCodex ? (this.cfg?.usage_meter ? usageView(normalizeLimits(live?.limits), null, now) : null) : this.usage;
-    const context = live?.ctxLeft ?? null;
-    const metersPx = usagePx(quota) + (isCodex && quota ? 48 : 0) + (context === null ? 0 : 108);
+    const codex = footerCodex(shared("kit.codexTelemetry"), this.model?.agents ?? [], focused()?.terminal, now);
+    const quota = this.cfg?.usage_meter ? usageView(normalizeLimits(codex.limits), null, now) : null;
+    const metersPx = usagePx(this.usage) + usagePx(quota) + (codex.present ? 100 : 0) + (codex.focused ? 108 : 0);
     const left = leftPx(texts, metersPx) + (focusOn(focus) ? 60 : 0);
     const buttons = this.addonData("buttons").buttons;
     const sharing = shareOn();
@@ -1513,7 +1508,13 @@ export default class Signals extends View {
     };
     // Focus <-> grid switch (cmd-shift-g does the same where installed): a request apply() writes.
     const compact = level !== "full";
-    const meters = [codexContextItem(t, context, compact), usageItem(t, quota, compact, isCodex ? "Codex" : null)].filter(Boolean);
+    const meters = [
+      usageItem(t, this.usage, compact, codex.present ? "Claude" : null),
+      quota ? usageItem(t, quota, compact, "Codex") : codex.present && this.cfg?.usage_meter
+        ? div().flex_none().text_color(t.muted).tooltip("Waiting for Codex quota from a live session").child("Codex —")
+        : null,
+      codex.focused ? codexContextItem(t, codex.ctxLeft, compact) : null,
+    ].filter(Boolean);
     const right = [];
     right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
     right.push(shareButton(t, sharing, () => this.command("share"), b.share));

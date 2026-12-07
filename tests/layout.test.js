@@ -20,7 +20,7 @@ test("status bar becomes a row with the signals strip", () => {
   assert.deepEqual(status.size, { px: 28 });
   assert.equal(status.children[0].content.mod, "workspace-status");
   assert.equal(status.children[1].content.mod, "herdr-signals");
-  assert.deepEqual(status.children[1].size, { px: 300 });
+  assert.deepEqual(status.children[1].size, { px: 540 });
 });
 
 test("does not mutate the input", () => {
@@ -200,6 +200,22 @@ test("make-layout keeps panel sizes from the existing file and its .state, and n
   assert.deepEqual(out.theme, { light: "tatooine-day", dark: "tatooine-night" }, "a .state theme pick is not a click to keep");
   assert.equal(readFileSync(state, "utf8"), stateText);
   assert.equal(statSync(state).mtimeMs, before);
+});
+
+test("make-layout widens a strip left at the old 300 px default, and keeps any other width", () => {
+  const h = homes();
+  build(h);
+  const f = join(h.dir, "scruffy.json");
+  const t = read(f);
+  node(t, "signals").size = { px: 300 };
+  writeFileSync(f, JSON.stringify(t));
+  build(h);
+  assert.deepEqual(node(read(f), "signals").size, { px: 540 });
+  const t2 = read(f);
+  node(t2, "signals").size = { px: 420 };
+  writeFileSync(f, JSON.stringify(t2));
+  build(h);
+  assert.deepEqual(node(read(f), "signals").size, { px: 420 });
 });
 
 test("make-layout survives a malformed existing file or .state", () => {

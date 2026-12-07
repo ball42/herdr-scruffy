@@ -40,10 +40,13 @@ import { readSizes } from "../herdr/mods/herdr-signals/sizes.js";
 import { canonical, layoutChanged } from "../herdr/mods/herdr-signals/layout.js";
 import { addonBlocks, withAddons } from "../herdr/mods/herdr-signals/addons.js";
 import { kitKeys } from "./merge-config.js";
+import { DEFAULT_STRIP_PX } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 export const SIGNALS_PROPS = (scenes) => ({ layout: KIT_LAYOUT, scenes });
 const findSignals = (n) => (n?.content?.mod === "herdr-signals" ? n : (n?.children ?? []).map(findSignals).find(Boolean) ?? null);
-const SIGNALS = { id: "signals", type: "block", size: { px: 300 }, content: { mod: "herdr-signals" } };
+const SIGNALS = { id: "signals", type: "block", size: { px: DEFAULT_STRIP_PX }, content: { mod: "herdr-signals" } };
+// The strip's width before it held both usage meters. A carried 300 is that old default, not a pick, so a rebuild widens it.
+const OLD_STRIP_PX = 300;
 
 function find(node, id) {
   if (node.id === id) return node;
@@ -336,6 +339,7 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
     const sibling = from === "kit-grid" ? "kit" : grid ? old.scene : null;
     clicks = mergeClicks(saved, sibling ? fileClicks(sibling, false) : {}, fileClicks(from, grid));
   }
+  if (clicks.signals?.size?.px === OLD_STRIP_PX) delete clicks.signals.size;
   // Herdr's root link_handlers (the link mods it added, in the user's order) survive the rewrite.
   writeFileSync(dst, JSON.stringify(dress(withLinkHandlers(base, existing), { scene, light: false, look, clicks }), null, 2) + "\n");
   console.log(`wrote ${dst} (${activeScenes()[scene].label})`);
