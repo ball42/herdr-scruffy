@@ -63,6 +63,44 @@ export function parseCodexPermission(screen) {
   return { app: "codex", options, deny: deny.n, question: lines[start], detail, request };
 }
 
+// Antigravity exposes the active question in the terminal, not the Claude hook.
+export function parseAntigravityQuestion(screen) {
+  const lines = String(screen ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const start = lines.findLastIndex((line) => line.startsWith("Question 1/1: "));
+  if (start < 0) return null;
+  const end = lines.findIndex((line, i) => i > start && line === "↑/↓ Navigate · enter Select · esc Skip");
+  if (end < 0 || lines.slice(end + 1).some((line) => !/^(?:esc to cancel\b|\[hc\] )/.test(line))) return null;
+  const question = [lines[start].slice("Question 1/1: ".length)];
+  const items = [];
+  for (const line of lines.slice(start + 1, end)) {
+    const option = /^(>\s*)?(\d+)\. (.+)$/.exec(line);
+    if (option) {
+      if (Number(option[2]) !== items.length + 1) return null;
+      items.push({ selected: Boolean(option[1]), label: [option[3]] });
+    } else {
+      (items.at(-1)?.label ?? question).push(line);
+    }
+  }
+  if (items.length < 3 || items.at(-1).label.join(" ") !== "Write-in..." ||
+      items.filter((item) => item.selected).length !== 1) return null;
+  return {
+    question: menuText(question.join(" ")),
+    options: items.slice(0, -1).map((item) => menuText(item.label.join(" "))),
+    cursor: items.findIndex((item) => item.selected),
+  };
+}
+
+const menuText = (text) => String(text ?? "").trim().replace(/\s+/g, " ");
+
+export function matchesAntigravityQuestion(question, status) {
+  return Boolean(question && status?.app === "antigravity" && status.state === "blocked" &&
+    status.kind === "question" && menuText(status.msg) === question.question);
+}
+
+export function sameAntigravityQuestion(a, b) {
+  return Boolean(a && b && a.question === b.question && JSON.stringify(a.options) === JSON.stringify(b.options));
+}
+
 export function permissionSteps(p, choice) {
   if ("n" in choice) return [{ keys: [String(choice.n)] }];
   const reason = choice.deny.trim();
@@ -150,16 +188,14 @@ function stepArgs(address, step) {
 }
 
 // Confirm the status and (for Codex) reread the displayed command and options.
-async function deliverAnswer(address, argsList, shown, h, permission = null) {
+async function deliverAnswer(address, argsList, shown, h, verify = null) {
   const now = await readStatus(address, h);
   if (!now) return "failed";
   if (now.state !== shown.state || now.kind !== shown.kind || now.msg !== shown.msg) return "moved";
-  if (permission) {
-    if (now.app !== "codex" || now.state !== "blocked" || now.kind !== "permission") return "moved";
-    let screen;
-    try { screen = await h.hc(["read", address, "--lines", PERMISSION_READ_LINES]); } catch { return "failed"; }
-    if (screen.code !== 0) return "failed";
-    if (JSON.stringify(parseCodexPermission(screen.stdout)) !== JSON.stringify(permission)) return "moved";
+  if (verify) {
+    const checked = await verify(now);
+    if (typeof checked === "string") return checked;
+    if (checked) argsList = checked;
   }
   for (let i = 0; i < argsList.length; i++) {
     if (i > 0) await h.sleep(KEY_GAP_MS);
@@ -186,7 +222,29 @@ export async function sendAnswer(address, steps, shown, h) {
 export async function sendCodexPermission(address, permission, choice, shown, h) {
   const option = permission?.options.find((item) => item.n === choice);
   if (isRemote(address) || permission?.app !== "codex" || !["y", "p", "a", "esc"].includes(option?.key)) return "failed";
-  return deliverAnswer(address, [["keys", address, option.key]], shown, h, permission);
+  return deliverAnswer(address, [["keys", address, option.key]], shown, h, async (now) => {
+    if (now.app !== "codex" || now.state !== "blocked" || now.kind !== "permission") return "moved";
+    let screen;
+    try { screen = await h.hc(["read", address, "--lines", PERMISSION_READ_LINES]); } catch { return "failed"; }
+    if (screen.code !== 0) return "failed";
+    if (JSON.stringify(parseCodexPermission(screen.stdout)) !== JSON.stringify(permission)) return "moved";
+    return null;
+  });
+}
+
+export function sendAntigravityQuestion(address, question, choice, shown, h) {
+  if (isRemote(address) || !Number.isInteger(choice) || !question?.options[choice]) return "failed";
+  return deliverAnswer(address, [], shown, h, async (now) => {
+    if (!matchesAntigravityQuestion(question, now)) return "moved";
+    let screen;
+    try { screen = await h.hc(["read", address, "--lines", PERMISSION_READ_LINES]); } catch { return "failed"; }
+    if (screen.code !== 0) return "failed";
+    const current = parseAntigravityQuestion(screen.stdout);
+    if (!sameAntigravityQuestion(current, question)) return "moved";
+    const delta = choice - current.cursor;
+    const walk = Array(Math.abs(delta)).fill(delta < 0 ? "up" : "down");
+    return [["keys", address, ...walk, "enter"]];
+  });
 }
 
 /**

@@ -51,9 +51,9 @@ function statusGlyph(a, t) {
   return null;
 }
 
-// An add-on badge (docs/addons.md) sets the hint line's tone: work in flight reads bright, the rest dim.
+// Linked or actionable badges use the same foreground as the card title.
 function hintColor(a, t) {
-  return a.badge?.tone === "bright" ? t.foreground : t.dim;
+  return a.badge?.url || a.badge?.action || a.badge?.tone === "bright" ? t.foreground : t.dim;
 }
 
 /** Tells the add-on that owns `id` it was pressed; herdr-signals' press command sets the same key. */
@@ -66,7 +66,7 @@ function hintLine(a, t) {
   const el = div().id(`hint-${a.address}`).truncate().text_size(11).text_color(hintColor(a, t)).child(a.hint);
   const b = a.badge;
   if (!b?.url && !b?.action) return el;
-  return el
+  return el.font_medium()
     .when(Boolean(b.action), (e) => e.tooltip(`Right-click: ${b.action.tip}`)
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); press(b.action.id); }))
     .when(Boolean(b.url), (e) => e.cursor_pointer().hover((s) => s.underline())
@@ -77,9 +77,8 @@ function hintLine(a, t) {
 function prLine(a, t) {
   const pr = a.pr;
   if (pr?.masked && pr.state === "OPEN") return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted).child(`PR${pr.draft ? " draft" : ""}`);
-  if (pr?.masked && pr.state === "OPEN") return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted).child(`PR${pr.draft ? " draft" : ""}`);
   if (!pr?.url || pr.state !== "OPEN") return null;
-  return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted)
+  return div().id(`pr-${a.address}`).truncate().text_size(11).font_medium().text_color(t.foreground)
     .cursor_pointer().hover((s) => s.underline())
     .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(pr.url); })
     .child(`PR #${pr.number}${pr.draft ? " draft" : ""} ↗`);
@@ -237,7 +236,7 @@ export default class Rail extends View {
       return v_flex().id(`run-${key}`).mt(2).pt(3).border_t(1).border_color(t.border)
         .child(h_flex().gap(5).items_center()
           .child(div().flex_none().text_size(11).font_semibold().text_color(BLUE).child("✓"))
-          .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).tooltip(`${head}\n✓ exit 0\n\n${r.command}`).child(label))
+          .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(`${head}\n✓ exit 0\n\n${r.command}`).child(label))
           .when(Boolean(ranAgo(r.state)), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(ranAgo(r.state))))
           .when(Boolean(logPill), (el) => el.child(logPill))
           .child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, t.dim))
@@ -249,7 +248,7 @@ export default class Rail extends View {
         .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(head).child(head))
         .when(Boolean(st), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
       .child(h_flex().gap(5).items_center()
-        .child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).tooltip(r.command)
+        .child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
           .when(typeof settings()?.font_family === "string", (el) => el.font_family(settings().font_family))
           .child(first))
         // A step after a missing or dismissed one can't run: it says what it waits on.
@@ -365,11 +364,10 @@ export default class Rail extends View {
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
     const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
-      .hover((s) => s.bg(t.hover))
+      .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
       .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a, cx)))
-      .when(Boolean(a.snoozed), (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
         .when(expandable && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))

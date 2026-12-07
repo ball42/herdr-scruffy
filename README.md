@@ -152,9 +152,44 @@ Everything here is off by default. The ones marked "coming soon" aren't in this 
 | `dock_badge` | How many Claudes need you, on Herdr's Dock icon | available |
 | `pr_status` | Show each Claude's PR state on its rail card | coming soon |
 | `usage_meter` | A 5-hour and weekly usage meter on the strip | coming soon |
-| `run_cards` | Run buttons for the commands a Claude asks you to run | coming soon |
+| `run_cards` | Run buttons for commands Codex asks you to run | Codex CLI setup below |
 | `deck` | Stream Deck keys | coming soon |
 | `discord_webhook` | One Discord card per stretch away, edited in place | coming soon |
+
+### Run cards in Codex CLI
+
+Codex in a Herdr terminal can publish Run cards. Set `run_cards` to `true` in `~/.config/herdr-kit/config.json`. Merge these entries into `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json` when set), appending to existing event lists. Substitute the absolute path to this checkout, and use an absolute path to Node if it is unavailable on the hook's PATH.
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "node \"/path/to/scruffyherdr/codex/run-card-hook.mjs\"" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node \"/path/to/scruffyherdr/codex/run-card-hook.mjs\"" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node \"/path/to/scruffyherdr/codex/run-card-hook.mjs\"" }] }
+    ]
+  }
+}
+```
+
+In Codex, review and trust the hooks through `/hooks`, then start or resume a
+session in a Herdr pane. Ask Codex for a Run card for `pwd`. The rail should
+show Run and Copy. Click Run to execute the command in the pane's working
+directory and see the result. Remove the three entries to disable the hook.
+
+Numbered cards run in sequence. An action items section replaces the open
+set and an unchanged card keeps its result. A completed card stays visible
+until your next ordinary prompt.
+
+### Antigravity CLI questions
+
+When a local Antigravity pane asks a single multiple-choice question, open its
+rail card, pick a listed answer, and submit. For write-in answers or a question
+with multiple pages, open the pane and answer there.
 
 ## Config
 
@@ -183,7 +218,7 @@ Everything here is off by default. The ones marked "coming soon" aren't in this 
 | `dock_badge` | `false` | Put the number of blocked Claudes (snoozed ones aside) on Herdr's Dock icon badge, cleared when none is blocked. Turning it off clears the badge. macOS only; edits apply within 10 s. |
 | `usage_meter` | `false` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Show the 5-hour and weekly usage meter on the strip and the deck. With it on, the kit's status line keeps the readings in `~/.cache/herdr-chat/claude-limits.json`, never lowering one within the same 5-hour or weekly window. |
 | `pr_status` | `false` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Look up each Claude's PR with `gh` and show its state in the hint line. |
-| `run_cards` | `false` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Draw the Run rows a Claude's cards leave on the rail. Read when Herdr starts. |
+| `run_cards` | `false` | Show Codex Run cards on the rail after configuring the hooks below. Read when Herdr starts. |
 | `run_log_pipe` | `""` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). A command a finished run's record is piped through, given the log's name; it prints the path it filed the log at. Empty writes `~/.config/herdr-kit/runlogs/`. |
 | `addons` | `[]` | Add-on mods to run (folder names under Herdr's `mods/`), each in a 0-px block beside the strip. Rerun `./install.sh` after changing it. See [docs/addons.md](docs/addons.md). |
 | `jira_url` | `""` | kit-jira: your Jira site, such as `https://acme.atlassian.net`. Empty leaves the badges and rows without a link. |
