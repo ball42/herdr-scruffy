@@ -623,3 +623,28 @@ for (const [name, quotaOn] of [["both quota meters and ctx", true], ["the Codex 
     assert.ok(need <= 300, `meters + buttons need ~${Math.round(need)} px of 300 (${meterTexts.join(" | ")})`);
   });
 }
+
+test("at 600 px the footer is at the short level with its meter labels", async () => {
+  resetHost();
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  view.cfg.usage_meter = true;
+  view.stripPx = 600;
+  view.sceneProblems = []; // no problem line: the left side is "all quiet"
+  view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+  view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }, { address: "t2", app: "codex", session: "s2" }] };
+  host.focused = { terminal: "t2" };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: { t1: { session: "s1", id: "gpt-6.2-sol", ctxLeft: 83, limits: {
+    at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }],
+  } } } };
+  const texts = [];
+  const walk = (el) => {
+    for (const [op, arg] of el?.calls ?? []) {
+      if (op === "child" && typeof arg === "string") texts.push(arg);
+      else if (op === "child" || op === "children") for (const c of Array.isArray(arg) ? arg : [arg]) walk(c);
+    }
+  };
+  walk(view.render(cx));
+  // Short: words kept on focus, glyph alone on share and scene; meters keep their labels.
+  for (const text of ["◎ focus", "◍", "◐", "Claude", "Codex", "ctx —"]) assert.ok(texts.includes(text), text + " in " + texts.join(" | "));
+  assert.ok(!texts.includes("◍ share"));
+});

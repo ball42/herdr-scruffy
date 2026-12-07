@@ -8,7 +8,7 @@ export const METRICS = {
   BTN_PAD: 16, // px(8) both sides
   GAP: 16, // the strip's gap between parts
   MARGIN: 24, // px(12) both sides
-  BAR_PX: 36 + 6 * 2, // the usage bar and its gaps
+  BAR_W: 36, // strip.js BAR_W
 };
 
 /** The strip block's width when the layout doesn't say (make-layout.js SIGNALS). */
@@ -88,41 +88,55 @@ export function leftPx(texts, usagePx = 0) {
   return texts.reduce((sum, t) => sum + (String(t).length * METRICS.CHAR_PX + 8 + METRICS.GAP), 0) + usagePx;
 }
 
+/** Spare px counted on each meter item, so the estimate errs wide. */
+const ITEM_SLACK = 6;
+
 /**
- * Approximate px for the usage item (null view gives 0). `compact` is any
- * level but full: no bar, no "out ~" text, no dot. `label` is the provider
- * word drawn before the readings, or null.
+ * Approximate px for the usage item (null view gives 0), from the children
+ * strip.js usageItem draws: the provider `label` (or null), the 5h text and its
+ * bar, "out ~", the dot and the week text, with the item's gap between them
+ * (4, or 6 in full) and its px(4) in full. `compact` is any level but full: no
+ * bar, no "out ~" text, no dot.
  */
 export function usagePx(view, { compact = false, label = null } = {}) {
   if (!view) return 0;
-  let n = label ? label.length * METRICS.CHAR_PX + 6 : 0;
-  if (view.five) n += view.five.text.length * METRICS.CHAR_PX + (view.five.used !== null && !compact ? METRICS.BAR_PX : 0) + 8;
-  if (view.out && !compact) n += view.out.length * METRICS.CHAR_PX + 6;
-  if (view.five && view.week && !compact) n += METRICS.CHAR_PX + 6;
-  if (view.week) n += view.week.text.length * METRICS.CHAR_PX + 6;
-  return n + METRICS.GAP;
+  const parts = [];
+  if (label) parts.push(label.length * METRICS.CHAR_PX);
+  if (view.five) {
+    parts.push(view.five.text.length * METRICS.CHAR_PX);
+    if (!compact && view.five.used !== null) parts.push(METRICS.BAR_W);
+  }
+  if (view.out && !compact) parts.push(view.out.length * METRICS.CHAR_PX);
+  if (view.five && view.week && !compact) parts.push(METRICS.CHAR_PX);
+  if (view.week) parts.push(view.week.text.length * METRICS.CHAR_PX);
+  if (parts.length === 0) return 0;
+  return parts.reduce((s, x) => s + x, 0) + (compact ? 4 : 6) * (parts.length - 1) + (compact ? 0 : 8) + ITEM_SLACK;
 }
 
 /**
  * Approximate px for every footer meter at a level: the Claude and Codex
  * usage items with their labels, the "Codex —" placeholder while a Codex pane
  * has no quota yet, and the focused Codex pane's context item or its
- * "ctx —" placeholder. `codex` is models.js footerCodex's result.
+ * "ctx —" placeholder, with the gap the meters row puts between items.
+ * `codex` is models.js footerCodex's result.
  */
 export function metersPx(level, { usage = null, quota = null, codex = {}, usageMeter = false } = {}) {
   const compact = level !== "full";
   const labelled = metersLabelled(level);
-  let n = usagePx(usage, { compact, label: labelled && codex.present ? METER_TEXT.claude : null });
-  n += usagePx(quota, { compact, label: labelled ? METER_TEXT.codex : null });
-  if (!quota && codex.present && usageMeter) n += METER_TEXT.codexWaiting.length * METRICS.CHAR_PX + METRICS.GAP;
+  const items = [
+    usagePx(usage, { compact, label: labelled && codex.present ? METER_TEXT.claude : null }),
+    usagePx(quota, { compact, label: labelled ? METER_TEXT.codex : null }),
+    !quota && codex.present && usageMeter ? METER_TEXT.codexWaiting.length * METRICS.CHAR_PX + ITEM_SLACK : 0,
+  ];
   if (codex.focused) {
     const left = codex.ctxLeft;
-    if (left === null || left === undefined) n += METER_TEXT.ctxWaiting.length * METRICS.CHAR_PX + METRICS.GAP;
+    if (left === null || left === undefined) items.push(METER_TEXT.ctxWaiting.length * METRICS.CHAR_PX + ITEM_SLACK);
     else if (Number.isInteger(left) && left >= 0 && left <= 100) {
-      n += METER_TEXT.ctx(left).length * METRICS.CHAR_PX + METRICS.GAP + (compact ? 0 : METRICS.BAR_PX);
+      items.push(METER_TEXT.ctx(left).length * METRICS.CHAR_PX + (compact ? 0 : 6 + METRICS.BAR_W) + ITEM_SLACK);
     }
   }
-  return n;
+  const shown = items.filter((x) => x > 0);
+  return shown.reduce((s, x) => s + x, 0) + (compact ? 6 : 12) * Math.max(0, shown.length - 1);
 }
 
 /**
