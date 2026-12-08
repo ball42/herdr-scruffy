@@ -36,7 +36,7 @@ export function blockedLabel(s, now) {
  */
 export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent, short = false) {
   const count = (id, color, text, go = onUrgent, tip = null) => {
-    const el = div().id(id).px(4).rounded(4).cursor_pointer().text_color(color)
+    const el = div().id(id).flex_none().px(4).rounded(4).cursor_pointer().text_color(color)
       .hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => go(cx))
       .child(text);
@@ -44,7 +44,7 @@ export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks =
   };
   const out = [];
   if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, short ? `✋ ${s.blocked}` : blockedLabel(s, now), onUrgent, blockedLabel(s, now)));
-  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, asksLabel(t, asks, scene, false)));
+  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, asksTip(asks, scene)));
   const ready = s.ready ?? 0;
   // Ready is a subset of done, shown apart so one Claude isn't counted twice.
   if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s, short), onUrgent, doneLabel(s)));
@@ -103,6 +103,13 @@ export function digestLine(t, digest, now, onGo) {
     .hover((st) => st.bg(t.hover))
     .on_click((_e, cx) => onGo(cx))
     .child(`✓ ${digest.count} finished while you focused (${digest.minutes})`);
+}
+
+/** The asks count's tooltip, always a string: "☀☀ 3 asks", or "3 asks" on a scene whose glyph is the fireflies element. */
+export function asksTip(asks, scene = null) {
+  const words = `${asks} ${asks === 1 ? "ask" : "asks"}`;
+  const glyph = sceneFor(scene).asks;
+  return glyph === "fireflies" ? words : `${glyph} ${words}`;
 }
 
 /** "☀☀ 3 asks", or on Endor a small fir with a firefly before "3 asks". `scene` is a scene key; unknown or null gives the default scene's glyph. */

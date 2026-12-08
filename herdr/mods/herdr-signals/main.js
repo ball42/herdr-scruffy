@@ -35,7 +35,7 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, signalsWidth, stripPlan, METER_TEXT } from "./strip-fit.js";
+import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -129,6 +129,8 @@ const LAYOUT_CHECK_MS = 3_600_000; // Herdr updates are rare; an hour late is fi
 const RUNSTATE_KEEP_MIN = 7 * 24 * 60;
 // Herdr's codex.svg sits on a white tile; this copy (mods/herdr-signals/codex.svg) is the glyph alone, in its own gradient.
 const CODEX_ICON = "mods/herdr-signals/codex.svg";
+// How exec words a program that isn't there (or can't be started): the next place to look is worth trying.
+const NOT_STARTED = /ENOENT|no such file|not found|not installed|cannot find|can't start|failed to (spawn|start)/i;
 const PROGRAMS_RETRY_MS = 3_600_000; // the program table is asked again this often while an icon is missing
 
 export default class Signals extends View {
@@ -219,7 +221,7 @@ export default class Signals extends View {
     this.failing = { discord: false, deck: false };
     cx.spawn(async (cx) => {
       await this.loadConfig();
-      this.loadPrograms();
+      this.loadPrograms(cx);
       // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
@@ -1248,7 +1250,7 @@ export default class Signals extends View {
       this.syncBadge(counts.blocked);
       await this.reloadUsage(now);
       this.pollAgy(cx, raw, now);
-      this.loadPrograms(now);
+      this.loadPrograms(cx, now);
       const usageSig = JSON.stringify([this.usage, codexFeed?.sessions, this.agy.reading, this.agy.failed, this.agy.present]);
       if (usageSig !== this.usageSig) { this.usageSig = usageSig; cx.notify(); }
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
@@ -1356,13 +1358,17 @@ export default class Signals extends View {
 
   // Herdr's program table (name, icon, tint by key) for the footer's provider icons. Asked once, and again
   // an hour on while the Claude or Antigravity icon is missing (the call can fail); never while checking.
-  loadPrograms(now = Date.now()) {
+  loadPrograms(cx, now = Date.now()) {
     if (checking() || this.programsBusy) return;
     if (this.programsAt && (this.programIcon("claude") && this.programIcon("antigravity") || now - this.programsAt < PROGRAMS_RETRY_MS)) return;
     this.programsAt = now;
     this.programsBusy = true;
     knownAgents().then((list) => {
-      this.programs = Object.fromEntries((Array.isArray(list) ? list : []).filter((p) => p && typeof p.key === "string").map((p) => [p.key, p]));
+      const programs = Object.fromEntries((Array.isArray(list) ? list : []).filter((p) => p && typeof p.key === "string").map((p) => [p.key, p]));
+      // The icons show on the next draw, so ask for one when the table changed.
+      const changed = JSON.stringify(programs) !== JSON.stringify(this.programs);
+      this.programs = programs;
+      if (changed) cx.notify();
     }).catch(() => null).finally(() => { this.programsBusy = false; });
   }
 
@@ -1397,13 +1403,15 @@ export default class Signals extends View {
   // Runs agy: PATH first, then ~/.local/bin and Homebrew's. The first that starts is kept; none is a failed poll.
   async runAgy() {
     const tries = this.agy.path ? [this.agy.path] : ["agy", ...agyCandidates(home())];
+    const began = Date.now();
     for (const c of tries) {
       try {
         const r = await exec(c, ["usage", "--json"], { timeout: AGY_TIMEOUT_MS });
         this.agy.path = c;
         return r;
       } catch (e) {
-        if (/time/i.test(String(e?.message ?? e))) return null;
+        // Only "couldn't start" moves on to the next candidate; a run that started and failed, or a spent deadline, ends the search.
+        if (!NOT_STARTED.test(String(e?.message ?? e)) || Date.now() - began >= AGY_TIMEOUT_MS) return null;
       }
     }
     this.agy.path = null;
@@ -1567,7 +1575,7 @@ export default class Signals extends View {
     const buttons = this.addonData("buttons").buttons;
     const sharing = shareOn();
     // At the icons level a strip that still doesn't fit loses the share and grid buttons, then its quietest meters (strip-fit.js stripPlan).
-    const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs));
+    const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs), s.blocked > 0);
     const level = plan.level;
     const shortCounts = level === "icons";
     parts.splice(countsAt, 0, ...(shortCounts ? stripCounts(...countArgs(true)) : fullCounts));
@@ -1603,6 +1611,8 @@ export default class Signals extends View {
         : null,
       codex.focused ? codexContextItem(t, codex.ctxLeft, compact) : null,
     ].filter(Boolean);
+    // The needs-you count never shrinks away: the left group keeps at least its text's width.
+    const leftFloor = s.blocked > 0 ? Math.ceil((level === "icons" ? `✋ ${s.blocked}` : blockedLabel(s, Date.now())).length * METRICS.CHAR_PX + 8) : 0;
     const right = [];
     right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
@@ -1613,7 +1623,7 @@ export default class Signals extends View {
 
     return h_flex().id("root").size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()
       .text_size(12)
-      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(16).items_center().children(parts))
+      .child(h_flex().flex_1().min_w(leftFloor).overflow_hidden().gap(16).items_center().children(parts))
       .when(meters.length > 0, (el) => el.child(h_flex().min_w(0).flex_shrink_1().overflow_hidden().gap(compact ? 6 : 12).items_center().children(meters)))
       .child(h_flex().flex_none().gap(compact ? 4 : 16).items_center().children(right));
   }

@@ -266,4 +266,4 @@ bash tests/install.test.sh
 
 ## License
 
-MIT. See [LICENSE](LICENSE). `herdr/mods/kit-spaces` is adapted from Herdr's own `spaces` mod and stays under its Apache License 2.0 (`herdr/mods/kit-spaces/LICENSE`); its `main.js` header says what changed. `herdr/mods/herdr-signals/codex.svg` is the Codex glyph from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, LobeHub), as shipped in Herdr's `icons/codex.svg` minus its white tile; the Claude and Antigravity icons are Herdr's own and are not copied here.
+MIT. See [LICENSE](LICENSE). `herdr/mods/kit-spaces` is adapted from Herdr's own `spaces` mod and stays under its Apache License 2.0 (`herdr/mods/kit-spaces/LICENSE`); its `main.js` header says what changed. `herdr/mods/herdr-signals/codex.svg` is the Codex glyph from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, LobeHub), as shipped in Herdr's `icons/codex.svg` minus its white tile (the MIT text is in `herdr/mods/herdr-signals/LICENSE-lobe-icons`); the Claude and Antigravity icons are Herdr's own and are not copied here.

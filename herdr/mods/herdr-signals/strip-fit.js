@@ -86,7 +86,8 @@ export function buttonTexts(level, scene, grid, pin = null, addons = [], share =
   // Share mode shows its word at every level while on, as focus does.
   const sh = share ? "◍ sharing" : null;
   // `hide` ({share, view}) drops those two buttons (null text): both have keys. A share button that is on stays.
-  const shown = (text, name) => (hide[name] && !(name === "share" && share) ? null : text);
+  // The grid button stays while the grid is open (it is how you leave it), as share does while on.
+  const shown = (text, name) => (hide[name] && !(name === "share" && share) && !(name === "view" && grid) ? null : text);
   if (level === "icons") return { focus: "◎", share: shown(sh ?? "◍", "share"), addons: extra, scene: look, view: shown(view[0], "view") };
   return {
     focus: "◎ focus",
@@ -256,20 +257,31 @@ export function meterCandidates({ usage = null, quota = null, codex = {}, usageM
  * icons still don't fit, first the share (while off) and grid buttons go (`hide`, both have keys); then,
  * while it still doesn't fit, the meter with the lowest % (`meters`: meterCandidates), never one past its
  * warning and never the last one, goes (`drop`, metersPx's names), its reading left to the tooltips.
+ * While `blocked` (a needs-you count shows) and it still doesn't fit, the over-warning meters other than the tightest go too.
+ * The grid button stays while `grid` is open.
  * `left` is stripFit's, called as left(level, {drop}). A tie drops the earlier meter in `meters`.
  */
-export function stripPlan(width, left, scene, grid, addons = [], share = false, meters = []) {
+export function stripPlan(width, left, scene, grid, addons = [], share = false, meters = [], blocked = false) {
   const level = stripFit(width, left, scene, grid, addons, share);
   const plan = { level, hide: {}, drop: [] };
   if (level !== "icons" || typeof width !== "number" || !Number.isFinite(width) || width <= 0) return plan;
   const fits = () => needPx(level, left, scene, grid, addons, share, plan.hide, plan.drop) <= width;
   if (fits()) return plan;
-  plan.hide = { share: true, view: true };
+  plan.hide = { share: true, view: !grid };
   const live = [...meters];
   while (!fits() && live.length > 1) {
     const candidates = live.filter((m) => !m.over);
     if (candidates.length === 0) break;
     const quietest = candidates.reduce((a, m) => (m.used < a.used ? m : a));
+    live.splice(live.indexOf(quietest), 1);
+    plan.drop.push(quietest.key);
+  }
+  // A needs-you count never gives way: if only over-warning meters are left and it still doesn't fit,
+  // all but the tightest (highest %) may go too.
+  while (blocked && !fits() && live.length > 1) {
+    const tightest = live.reduce((a, m) => (m.used > a.used ? m : a));
+    const rest = live.filter((m) => m !== tightest);
+    const quietest = rest.reduce((a, m) => (m.used < a.used ? m : a));
     live.splice(live.indexOf(quietest), 1);
     plan.drop.push(quietest.key);
   }

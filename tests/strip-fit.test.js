@@ -107,7 +107,8 @@ test("buttonTexts: a pinned look shows on the scene button as ☀ or ☾", () =>
 
 // metersPx against the width of what strip.js draws at each level. The estimate walks the rendered
 // elements (chars, explicit widths, paddings and gaps), never metersPx.
-const { usageItem, codexContextItem, stripCounts, countLabels } = await import("../herdr/mods/herdr-signals/strip.js");
+const { usageItem, codexContextItem, stripCounts, countLabels, asksTip } = await import("../herdr/mods/herdr-signals/strip.js");
+const { SCENES } = await import("../herdr/mods/herdr-signals/scenes.js");
 const { usageView } = await import("../herdr/mods/herdr-signals/usage.js");
 const T = { muted: "#m", blocked: "#o" };
 const arg = (el, name) => el.calls.find((c) => c[0] === name)?.[1];
@@ -232,12 +233,12 @@ test("tighter reading: a window over its own warning beats one that isn't, whate
 // The narrow plan at the icons level: buttons first, then the quietest meter, never one past its warning.
 const rd = (five, week, over5 = false, overWk = false) => ({ five: { text: `${over5 ? "⚠ " : ""}5h ${five}%`, used: five, over: over5 }, week: { text: `${overWk ? "⚠ " : ""}wk ${week}%`, used: week, over: overWk }, out: null, tip: "t" });
 const gone = { five: null, week: { text: "wk 47%", used: 47, over: false }, out: null, tip: "" };
-const planFor = (width, { usage: u, quota: q, agy: a, ctx = 83, blocked = 2, share = false, noCounts = false }) => {
+const planFor = (width, { usage: u, quota: q, agy: a, ctx = 83, blocked = 2, share = false, noCounts = false, grid = false }) => {
   const s = { blocked, done: 0, ready: 0, held: 0, oldest_since: null };
   const args = { usage: u ?? null, quota: q ?? null, agy: a ?? null, agyPresent: Boolean(a), codex: { present: Boolean(q), focused: ctx !== null, ctxLeft: ctx }, icons: { claude: true, codex: true, agy: true } };
   const textsAt = (lvl) => leftTexts({ counts: noCounts ? [] : countLabels(s, 0, 0, lvl === "icons"), short: lvl === "icons" });
   const left = (lvl, o) => leftPx(textsAt(lvl), metersPx(lvl, { ...args, drop: o?.drop ?? [] }));
-  return stripPlan(width, left, "Small Moon", false, [], share, meterCandidates(args));
+  return stripPlan(width, left, "Small Moon", grid, [], share, meterCandidates(args), blocked > 0);
 };
 const THREE = { usage: rd(12, 20), quota: rd(27, 31), agy: gone };
 
@@ -273,7 +274,7 @@ test("a meter past its warning is never dropped, even when it reads lower than o
   assert.ok(!p.drop.includes("claude"), JSON.stringify(p));
   assert.equal(p.drop[0], "agy", "the quietest meter that isn't over goes first");
   // Every meter over: nothing to drop, and the buttons are already gone.
-  const hot = planFor(200, { usage: rd(90, 10, true), quota: rd(95, 10, true), agy: { five: null, week: { text: "⚠ wk 95%", used: 95, over: true }, out: null, tip: "" } });
+  const hot = planFor(200, { blocked: 0, usage: rd(90, 10, true), quota: rd(95, 10, true), agy: { five: null, week: { text: "⚠ wk 95%", used: 95, over: true }, out: null, tip: "" } });
   assert.deepEqual(hot.drop, []);
   assert.deepEqual(hot.hide, { share: true, view: true });
 });
@@ -293,4 +294,31 @@ test("a share button that is on stays when the buttons go", () => {
 test("only the icons level plans: wider strips keep every button and meter", () => {
   assert.deepEqual(stripPlan(1600, 0, "Hoth", false), { level: "full", hide: {}, drop: [] });
   assert.deepEqual(stripPlan(null, 0, "Hoth", false), { level: "short", hide: {}, drop: [] });
+});
+
+test("the grid button stays while the grid is open, and goes with the share button otherwise", () => {
+  assert.deepEqual(planFor(300, { ...THREE, grid: true }).hide, { share: true, view: false });
+  assert.deepEqual(planFor(300, { ...THREE }).hide, { share: true, view: true });
+  assert.equal(buttonTexts("icons", "Hoth", true, null, [], false, { share: true, view: true }).view, "▣");
+});
+
+test("a needs-you count never loses its room: with every meter over its warning, all but the tightest go", () => {
+  const hot = { usage: rd(90, 10, true), quota: rd(85, 10, true), agy: { five: null, week: { text: "⚠ wk 95%", used: 95, over: true }, out: null, tip: "" } };
+  const p = planFor(200, hot);
+  assert.deepEqual(p.hide, { share: true, view: true });
+  assert.equal(p.drop.length, 2);
+  assert.ok(!p.drop.includes("agy"), "Antigravity reads 95%, the tightest, and stays: " + JSON.stringify(p));
+  // Without a count to protect, over-warning meters all stay.
+  assert.deepEqual(planFor(200, { ...hot, blocked: 0 }).drop, []);
+});
+
+test("asks on a fireflies scene: every tooltip in the short counts is a string", () => {
+  const sceneKey = Object.keys(SCENES).find((k) => SCENES[k].asks === "fireflies");
+  assert.ok(sceneKey, "a scene draws the fireflies");
+  const els = stripCounts({ ...T, foreground: "#f", done: "#d", hover: "#h" }, { blocked: 0, done: 0, ready: 0, held: 0 }, () => {}, 3, Date.now(), undefined, sceneKey, undefined, true);
+  assert.equal(els.length, 1);
+  const tips = els[0].calls.filter(([op]) => op === "tooltip").map(([, a]) => a);
+  assert.deepEqual(tips, ["3 asks"]);
+  assert.equal(asksTip(1, sceneKey), "1 ask");
+  assert.equal(asksTip(2, "naboo"), `${SCENES.naboo.asks} 2 asks`);
 });

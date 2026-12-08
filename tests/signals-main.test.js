@@ -802,10 +802,17 @@ test("Antigravity: no agy anywhere is a failed poll, not a crash, and a timeout 
   await cx.advance(2_000);
   assert.equal(view.agy.failed, true);
   assert.equal(view.agy.busy, false);
+  // A rejection that doesn't say "couldn't start" (and never says "time") ends the search: that candidate started.
   const tried = [];
-  const slow = await agyStart({ exec: async (c) => { if (/agy$/.test(c)) { tried.push(c); throw new Error("timed out"); } return { code: 0, stdout: "", stderr: "" }; } });
-  await slow.cx.advance(2_000);
+  const odd = await agyStart({ exec: async (c) => { if (/agy$/.test(c)) { tried.push(c); throw new Error("boom"); } return { code: 0, stdout: "", stderr: "" }; } });
+  await odd.cx.advance(2_000);
   assert.deepEqual(tried, ["agy"]);
+  assert.equal(odd.view.agy.busy, false);
+  // A spent deadline ends it too, even for a "not found" rejection: busy stays bounded at about 20 s.
+  const late = [];
+  const spent = await agyStart({ exec: async (c) => { if (/agy$/.test(c)) { late.push(c); host.now += 20_000; throw new Error("not found"); } return { code: 0, stdout: "", stderr: "" }; } });
+  await spent.cx.advance(2_000);
+  assert.deepEqual(late, ["agy"]);
 });
 
 test("Antigravity and the program table do nothing while checking", async () => {
@@ -833,4 +840,41 @@ test("a meter dropped for room leaves its reading in the tooltips of those that 
   assert.ok(!words.includes("◍") && !words.includes("▦"), "the buttons went first: " + words.join(" | "));
   const tips = calls(root).filter(([o]) => o === "tooltip").map(([, a]) => a);
   assert.ok(tips.some((t) => /Not shown for room:\nClaude: 5h 12%/.test(t)), tips.join(" || "));
+});
+
+test("the icons show on the first draw after the program table loads, without another trigger", async () => {
+  resetHost();
+  let release;
+  host.programs = PROGRAMS;
+  host.programsGate = new Promise((r) => { release = r; });
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  view.cfg.usage_meter = true;
+  view.sceneProblems = [];
+  view.stripPx = 300;
+  view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+  view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }] };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: { t1: { session: "s1", id: "gpt-6.2-sol", limits: { at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }] } } } };
+  assert.ok(!calls(view.render(cx)).some(([o, a]) => o === "svg_path" && a === "icons/claude.svg"), "no table yet: words");
+  const before = cx.notifies;
+  release();
+  await cx.settle();
+  assert.ok(cx.notifies > before, "the load asked for a redraw");
+  assert.ok(calls(view.render(cx)).some(([o, a]) => o === "svg_path" && a === "icons/claude.svg"));
+});
+
+test("a needs-you count keeps its width when every meter is over its warning at 200px", async () => {
+  const { cx, view } = await agyStart();
+  await cx.advance(2_000);
+  view.stripPx = 200;
+  view.usage = { five: { used: 90, text: "⚠ 5h 90%", over: true }, week: null, tip: "" };
+  view.model = { agents: [{ address: "b1", status: "blocked", app: "claude-code" }, { address: "b2", status: "blocked", app: "claude-code" }, { address: "t1", app: "codex", session: "s1" }] };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: { t1: { session: "s1", id: "gpt-6.2-sol", limits: { at: host.now / 1000, limits: [{ minutes: 300, used: 85, resets: host.now / 1000 + 600 }] } } } };
+  const root = view.render(cx);
+  const words = strings(root);
+  assert.ok(words.includes("✋ 2"), words.join(" | "));
+  const leftGroup = root.calls.find(([o]) => o === "child")[1];
+  const floor = leftGroup.calls.find(([o]) => o === "min_w")[1];
+  assert.ok(floor >= "✋ 2".length * 7.4, "the left group can't shrink below the count: " + floor);
+  const count = calls(leftGroup).find(([o, a]) => o === "id" && a === "strip-blocked");
+  assert.ok(count, "the count is drawn");
 });
