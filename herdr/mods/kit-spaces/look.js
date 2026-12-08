@@ -2,7 +2,7 @@
 // you" (twin suns on Tatooine, a fir with fireflies on Endor), a blue check for
 // "done", and a one-time flare when a Claude newly blocks.
 // Colors are never the only cue: every state also has a glyph.
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
 // Each scene's needs-you glyph and its state colors in a dark and a light
@@ -1377,16 +1377,20 @@ export function pill(t, id, label, action, color) {
  */
 export function modelChip(m, t, size = "full") {
   const word = (size === "letter" ? m?.letter : size === "short" ? m?.short : m?.label) ?? (size === "full" ? "model ?" : "?");
-  const chip = div().flex_none().px(5).rounded(8).text_size(10.5).font_medium();
   const tones = m && m.family !== "unknown" ? models[m.family] ?? models.other : null;
+  // A pane whose program has an icon (Antigravity) wears it before the word; the narrowest size is the icon alone.
+  const pic = (ink) => (m?.icon?.path ? (m.icon.tint ? svg(m.icon.path).size(11).flex_none().text_color(ink) : image(m.icon.path).w(11).h(11).flex_none()) : null);
+  const base = m?.icon?.path ? h_flex().items_center().gap(4) : div();
+  const chip = base.flex_none().px(5).rounded(8).text_size(10.5).font_medium();
+  const body = (el, ink) => (pic(ink) ? el.child(pic(ink)).when(size !== "letter", (e) => e.child(word)) : el.child(word));
   if (!tones) {
     const u = models.unknown;
-    return chip.border_1().border_dashed().border_color(t?.dim ?? u.ink).bg(t?.chrome ?? u.fill).text_color(t?.muted ?? u.ink).child(word);
+    const ink = t?.muted ?? u.ink;
+    return body(chip.border_1().border_dashed().border_color(t?.dim ?? u.ink).bg(t?.chrome ?? u.fill).text_color(ink).when(Boolean(m?.icon?.path), (el) => el.tooltip(m.label)), ink);
   }
   const tip = m.effort ? `${m.label} · reasoning effort: ${m.effort}` : m.label;
-  return chip.bg(tones.fill).text_color(tones.ink)
-    .when(Boolean(tip) && (size !== "full" || Boolean(m.effort)), (el) => el.tooltip(tip))
-    .child(word);
+  return body(chip.bg(tones.fill).text_color(tones.ink)
+    .when(Boolean(tip) && (size !== "full" || Boolean(m.effort)), (el) => el.tooltip(tip)), tones.ink);
 }
 
 /** The last reply's rows as plain text, one line per row (bullets kept). */

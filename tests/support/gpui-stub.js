@@ -12,6 +12,7 @@ export const div = el;
 export const h_flex = el;
 export const v_flex = el;
 export const svg = (path) => el().svg_path(path);
+export const image = (path) => el().image_path(path);
 `;
 
 registerHooks({

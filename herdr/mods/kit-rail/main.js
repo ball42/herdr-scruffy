@@ -13,6 +13,7 @@ import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
+import { TRAY_GAP_EXTRA, TRAY_RADIUS, trayLook } from "./tray.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
@@ -399,21 +400,35 @@ export default class Rail extends View {
   }
 
   /**
-   * A space's heading on the rail: its name, and a count of its Claudes on the
-   * right. Click it to show that space (the current one is marked ● and
-   * doesn't click).
+   * A space's heading on the rail: its name in the tray's accent, and a count
+   * of its Claudes on the right. Click it to show that space (the current one
+   * is marked ● and doesn't click).
    */
-  spaceHeader(a, agents, current, t, first) {
+  spaceHeader(a, agents, current, t, look) {
     const here = a.space === current;
     const n = agents.filter((x) => x.space === a.space).length;
-    return h_flex().id(`space-${a.space}`).pt(first ? 2 : 10).pb(2).px(2).gap(5).items_center()
-      .text_size(10.5).font_semibold().text_color(t.muted)
+    return h_flex().id(`space-${a.space}`).pb(1).px(4).gap(5).items_center()
+      .text_size(12.5).font_semibold().text_color(look.accent)
       .when(!here, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
         .tooltip(`Show ${a.space_name}`)
         .on_click(() => run("space.select", { id: a.space })))
-      .when(here, (el) => el.child(div().flex_none().text_size(8).text_color(t.foreground).child("●")))
-      .child(div().flex_1().min_w(0).truncate().when(here, (el) => el.text_color(t.foreground)).child(a.space_name))
-      .when(n > 1, (el) => el.child(div().flex_none().font_normal().text_color(t.dim).child(String(n))));
+      .when(here, (el) => el.child(div().flex_none().text_size(8).child("●")))
+      .child(div().flex_1().min_w(0).truncate().child(a.space_name))
+      .when(n > 1, (el) => el.child(div().flex_none().text_size(11).font_normal().text_color(t.muted).child(String(n))));
+  }
+
+  /**
+   * One space's tray (tray.js): its heading and its Claudes, in one rounded box
+   * in the accent. `row` is a railRows tray; `draw` makes a Claude's row.
+   */
+  tray(row, agents, current, t, draw) {
+    const here = row.a.space === current;
+    const look = trayLook(t, here);
+    return v_flex().id(`tray-${row.a.space}`).w_full().p(look.pad).gap(5).rounded(TRAY_RADIUS)
+      .border(look.border).border_color(look.edge).bg(look.fill)
+      .when(!row.first, (el) => el.mt(TRAY_GAP_EXTRA))
+      .child(this.spaceHeader(row.a, agents, current, t, look))
+      .children(row.claudes.map(draw));
   }
 
   /** An add-on's row for work no Claude is on: its text, a dim sub-line, and a click to its link. */
@@ -518,16 +533,17 @@ export default class Rail extends View {
     const plan = railRows(agents, { bar: Boolean(bar), loose: model?.rows ?? [] });
     const rowOf = plan.rowOf;
     const hereRow = rowOf[here] ?? -1;
-    const rows = plan.rows.map((r) => {
-      if (r.kind === "bar") return bar;
-      if (r.kind === "space") return this.spaceHeader(r.a, agents, model?.current_space, t, r.first);
-      if (r.kind === "empty") return div().p(8).text_size(12).text_color(t.dim).child("No Claudes yet");
-      if (r.kind === "looseHead") return div().pt(14).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these");
-      if (r.kind === "loose") return this.looseRow(r.r, t);
-      const a = r.a;
+    const drawClaude = (a) => {
       const current = a.address === here;
       if (!this.share && this.answer.open?.address === a.address) return this.expanded(a, t, current);
       return this.isQuiet(a) ? this.quiet(a, t, current) : this.card(a, t, current, !this.share);
+    };
+    const rows = plan.rows.map((r) => {
+      if (r.kind === "bar") return bar;
+      if (r.kind === "tray") return this.tray(r, agents, model?.current_space, t, drawClaude);
+      if (r.kind === "empty") return div().p(8).text_size(12).text_color(t.dim).child("No Claudes yet");
+      if (r.kind === "looseHead") return div().pt(14).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these");
+      return this.looseRow(r.r, t);
     });
     this.scrollTo(here, hereRow);
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;
