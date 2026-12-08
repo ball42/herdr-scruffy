@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import "./support/gpui-stub.js";
 import assert from "node:assert/strict";
-import { METER_TEXT, METRICS, tighterReading, buttonTexts, leftPx, metersLabelled, metersPx, signalsWidth, stripFit, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
+import { ICON_PX, METER_TEXT, METRICS, identOf, meterCandidates, tighterReading, buttonTexts, leftPx, metersPx, signalsWidth, stripFit, stripPlan, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 const usage = { five: { text: "5h 14%", used: 14 }, week: { text: "wk 50%" }, out: "⚠ out ~3:40p" };
 
@@ -134,23 +134,53 @@ const CASES = {
   "Claude + Codex 5h + wk + ctx": { usage: BOTH_CLAUDE, codex: { present: true, focused: true, ctxLeft: 83 }, quota: BOTH_CODEX },
   "Claude with out and week": { usage: { five: { text: "5h 12%", used: 12 }, week: { text: "wk 40%" }, out: "out ~3:40p", tip: "" }, codex: { present: false, focused: false, ctxLeft: null }, quota: null },
 };
+const ICON = { path: "icons/x.svg", tint: true };
+const agyView = { five: null, week: { text: "wk 47%", used: 47, over: false }, out: null, tip: "" };
+CASES["Claude + Antigravity"] = { usage: claude, codex: { present: false, focused: false, ctxLeft: null }, quota: null, agy: agyView, agyPresent: true };
+CASES["Antigravity placeholder"] = { usage: claude, codex: { present: false, focused: false, ctxLeft: null }, quota: null, agy: null, agyPresent: true };
+CASES["three providers + ctx"] = { usage: BOTH_CLAUDE, codex: { present: true, focused: true, ctxLeft: 83 }, quota: BOTH_CODEX, agy: agyView, agyPresent: true };
+CASES["Codex and Antigravity placeholders + ctx —"] = { usage: claude, codex: { present: true, focused: true, ctxLeft: null }, quota: null, usageMeter: true, agy: null, agyPresent: true };
+// What strip.js draws for the meters, as main.js asks for it.
+function drawnMeters(level, c, icons, drop = []) {
+  const compact = level !== "full";
+  const others = Boolean(c.codex.present || c.agyPresent);
+  const known = { claude: icons, codex: icons, agy: icons };
+  const meter = (key, view) => {
+    if (!view || drop.includes(key)) return null;
+    const id = identOf(level, key, { others, icons: known });
+    return usageItem(T, view, compact, key === "claude" ? (others ? METER_TEXT.claude : null) : METER_TEXT[key], Boolean(id.label), level === "icons", { icon: id.icon ? ICON : null });
+  };
+  return [
+    meter("claude", c.usage),
+    c.quota ? meter("codex", c.quota) : c.codex.present && c.usageMeter && !drop.includes("codex") ? METER_TEXT.codexWaiting : null,
+    c.agy ? meter("agy", c.agy) : c.agyPresent && !drop.includes("agy") ? METER_TEXT.agyWaiting : null,
+    c.codex.focused ? codexContextItem(T, c.codex.ctxLeft, compact) : null,
+  ].filter(Boolean);
+}
 for (const level of ["full", "short", "icons"]) {
-  for (const [name, c] of Object.entries(CASES)) {
-    test(`metersPx at ${level}, ${name}: covers what is drawn, within 1.25x`, () => {
-      const compact = level !== "full";
-      const labelled = metersLabelled(level);
-      const items = [
-        usageItem(T, c.usage, compact, c.codex.present ? METER_TEXT.claude : null, labelled, level === "icons"),
-        c.quota ? usageItem(T, c.quota, compact, METER_TEXT.codex, labelled, level === "icons") : c.codex.present && c.usageMeter ? METER_TEXT.codexWaiting : null,
-        c.codex.focused ? codexContextItem(T, c.codex.ctxLeft, compact) : null,
-      ].filter(Boolean);
-      const drawn = items.reduce((s, i) => s + drawnPx(i), 0) + (compact ? 6 : 12) * (items.length - 1);
-      const budget = metersPx(level, { usage: c.usage, quota: c.quota, codex: c.codex, usageMeter: Boolean(c.usageMeter) });
-      assert.ok(budget >= drawn, `budget ${budget} < drawn ${drawn}`);
-      assert.ok(budget <= drawn * 1.25, `budget ${budget} > 1.25 x drawn ${drawn}`);
-    });
+  for (const icons of level === "icons" ? [false, true] : [false]) {
+    for (const [name, c] of Object.entries(CASES)) {
+      test(`metersPx at ${level}${icons ? " with icons" : ""}, ${name}: covers what is drawn, within 1.25x`, () => {
+        const compact = level !== "full";
+        const items = drawnMeters(level, c, icons);
+        const drawn = items.reduce((s, i) => s + drawnPx(i), 0) + (compact ? 6 : 12) * (items.length - 1);
+        const budget = metersPx(level, { usage: c.usage, quota: c.quota, codex: c.codex, usageMeter: Boolean(c.usageMeter), agy: c.agy ?? null, agyPresent: Boolean(c.agyPresent), icons: { claude: icons, codex: icons, agy: icons } });
+        assert.ok(budget >= drawn, `budget ${budget} < drawn ${drawn}`);
+        assert.ok(budget <= drawn * 1.25, `budget ${budget} > 1.25 x drawn ${drawn}`);
+      });
+    }
   }
 }
+
+test("a provider icon is ICON_PX wide, takes the word's place at icons only, and a missing icon keeps the word", () => {
+  const icon = usageItem(T, claude, true, "Claude", false, true, { icon: ICON });
+  assert.equal(drawnPx(icon), ICON_PX + 4 + "5h 12%".length * METRICS.CHAR_PX);
+  assert.deepEqual(identOf("icons", "claude", { icons: { claude: true } }), { icon: true, label: null });
+  assert.deepEqual(identOf("icons", "claude", {}), { icon: false, label: "Claude" });
+  assert.deepEqual(identOf("short", "codex", { icons: { codex: true } }), { icon: false, label: "Codex" });
+  assert.deepEqual(identOf("full", "agy", { icons: { agy: true } }), { icon: false, label: "Antigravity" });
+  assert.deepEqual(identOf("icons", "claude", { others: false }), { icon: false, label: null });
+});
 
 // At icons each meter shows only the tighter of 5h and wk.
 const text = (el) => {
@@ -199,29 +229,68 @@ test("tighter reading: a window over its own warning beats one that isn't, whate
   assert.deepEqual(text(usageItem(T, real, true, null, false, true)), ["⚠ 5h 82%"]);
 });
 
-test("a 300px strip fits Claude 5h + wk, Codex 5h + wk, ctx and 2 Claudes needing you", () => {
-  const c = CASES["Claude + Codex 5h + wk + ctx"];
-  const s = { blocked: 2, done: 0, ready: 0, held: 0, oldest_since: Date.now() - 14 * 60_000 };
-  const TT = { ...T, foreground: "#f", done: "#d", hover: "#h" };
-  const textsAt = (lvl) => leftTexts({ counts: countLabels(s, Date.now(), 0, lvl === "icons"), short: lvl === "icons" });
-  const left = (lvl) => leftPx(textsAt(lvl), metersPx(lvl, { usage: c.usage, quota: c.quota, codex: c.codex }));
-  const level = stripFit(300, left, "Small Moon", false);
-  assert.equal(level, "icons");
-  const short = level === "icons";
-  const counts = stripCounts(TT, s, () => {}, 0, Date.now(), undefined, null, undefined, short);
-  const shown = counts.flatMap(text);
-  assert.ok(shown.includes("✋ 2"), `the count draws whole, got ${JSON.stringify(shown)}`);
-  const meters = [
-    usageItem(T, c.usage, true, METER_TEXT.claude, metersLabelled(level), short),
-    usageItem(T, c.quota, true, METER_TEXT.codex, metersLabelled(level), short),
-    codexContextItem(T, c.codex.ctxLeft, true),
-  ];
-  const metersDrawn = meters.reduce((s2, i) => s2 + drawnPx(i), 0) + 6 * (meters.length - 1);
-  const b = buttonTexts(level, "Small Moon", false);
-  const buttons = [b.focus, b.share, b.scene, b.view].reduce((s2, x) => s2 + x.length * METRICS.CHAR_PX + 10, 0) + 4 * 3; // px(5) each side, gap 4
-  const leftDrawn = counts.reduce((s2, i) => s2 + drawnPx(i), 0) + 16 * Math.max(0, counts.length - 1);
-  // The row: px(8) each side, a gap of 8 before the meters and before the buttons. Nothing may clip.
-  const content = 16 + 16 + leftDrawn + metersDrawn + buttons;
-  assert.ok(content <= 300, `strip content needs ${content}px of a 300px strip`);
-  assert.ok(leftPx(textsAt(level)) >= leftDrawn, "the budget covers the left group");
+// The narrow plan at the icons level: buttons first, then the quietest meter, never one past its warning.
+const rd = (five, week, over5 = false, overWk = false) => ({ five: { text: `${over5 ? "⚠ " : ""}5h ${five}%`, used: five, over: over5 }, week: { text: `${overWk ? "⚠ " : ""}wk ${week}%`, used: week, over: overWk }, out: null, tip: "t" });
+const gone = { five: null, week: { text: "wk 47%", used: 47, over: false }, out: null, tip: "" };
+const planFor = (width, { usage: u, quota: q, agy: a, ctx = 83, blocked = 2, share = false, noCounts = false }) => {
+  const s = { blocked, done: 0, ready: 0, held: 0, oldest_since: null };
+  const args = { usage: u ?? null, quota: q ?? null, agy: a ?? null, agyPresent: Boolean(a), codex: { present: Boolean(q), focused: ctx !== null, ctxLeft: ctx }, icons: { claude: true, codex: true, agy: true } };
+  const textsAt = (lvl) => leftTexts({ counts: noCounts ? [] : countLabels(s, 0, 0, lvl === "icons"), short: lvl === "icons" });
+  const left = (lvl, o) => leftPx(textsAt(lvl), metersPx(lvl, { ...args, drop: o?.drop ?? [] }));
+  return stripPlan(width, left, "Small Moon", false, [], share, meterCandidates(args));
+};
+const THREE = { usage: rd(12, 20), quota: rd(27, 31), agy: gone };
+
+test("a 300px strip: Claude, Codex, ctx and no counts lose the share and grid buttons first, and keep every meter", () => {
+  const p = planFor(300, { usage: rd(12, 20), quota: rd(27, 31), noCounts: true });
+  assert.equal(p.level, "icons");
+  assert.deepEqual(p.hide, { share: true, view: true });
+  assert.deepEqual(p.drop, []);
+  assert.deepEqual(planFor(400, { usage: rd(12, 20), quota: rd(27, 31), noCounts: true }), { level: "icons", hide: {}, drop: [] });
+});
+
+test("three providers, ctx and 2 waiting fit whole once the strip has the room, with every button", () => {
+  assert.deepEqual(planFor(520, THREE), { level: "icons", hide: {}, drop: [] });
+  // The widest strip that needs the buttons gone: 'fit whole' at 300 is not possible for three meters.
+  let w = 520;
+  while (planFor(w - 1, THREE).hide.share === undefined) w -= 1;
+  assert.ok(w > 300, `all of it fits at ${w}px`);
+});
+
+test("at 300px with three providers the quietest meter goes after the buttons, its reading kept for the tooltips", () => {
+  const p = planFor(300, THREE);
+  assert.deepEqual(p.hide, { share: true, view: true });
+  assert.equal(p.drop[0], "claude", "Claude reads 20%, the quietest of 20, 31 and 47");
+  assert.ok(!p.drop.includes("agy"));
+  const lines = meterCandidates({ usage: THREE.usage, quota: THREE.quota, codex: { present: true }, agy: THREE.agy, agyPresent: true }).filter((m) => p.drop.includes(m.key)).map((m) => m.line);
+  assert.ok(lines.includes("Claude: 5h 12% · wk 20%"), lines.join(" | "));
+});
+
+test("a meter past its warning is never dropped, even when it reads lower than one that isn't", () => {
+  // Claude's 5h is over its 80% warning at 82%; Codex's week reads 85%, under its 90% one.
+  const args = { usage: rd(82, 10, true), quota: rd(5, 85), agy: gone };
+  const p = planFor(300, args);
+  assert.ok(!p.drop.includes("claude"), JSON.stringify(p));
+  assert.equal(p.drop[0], "agy", "the quietest meter that isn't over goes first");
+  // Every meter over: nothing to drop, and the buttons are already gone.
+  const hot = planFor(200, { usage: rd(90, 10, true), quota: rd(95, 10, true), agy: { five: null, week: { text: "⚠ wk 95%", used: 95, over: true }, out: null, tip: "" } });
+  assert.deepEqual(hot.drop, []);
+  assert.deepEqual(hot.hide, { share: true, view: true });
+});
+
+test("the last meter is never dropped, and a lone meter keeps the strip as it is", () => {
+  const p = planFor(100, THREE);
+  assert.equal(p.drop.length, 2, "one of three stays");
+  assert.equal(planFor(100, { usage: rd(12, 20) }).drop.length, 0);
+});
+
+test("a share button that is on stays when the buttons go", () => {
+  assert.equal(buttonTexts("icons", "Hoth", false, null, [], true, { share: true, view: true }).share, "◍ sharing");
+  assert.equal(buttonTexts("icons", "Hoth", false, null, [], true, { share: true, view: true }).view, null);
+  assert.equal(buttonTexts("icons", "Hoth", false, null, [], false, { share: true }).share, null);
+});
+
+test("only the icons level plans: wider strips keep every button and meter", () => {
+  assert.deepEqual(stripPlan(1600, 0, "Hoth", false), { level: "full", hide: {}, drop: [] });
+  assert.deepEqual(stripPlan(null, 0, "Hoth", false), { level: "short", hide: {}, drop: [] });
 });

@@ -591,9 +591,11 @@ test("the footer renders both quota meters while focused Codex context is unknow
 for (const [name, quotaOn] of [["both quota meters and ctx", true], ["the Codex and ctx placeholders", false]]) {
   test(`at 300 px the footer's ${name} fit beside the buttons`, async () => {
     resetHost();
+    host.programs = [{ key: "claude", icon: "icons/claude.svg", tint: true }]; // the icons take the words' place
     const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
     view.cfg.usage_meter = true;
     view.stripPx = 300;
+    view.sceneProblems = []; // no problem line: the left side is empty
     view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
     view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }, { address: "t2", app: "codex", session: "s2" }] };
     host.focused = { terminal: "t2" };
@@ -612,7 +614,7 @@ for (const [name, quotaOn] of [["both quota meters and ctx", true], ["the Codex 
     };
     const drawn = groups.map((g) => textsOf(g));
     const all = drawn.flat();
-    for (const word of quotaOn ? ["5h 27%", "ctx 83%"] : ["Codex —", "ctx —"]) assert.ok(all.some((x) => x.startsWith(word.split(" ")[0])), word);
+    for (const word of quotaOn ? ["5h 27%", "ctx 83%"] : ["Codex —", "ctx —"]) assert.ok(all.some((x) => x.startsWith(word.split(" ")[0])), word + " in " + all.join(" | "));
     const CHAR = 7.4;
     // Left text shrinks away (flex_1, min_w 0); the meters and the buttons must fit what's left. Each item: its chars, plus a bar (36) in full.
     const buttons = ["◎", "◍", "◐", "▦"];
@@ -647,4 +649,188 @@ test("at 600 px the footer is at the short level with its meter labels", async (
   // Short: words kept on focus, glyph alone on share and scene; meters keep their labels.
   for (const text of ["◎ focus", "◍", "◐", "Claude", "Codex", "ctx —"]) assert.ok(texts.includes(text), text + " in " + texts.join(" | "));
   assert.ok(!texts.includes("◍ share"));
+});
+
+// The footer's provider icons and the Antigravity weekly meter.
+const SAMPLE_AGY = JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets: [{ id: "gemini-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.62, reset_time: "2026-12-12T22:46:35Z" }] }] } } });
+const AGY_PANE = { address: "t9", pane: "p9", tab: "tab", tab_name: "dev", space: "sp", space_name: "Dev", status: "idle", app: "antigravity", program: { key: "antigravity" } };
+const calls = (el, out = []) => {
+  for (const [op, arg] of el?.calls ?? []) {
+    out.push([op, arg]);
+    if (op === "child" || op === "children") for (const c of Array.isArray(arg) ? arg : [arg]) calls(c, out);
+  }
+  return out;
+};
+const strings = (el) => calls(el).filter(([op, a]) => op === "child" && typeof a === "string").map(([, a]) => a);
+const agyExecs = () => host.execs.filter(([c, a]) => /agy$/.test(c) && a[0] === "usage");
+const PROGRAMS = [
+  { key: "claude", icon: "icons/claude.svg", tint: true },
+  { key: "codex", icon: "icons/codex.svg", tint: false },
+  { key: "antigravity", icon: "icons/antigravity.svg", tint: false },
+];
+
+async function agyStart({ exec, programs = PROGRAMS } = {}) {
+  resetHost();
+  host.programs = programs;
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  view.cfg.usage_meter = true;
+  view.sceneProblems = [];
+  view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+  host.agents = [AGY_PANE];
+  host.execs.length = 0;
+  host.exec = exec ?? (async (c, a) => (/agy$/.test(c) ? { code: 0, stdout: SAMPLE_AGY, stderr: "" } : { code: 0, stdout: "", stderr: "" }));
+  return { cx, view };
+}
+
+test("at the icons level the meters carry Herdr's program icons, Codex's without its white tile, and no words", async () => {
+  const { cx, view } = await agyStart();
+  await cx.advance(2_000);
+  view.stripPx = 300; // a poll sets these from the layout and the status line's file, so after
+  view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }] };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: { t1: { session: "s1", id: "gpt-6.2-sol", limits: { at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }] } } } };
+  view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+  const root = view.render(cx);
+  const all = calls(root);
+  const icon = (op, path) => all.some(([o, a]) => o === op && a === path);
+  assert.ok(icon("svg_path", "icons/claude.svg"), "Claude: a tinted glyph");
+  assert.ok(icon("image_path", "mods/herdr-signals/codex.svg"), "Codex: the shipped copy, not Herdr's tiled one");
+  assert.ok(!all.some(([, a]) => a === "icons/codex.svg"));
+  assert.ok(icon("image_path", "icons/antigravity.svg"), "Antigravity: its own colours");
+  const words = strings(root);
+  for (const w of ["Claude", "Codex", "Antigravity"]) assert.ok(!words.includes(w), w + " is an icon at the icons level: " + words.join(" | "));
+  assert.ok(words.includes("wk 38%"), words.join(" | "));
+});
+
+test("the words stay at the full and short levels, icons or not", async () => {
+  const { cx, view } = await agyStart();
+  await cx.advance(2_000);
+  view.stripPx = 1400;
+  const full = calls(view.render(cx));
+  assert.ok(!full.some(([o]) => o === "svg_path" || o === "image_path"));
+  assert.ok(strings(view.render(cx)).includes("Antigravity"));
+});
+
+test("with no program table the meters keep their words, and Codex still gets its shipped icon", async () => {
+  resetHost();
+  host.programsFail = true;
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  view.cfg.usage_meter = true;
+  view.sceneProblems = [];
+  view.stripPx = 520;
+  view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+  view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }] };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: { t1: { session: "s1", id: "gpt-6.2-sol", limits: { at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }] } } } };
+  const root = view.render(cx);
+  assert.ok(strings(root).includes("Claude"));
+  assert.ok(calls(root).some(([o, a]) => o === "image_path" && a === "mods/herdr-signals/codex.svg"));
+  assert.ok(!strings(root).includes("Codex"));
+});
+
+test("Antigravity: no exec until a pane exists, then one at once, then one every five minutes", async () => {
+  const { cx, view } = await agyStart();
+  host.agents = [];
+  await cx.advance(60_000);
+  assert.equal(agyExecs().length, 0, "no pane, no poll");
+  host.agents = [AGY_PANE];
+  await cx.advance(2_000);
+  assert.equal(agyExecs().length, 1, "the first pane polls at once");
+  assert.deepEqual(agyExecs()[0][1], ["usage", "--json"]);
+  await cx.advance(4 * 60_000);
+  assert.equal(agyExecs().length, 1);
+  await cx.advance(60_000);
+  assert.equal(agyExecs().length, 2);
+  assert.ok(strings(view.render(cx)).includes("wk 38%"));
+});
+
+test("Antigravity: shows 'Antigravity —' until the first reading, and the usage_meter switch is respected", async () => {
+  let release;
+  const { cx, view } = await agyStart({ exec: (c) => (/agy$/.test(c) ? new Promise((r) => { release = r; }) : Promise.resolve({ code: 0, stdout: "", stderr: "" })) });
+  await cx.advance(2_000);
+  view.stripPx = 1400;
+  assert.ok(strings(view.render(cx)).includes("Antigravity —"));
+  release({ code: 0, stdout: SAMPLE_AGY, stderr: "" });
+  await cx.settle();
+  view.stripPx = 1400;
+  assert.ok(strings(view.render(cx)).includes("wk 38%"));
+  assert.ok(!strings(view.render(cx)).includes("Antigravity —"));
+  view.cfg.usage_meter = false;
+  host.execs.length = 0;
+  await cx.advance(6 * 60_000);
+  assert.equal(agyExecs().length, 0, "usage_meter off polls nothing");
+  assert.ok(!strings(view.render(cx)).includes("Antigravity"));
+});
+
+test("Antigravity: never two runs at a time, even past the poll interval", async () => {
+  const { cx } = await agyStart({ exec: (c) => (/agy$/.test(c) ? new Promise(() => {}) : Promise.resolve({ code: 0, stdout: "", stderr: "" })) });
+  await cx.advance(20 * 60_000);
+  assert.equal(agyExecs().length, 1);
+});
+
+test("Antigravity: a failed poll keeps the last reading and the tooltip says so", async () => {
+  const { cx, view } = await agyStart();
+  await cx.advance(2_000);
+  view.stripPx = 1400;
+  host.exec = async () => ({ code: 1, stdout: "Error: not signed in", stderr: "" });
+  await cx.advance(5 * 60_000);
+  view.stripPx = 1400;
+  const root = view.render(cx);
+  assert.ok(strings(root).includes("wk 38%"), "the last reading stays");
+  assert.ok(calls(root).some(([o, a]) => o === "tooltip" && /the latest check failed/.test(a)));
+  host.exec = async () => ({ code: 0, stdout: SAMPLE_AGY, stderr: "" });
+  await cx.advance(5 * 60_000);
+  assert.ok(!calls(view.render(cx)).some(([o, a]) => o === "tooltip" && /latest check failed/.test(a)));
+});
+
+test("Antigravity: agy is looked for on PATH, then in ~/.local/bin, and the one that starts is kept", async () => {
+  const tried = [];
+  const { cx, view } = await agyStart({ exec: async (c) => {
+    if (!/agy$/.test(c)) return { code: 0, stdout: "", stderr: "" };
+    tried.push(c);
+    if (c === "agy") throw new Error("not found");
+    return { code: 0, stdout: SAMPLE_AGY, stderr: "" };
+  } });
+  await cx.advance(2_000);
+  assert.deepEqual(tried, ["agy", "/home/test/.local/bin/agy"]);
+  tried.length = 0;
+  await cx.advance(5 * 60_000);
+  assert.deepEqual(tried, ["/home/test/.local/bin/agy"]);
+  assert.equal(view.agy.path, "/home/test/.local/bin/agy");
+});
+
+test("Antigravity: no agy anywhere is a failed poll, not a crash, and a timeout isn't retried down the list", async () => {
+  const { cx, view } = await agyStart({ exec: async () => { throw new Error("not found"); } });
+  await cx.advance(2_000);
+  assert.equal(view.agy.failed, true);
+  assert.equal(view.agy.busy, false);
+  const tried = [];
+  const slow = await agyStart({ exec: async (c) => { if (/agy$/.test(c)) { tried.push(c); throw new Error("timed out"); } return { code: 0, stdout: "", stderr: "" }; } });
+  await slow.cx.advance(2_000);
+  assert.deepEqual(tried, ["agy"]);
+});
+
+test("Antigravity and the program table do nothing while checking", async () => {
+  resetHost();
+  host.checking = true;
+  host.programs = PROGRAMS;
+  host.agents = [AGY_PANE];
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  view.cfg.usage_meter = true;
+  host.execs.length = 0;
+  await cx.advance(10 * 60_000);
+  assert.equal(agyExecs().length, 0);
+  assert.deepEqual(view.programs, {}, "knownAgents isn't asked");
+});
+
+test("a meter dropped for room leaves its reading in the tooltips of those that stay", async () => {
+  const { cx, view } = await agyStart();
+  await cx.advance(2_000);
+  view.stripPx = 230;
+  view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+  view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }] };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: { t1: { session: "s1", id: "gpt-6.2-sol", limits: { at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }] } } } };
+  const root = view.render(cx);
+  const words = strings(root);
+  assert.ok(!words.includes("◍") && !words.includes("▦"), "the buttons went first: " + words.join(" | "));
+  const tips = calls(root).filter(([o]) => o === "tooltip").map(([, a]) => a);
+  assert.ok(tips.some((t) => /Not shown for room:\nClaude: 5h 12%/.test(t)), tips.join(" || "));
 });
