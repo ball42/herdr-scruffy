@@ -112,7 +112,7 @@ function rawAgents() {
     cwd: pane[a.pane]?.cwd ?? null,
     seq: a.seq,
     app: a.app ?? null,
-    program: { key: a.program?.key ?? null },
+    program: { key: a.program?.key ?? null, icon: a.program?.icon ?? null, tint: a.program?.tint === true },
     title: typeof a.title === "string" ? a.title : "",
   }));
 }
@@ -1192,7 +1192,7 @@ export default class Signals extends View {
           const live = codexTelemetry(codexFeed, addr, app, session, now);
           const record = live?.record ?? recordFor(modelIndex, this.models, addr, app, session);
           const ctxLeft = app === "codex" ? live?.ctxLeft ?? null : this.ctx[addr] ?? null;
-          return [addr, { ...n, ctx_left: ctxLeft, session, model: modelChip(record, app), ...this.rollups(n, ra?.status, now) }];
+          return [addr, { ...n, ctx_left: ctxLeft, session, model: modelChip(record, app, ra?.program), ...this.rollups(n, ra?.status, now) }];
         })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 

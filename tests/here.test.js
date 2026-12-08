@@ -63,13 +63,12 @@ test("hereBar: the card's full height inside its border, clear of a needs-you ou
 
 const claude = (address, space) => ({ address, space });
 
-test("railRows: the multi bar, space headers, Claudes and loose rows, with each Claude's row index", () => {
+test("railRows: the multi bar, each Claude with its place in its space's tray, loose rows, and each Claude's own row index", () => {
   const agents = [claude("a", "s1"), claude("b", "s1"), claude("c", "s2")];
   const { rows, rowOf } = railRows(agents, { bar: true, loose: [{ id: "r1" }] });
-  assert.deepEqual(rows.map((r) => r.kind), ["bar", "space", "claude", "claude", "space", "claude", "looseHead", "loose"]);
-  assert.deepEqual(rowOf, { a: 2, b: 3, c: 5 });
-  assert.equal(rows[1].first, false, "a header under the bar isn't the top row");
-  assert.equal(railRows(agents).rows[0].first, true, "without the bar, the first header is");
+  assert.deepEqual(rows.map((r) => r.kind), ["bar", "claude", "claude", "claude", "looseHead", "loose"]);
+  assert.deepEqual(rows.filter((r) => r.kind === "claude").map((r) => r.tray.pos), ["first", "last", "only"]);
+  assert.deepEqual(rowOf, { a: 1, b: 2, c: 3 });
 });
 
 test("railRows: no bar and no Claudes is one empty row; rowOf is empty", () => {

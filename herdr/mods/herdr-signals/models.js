@@ -72,11 +72,27 @@ export function footerCodex(feed, agents, terminal, now) {
   return { present: panes.length > 0, focused: Boolean(active), ctxLeft: live?.ctxLeft ?? null, limits: Number.isFinite(live?.limits?.at) ? live.limits : latest ?? null };
 }
 
-/** The chip for an agent: family, label, short word, letter, provider, known. */
-export function modelChip(record, app) {
+/** An Antigravity pane, by what it reported or by Herdr's program key. */
+const antigravity = (app, program) => app === "antigravity" || program?.key === "antigravity";
+
+/** The program's icon for a chip ({path, tint}), or null when Herdr has none. */
+const iconOf = (program) => (text(program?.icon) ? { path: program.icon, tint: program.tint === true } : null);
+
+/**
+ * The chip for an agent: family, label, short word, letter, provider, known.
+ * An Antigravity pane (`program`: Herdr's, with its icon) also carries
+ * `icon` {path, tint}, and reads "Antigravity" where no model is known.
+ */
+export function modelChip(record, app, program = null) {
+  const chip = modelWord(record, app, antigravity(app, program));
+  const icon = antigravity(app, program) ? iconOf(program) : null;
+  return icon ? { ...chip, icon } : chip;
+}
+
+function modelWord(record, app, anti) {
   const id = text(record?.id);
   if (!record || !id) {
-    const label = text(app) && app !== "claude-code" && app !== "codex" ? app : "model ?";
+    const label = anti ? "Antigravity" : text(app) && app !== "claude-code" && app !== "codex" ? app : "model ?";
     return { family: "unknown", label, short: label === "model ?" ? "?" : label, letter: label === "model ?" ? "?" : label.charAt(0).toUpperCase(), provider: null, known: false };
   }
   const family = modelFamily(record.app ?? app, id);
