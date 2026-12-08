@@ -29,6 +29,9 @@ export const host = {
   hcs: [], // each hc() argument list
   keys: [], // keys()
   focused: null, // focused()
+  programs: [], // knownAgents()
+  programsFail: false,
+  programsGate: null, // a promise knownAgents() waits for
 };
 
 globalThis.__herdrHost = host;
@@ -64,6 +67,7 @@ export const props = () => h.props;
 export const closeOverlay = (id) => { h.closed.push(id); return null; };
 export const setBadge = (text) => { h.badges.push(text); return null; };
 export const checking = () => h.checking;
+export const knownAgents = async () => { if (h.programsGate) await h.programsGate; if (h.programsFail) throw new Error("no"); return h.programs; };
 export const keys = () => h.keys;
 `;
 
@@ -79,10 +83,10 @@ function el() {
   } });
   return p;
 }
-export const image = el;
+export const image = (p) => el().image_path(p);
 export const ScrollHandle = { new: () => ({ scrolled: [], released: false, scroll_to_item(i) { this.scrolled.push(i); }, release() { this.released = true; return true; } }) };
 export const div = el;
-export const svg = el;
+export const svg = (p) => el().svg_path(p);
 export const h_flex = el;
 export const v_flex = el;
 export const Avatar = { new: el };
@@ -111,7 +115,8 @@ export function fakeCx() {
   const timers = [];
   const tasks = [];
   const cx = {
-    notify() {},
+    notifies: 0,
+    notify() { cx.notifies++; },
     spawn(fn) { tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
     timer: {
       every(ms, fn) { timers.push({ due: host.now + ms, every: ms, fn }); return { cancel() {} }; },
@@ -150,6 +155,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [],
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }

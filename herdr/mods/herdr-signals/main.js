@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
-  agents, appHome, checking, exec, focused, home, layout, layouts, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
+  agents, appHome, checking, exec, focused, home, knownAgents, layout, layouts, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, fitDeck, readyNext, summary } from "./policy.js";
@@ -19,12 +19,12 @@ import { initialCardState, cardStep, buildCard } from "./card.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
 import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunState, railOrder, urgentHit } from "./model.js";
-import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle, heldLabel } from "./focus.js";
+import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle } from "./focus.js";
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
-import { blockedLabel, codexContextItem, digestLine, doneLabel, focusButton, readyLabel, shareButton, stripCounts, usageItem } from "./strip.js";
+import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -35,7 +35,8 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, metersLabelled, metersPx, signalsWidth, stripFit, METER_TEXT } from "./strip-fit.js";
+import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
 import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
@@ -126,6 +127,11 @@ const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
 const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
 const LAYOUT_CHECK_MS = 3_600_000; // Herdr updates are rare; an hour late is fine
 const RUNSTATE_KEEP_MIN = 7 * 24 * 60;
+// Herdr's codex.svg sits on a white tile; this copy (mods/herdr-signals/codex.svg) is the glyph alone, in its own gradient.
+const CODEX_ICON = "mods/herdr-signals/codex.svg";
+// How exec words a program that isn't there (or can't be started): the next place to look is worth trying.
+const NOT_STARTED = /ENOENT|no such file|not found|not installed|cannot find|can't start|failed to (spawn|start)/i;
+const PROGRAMS_RETRY_MS = 3_600_000; // the program table is asked again this often while an icon is missing
 
 export default class Signals extends View {
   init(initProps, cx) {
@@ -194,6 +200,10 @@ export default class Signals extends View {
     this.pace = null; // the 5h window's readings (usage.js paceAdd)
     this.usage = null; // usageView for the strip and the deck
     this.usageSig = "";
+    // The Antigravity weekly meter: agy's latest reading, and the poll's own state (antigravity.js).
+    this.agy = { reading: null, failed: false, busy: false, last: 0, was: false, present: false, path: null };
+    this.programs = {}; // Herdr's program table by key (knownAgents), for the footer's icons
+    this.programsAt = 0;
     this.runDir = `${home()}/.config/herdr-kit/runstate`;
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
     this.dismissedPath = `${home()}/.config/herdr-kit/runs-dismissed.json`;
@@ -211,6 +221,7 @@ export default class Signals extends View {
     this.failing = { discord: false, deck: false };
     cx.spawn(async (cx) => {
       await this.loadConfig();
+      this.loadPrograms(cx);
       // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
@@ -1238,7 +1249,9 @@ export default class Signals extends View {
       if (label !== this.stripLabel) { this.stripLabel = label; cx.notify(); }
       this.syncBadge(counts.blocked);
       await this.reloadUsage(now);
-      const usageSig = JSON.stringify([this.usage, codexFeed?.sessions]);
+      this.pollAgy(cx, raw, now);
+      this.loadPrograms(cx, now);
+      const usageSig = JSON.stringify([this.usage, codexFeed?.sessions, this.agy.reading, this.agy.failed, this.agy.present]);
       if (usageSig !== this.usageSig) { this.usageSig = usageSig; cx.notify(); }
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
 
@@ -1341,6 +1354,68 @@ export default class Signals extends View {
         this.prBusy = false;
       }
     });
+  }
+
+  // Herdr's program table (name, icon, tint by key) for the footer's provider icons. Asked once, and again
+  // an hour on while the Claude or Antigravity icon is missing (the call can fail); never while checking.
+  loadPrograms(cx, now = Date.now()) {
+    if (checking() || this.programsBusy) return;
+    if (this.programsAt && (this.programIcon("claude") && this.programIcon("antigravity") || now - this.programsAt < PROGRAMS_RETRY_MS)) return;
+    this.programsAt = now;
+    this.programsBusy = true;
+    knownAgents().then((list) => {
+      const programs = Object.fromEntries((Array.isArray(list) ? list : []).filter((p) => p && typeof p.key === "string").map((p) => [p.key, p]));
+      // The icons show on the next draw, so ask for one when the table changed.
+      const changed = JSON.stringify(programs) !== JSON.stringify(this.programs);
+      this.programs = programs;
+      if (changed) cx.notify();
+    }).catch(() => null).finally(() => { this.programsBusy = false; });
+  }
+
+  // A provider's footer icon, {path, tint}, or null when Herdr has none: Herdr's table, else a live pane's own program.
+  programIcon(key) {
+    if (key === "codex") return { path: CODEX_ICON, tint: false };
+    const p = this.programs[key] ?? agents().find((a) => a.program?.key === key)?.program;
+    return typeof p?.icon === "string" && p.icon ? { path: p.icon, tint: Boolean(p.tint) } : null;
+  }
+
+  // `agy usage --json` while an Antigravity pane exists and usage_meter is on: at once when the first pane
+  // appears, then every AGY_POLL_MS, one run at a time. A failed run keeps the last reading.
+  pollAgy(cx, raw, now) {
+    if (checking()) return;
+    const st = this.agy;
+    const present = Boolean(this.cfg?.usage_meter) && raw.some(isAntigravity);
+    const due = agyDue(st, present, now);
+    st.present = present;
+    st.was = present;
+    if (!due) return;
+    st.busy = true;
+    st.last = now;
+    cx.spawn(async (cx2) => {
+      try {
+        const r = await this.runAgy();
+        const reading = r && r.code === 0 ? parseAgyUsage(r.stdout) : null;
+        if (reading) { st.reading = { ...reading, at: Date.now() }; st.failed = false; } else st.failed = true;
+      } catch { st.failed = true; } finally { st.busy = false; cx2.notify(); }
+    });
+  }
+
+  // Runs agy: PATH first, then ~/.local/bin and Homebrew's. The first that starts is kept; none is a failed poll.
+  async runAgy() {
+    const tries = this.agy.path ? [this.agy.path] : ["agy", ...agyCandidates(home())];
+    const began = Date.now();
+    for (const c of tries) {
+      try {
+        const r = await exec(c, ["usage", "--json"], { timeout: AGY_TIMEOUT_MS });
+        this.agy.path = c;
+        return r;
+      } catch (e) {
+        // Only "couldn't start" moves on to the next candidate; a run that started and failed, or a spent deadline, ends the search.
+        if (!NOT_STARTED.test(String(e?.message ?? e)) || Date.now() - began >= AGY_TIMEOUT_MS) return null;
+      }
+    }
+    this.agy.path = null;
+    return null;
   }
 
   // The gh to run: config `gh`, else the first of GH_PATHS that is there. A found
@@ -1462,10 +1537,13 @@ export default class Signals extends View {
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");
-    parts.push(...stripCounts(t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx)));
+    // The counts go in after the strip's level is known (icons draws their short forms).
+    const countsAt = parts.length;
+    const countArgs = (short) => [t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx), short];
+    const fullCounts = stripCounts(...countArgs(false));
     const digest = digestLine(t, this.digest, Date.now(), (cx) => this.goDigest(cx));
     if (digest) parts.push(digest);
-    if (parts.length === 0) parts.push(div().text_color(t.dim).child("all quiet"));
+    const quiet = parts.length === 0 && fullCounts.length === 0;
     if (this.noHooks) parts.push(div().id("hooks-note").text_color(t.muted).tooltip(HOOKS_TIP).child(HOOKS_NOTE));
     if (this.layoutNote) {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip("Herdr changed its main layout, so the kit layout is out of date. Rerun ./install.sh from the main checkout.").child(this.layoutNote));
@@ -1478,27 +1556,32 @@ export default class Signals extends View {
     const sceneName = Object.hasOwn(activeScenes(), sceneKey) ? activeScenes()[sceneKey].label : null;
     const width = this.stripPx ?? signalsWidth(null);
     const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : this.noHooks ? HOOKS_NOTE : null;
-    const texts = leftTexts({
+    const asksN = deckAsks(this.model?.agents ?? [], null).count;
+    const textsAt = (lvl) => leftTexts({
       problem, note,
-      counts: [
-        s.blocked > 0 ? blockedLabel(s, Date.now()) : null,
-        deckAsks(this.model?.agents ?? [], null).count > 0 ? "☀☀ 00 asks" : null,
-        s.done - (s.ready ?? 0) > 0 ? doneLabel(s) : null,
-        s.ready > 0 ? readyLabel(0).replace("0", "00") : null,
-        s.held > 0 ? heldLabel(s.held) : null,
-      ],
+      counts: countLabels(s, Date.now(), asksN, lvl === "icons", shared("kit.scene") ?? null),
       digest: digest ? "✓ 00 finished while you focused (00m)" : null,
+      short: lvl === "icons",
     });
     const now = Date.now();
     const codex = footerCodex(shared("kit.codexTelemetry"), this.model?.agents ?? [], focused()?.terminal, now);
     const quota = this.cfg?.usage_meter ? usageView(normalizeLimits(codex.limits), null, now) : null;
-    const meterArgs = { usage: this.usage, quota, codex, usageMeter: Boolean(this.cfg?.usage_meter) };
-    const left = (lvl) => leftPx(texts, metersPx(lvl, meterArgs)) + (focusOn(focus) ? 60 : 0);
+    // Antigravity's weekly meter: drawn while a pane exists (pollAgy), "Antigravity —" until the first reading.
+    const agyPresent = Boolean(this.cfg?.usage_meter) && this.agy.present;
+    const agy = agyPresent ? agyView(this.agy.reading, now, this.agy.failed) : null;
+    const icons = { claude: this.programIcon("claude"), codex: this.programIcon("codex"), agy: this.programIcon("antigravity") };
+    const meterArgs = { usage: this.usage, quota, codex, usageMeter: Boolean(this.cfg?.usage_meter), agy, agyPresent, icons: Object.fromEntries(Object.entries(icons).map(([k, v]) => [k, Boolean(v)])) };
+    const left = (lvl, o) => leftPx(textsAt(lvl), metersPx(lvl, { ...meterArgs, drop: o?.drop ?? [] })) + (focusOn(focus) ? 60 : 0);
     const buttons = this.addonData("buttons").buttons;
     const sharing = shareOn();
-    const level = stripFit(width, left, sceneName, grid, buttons, sharing);
+    // At the icons level a strip that still doesn't fit loses the share and grid buttons, then its quietest meters (strip-fit.js stripPlan).
+    const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs), s.blocked > 0);
+    const level = plan.level;
+    const shortCounts = level === "icons";
+    parts.splice(countsAt, 0, ...(shortCounts ? stripCounts(...countArgs(true)) : fullCounts));
+    if (quiet && !shortCounts) parts.splice(countsAt, 0, div().text_color(t.dim).child("all quiet"));
     const pin = pinOf(this.writtenTheme);
-    const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing);
+    const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing, plan.hide);
     const btn = (id, text, tip, go) => {
       const el = div().id(id).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => st.text_color(t.foreground))
@@ -1508,24 +1591,39 @@ export default class Signals extends View {
     };
     // Focus <-> grid switch (cmd-shift-g does the same where installed): a request apply() writes.
     const compact = level !== "full";
+    // A dropped meter's reading goes into the tooltips of the ones left.
+    const dropped = meterCandidates(meterArgs).filter((m) => plan.drop.includes(m.key) && m.line).map((m) => m.line);
+    const droppedNote = dropped.length ? `Not shown for room:\n${dropped.join("\n")}` : null;
+    const others = Boolean(codex.present || agyPresent);
+    const meter = (key, view, provider, id) => {
+      if (!view || plan.drop.includes(key)) return null;
+      const ident = identOf(level, key, { others, icons: meterArgs.icons });
+      return usageItem(t, view, compact, provider, Boolean(ident.label), metersTight(level), { icon: ident.icon ? icons[key] : null, note: droppedNote, id });
+    };
+    const waiting = (key, text, tip) => (plan.drop.includes(key) ? null : div().flex_none().text_color(t.muted).tooltip([tip, droppedNote].filter(Boolean).join("\n")).child(text));
     const meters = [
-      usageItem(t, this.usage, compact, codex.present ? METER_TEXT.claude : null, metersLabelled(level)),
-      quota ? usageItem(t, quota, compact, METER_TEXT.codex, metersLabelled(level)) : codex.present && this.cfg?.usage_meter
-        ? div().flex_none().text_color(t.muted).tooltip("Waiting for Codex quota from a live session").child(METER_TEXT.codexWaiting)
+      meter("claude", this.usage, others ? METER_TEXT.claude : null, "strip-usage"),
+      quota ? meter("codex", quota, METER_TEXT.codex, "strip-usage") : codex.present && this.cfg?.usage_meter
+        ? waiting("codex", METER_TEXT.codexWaiting, "Waiting for Codex quota from a live session")
+        : null,
+      agy ? meter("agy", agy, METER_TEXT.agy, "strip-agy") : agyPresent
+        ? waiting("agy", METER_TEXT.agyWaiting, this.agy.failed ? "agy didn't answer; trying again in a few minutes" : "Waiting for Antigravity usage from agy")
         : null,
       codex.focused ? codexContextItem(t, codex.ctxLeft, compact) : null,
     ].filter(Boolean);
+    // The needs-you count never shrinks away: the left group keeps at least its text's width.
+    const leftFloor = s.blocked > 0 ? Math.ceil((level === "icons" ? `✋ ${s.blocked}` : blockedLabel(s, Date.now())).length * METRICS.CHAR_PX + 8) : 0;
     const right = [];
     right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
-    right.push(shareButton(t, sharing, () => this.command("share"), b.share));
+    if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     buttons.forEach((ab, i) => right.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
     right.push(btn("scene-open", b.scene, sceneName ? `Scene: ${sceneName}${pin ? `, ${pin} look kept` : ""}. Pick another.` : "Pick a scene", () => this.command("scenes")));
-    right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
+    if (b.view !== null) right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
 
     return h_flex().id("root").size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()
       .text_size(12)
-      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(16).items_center().children(parts))
+      .child(h_flex().flex_1().min_w(leftFloor).overflow_hidden().gap(16).items_center().children(parts))
       .when(meters.length > 0, (el) => el.child(h_flex().min_w(0).flex_shrink_1().overflow_hidden().gap(compact ? 6 : 12).items_center().children(meters)))
       .child(h_flex().flex_none().gap(compact ? 4 : 16).items_center().children(right));
   }

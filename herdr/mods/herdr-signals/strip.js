@@ -3,10 +3,10 @@
 // Each is a button: blocked and done go to the most urgent Claude, asks to the
 // next Claude with an open card, ready to the next with a merge-ready PR
 // (main.js passes onUrgent, onAsks and onReady).
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { focusLabel, focusOn, heldLabel } from "./focus.js";
 import { sceneFor } from "./scenes.js";
-import { METER_TEXT } from "./strip-fit.js";
+import { ICON_PX, METER_TEXT, tighterReading } from "./strip-fit.js";
 
 // kit-rail's tree, the one its fireflies glyph draws.
 const TREE_SVG = "mods/kit-rail/tree.svg";
@@ -34,28 +34,48 @@ export function blockedLabel(s, now) {
  * (`onUrgent`); the asks count goes to the next Claude with an open card
  * (`onAsks`, falling back to `onUrgent`). `scene` is the kit.scene key, for the asks glyph.
  */
-export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent) {
-  const count = (id, color, text, go = onUrgent) => div().id(id).px(4).rounded(4).cursor_pointer().text_color(color)
-    .hover((st) => st.bg(t.hover))
-    .on_click((_e, cx) => go(cx))
-    .child(text);
+export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent, short = false) {
+  const count = (id, color, text, go = onUrgent, tip = null) => {
+    const el = div().id(id).flex_none().px(4).rounded(4).cursor_pointer().text_color(color)
+      .hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => go(cx))
+      .child(text);
+    return short && tip ? el.tooltip(tip) : el;
+  };
   const out = [];
-  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, blockedLabel(s, now)));
-  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene), onAsks));
+  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, short ? `✋ ${s.blocked}` : blockedLabel(s, now), onUrgent, blockedLabel(s, now)));
+  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, asksTip(asks, scene)));
   const ready = s.ready ?? 0;
   // Ready is a subset of done, shown apart so one Claude isn't counted twice.
-  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s)));
-  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready), onReady).tooltip("Finished with its PR approved and checks passing. Click to cycle through them."));
+  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s, short), onUrgent, doneLabel(s)));
+  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready, short), onReady, readyLabel(ready)).tooltip("Finished with its PR approved and checks passing. Click to cycle through them."));
   // Focus mode holds done Claudes: shown, but muted and not a button.
   if (s.held > 0) out.push(div().id("strip-held").px(4).text_color(t.muted).tooltip("Finished while you focus. Listed in the digest when focus ends.").child(heldLabel(s.held)));
   return out;
 }
 
 /** "✓ 2 DONE": finished Claudes, not counting the ready ones. */
-export const doneLabel = (s) => `✓ ${s.done - (s.ready ?? 0)} DONE`;
+export const doneLabel = (s, short = false) => `✓ ${s.done - (s.ready ?? 0)}${short ? "" : " DONE"}`;
 
 /** "✓✓ 1 READY": finished with an approved PR and passing checks. The doubled tick and the word tell it from DONE without colour. */
-export const readyLabel = (n) => `✓✓ ${n} READY`;
+export const readyLabel = (n, short = false) => `✓✓ ${n}${short ? "" : " READY"}`;
+
+/**
+ * The count strings the left group draws at a level, for the fit budget. `short` (icons) is the
+ * glyph and number alone: ✋ 2, ☀☀ 3, ✓ 1, ✓✓ 1 (the glyphs carry the state, as the words do in full).
+ * Asks and ready use two-digit stand-ins, so the budget errs wide.
+ */
+export function countLabels(s, now, asks, short, scene = null) {
+  const glyph = sceneFor(scene).asks === "fireflies" ? "✦" : sceneFor(scene).asks;
+  const ready = s.ready ?? 0;
+  return [
+    s.blocked > 0 ? (short ? `✋ ${s.blocked}` : blockedLabel(s, now)) : null,
+    asks > 0 ? `${glyph} 00${short ? "" : " asks"}` : null,
+    s.done - ready > 0 ? doneLabel(s, short) : null,
+    ready > 0 ? readyLabel(0, short).replace("0", "00") : null,
+    s.held > 0 ? heldLabel(s.held) : null,
+  ];
+}
 
 /** The focus toggle: "◎ focus", or "◎ focusing 23m" (in the foreground colour) while on. */
 export function focusButton(t, focus, now, onToggle, short = null) {
@@ -85,9 +105,16 @@ export function digestLine(t, digest, now, onGo) {
     .child(`✓ ${digest.count} finished while you focused (${digest.minutes})`);
 }
 
-/** "☀☀ 3 asks", or on Endor a small fir with a firefly before "3 asks". `scene` is a scene key; unknown or null gives the default scene's glyph. */
-export function asksLabel(t, asks, scene = null) {
+/** The asks count's tooltip, always a string: "☀☀ 3 asks", or "3 asks" on a scene whose glyph is the fireflies element. */
+export function asksTip(asks, scene = null) {
   const words = `${asks} ${asks === 1 ? "ask" : "asks"}`;
+  const glyph = sceneFor(scene).asks;
+  return glyph === "fireflies" ? words : `${glyph} ${words}`;
+}
+
+/** "☀☀ 3 asks", or on Endor a small fir with a firefly before "3 asks". `scene` is a scene key; unknown or null gives the default scene's glyph. */
+export function asksLabel(t, asks, scene = null, short = false) {
+  const words = short ? `${asks}` : `${asks} ${asks === 1 ? "ask" : "asks"}`;
   const glyph = sceneFor(scene).asks;
   if (glyph !== "fireflies") return `${glyph} ${words}`;
   const fir = div().relative().flex_none().w(12).h(12)
@@ -108,21 +135,37 @@ function usageBar(t, used, over) {
 /**
  * The usage item: "5h 14%" with its bar, "out ~3:40p" when the pace runs out,
  * then "wk 50%". Muted; orange with a glyph over a threshold; dimmed when the
- * reading is stale. Null without a meter (usage.js usageView).
+ * reading is stale. Null without a meter (usage.js usageView). `tight` (the
+ * icons level) draws only the tighter of 5h and wk; the tooltip keeps both.
+ * `provider` names the meter in its tooltip and, when `labelled`, as a word; `opts.icon`
+ * ({path, tint}) draws the provider's icon instead (providerIcon), `opts.note` adds
+ * a line to the tooltip (what the strip left out for room).
  */
-export function usageItem(t, view, compact = false, provider = null, labelled = true) {
+export function usageItem(t, view, compact = false, provider = null, labelled = true, tight = false, opts = {}) {
   if (!view) return null;
+  const shown = tight ? tighterReading(view) : view;
   const part = (w) => div().text_color(w.over ? t.blocked : t.muted).child(w.text);
-  const el = div().id("strip-usage").flex().flex_none().items_center().gap(compact ? 4 : 6).px(compact ? 0 : 4).tooltip(provider ? `${provider} usage\n${view.tip}` : view.tip);
-  if (provider && labelled) el.child(div().text_color(t.muted).child(provider));
-  if (view.five) {
-    el.child(part(view.five));
-    if (!compact && view.five.used !== null) el.child(usageBar(t, view.five.used, view.five.over));
+  const tip = [provider ? `${provider} usage\n${view.tip}` : view.tip, opts.note].filter(Boolean).join("\n");
+  const el = div().id(opts.id ?? "strip-usage").flex().flex_none().items_center().gap(compact ? 4 : 6).px(compact ? 0 : 4).tooltip(tip);
+  if (opts.icon) el.child(providerIcon(t, opts.icon));
+  else if (provider && labelled) el.child(div().text_color(t.muted).child(provider));
+  if (shown.five) {
+    el.child(part(shown.five));
+    if (!compact && shown.five.used !== null) el.child(usageBar(t, shown.five.used, shown.five.over));
   }
   if (view.out && !compact) el.child(div().text_color(t.blocked).child(view.out));
-  if (view.five && view.week && !compact) el.child(div().text_color(t.muted).child("·"));
-  if (view.week) el.child(part(view.week));
+  if (shown.five && shown.week && !compact) el.child(div().text_color(t.muted).child("·"));
+  if (shown.week) el.child(part(shown.week));
   return view.stale ? el.opacity(0.5) : el;
+}
+
+/**
+ * A provider's icon at ICON_PX: Herdr's program icon (`{path, tint}` as Program gives them). A one-colour
+ * glyph (`tint`) takes the muted text colour; the rest keep their own colours.
+ */
+export function providerIcon(t, icon) {
+  const el = icon.tint ? svg(icon.path).text_color(t.muted) : image(icon.path);
+  return el.flex_none().w(ICON_PX).h(ICON_PX);
 }
 
 /** Context left belongs to the focused Codex session, independently of quota. */
