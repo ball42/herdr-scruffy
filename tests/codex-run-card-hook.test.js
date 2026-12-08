@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { indexRecords, modelChip, recordFor } from "../herdr/mods/herdr-signals/models.js";
 import { buildModel } from "../herdr/mods/herdr-signals/model.js";
 import { resolveNames } from "../herdr/mods/herdr-signals/names.js";
 
@@ -146,4 +147,115 @@ test("A matching Run card in another terminal does not clear this one", (t) => {
   ran(run.id, 0, "t8");
   fire("UserPromptSubmit", { turn_id: "second", prompt: "Keep going" });
   assert.deepEqual(read().runs, [run]);
+});
+
+test("Codex startup model reaches the chip with run_cards off", (t) => {
+  const f = fixture(t, false);
+  const rollout = fileURLToPath(new URL("./fixtures/codex-rollout.jsonl", import.meta.url));
+  const model = () => JSON.parse(readFileSync(join(f.home, ".config", "herdr-kit", "model", "t7"), "utf8"));
+  assert.equal(f.fire("SessionStart", { model: "gpt-6.2-sol" }), "");
+  const rec = model();
+  assert.deepEqual(
+    { app: rec.app, session: rec.session, id: rec.id, name: rec.name, provider: rec.provider },
+    { app: "codex", session: "session-a", id: "gpt-6.2-sol", name: null, provider: "openai" },
+  );
+  assert.equal(typeof rec.at, "number");
+  const models = { t7: rec };
+  const record = recordFor(indexRecords(models), models, "t7", "codex", f.read().session_id);
+  assert.equal(modelChip(record, "codex").label, "Codex gpt-6.2-sol");
+  assert.deepEqual(f.read().runs, []);
+  // The model on the input wins over the rollout.
+  f.fire("Stop", { model: "gpt-7", transcript_path: rollout });
+  assert.equal(model().id, "gpt-7");
+  f.fire("Stop", { session_id: "old-session", model: "gpt-6" });
+  assert.equal(model().id, "gpt-7");
+});
+
+test("Codex hook writes no model record for a subagent or a missing rollout", (t) => {
+  const f = fixture(t, false);
+  const rollout = fileURLToPath(new URL("./fixtures/codex-rollout.jsonl", import.meta.url));
+  const file = join(f.home, ".config", "herdr-kit", "model", "t7");
+  f.fire("UserPromptSubmit", { agent_id: "sub", transcript_path: rollout });
+  assert.equal(existsSync(file), false);
+  f.fire("UserPromptSubmit", { transcript_path: join(f.home, "nope.jsonl") });
+  f.fire("UserPromptSubmit", {});
+  assert.equal(existsSync(file), false);
+});
+
+test("Codex model provider: session_meta, then the openai fallback, also when input.model is set", (t) => {
+  const f = fixture(t, false);
+  const model = () => JSON.parse(readFileSync(join(f.home, ".config", "herdr-kit", "model", "t7"), "utf8"));
+  const turn = JSON.stringify({ type: "turn_context", payload: { model: "gpt-6.2-sol", model_provider: null } });
+  // session_meta first line, large, with the provider before the bulk
+  const meta = JSON.stringify({ type: "session_meta", payload: { id: "session-a", model_provider: "azure", base_instructions: { text: "x".repeat(200000) } } });
+  const withMeta = join(f.home, "meta.jsonl");
+  writeFileSync(withMeta, meta + "\n" + turn + "\n");
+  f.fire("UserPromptSubmit", { transcript_path: withMeta });
+  assert.equal(model().provider, "azure");
+  assert.equal(model().id, "gpt-6.2-sol");
+
+  // input.model set, no provider: the provider still comes from session_meta
+  f.fire("Stop", { model: "gpt-7", transcript_path: withMeta });
+  assert.deepEqual([model().id, model().provider], ["gpt-7", "azure"]);
+
+  // neither names a provider: openai
+  const bare = join(f.home, "bare.jsonl");
+  writeFileSync(bare, JSON.stringify({ type: "session_meta", payload: { id: "session-a" } }) + "\n" + turn + "\n");
+  f.fire("Stop", { transcript_path: bare });
+  assert.equal(model().provider, "openai");
+});
+
+test("Codex cards off: the names file carries the rollout path and the hook's own model, and nothing else", (t) => {
+  const f = fixture(t, false);
+  const rollout = fileURLToPath(new URL("./fixtures/codex-rollout.jsonl", import.meta.url));
+  f.fire("SessionStart", { model: "gpt-6.2-sol", transcript_path: rollout });
+  const rec = f.read();
+  assert.equal(rec.codex_rollout, rollout);
+  assert.equal(rec.codex_model.id, "gpt-6.2-sol");
+  assert.deepEqual(rec.runs, []);
+  // A later event without the path keeps it.
+  f.fire("UserPromptSubmit", {});
+  assert.equal(f.read().codex_rollout, rollout);
+});
+
+test("Codex Stop from a superseded turn leaves the model record and codex_model alone", (t) => {
+  const f = fixture(t, false);
+  const model = () => JSON.parse(readFileSync(join(f.home, ".config", "herdr-kit", "model", "t7"), "utf8"));
+  f.fire("UserPromptSubmit", { turn_id: "turn-b", model: "gpt-6.2-sol" });
+  const before = f.read();
+  const record = model();
+  f.fire("Stop", { turn_id: "turn-a", model: "gpt-9" });
+  assert.deepEqual(f.read(), before);
+  assert.deepEqual(model(), record);
+  assert.equal(f.read().codex_model.id, "gpt-6.2-sol");
+});
+
+test("Codex with run_cards on: one event writes both the model record and the cards", (t) => {
+  const f = fixture(t, true);
+  const model = () => JSON.parse(readFileSync(join(f.home, ".config", "herdr-kit", "model", "t7"), "utf8"));
+  f.fire("Stop", { turn_id: "turn-a", model: "gpt-6.2-sol", last_assistant_message: card("where", "pwd") });
+  assert.equal(model().id, "gpt-6.2-sol");
+  assert.deepEqual(f.read().runs.map((r) => r.command), ["pwd"]);
+  assert.equal(f.read().card, "run");
+  assert.equal(f.read().codex_model.id, "gpt-6.2-sol");
+});
+
+test("Codex SessionStart with source compact and cards off still writes the file", (t) => {
+  const f = fixture(t, false);
+  const rollout = fileURLToPath(new URL("./fixtures/codex-rollout.jsonl", import.meta.url));
+  f.fire("SessionStart", { model: "gpt-6.2-sol" });
+  assert.equal(f.read().codex_rollout, null);
+  assert.equal(f.fire("SessionStart", { source: "compact", model: "gpt-7", transcript_path: rollout }), "");
+  assert.equal(f.read().codex_rollout, rollout);
+  assert.equal(f.read().codex_model.id, "gpt-7");
+});
+
+test("Codex codex_model is kept across events that carry no model", (t) => {
+  const f = fixture(t, false);
+  f.fire("SessionStart", { model: "gpt-6.2-sol", model_provider: "azure" });
+  const kept = f.read().codex_model;
+  assert.deepEqual([kept.id, kept.provider], ["gpt-6.2-sol", "azure"]);
+  f.fire("UserPromptSubmit", { turn_id: "turn-a" });
+  f.fire("Stop", { turn_id: "turn-a" });
+  assert.deepEqual(f.read().codex_model, kept);
 });
