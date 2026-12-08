@@ -6,7 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { focusLabel, focusOn, heldLabel } from "./focus.js";
 import { sceneFor } from "./scenes.js";
-import { METER_TEXT } from "./strip-fit.js";
+import { METER_TEXT, showWeek } from "./strip-fit.js";
 
 // kit-rail's tree, the one its fireflies glyph draws.
 const TREE_SVG = "mods/kit-rail/tree.svg";
@@ -121,7 +121,7 @@ export function usageItem(t, view, compact = false, provider = null, labelled = 
   }
   if (view.out && !compact) el.child(div().text_color(t.blocked).child(view.out));
   if (view.five && view.week && !compact) el.child(div().text_color(t.muted).child("·"));
-  if (view.week) el.child(part(view.week));
+  if (showWeek(view, labelled)) el.child(part(view.week));
   return view.stale ? el.opacity(0.5) : el;
 }
 

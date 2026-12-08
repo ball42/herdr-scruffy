@@ -594,11 +594,11 @@ for (const [name, quotaOn] of [["both quota meters and ctx", true], ["the Codex 
     const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
     view.cfg.usage_meter = true;
     view.stripPx = 300;
-    view.usage = { five: { used: 12, text: "5h 12%" }, week: null, tip: "" };
+    view.usage = { five: { used: 12, text: "5h 12%" }, week: { used: 40, text: "wk 40%" }, tip: "" };
     view.model = { agents: [{ address: "t1", app: "codex", session: "s1" }, { address: "t2", app: "codex", session: "s2" }] };
-    host.focused = { terminal: "t2" };
+    host.focused = { terminal: quotaOn ? "t1" : "t2" };
     host.shared["kit.codexTelemetry"] = { at: host.now, sessions: quotaOn ? { t1: { session: "s1", id: "gpt-6.2-sol", ctxLeft: 83, limits: {
-      at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }],
+      at: host.now / 1000, limits: [{ minutes: 300, used: 27, resets: host.now / 1000 + 600 }, { minutes: 10080, used: 65, resets: host.now / 1000 + 86400 }],
     } } } : {} };
     const root = view.render(cx);
     // Draw widths from the drawn strings alone: the meters group is the root's flex_shrink_1 child, the buttons the flex_none one.
@@ -612,7 +612,7 @@ for (const [name, quotaOn] of [["both quota meters and ctx", true], ["the Codex 
     };
     const drawn = groups.map((g) => textsOf(g));
     const all = drawn.flat();
-    for (const word of quotaOn ? ["5h 27%", "ctx 83%"] : ["Codex —", "ctx —"]) assert.ok(all.some((x) => x.startsWith(word.split(" ")[0])), word);
+    for (const word of quotaOn ? ["5h 12%", "5h 27%", "ctx 83%"] : ["Codex —", "ctx —"]) assert.ok(all.includes(word), word);
     const CHAR = 7.4;
     // Left text shrinks away (flex_1, min_w 0); the meters and the buttons must fit what's left. Each item: its chars, plus a bar (36) in full.
     const buttons = ["◎", "◍", "◐", "▦"];

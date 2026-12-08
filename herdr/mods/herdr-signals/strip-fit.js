@@ -88,6 +88,9 @@ export function leftPx(texts, usagePx = 0) {
   return texts.reduce((sum, t) => sum + (String(t).length * METRICS.CHAR_PX + 8 + METRICS.GAP), 0) + usagePx;
 }
 
+// At icons level keep one reading per provider, including week-only quotas.
+export const showWeek = (view, detailed) => view.week && (detailed || !view.five);
+
 /** Spare px counted on each meter item, so the estimate errs wide. */
 const ITEM_SLACK = 6;
 
@@ -98,7 +101,7 @@ const ITEM_SLACK = 6;
  * (4, or 6 in full) and its px(4) in full. `compact` is any level but full: no
  * bar, no "out ~" text, no dot.
  */
-export function usagePx(view, { compact = false, label = null } = {}) {
+export function usagePx(view, { compact = false, label = null, detailed = true } = {}) {
   if (!view) return 0;
   const parts = [];
   if (label) parts.push(label.length * METRICS.CHAR_PX);
@@ -108,7 +111,7 @@ export function usagePx(view, { compact = false, label = null } = {}) {
   }
   if (view.out && !compact) parts.push(view.out.length * METRICS.CHAR_PX);
   if (view.five && view.week && !compact) parts.push(METRICS.CHAR_PX);
-  if (view.week) parts.push(view.week.text.length * METRICS.CHAR_PX);
+  if (showWeek(view, detailed)) parts.push(view.week.text.length * METRICS.CHAR_PX);
   if (parts.length === 0) return 0;
   return parts.reduce((s, x) => s + x, 0) + (compact ? 4 : 6) * (parts.length - 1) + (compact ? 0 : 8) + ITEM_SLACK;
 }
@@ -124,8 +127,8 @@ export function metersPx(level, { usage = null, quota = null, codex = {}, usageM
   const compact = level !== "full";
   const labelled = metersLabelled(level);
   const items = [
-    usagePx(usage, { compact, label: labelled && codex.present ? METER_TEXT.claude : null }),
-    usagePx(quota, { compact, label: labelled ? METER_TEXT.codex : null }),
+    usagePx(usage, { compact, detailed: labelled, label: labelled && codex.present ? METER_TEXT.claude : null }),
+    usagePx(quota, { compact, detailed: labelled, label: labelled ? METER_TEXT.codex : null }),
     !quota && codex.present && usageMeter ? METER_TEXT.codexWaiting.length * METRICS.CHAR_PX + ITEM_SLACK : 0,
   ];
   if (codex.focused) {
