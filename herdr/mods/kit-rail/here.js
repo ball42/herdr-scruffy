@@ -76,10 +76,11 @@ export function scrollStep(prev, focus, index) {
 
 /**
  * The rail list's rows in order, as plain records the render draws: the
- * multi-select bar, each space's tray ({a: its first Claude, for the heading,
- * claudes: all of its Claudes in order, first}), the "no Claudes" line, then
- * the loose rows under their heading. `rowOf` is each Claude's row index (its
- * tray's), for ScrollHandle.scroll_to_item.
+ * multi-select bar, each Claude (its `tray` says which space's tray it is
+ * drawn in and where: the first row carries the heading and the top edge, the
+ * last the bottom edge, every row the side edges), the "no Claudes" line, then
+ * the loose rows under their heading. `rowOf` is each Claude's own row index,
+ * for ScrollHandle.scroll_to_item.
  * @param agents the rail's Claudes, grouped by space in order
  * @param opts {bar: whether the multi bar shows, loose: the add-on rows}
  */
@@ -87,15 +88,18 @@ export function railRows(agents, { bar = false, loose = [] } = {}) {
   const rows = [];
   const rowOf = {};
   if (bar) rows.push({ kind: "bar" });
-  let tray = null;
+  let prev = null;
+  // A tray's last row closes it: "last", or "only" when it is also the first.
+  const close = () => { if (prev) prev.tray.pos = prev.tray.pos === "first" ? "only" : "last"; };
   for (const a of agents) {
-    if (!tray || a.space !== tray.a.space) {
-      tray = { kind: "tray", a, claudes: [], first: rows.length === 0 };
-      rows.push(tray);
-    }
-    rowOf[a.address] = rows.length - 1;
-    tray.claudes.push(a);
+    const fresh = !prev || a.space !== prev.a.space;
+    if (fresh) close();
+    const row = { kind: "claude", a, tray: { a: fresh ? a : prev.tray.a, pos: fresh ? "first" : "mid" } };
+    rowOf[a.address] = rows.length;
+    rows.push(row);
+    prev = row;
   }
+  close();
   if (!rows.length) rows.push({ kind: "empty" });
   if (loose.length) {
     rows.push({ kind: "looseHead" });

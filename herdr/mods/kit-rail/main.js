@@ -13,7 +13,7 @@ import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
-import { TRAY_GAP_EXTRA, TRAY_RADIUS, trayLook } from "./tray.js";
+import { ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
@@ -169,7 +169,8 @@ export default class Rail extends View {
    */
   modelChip(a, t) {
     const width = props()?.strip ? 220 : this.width;
-    return modelChip(a.model ?? null, t, chipSize(width, a.name.length));
+    // The rail's rows sit in a tray (it takes TRAY_H_PAD of the width); the strip's cards don't.
+    return modelChip(a.model ?? null, t, chipSize(width, a.name.length, { pad: props()?.strip ? 0 : TRAY_H_PAD, icon: Boolean(a.model?.icon) }));
   }
 
   /** The open card, drawn by expand.js. */
@@ -408,7 +409,7 @@ export default class Rail extends View {
     const here = a.space === current;
     const n = agents.filter((x) => x.space === a.space).length;
     return h_flex().id(`space-${a.space}`).pb(1).px(4).gap(5).items_center()
-      .text_size(12.5).font_semibold().text_color(look.accent)
+      .text_size(12.5).font_semibold().text_color(headingInk(t, here))
       .when(!here, (el) => el.cursor_pointer().hover((s) => s.text_color(t.foreground))
         .tooltip(`Show ${a.space_name}`)
         .on_click(() => run("space.select", { id: a.space })))
@@ -418,17 +419,27 @@ export default class Rail extends View {
   }
 
   /**
-   * One space's tray (tray.js): its heading and its Claudes, in one rounded box
-   * in the accent. `row` is a railRows tray; `draw` makes a Claude's row.
+   * One Claude's row, drawn as a slice of its space's tray (tray.js). The tray is
+   * one continuous box built from per-row chrome so each Claude stays its own
+   * scroll item: every row has the side edges and fill; the first adds the top
+   * edge, rounded corners and the heading; the last adds the bottom edge, rounded
+   * corners and the gap after the tray. `draw` makes the Claude's own row.
    */
-  tray(row, agents, current, t, draw) {
-    const here = row.a.space === current;
+  trayRow(row, agents, current, t, draw) {
+    const here = row.tray.a.space === current;
     const look = trayLook(t, here);
-    return v_flex().id(`tray-${row.a.space}`).w_full().p(look.pad).gap(5).rounded(TRAY_RADIUS)
-      .border(look.border).border_color(look.edge).bg(look.fill)
-      .when(!row.first, (el) => el.mt(TRAY_GAP_EXTRA))
-      .child(this.spaceHeader(row.a, agents, current, t, look))
-      .children(row.claudes.map(draw));
+    const { pos } = row.tray;
+    const top = pos === "first" || pos === "only";
+    const bottom = pos === "last" || pos === "only";
+    const w = look.border;
+    const chrome = v_flex().id(`tray-${row.a.address}`).w_full().px(look.pad).gap(ROW_GAP)
+      .border_l(w).border_r(w).border_color(look.edge).bg(look.fill)
+      .when(top, (el) => el.border_t(w).rounded_t(TRAY_RADIUS).pt(look.pad).child(this.spaceHeader(row.tray.a, agents, current, t, look)))
+      .when(!top, (el) => el.pt(ROW_GAP))
+      .when(bottom, (el) => el.border_b(w).rounded_b(TRAY_RADIUS).pb(look.pad))
+      .child(draw(row.a));
+    // Rows touch (the list has no gap), so the edges and fill run on without a seam; the spacer below the last row is the gap between trays.
+    return div().w_full().when(bottom, (el) => el.pb(TRAY_GAP)).child(chrome);
   }
 
   /** An add-on's row for work no Claude is on: its text, a dim sub-line, and a click to its link. */
@@ -539,17 +550,17 @@ export default class Rail extends View {
       return this.isQuiet(a) ? this.quiet(a, t, current) : this.card(a, t, current, !this.share);
     };
     const rows = plan.rows.map((r) => {
-      if (r.kind === "bar") return bar;
-      if (r.kind === "tray") return this.tray(r, agents, model?.current_space, t, drawClaude);
-      if (r.kind === "empty") return div().p(8).text_size(12).text_color(t.dim).child("No Claudes yet");
-      if (r.kind === "looseHead") return div().pt(14).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these");
-      return this.looseRow(r.r, t);
+      if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
+      if (r.kind === "claude") return this.trayRow(r, agents, model?.current_space, t, drawClaude);
+      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child("No Claudes yet"));
+      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(9).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these"));
+      return div().pb(ROW_GAP).child(this.looseRow(r.r, t));
     });
     this.scrollTo(here, hereRow);
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;
     // the list is always its own element, so an arrow appearing keeps its scroll.
     const ends = this.arrows(agents, here, rowOf, t, ["up", "down"]);
-    const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(8).gap(5)
+    const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(8)
       .overflow_y_scrollbar().track_scroll(this.scroll).children(rows);
     const edge = (el, top) => el && div().flex_none().w_full().px(8).when(top, (d) => d.pt(8)).when(!top, (d) => d.pb(8)).child(el);
     // The rail's width picks each chip's word (fit.js); size is in window px, the zoom divides out.

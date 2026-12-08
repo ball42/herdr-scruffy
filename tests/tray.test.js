@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
-const { railRows } = await import("../herdr/mods/kit-rail/here.js");
-const { trayLook, withAlpha, TRAY_RADIUS } = await import("../herdr/mods/kit-rail/tray.js");
+const { railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
+const { arrowAction } = await import("../herdr/mods/kit-rail/arrow.js");
+const { chipSize, ICON_ROOM } = await import("../herdr/mods/kit-rail/fit.js");
+const { trayLook, withAlpha, headingInk, contrastOf, over, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS } = await import("../herdr/mods/kit-rail/tray.js");
 const { modelChip: drawChip } = await import("../herdr/mods/kit-rail/look.js");
 const { modelChip } = await import("../herdr/mods/herdr-signals/models.js");
 
@@ -40,31 +43,63 @@ const text = (el) => walk(el).flatMap((x) => calls(x, "child").filter((c) => typ
 const byId = (el, id) => walk(el).find((x) => last(x, "id") === id);
 
 const agents = [agent("a", "s1"), agent("b", "s1"), agent("c", "s2")];
-const draw = (a) => { const e = rail().quiet(a, NIGHT, false); e.address = a.address; return e; };
+const mark = (a) => ({ calls: [["id", `row-${a.address}`]] });
+const rowsOf = (r, list, cur, t, draw = mark) => railRows(list).rows.map((row) => r.trayRow(row, list, cur, t, draw));
+const chromeOf = (el, address) => byId(el, `tray-${address}`);
 
-test("one tray per space holds exactly that space's Claudes, in order", () => {
+test("one tray per space holds exactly that space's Claudes, in order, each its own row", () => {
   const r = rail();
   const plan = railRows(agents);
-  const trays = plan.rows.map((row) => r.tray(row, agents, "s2", NIGHT, (a) => ({ calls: [["id", `row-${a.address}`]] })));
-  assert.equal(trays.length, 2);
-  const ids = (t) => calls(t, "children").flat().map((x) => last(x, "id"));
-  assert.deepEqual(ids(trays[0]), ["row-a", "row-b"]);
-  assert.deepEqual(ids(trays[1]), ["row-c"]);
-  assert.equal(last(trays[0], "rounded"), TRAY_RADIUS);
+  assert.deepEqual(plan.rows.map((x) => x.tray.pos), ["first", "last", "only"]);
+  assert.deepEqual(plan.rowOf, { a: 0, b: 1, c: 2 });
+  const rows = rowsOf(r, agents, "s2", NIGHT);
+  const inner = (el, addr) => calls(chromeOf(el, addr), "child").filter((c) => last(c, "id")?.startsWith("row-")).map((c) => last(c, "id"));
+  assert.deepEqual(inner(rows[0], "a"), ["row-a"]);
+  assert.deepEqual(inner(rows[1], "b"), ["row-b"]);
+  assert.deepEqual(inner(rows[2], "c"), ["row-c"]);
+  const heads = rows.map((el, i) => byId(el, `space-${agents[i].space}`));
+  assert.ok(heads[0] && !heads[1] && heads[2], "the heading rides on a tray's first row only");
+});
+
+test("a tray reads as one box: side edges on every row, top and bottom only at its ends, no gap inside", () => {
+  const r = rail();
+  const six = Array.from({ length: 6 }, (_, i) => agent(`t${i + 1}`, "s1"));
+  const rows = rowsOf(r, six, "s1", NIGHT);
+  const chrome = rows.map((el, i) => chromeOf(el, `t${i + 1}`));
+  chrome.forEach((c) => { assert.ok(last(c, "border_l") > 0 && last(c, "border_r") > 0); assert.equal(last(c, "bg"), withAlpha(NIGHT.accent, 0.11)); });
+  assert.ok(last(chrome[0], "border_t") > 0 && last(chrome[0], "rounded_t") === TRAY_RADIUS);
+  assert.ok(last(chrome[5], "border_b") > 0 && last(chrome[5], "rounded_b") === TRAY_RADIUS);
+  for (const c of chrome.slice(1, 5)) assert.ok(!calls(c, "border_t").length && !calls(c, "border_b").length && !calls(c, "rounded_t").length && !calls(c, "rounded_b").length);
+  assert.ok(!calls(chrome[0], "border_b").length && !calls(chrome[5], "border_t").length);
+  // Only the last row's spacer opens the gap to the next tray; the others touch.
+  assert.equal(last(rows[5], "pb"), TRAY_GAP);
+  for (const el of rows.slice(0, 5)) assert.ok(!calls(el, "pb").length && !calls(el, "mb").length);
+});
+
+test("rowOf gives each Claude its own row, and focusing the 5th of a 6-Claude tray scrolls to the 5th", () => {
+  const six = Array.from({ length: 6 }, (_, i) => agent(`t${i + 1}`, "s1"));
+  const { rowOf, rows } = railRows(six, { bar: true });
+  assert.deepEqual(Object.values(rowOf), [1, 2, 3, 4, 5, 6]);
+  assert.equal(rows.length, 7);
+  assert.deepEqual(scrollStep("t4", "t5", rowOf.t5), { index: 5, prev: "t5" });
+  assert.equal(rowOf.t5 - rowOf.t4, 1, "moving inside the tray moves the scroll target");
+  assert.equal(arrowAction("scroll-switch", rowOf.t5).scroll, 5);
 });
 
 test("the current space's tray is marked by the dot and a stronger edge, fill and width", () => {
   const r = rail();
-  const [one, two] = railRows(agents).rows.map((row) => r.tray(row, agents, "s2", NIGHT, () => ({ calls: [] })));
-  assert.ok(!text(one).includes("●"), "another space has no marker");
-  assert.ok(text(two).includes("●"), "the current one keeps its dot, so it never rests on colour");
-  assert.ok(last(two, "border") > last(one, "border"));
+  const rows = rowsOf(r, agents, "s2", NIGHT);
+  const one = chromeOf(rows[0], "a");
+  const two = chromeOf(rows[2], "c");
+  assert.ok(!text(one).includes("●") && !walk(one).some((x) => calls(x, "child").includes("●")), "another space has no marker");
+  assert.ok(walk(two).some((x) => calls(x, "child").includes("●")), "the current one keeps its dot, so it never rests on colour");
+  assert.ok(last(two, "border_l") > last(one, "border_l"));
   assert.equal(last(one, "border_color"), withAlpha(NIGHT.accent, 0.3));
   assert.equal(last(two, "border_color"), withAlpha(NIGHT.accent, 0.8));
   assert.equal(last(one, "bg"), withAlpha(NIGHT.accent, 0.06));
   assert.equal(last(two, "bg"), withAlpha(NIGHT.accent, 0.11));
   // The padding gives the thicker edge back, so rows don't move when the current space changes.
-  assert.equal(last(one, "border") + last(one, "p"), last(two, "border") + last(two, "p"));
+  assert.equal(last(one, "border_l") + last(one, "px"), last(two, "border_l") + last(two, "px"));
 });
 
 test("tray colours come from the theme's accent: two scenes differ, a day theme uses its light accent", () => {
@@ -74,24 +109,68 @@ test("tray colours come from the theme's accent: two scenes differ, a day theme 
   assert.equal(trayLook(DAY, false).edge, "#2f6f1d4d");
   assert.equal(trayLook({ ...NIGHT, accent: undefined }, false).accent, NIGHT.foreground, "no accent falls back to the foreground");
   const r = rail();
-  const [row] = railRows(agents).rows;
-  const head = (t) => byId(r.tray(row, agents, "s2", t, () => ({ calls: [] })), "space-s1");
-  assert.equal(last(head(NIGHT2), "text_color"), "#a98bff");
-  assert.equal(last(head(DAY), "text_color"), "#2f6f1d");
+  const head = (t) => byId(rowsOf(r, agents, "s2", t)[0], "space-s1");
+  assert.equal(last(head(NIGHT2), "text_color"), headingInk(NIGHT2, false));
+  assert.equal(last(head(DAY), "text_color"), headingInk(DAY, false));
+  assert.equal(headingInk(NIGHT2, false), "#a98bff", "an accent that already reads is kept");
+});
+
+test("headingInk keeps 4.5:1 on its own fill in every theme, at both fills", () => {
+  const dir = new URL("../herdr/themes/", import.meta.url);
+  const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+  assert.ok(files.length >= 30);
+  let nudged = 0;
+  for (const f of files) {
+    const j = JSON.parse(readFileSync(new URL(f, dir), "utf8"));
+    const t = { background: j.background, foreground: j.foreground, accent: j.colors.accent };
+    for (const [current, p] of [[false, 0.06], [true, 0.11]]) {
+      const ink = headingInk(t, current);
+      const fill = over(t.background, t.accent, p);
+      assert.ok(contrastOf(ink, fill) >= 4.5, `${f} ${current ? "current" : "other"}: ${contrastOf(ink, fill).toFixed(2)}`);
+      if (ink !== t.accent) nudged++;
+    }
+  }
+  assert.ok(nudged > 0, "some accents needed the nudge");
+  for (const f of ["endor-day", "github-light-colorblind", "hoth-day", "kessel-day", "naboo-day", "scarif-day"]) {
+    const j = JSON.parse(readFileSync(new URL(`${f}.json`, dir), "utf8"));
+    const t = { background: j.background, foreground: j.foreground, accent: j.colors.accent };
+    assert.ok(headingInk(t, false) !== t.accent || headingInk(t, true) !== t.accent, `${f} is nudged at one of its fills`);
+  }
+});
+
+test("tray.js's contrast agrees with colour.js", async () => {
+  const { contrast } = await import("../herdr/mods/herdr-signals/colour.js");
+  for (const [x, y] of [["#2f6f1d", "#ffffff"], ["#8fbf6a", "#0d1117"], ["#a98bff", "#1b1030"]]) assert.ok(Math.abs(contrast(x, y) - contrastOf(x, y)) < 0.01);
 });
 
 test("the heading clicks to its space unless it is the current one, with its tooltip and count", () => {
   const r = rail();
-  const [one, two] = railRows(agents).rows.map((row) => r.tray(row, agents, "s2", NIGHT, () => ({ calls: [] })));
-  const h1 = byId(one, "space-s1");
-  const h2 = byId(two, "space-s2");
+  const rows = rowsOf(r, agents, "s2", NIGHT);
+  const h1 = byId(rows[0], "space-s1");
+  const h2 = byId(rows[2], "space-s2");
   assert.equal(last(h1, "tooltip"), "Show S1");
   assert.equal(calls(h1, "on_click").length, 1);
   host.runs.length = 0;
   last(h1, "on_click")();
   assert.deepEqual(host.runs.at(-1), ["space.select", { id: "s1" }]);
   assert.equal(calls(h2, "on_click").length, 0, "the current space doesn't click");
-  assert.ok(text(h1).includes("2") || walk(h1).some((x) => calls(x, "child").includes("2")), "the count");
+  assert.ok(walk(h1).some((x) => calls(x, "child").includes("2")), "the count");
+});
+
+test("chipSize counts the tray's padding and the icon, at each threshold", () => {
+  // name 10 chars: 70 px; FIXED 80. Full needs 75 of room, short 48.
+  assert.equal(chipSize(225, 10), "full");
+  assert.equal(chipSize(224, 10), "short");
+  assert.equal(chipSize(225 + TRAY_H_PAD, 10, { pad: TRAY_H_PAD }), "full");
+  assert.equal(chipSize(224 + TRAY_H_PAD, 10, { pad: TRAY_H_PAD }), "short");
+  assert.equal(chipSize(225 + ICON_ROOM, 10, { icon: true }), "full");
+  assert.equal(chipSize(224 + ICON_ROOM, 10, { icon: true }), "short");
+  assert.equal(chipSize(198, 10), "short");
+  assert.equal(chipSize(197, 10), "letter");
+  assert.equal(chipSize(198 + TRAY_H_PAD + ICON_ROOM, 10, { pad: TRAY_H_PAD, icon: true }), "short");
+  assert.equal(chipSize(197 + TRAY_H_PAD + ICON_ROOM, 10, { pad: TRAY_H_PAD, icon: true }), "letter");
+  assert.equal(TRAY_H_PAD, 14);
+  assert.equal(chipSize(0, 10, { pad: 14, icon: true }), "full", "no width yet");
 });
 
 test("an Antigravity pane's chip carries its program icon, and its model when known", () => {
@@ -121,5 +200,7 @@ test("render draws one tray per space around the Claudes, with the loose rows ou
   host.shared["herdr-kit"] = { agents, current_space: "s2", rows: [{ id: "x", text: "loose" }] };
   const root = r.render({ ...fakeCx(), focus_handle: () => ({ focus() {} }) });
   const ids = walk(root).map((x) => last(x, "id")).filter((i) => typeof i === "string" && i.startsWith("tray-"));
-  assert.deepEqual(ids, ["tray-s1", "tray-s2"]);
+  assert.deepEqual(ids, ["tray-a", "tray-b", "tray-c"]);
+  const heads = walk(root).map((x) => last(x, "id")).filter((i) => typeof i === "string" && i.startsWith("space-"));
+  assert.deepEqual(heads, ["space-s1", "space-s2"], "one heading per space");
 });
