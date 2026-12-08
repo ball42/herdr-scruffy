@@ -8,7 +8,7 @@ export const METRICS = {
   BTN_PAD: 16, // px(8) both sides
   GAP: 16, // the strip's gap between parts
   MARGIN: 24, // px(12) both sides
-  BAR_PX: 36 + 6 * 2, // the usage bar and its gaps
+  BAR_W: 36, // strip.js BAR_W
 };
 
 /** The strip block's width when the layout doesn't say (make-layout.js SIGNALS). */
@@ -27,6 +27,18 @@ export function signalsWidth(tree) {
 }
 
 export const LEVELS = ["full", "short", "icons"];
+
+/** The words the footer meters draw (strip.js draws these same strings, so the budget counts what is drawn). */
+export const METER_TEXT = {
+  claude: "Claude",
+  codex: "Codex",
+  codexWaiting: "Codex —", // a Codex pane exists but no quota reading yet
+  ctxWaiting: "ctx —", // the focused Codex pane has no context reading yet
+  ctx: (left) => `ctx ${left}%`,
+};
+
+/** Whether the meters carry their "Claude"/"Codex" labels. Icons drops them (the tooltips keep them) to buy room. */
+export const metersLabelled = (level) => level !== "icons";
 
 /**
  * The buttons' texts at a level: full words, the scene button without its name, or glyphs only.
@@ -76,28 +88,69 @@ export function leftPx(texts, usagePx = 0) {
   return texts.reduce((sum, t) => sum + (String(t).length * METRICS.CHAR_PX + 8 + METRICS.GAP), 0) + usagePx;
 }
 
-/** Approximate px for the usage item (null view gives 0). */
-export function usagePx(view) {
+/** Spare px counted on each meter item, so the estimate errs wide. */
+const ITEM_SLACK = 6;
+
+/**
+ * Approximate px for the usage item (null view gives 0), from the children
+ * strip.js usageItem draws: the provider `label` (or null), the 5h text and its
+ * bar, "out ~", the dot and the week text, with the item's gap between them
+ * (4, or 6 in full) and its px(4) in full. `compact` is any level but full: no
+ * bar, no "out ~" text, no dot.
+ */
+export function usagePx(view, { compact = false, label = null } = {}) {
   if (!view) return 0;
-  let n = 0;
-  if (view.five) n += view.five.text.length * METRICS.CHAR_PX + (view.five.used !== null ? METRICS.BAR_PX : 0) + 8;
-  if (view.out) n += view.out.length * METRICS.CHAR_PX + 6;
-  if (view.five && view.week) n += METRICS.CHAR_PX + 6;
-  if (view.week) n += view.week.text.length * METRICS.CHAR_PX + 6;
-  return n + METRICS.GAP;
+  const parts = [];
+  if (label) parts.push(label.length * METRICS.CHAR_PX);
+  if (view.five) {
+    parts.push(view.five.text.length * METRICS.CHAR_PX);
+    if (!compact && view.five.used !== null) parts.push(METRICS.BAR_W);
+  }
+  if (view.out && !compact) parts.push(view.out.length * METRICS.CHAR_PX);
+  if (view.five && view.week && !compact) parts.push(METRICS.CHAR_PX);
+  if (view.week) parts.push(view.week.text.length * METRICS.CHAR_PX);
+  if (parts.length === 0) return 0;
+  return parts.reduce((s, x) => s + x, 0) + (compact ? 4 : 6) * (parts.length - 1) + (compact ? 0 : 8) + ITEM_SLACK;
+}
+
+/**
+ * Approximate px for every footer meter at a level: the Claude and Codex
+ * usage items with their labels, the "Codex —" placeholder while a Codex pane
+ * has no quota yet, and the focused Codex pane's context item or its
+ * "ctx —" placeholder, with the gap the meters row puts between items.
+ * `codex` is models.js footerCodex's result.
+ */
+export function metersPx(level, { usage = null, quota = null, codex = {}, usageMeter = false } = {}) {
+  const compact = level !== "full";
+  const labelled = metersLabelled(level);
+  const items = [
+    usagePx(usage, { compact, label: labelled && codex.present ? METER_TEXT.claude : null }),
+    usagePx(quota, { compact, label: labelled ? METER_TEXT.codex : null }),
+    !quota && codex.present && usageMeter ? METER_TEXT.codexWaiting.length * METRICS.CHAR_PX + ITEM_SLACK : 0,
+  ];
+  if (codex.focused) {
+    const left = codex.ctxLeft;
+    if (left === null || left === undefined) items.push(METER_TEXT.ctxWaiting.length * METRICS.CHAR_PX + ITEM_SLACK);
+    else if (Number.isInteger(left) && left >= 0 && left <= 100) {
+      items.push(METER_TEXT.ctx(left).length * METRICS.CHAR_PX + (compact ? 0 : 6 + METRICS.BAR_W) + ITEM_SLACK);
+    }
+  }
+  const shown = items.filter((x) => x > 0);
+  return shown.reduce((s, x) => s + x, 0) + (compact ? 6 : 12) * Math.max(0, shown.length - 1);
 }
 
 /**
  * The most words that fit: "full", "short" or "icons". `width` is the strip's
  * width in px (null or not a number when unknown, which gives "short": the
  * scene name is the first to go); `left` is leftPx(...) of what sits before
- * the buttons. Icons is the floor, whether or not it fits.
+ * the buttons, or a function of the level for what's drawn differently per
+ * level (the meters). Icons is the floor, whether or not it fits.
  */
 export function stripFit(width, left, scene, grid, addons = [], share = false) {
   if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return "short";
   for (const level of LEVELS) {
     const b = allTexts(buttonTexts(level, scene, grid, null, addons, share));
-    const need = METRICS.MARGIN + left + b.reduce((s, t) => s + t.length * METRICS.CHAR_PX + METRICS.BTN_PAD, 0) + METRICS.GAP * b.length;
+    const need = METRICS.MARGIN + (typeof left === "function" ? left(level) : left) + b.reduce((s, t) => s + t.length * METRICS.CHAR_PX + METRICS.BTN_PAD, 0) + METRICS.GAP * b.length;
     if (need <= width) return level;
   }
   return "icons";

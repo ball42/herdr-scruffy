@@ -1,6 +1,7 @@
 import { test } from "node:test";
+import "./support/gpui-stub.js";
 import assert from "node:assert/strict";
-import { METRICS, buttonTexts, leftPx, signalsWidth, stripFit, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
+import { METER_TEXT, METRICS, buttonTexts, leftPx, metersLabelled, metersPx, signalsWidth, stripFit, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 const usage = { five: { text: "5h 14%", used: 14 }, week: { text: "wk 50%" }, out: "⚠ out ~3:40p" };
 
@@ -103,3 +104,45 @@ test("buttonTexts: a pinned look shows on the scene button as ☀ or ☾", () =>
   assert.equal(buttonTexts("icons", "Hoth", false, "day").scene, "☀");
   assert.equal(buttonTexts("full", "Hoth", false, null).scene, "◐ Hoth", "following the appearance");
 });
+
+// metersPx against the width of what strip.js draws at each level. The estimate walks the rendered
+// elements (chars, explicit widths, paddings and gaps), never metersPx.
+const { usageItem, codexContextItem } = await import("../herdr/mods/herdr-signals/strip.js");
+const T = { muted: "#m", blocked: "#o" };
+const arg = (el, name) => el.calls.find((c) => c[0] === name)?.[1];
+function drawnPx(el) {
+  if (typeof el === "string") return el.length * METRICS.CHAR_PX;
+  const w = arg(el, "w");
+  if (typeof w === "number") return w;
+  const kids = el.calls.filter(([op]) => op === "child").map(([, c]) => c);
+  if (kids.length === 0) return 0;
+  const gap = arg(el, "gap") ?? 0;
+  return kids.reduce((s, c) => s + drawnPx(c), 0) + gap * (kids.length - 1) + 2 * (arg(el, "px") ?? 0);
+}
+const quota = { five: { text: "5h 27%", used: 27 }, week: null, out: null, tip: "" };
+const claude = { five: { text: "5h 12%", used: 12 }, week: null, out: null, tip: "" };
+const CASES = {
+  "Claude only": { usage: claude, codex: { present: false, focused: false, ctxLeft: null }, quota: null },
+  "Claude + Codex quota": { usage: claude, codex: { present: true, focused: false, ctxLeft: null }, quota },
+  "Claude + Codex placeholder": { usage: claude, codex: { present: true, focused: false, ctxLeft: null }, quota: null, usageMeter: true },
+  "quota + ctx 83%": { usage: claude, codex: { present: true, focused: true, ctxLeft: 83 }, quota },
+  "placeholder + ctx —": { usage: claude, codex: { present: true, focused: true, ctxLeft: null }, quota: null, usageMeter: true },
+  "Claude with out and week": { usage: { five: { text: "5h 12%", used: 12 }, week: { text: "wk 40%" }, out: "out ~3:40p", tip: "" }, codex: { present: false, focused: false, ctxLeft: null }, quota: null },
+};
+for (const level of ["full", "short", "icons"]) {
+  for (const [name, c] of Object.entries(CASES)) {
+    test(`metersPx at ${level}, ${name}: covers what is drawn, within 1.25x`, () => {
+      const compact = level !== "full";
+      const labelled = metersLabelled(level);
+      const items = [
+        usageItem(T, c.usage, compact, c.codex.present ? METER_TEXT.claude : null, labelled),
+        c.quota ? usageItem(T, c.quota, compact, METER_TEXT.codex, labelled) : c.codex.present && c.usageMeter ? METER_TEXT.codexWaiting : null,
+        c.codex.focused ? codexContextItem(T, c.codex.ctxLeft, compact) : null,
+      ].filter(Boolean);
+      const drawn = items.reduce((s, i) => s + drawnPx(i), 0) + (compact ? 6 : 12) * (items.length - 1);
+      const budget = metersPx(level, { usage: c.usage, quota: c.quota, codex: c.codex, usageMeter: Boolean(c.usageMeter) });
+      assert.ok(budget >= drawn, `budget ${budget} < drawn ${drawn}`);
+      assert.ok(budget <= drawn * 1.25, `budget ${budget} > 1.25 x drawn ${drawn}`);
+    });
+  }
+}
