@@ -129,3 +129,17 @@ test("quota keeps the last Codex five-hour and weekly windows across unrelated r
     { minutes: 10080, used: 97, resets: secondary.resets_at },
   ] });
 });
+
+test("a switch with no effort in its record drops the old model's effort; the same model keeps it", (t) => {
+  const path = join(temp(t), "rollout.jsonl");
+  writeFileSync(path, meta("s1") + turn("gpt-6.2-astra", "low"));
+  const before = readRollout(path, "s1");
+  assert.equal(before.effort, "low");
+  appendFileSync(path, applied("gpt-6.2-astra"));
+  const same = readRollout(path, "s1", before);
+  assert.equal(same.effort, "low");
+  appendFileSync(path, applied("gpt-6-luna"));
+  const switched = readRollout(path, "s1", same);
+  assert.equal(switched.id, "gpt-6-luna");
+  assert.equal(switched.effort, null);
+});

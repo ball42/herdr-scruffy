@@ -74,11 +74,13 @@ function reduce(state, row) {
   } else if (row?.type === "event_msg" && data?.type === "thread_settings_applied" && str(data.thread_settings?.model)) {
     // A model switch between turns (a usage-limit prompt, /model) lands here before any turn_context.
     const settings = data.thread_settings;
-    if (state.id !== settings.model) state.ctxLeft = null;
+    const changed = state.id !== settings.model;
+    if (changed) state.ctxLeft = null;
     state.id = settings.model;
-    state.effort = str(settings.reasoning_effort) ?? state.effort;
+    // A missing effort or provider keeps the old one for the same model, never for a new one.
+    state.effort = str(settings.reasoning_effort) ?? (changed ? null : state.effort);
     state.turnAt = Date.parse(row.timestamp) || state.turnAt;
-    state.turnProvider = str(settings.model_provider_id) ?? state.turnProvider;
+    state.turnProvider = str(settings.model_provider_id) ?? (changed ? null : state.turnProvider);
   } else if (row?.type === "event_msg" && data?.type === "token_count") {
     state.ctxLeft = contextLeft(data.info) ?? state.ctxLeft;
     state.limits = rateLimits(data.rate_limits, row.timestamp) ?? state.limits;
