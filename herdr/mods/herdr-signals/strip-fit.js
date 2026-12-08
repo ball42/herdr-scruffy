@@ -37,6 +37,23 @@ export const METER_TEXT = {
   ctx: (left) => `ctx ${left}%`,
 };
 
+/** Whether the meters show one reading each (the tighter of 5h and wk). Only icons, the narrowest level, does. */
+export const metersTight = (level) => level === "icons";
+
+/**
+ * The one reading a tight meter shows: the window with the higher % used, so the
+ * figure closest to running out is never hidden; a tie goes to 5h. A reset window
+ * (no % yet) loses to one with a reading. Returns {five, week} with at most one set.
+ */
+export function tighterReading(view) {
+  const five = view?.five ?? null;
+  const week = view?.week ?? null;
+  if (!five || !week) return { five, week };
+  const f = five.used ?? -1;
+  const w = week.used ?? -1;
+  return w > f ? { five: null, week } : { five, week: null };
+}
+
 /** Whether the meters carry their "Claude"/"Codex" labels. Icons drops them (the tooltips keep them) to buy room. */
 export const metersLabelled = (level) => level !== "icons";
 
@@ -96,10 +113,11 @@ const ITEM_SLACK = 6;
  * strip.js usageItem draws: the provider `label` (or null), the 5h text and its
  * bar, "out ~", the dot and the week text, with the item's gap between them
  * (4, or 6 in full) and its px(4) in full. `compact` is any level but full: no
- * bar, no "out ~" text, no dot.
+ * bar, no "out ~" text, no dot. `tight` (icons) counts only the tighter reading.
  */
-export function usagePx(view, { compact = false, label = null } = {}) {
+export function usagePx(view, { compact = false, label = null, tight = false } = {}) {
   if (!view) return 0;
+  if (tight) view = { ...view, ...tighterReading(view), out: null };
   const parts = [];
   if (label) parts.push(label.length * METRICS.CHAR_PX);
   if (view.five) {
@@ -123,9 +141,10 @@ export function usagePx(view, { compact = false, label = null } = {}) {
 export function metersPx(level, { usage = null, quota = null, codex = {}, usageMeter = false } = {}) {
   const compact = level !== "full";
   const labelled = metersLabelled(level);
+  const tight = metersTight(level);
   const items = [
-    usagePx(usage, { compact, label: labelled && codex.present ? METER_TEXT.claude : null }),
-    usagePx(quota, { compact, label: labelled ? METER_TEXT.codex : null }),
+    usagePx(usage, { compact, tight, label: labelled && codex.present ? METER_TEXT.claude : null }),
+    usagePx(quota, { compact, tight, label: labelled ? METER_TEXT.codex : null }),
     !quota && codex.present && usageMeter ? METER_TEXT.codexWaiting.length * METRICS.CHAR_PX + ITEM_SLACK : 0,
   ];
   if (codex.focused) {

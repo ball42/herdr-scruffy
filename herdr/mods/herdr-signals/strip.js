@@ -6,7 +6,7 @@
 import { div, svg } from "gpui-kit";
 import { focusLabel, focusOn, heldLabel } from "./focus.js";
 import { sceneFor } from "./scenes.js";
-import { METER_TEXT } from "./strip-fit.js";
+import { METER_TEXT, tighterReading } from "./strip-fit.js";
 
 // kit-rail's tree, the one its fireflies glyph draws.
 const TREE_SVG = "mods/kit-rail/tree.svg";
@@ -108,20 +108,23 @@ function usageBar(t, used, over) {
 /**
  * The usage item: "5h 14%" with its bar, "out ~3:40p" when the pace runs out,
  * then "wk 50%". Muted; orange with a glyph over a threshold; dimmed when the
- * reading is stale. Null without a meter (usage.js usageView).
+ * reading is stale. Null without a meter (usage.js usageView). `tight` (the
+ * icons level) draws only the higher % of 5h and wk, with its own label; the
+ * tooltip keeps both.
  */
-export function usageItem(t, view, compact = false, provider = null, labelled = true) {
+export function usageItem(t, view, compact = false, provider = null, labelled = true, tight = false) {
   if (!view) return null;
+  const shown = tight ? tighterReading(view) : view;
   const part = (w) => div().text_color(w.over ? t.blocked : t.muted).child(w.text);
   const el = div().id("strip-usage").flex().flex_none().items_center().gap(compact ? 4 : 6).px(compact ? 0 : 4).tooltip(provider ? `${provider} usage\n${view.tip}` : view.tip);
   if (provider && labelled) el.child(div().text_color(t.muted).child(provider));
-  if (view.five) {
-    el.child(part(view.five));
-    if (!compact && view.five.used !== null) el.child(usageBar(t, view.five.used, view.five.over));
+  if (shown.five) {
+    el.child(part(shown.five));
+    if (!compact && shown.five.used !== null) el.child(usageBar(t, shown.five.used, shown.five.over));
   }
   if (view.out && !compact) el.child(div().text_color(t.blocked).child(view.out));
-  if (view.five && view.week && !compact) el.child(div().text_color(t.muted).child("·"));
-  if (view.week) el.child(part(view.week));
+  if (shown.five && shown.week && !compact) el.child(div().text_color(t.muted).child("·"));
+  if (shown.week) el.child(part(shown.week));
   return view.stale ? el.opacity(0.5) : el;
 }
 

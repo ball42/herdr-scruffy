@@ -35,7 +35,7 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, metersLabelled, metersPx, signalsWidth, stripFit, METER_TEXT } from "./strip-fit.js";
+import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, leftPx, leftTexts, metersLabelled, metersPx, metersTight, signalsWidth, stripFit, METER_TEXT } from "./strip-fit.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
 import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
@@ -1509,8 +1509,8 @@ export default class Signals extends View {
     // Focus <-> grid switch (cmd-shift-g does the same where installed): a request apply() writes.
     const compact = level !== "full";
     const meters = [
-      usageItem(t, this.usage, compact, codex.present ? METER_TEXT.claude : null, metersLabelled(level)),
-      quota ? usageItem(t, quota, compact, METER_TEXT.codex, metersLabelled(level)) : codex.present && this.cfg?.usage_meter
+      usageItem(t, this.usage, compact, codex.present ? METER_TEXT.claude : null, metersLabelled(level), metersTight(level)),
+      quota ? usageItem(t, quota, compact, METER_TEXT.codex, metersLabelled(level), metersTight(level)) : codex.present && this.cfg?.usage_meter
         ? div().flex_none().text_color(t.muted).tooltip("Waiting for Codex quota from a live session").child(METER_TEXT.codexWaiting)
         : null,
       codex.focused ? codexContextItem(t, codex.ctxLeft, compact) : null,

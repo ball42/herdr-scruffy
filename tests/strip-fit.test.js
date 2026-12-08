@@ -121,12 +121,16 @@ function drawnPx(el) {
 }
 const quota = { five: { text: "5h 27%", used: 27 }, week: null, out: null, tip: "" };
 const claude = { five: { text: "5h 12%", used: 12 }, week: null, out: null, tip: "" };
+const BOTH_CLAUDE = { five: { text: "5h 12%", used: 12 }, week: { text: "wk 40%", used: 40 }, out: null, tip: "" };
+const BOTH_CODEX = { five: { text: "5h 27%", used: 27 }, week: { text: "wk 81%", used: 81 }, out: null, tip: "" };
 const CASES = {
   "Claude only": { usage: claude, codex: { present: false, focused: false, ctxLeft: null }, quota: null },
   "Claude + Codex quota": { usage: claude, codex: { present: true, focused: false, ctxLeft: null }, quota },
   "Claude + Codex placeholder": { usage: claude, codex: { present: true, focused: false, ctxLeft: null }, quota: null, usageMeter: true },
   "quota + ctx 83%": { usage: claude, codex: { present: true, focused: true, ctxLeft: 83 }, quota },
   "placeholder + ctx —": { usage: claude, codex: { present: true, focused: true, ctxLeft: null }, quota: null, usageMeter: true },
+  "Claude 5h + wk, week higher": { usage: { five: { text: "5h 12%", used: 12 }, week: { text: "wk 81%", used: 81 }, out: null, tip: "" }, codex: { present: false, focused: false, ctxLeft: null }, quota: null },
+  "Claude + Codex 5h + wk + ctx": { usage: BOTH_CLAUDE, codex: { present: true, focused: true, ctxLeft: 83 }, quota: BOTH_CODEX },
   "Claude with out and week": { usage: { five: { text: "5h 12%", used: 12 }, week: { text: "wk 40%" }, out: "out ~3:40p", tip: "" }, codex: { present: false, focused: false, ctxLeft: null }, quota: null },
 };
 for (const level of ["full", "short", "icons"]) {
@@ -135,8 +139,8 @@ for (const level of ["full", "short", "icons"]) {
       const compact = level !== "full";
       const labelled = metersLabelled(level);
       const items = [
-        usageItem(T, c.usage, compact, c.codex.present ? METER_TEXT.claude : null, labelled),
-        c.quota ? usageItem(T, c.quota, compact, METER_TEXT.codex, labelled) : c.codex.present && c.usageMeter ? METER_TEXT.codexWaiting : null,
+        usageItem(T, c.usage, compact, c.codex.present ? METER_TEXT.claude : null, labelled, level === "icons"),
+        c.quota ? usageItem(T, c.quota, compact, METER_TEXT.codex, labelled, level === "icons") : c.codex.present && c.usageMeter ? METER_TEXT.codexWaiting : null,
         c.codex.focused ? codexContextItem(T, c.codex.ctxLeft, compact) : null,
       ].filter(Boolean);
       const drawn = items.reduce((s, i) => s + drawnPx(i), 0) + (compact ? 6 : 12) * (items.length - 1);
@@ -146,3 +150,57 @@ for (const level of ["full", "short", "icons"]) {
     });
   }
 }
+
+// At icons each meter shows only the tighter of 5h and wk.
+const text = (el) => {
+  if (typeof el === "string") return [el];
+  return el.calls.filter(([op]) => op === "child").flatMap(([, c]) => text(c));
+};
+const view = (five, week) => ({ five: { text: `5h ${five}%`, used: five, over: false }, week: { text: `wk ${week}%`, used: week, over: false }, out: null, tip: "both" });
+
+test("tighter reading: the higher % shows, wk when it is higher", () => {
+  assert.deepEqual(text(usageItem(T, view(40, 81), true, "Codex", false, true)), ["wk 81%"]);
+  assert.deepEqual(text(usageItem(T, view(90, 20), true, "Codex", false, true)), ["5h 90%"]);
+});
+
+test("tighter reading: a tie goes to 5h", () => {
+  assert.deepEqual(text(usageItem(T, view(55, 55), true, null, false, true)), ["5h 55%"]);
+});
+
+test("tighter reading: the label stays, the tooltip keeps both, and other levels draw both", () => {
+  const v = view(40, 81);
+  const tight = usageItem(T, v, true, "Claude", true, true);
+  assert.deepEqual(text(tight), ["Claude", "wk 81%"]);
+  assert.equal(arg(tight, "tooltip"), "Claude usage\nboth");
+  assert.deepEqual(text(usageItem(T, v, true, null, false, false)), ["5h 40%", "wk 81%"]);
+});
+
+test("tighter reading: a reset window loses to a reading, and the over glyph rides along", () => {
+  const reset = { five: { text: "5h —", used: null, over: false }, week: { text: "wk 3%", used: 3, over: false }, out: null, tip: "" };
+  assert.deepEqual(text(usageItem(T, reset, true, null, false, true)), ["wk 3%"]);
+  const hot = { five: { text: "5h 10%", used: 10, over: false }, week: { text: "⚠ wk 92%", used: 92, over: true }, out: null, tip: "" };
+  const el = usageItem(T, hot, true, null, false, true);
+  assert.deepEqual(text(el), ["⚠ wk 92%"]);
+  assert.equal(arg(el.calls.find(([op]) => op === "child")[1], "text_color"), "#o");
+});
+
+test("a 300px strip fits Claude 5h + wk, Codex 5h + wk and ctx", () => {
+  const c = CASES["Claude + Codex 5h + wk + ctx"];
+  const texts = leftTexts({});
+  const left = (lvl) => leftPx(texts, metersPx(lvl, { usage: c.usage, quota: c.quota, codex: c.codex }));
+  const level = stripFit(300, left, "Small Moon", false);
+  assert.equal(level, "icons");
+  const compact = level !== "full";
+  const meters = [
+    usageItem(T, c.usage, compact, METER_TEXT.claude, metersLabelled(level), level === "icons"),
+    usageItem(T, c.quota, compact, METER_TEXT.codex, metersLabelled(level), level === "icons"),
+    codexContextItem(T, c.codex.ctxLeft, compact),
+  ];
+  const metersDrawn = meters.reduce((s, i) => s + drawnPx(i), 0) + 6 * (meters.length - 1);
+  const b = buttonTexts(level, "Small Moon", false);
+  const buttons = [b.focus, b.share, b.scene, b.view].reduce((s, x) => s + x.length * METRICS.CHAR_PX + 10, 0) + 4 * 3; // px(5) each side, gap 4
+  // The row: px(8) each side, a gap of 8 before the meters and before the buttons. The left text
+  // takes whatever is left (it clips first), so the meters and buttons must fit on their own.
+  const content = 16 + 16 + metersDrawn + buttons;
+  assert.ok(content <= 300, `meters and buttons need ${content}px of a 300px strip`);
+});
