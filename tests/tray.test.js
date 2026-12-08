@@ -7,7 +7,7 @@ const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 const { railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
 const { arrowAction } = await import("../herdr/mods/kit-rail/arrow.js");
 const { chipSize, ICON_ROOM } = await import("../herdr/mods/kit-rail/fit.js");
-const { trayLook, withAlpha, headingInk, contrastOf, over, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS } = await import("../herdr/mods/kit-rail/tray.js");
+const { trayLook, withAlpha, headingInk, contrastOf, over, toward, LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS } = await import("../herdr/mods/kit-rail/tray.js");
 const { modelChip: drawChip } = await import("../herdr/mods/kit-rail/look.js");
 const { modelChip } = await import("../herdr/mods/herdr-signals/models.js");
 
@@ -115,19 +115,23 @@ test("tray colours come from the theme's accent: two scenes differ, a day theme 
   assert.equal(headingInk(NIGHT2, false), "#a98bff", "an accent that already reads is kept");
 });
 
-test("headingInk keeps 4.5:1 on its own fill in every theme, at both fills", () => {
+test("headingInk keeps at least 4.5:1 on its own fill in every theme, at both fills", () => {
   const dir = new URL("../herdr/themes/", import.meta.url);
   const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
   assert.ok(files.length >= 30);
   let nudged = 0;
   for (const f of files) {
     const j = JSON.parse(readFileSync(new URL(f, dir), "utf8"));
-    const t = { background: j.background, foreground: j.foreground, accent: j.colors.accent };
-    for (const [current, p] of [[false, 0.06], [true, 0.11]]) {
-      const ink = headingInk(t, current);
-      const fill = over(t.background, t.accent, p);
-      assert.ok(contrastOf(ink, fill) >= 4.5, `${f} ${current ? "current" : "other"}: ${contrastOf(ink, fill).toFixed(2)}`);
-      if (ink !== t.accent) nudged++;
+    // The rail paints t.chrome: the theme's own when it has one, and a stand-in a little toward the foreground (a worse case) too.
+    const base = { background: j.background, foreground: j.foreground, accent: j.colors.accent };
+    const odd = { ...base, chrome: toward(j.background, j.foreground, 0.06) };
+    for (const t of [{ ...base, ...(j.chrome ? { chrome: j.chrome } : {}) }, odd]) {
+      for (const [current, p] of [[false, 0.06], [true, 0.11]]) {
+        const ink = headingInk(t, current);
+        const fill = over(t.chrome ?? t.background, t.accent, p);
+        assert.ok(contrastOf(ink, fill) >= 4.5, `${f} ${current ? "current" : "other"}: ${contrastOf(ink, fill).toFixed(2)}`);
+        if (ink !== t.accent) nudged++;
+      }
     }
   }
   assert.ok(nudged > 0, "some accents needed the nudge");
@@ -140,7 +144,11 @@ test("headingInk keeps 4.5:1 on its own fill in every theme, at both fills", () 
 
 test("tray.js's contrast agrees with colour.js", async () => {
   const { contrast } = await import("../herdr/mods/herdr-signals/colour.js");
+  const { mix } = await import("../herdr/mods/herdr-signals/colour.js");
   for (const [x, y] of [["#2f6f1d", "#ffffff"], ["#8fbf6a", "#0d1117"], ["#a98bff", "#1b1030"]]) assert.ok(Math.abs(contrast(x, y) - contrastOf(x, y)) < 0.01);
+  for (const [x, y, k] of [["#2f6f1d", "#ffffff", 0.3], ["#8fbf6a", "#0d1117", 0.05], ["#a98bff", "#1b1030", 1], ["#123456", "#fedcba", 0.5]]) assert.equal(toward(x, y, k), mix(x, y, k), `mix ${x} ${y} ${k}`);
+  assert.equal(headingInk({ background: "#ffffff", chrome: "#000000", foreground: "#ffffff", accent: "#2f6f1d" }, false), headingInk({ background: "#000000", foreground: "#ffffff", accent: "#2f6f1d" }, false), "chrome wins over background");
+  assert.equal(headingInk({ background: "#ffffff", chrome: "nope", foreground: "#1f2328", accent: "#2f6f1d" }, false), headingInk({ background: "#ffffff", foreground: "#1f2328", accent: "#2f6f1d" }, false), "a bad chrome falls back to the background");
 });
 
 test("the heading clicks to its space unless it is the current one, with its tooltip and count", () => {
@@ -155,6 +163,20 @@ test("the heading clicks to its space unless it is the current one, with its too
   assert.deepEqual(host.runs.at(-1), ["space.select", { id: "s1" }]);
   assert.equal(calls(h2, "on_click").length, 0, "the current space doesn't click");
   assert.ok(walk(h1).some((x) => calls(x, "child").includes("2")), "the count");
+});
+
+test("the loose-rows heading sits 19 px below whatever is above it", () => {
+  assert.equal(LOOSE_HEAD_PT + ROW_GAP, 19, "after the bar or the empty line, which end in a 5 px gap");
+  assert.equal(LOOSE_HEAD_AFTER_TRAY + TRAY_GAP, 19, "after a tray, whose last row ends in the 14 px spacer");
+  const r = rail();
+  host.themeJson = JSON.stringify({ colors: NIGHT });
+  const pt = (list) => {
+    host.shared["herdr-kit"] = { agents: list, current_space: "s2", rows: [{ id: "x", text: "loose" }] };
+    const root = r.render({ ...fakeCx(), focus_handle: () => ({ focus() {} }) });
+    return walk(root).find((x) => calls(x, "child").includes("No Claude on these") && calls(x, "pt").length);
+  };
+  assert.equal(last(pt(agents), "pt"), LOOSE_HEAD_AFTER_TRAY);
+  assert.equal(last(pt([]), "pt"), LOOSE_HEAD_PT);
 });
 
 test("chipSize counts the tray's padding and the icon, at each threshold", () => {

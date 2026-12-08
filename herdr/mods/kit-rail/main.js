@@ -13,7 +13,7 @@ import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
-import { ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
+import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
@@ -549,11 +549,11 @@ export default class Rail extends View {
       if (!this.share && this.answer.open?.address === a.address) return this.expanded(a, t, current);
       return this.isQuiet(a) ? this.quiet(a, t, current) : this.card(a, t, current, !this.share);
     };
-    const rows = plan.rows.map((r) => {
+    const rows = plan.rows.map((r, n) => {
       if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
       if (r.kind === "claude") return this.trayRow(r, agents, model?.current_space, t, drawClaude);
       if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child("No Claudes yet"));
-      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(9).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these"));
+      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(plan.rows[n - 1]?.kind === "claude" ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these"));
       return div().pb(ROW_GAP).child(this.looseRow(r.r, t));
     });
     this.scrollTo(here, hereRow);

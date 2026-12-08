@@ -8,6 +8,13 @@ export const TRAY_PAD = 7;
 /** Space after a tray, and between a row and the next in the list's other rows. */
 export const TRAY_GAP = 14;
 export const ROW_GAP = 5;
+/**
+ * Top padding of the "No Claude on these" heading, so the gap above it stays 19 px as it was:
+ * 14 under a row without a spacer (the row's own 5 px below makes 19), and 5 under a tray's last
+ * row, whose spacer is already 14.
+ */
+export const LOOSE_HEAD_PT = 14;
+export const LOOSE_HEAD_AFTER_TRAY = 5;
 /** What a tray takes from a row's width: padding and edge on both sides. */
 export const TRAY_H_PAD = TRAY_PAD * 2;
 /** Edge width, the current tray's drawn half a pixel thicker (the padding gives it back). */
@@ -63,13 +70,13 @@ export function over(under, top, p) {
 }
 
 /** A blend from `a` toward `b` in linear RGB. */
-function toward(a, b, t) {
+export function toward(a, b, t) {
   const la = rgb(a).map(lin), lb = rgb(b).map(lin);
   return toHex(la.map((c, i) => unlin(c + (lb[i] - c) * t)));
 }
 
-/** The least contrast the heading text keeps against its own fill. */
-export const HEADING_CONTRAST = 4.5;
+/** The contrast the heading text aims for against its own fill (4.5 is the floor; the extra is margin). */
+export const HEADING_CONTRAST = 4.6;
 const NUDGE_STEP = 0.05;
 
 /**
@@ -83,7 +90,8 @@ const NUDGE_STEP = 0.05;
  */
 export function headingInk(t, current) {
   const { accent } = trayLook(t, current);
-  const bg = HEX.test(t?.background ?? "") ? t.background : "#000000";
+  // The rail paints t.chrome under the trays; a theme without one shows its background.
+  const bg = HEX.test(t?.chrome ?? "") ? t.chrome : HEX.test(t?.background ?? "") ? t.background : "#000000";
   const fg = HEX.test(t?.foreground ?? "") ? t.foreground : contrastOf("#000000", bg) > contrastOf("#ffffff", bg) ? "#000000" : "#ffffff";
   const fill = over(bg, accent, current ? FILL_CURRENT : FILL);
   for (let k = 0; k <= 1 + 1e-9; k += NUDGE_STEP) {
