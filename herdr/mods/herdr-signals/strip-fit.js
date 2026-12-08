@@ -41,9 +41,11 @@ export const METER_TEXT = {
 export const metersTight = (level) => level === "icons";
 
 /**
- * The one reading a tight meter shows: the window with the higher % used, so the
- * figure closest to running out is never hidden; a tie goes to 5h. A reset window
- * (no % yet) loses to one with a reading. Returns {five, week} with at most one set.
+ * The one reading a tight meter shows, so the figure closest to running out is never
+ * hidden: a window over its own warning (usage.js sets `over` from WARN_5H and
+ * WARN_WEEK) beats one that isn't; with both or neither over, the higher % used wins;
+ * a tie goes to 5h. A reset window (no % yet) loses to one with a reading.
+ * Returns {five, week} with at most one set.
  */
 export function tighterReading(view) {
   const five = view?.five ?? null;
@@ -51,7 +53,8 @@ export function tighterReading(view) {
   if (!five || !week) return { five, week };
   const f = five.used ?? -1;
   const w = week.used ?? -1;
-  return w > f ? { five: null, week } : { five, week: null };
+  const weekWins = Boolean(week.over) !== Boolean(five.over) ? Boolean(week.over) : w > f;
+  return weekWins ? { five: null, week } : { five, week: null };
 }
 
 /** Whether the meters carry their "Claude"/"Codex" labels. Icons drops them (the tooltips keep them) to buy room. */
@@ -93,11 +96,12 @@ export const JUMP_DIALOG = { width: 560, height: 432 };
 /**
  * The strings drawn left of the buttons: a problem line, the counts, the
  * focus digest and the layout note, or "all quiet" when none of the first
- * three shows (main.js draws it then).
+ * three shows (main.js draws it then). `short` (icons) draws no "all quiet":
+ * the counts there are the short forms (strip.js countLabels), never clipped.
  */
-export function leftTexts({ problem = null, note = null, counts = [], digest = null } = {}) {
+export function leftTexts({ problem = null, note = null, counts = [], digest = null, short = false } = {}) {
   const shown = [problem, ...counts, digest].filter(Boolean);
-  return [...(shown.length ? shown : ["all quiet"]), ...(note ? [note] : [])];
+  return [...(shown.length ? shown : short ? [] : ["all quiet"]), ...(note ? [note] : [])];
 }
 
 /** Approximate px for the left side: `texts` are the visible count and note strings. */

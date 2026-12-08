@@ -34,28 +34,48 @@ export function blockedLabel(s, now) {
  * (`onUrgent`); the asks count goes to the next Claude with an open card
  * (`onAsks`, falling back to `onUrgent`). `scene` is the kit.scene key, for the asks glyph.
  */
-export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent) {
-  const count = (id, color, text, go = onUrgent) => div().id(id).px(4).rounded(4).cursor_pointer().text_color(color)
-    .hover((st) => st.bg(t.hover))
-    .on_click((_e, cx) => go(cx))
-    .child(text);
+export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent, short = false) {
+  const count = (id, color, text, go = onUrgent, tip = null) => {
+    const el = div().id(id).px(4).rounded(4).cursor_pointer().text_color(color)
+      .hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => go(cx))
+      .child(text);
+    return short && tip ? el.tooltip(tip) : el;
+  };
   const out = [];
-  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, blockedLabel(s, now)));
-  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene), onAsks));
+  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, short ? `✋ ${s.blocked}` : blockedLabel(s, now), onUrgent, blockedLabel(s, now)));
+  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, asksLabel(t, asks, scene, false)));
   const ready = s.ready ?? 0;
   // Ready is a subset of done, shown apart so one Claude isn't counted twice.
-  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s)));
-  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready), onReady).tooltip("Finished with its PR approved and checks passing. Click to cycle through them."));
+  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s, short), onUrgent, doneLabel(s)));
+  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready, short), onReady, readyLabel(ready)).tooltip("Finished with its PR approved and checks passing. Click to cycle through them."));
   // Focus mode holds done Claudes: shown, but muted and not a button.
   if (s.held > 0) out.push(div().id("strip-held").px(4).text_color(t.muted).tooltip("Finished while you focus. Listed in the digest when focus ends.").child(heldLabel(s.held)));
   return out;
 }
 
 /** "✓ 2 DONE": finished Claudes, not counting the ready ones. */
-export const doneLabel = (s) => `✓ ${s.done - (s.ready ?? 0)} DONE`;
+export const doneLabel = (s, short = false) => `✓ ${s.done - (s.ready ?? 0)}${short ? "" : " DONE"}`;
 
 /** "✓✓ 1 READY": finished with an approved PR and passing checks. The doubled tick and the word tell it from DONE without colour. */
-export const readyLabel = (n) => `✓✓ ${n} READY`;
+export const readyLabel = (n, short = false) => `✓✓ ${n}${short ? "" : " READY"}`;
+
+/**
+ * The count strings the left group draws at a level, for the fit budget. `short` (icons) is the
+ * glyph and number alone: ✋ 2, ☀☀ 3, ✓ 1, ✓✓ 1 (the glyphs carry the state, as the words do in full).
+ * Asks and ready use two-digit stand-ins, so the budget errs wide.
+ */
+export function countLabels(s, now, asks, short, scene = null) {
+  const glyph = sceneFor(scene).asks === "fireflies" ? "✦" : sceneFor(scene).asks;
+  const ready = s.ready ?? 0;
+  return [
+    s.blocked > 0 ? (short ? `✋ ${s.blocked}` : blockedLabel(s, now)) : null,
+    asks > 0 ? `${glyph} 00${short ? "" : " asks"}` : null,
+    s.done - ready > 0 ? doneLabel(s, short) : null,
+    ready > 0 ? readyLabel(0, short).replace("0", "00") : null,
+    s.held > 0 ? heldLabel(s.held) : null,
+  ];
+}
 
 /** The focus toggle: "◎ focus", or "◎ focusing 23m" (in the foreground colour) while on. */
 export function focusButton(t, focus, now, onToggle, short = null) {
@@ -86,8 +106,8 @@ export function digestLine(t, digest, now, onGo) {
 }
 
 /** "☀☀ 3 asks", or on Endor a small fir with a firefly before "3 asks". `scene` is a scene key; unknown or null gives the default scene's glyph. */
-export function asksLabel(t, asks, scene = null) {
-  const words = `${asks} ${asks === 1 ? "ask" : "asks"}`;
+export function asksLabel(t, asks, scene = null, short = false) {
+  const words = short ? `${asks}` : `${asks} ${asks === 1 ? "ask" : "asks"}`;
   const glyph = sceneFor(scene).asks;
   if (glyph !== "fireflies") return `${glyph} ${words}`;
   const fir = div().relative().flex_none().w(12).h(12)

@@ -19,12 +19,12 @@ import { initialCardState, cardStep, buildCard } from "./card.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
 import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunState, railOrder, urgentHit } from "./model.js";
-import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle, heldLabel } from "./focus.js";
+import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle } from "./focus.js";
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
-import { blockedLabel, codexContextItem, digestLine, doneLabel, focusButton, readyLabel, shareButton, stripCounts, usageItem } from "./strip.js";
+import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -1462,10 +1462,13 @@ export default class Signals extends View {
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");
-    parts.push(...stripCounts(t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx)));
+    // The counts go in after the strip's level is known (icons draws their short forms).
+    const countsAt = parts.length;
+    const countArgs = (short) => [t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx), short];
+    const fullCounts = stripCounts(...countArgs(false));
     const digest = digestLine(t, this.digest, Date.now(), (cx) => this.goDigest(cx));
     if (digest) parts.push(digest);
-    if (parts.length === 0) parts.push(div().text_color(t.dim).child("all quiet"));
+    const quiet = parts.length === 0 && fullCounts.length === 0;
     if (this.noHooks) parts.push(div().id("hooks-note").text_color(t.muted).tooltip(HOOKS_TIP).child(HOOKS_NOTE));
     if (this.layoutNote) {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip("Herdr changed its main layout, so the kit layout is out of date. Rerun ./install.sh from the main checkout.").child(this.layoutNote));
@@ -1478,25 +1481,24 @@ export default class Signals extends View {
     const sceneName = Object.hasOwn(activeScenes(), sceneKey) ? activeScenes()[sceneKey].label : null;
     const width = this.stripPx ?? signalsWidth(null);
     const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : this.noHooks ? HOOKS_NOTE : null;
-    const texts = leftTexts({
+    const asksN = deckAsks(this.model?.agents ?? [], null).count;
+    const textsAt = (lvl) => leftTexts({
       problem, note,
-      counts: [
-        s.blocked > 0 ? blockedLabel(s, Date.now()) : null,
-        deckAsks(this.model?.agents ?? [], null).count > 0 ? "☀☀ 00 asks" : null,
-        s.done - (s.ready ?? 0) > 0 ? doneLabel(s) : null,
-        s.ready > 0 ? readyLabel(0).replace("0", "00") : null,
-        s.held > 0 ? heldLabel(s.held) : null,
-      ],
+      counts: countLabels(s, Date.now(), asksN, lvl === "icons", shared("kit.scene") ?? null),
       digest: digest ? "✓ 00 finished while you focused (00m)" : null,
+      short: lvl === "icons",
     });
     const now = Date.now();
     const codex = footerCodex(shared("kit.codexTelemetry"), this.model?.agents ?? [], focused()?.terminal, now);
     const quota = this.cfg?.usage_meter ? usageView(normalizeLimits(codex.limits), null, now) : null;
     const meterArgs = { usage: this.usage, quota, codex, usageMeter: Boolean(this.cfg?.usage_meter) };
-    const left = (lvl) => leftPx(texts, metersPx(lvl, meterArgs)) + (focusOn(focus) ? 60 : 0);
+    const left = (lvl) => leftPx(textsAt(lvl), metersPx(lvl, meterArgs)) + (focusOn(focus) ? 60 : 0);
     const buttons = this.addonData("buttons").buttons;
     const sharing = shareOn();
     const level = stripFit(width, left, sceneName, grid, buttons, sharing);
+    const shortCounts = level === "icons";
+    parts.splice(countsAt, 0, ...(shortCounts ? stripCounts(...countArgs(true)) : fullCounts));
+    if (quiet && !shortCounts) parts.splice(countsAt, 0, div().text_color(t.dim).child("all quiet"));
     const pin = pinOf(this.writtenTheme);
     const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing);
     const btn = (id, text, tip, go) => {

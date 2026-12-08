@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import "./support/gpui-stub.js";
 import assert from "node:assert/strict";
-import { METER_TEXT, METRICS, buttonTexts, leftPx, metersLabelled, metersPx, signalsWidth, stripFit, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
+import { METER_TEXT, METRICS, tighterReading, buttonTexts, leftPx, metersLabelled, metersPx, signalsWidth, stripFit, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 const usage = { five: { text: "5h 14%", used: 14 }, week: { text: "wk 50%" }, out: "⚠ out ~3:40p" };
 
@@ -107,7 +107,8 @@ test("buttonTexts: a pinned look shows on the scene button as ☀ or ☾", () =>
 
 // metersPx against the width of what strip.js draws at each level. The estimate walks the rendered
 // elements (chars, explicit widths, paddings and gaps), never metersPx.
-const { usageItem, codexContextItem } = await import("../herdr/mods/herdr-signals/strip.js");
+const { usageItem, codexContextItem, stripCounts, countLabels } = await import("../herdr/mods/herdr-signals/strip.js");
+const { usageView } = await import("../herdr/mods/herdr-signals/usage.js");
 const T = { muted: "#m", blocked: "#o" };
 const arg = (el, name) => el.calls.find((c) => c[0] === name)?.[1];
 function drawnPx(el) {
@@ -184,23 +185,43 @@ test("tighter reading: a reset window loses to a reading, and the over glyph rid
   assert.equal(arg(el.calls.find(([op]) => op === "child")[1], "text_color"), "#o");
 });
 
-test("a 300px strip fits Claude 5h + wk, Codex 5h + wk and ctx", () => {
+test("tighter reading: a window over its own warning beats one that isn't, whatever the %", () => {
+  const over5 = { five: { text: "⚠ 5h 82%", used: 82, over: true }, week: { text: "wk 85%", used: 85, over: false }, out: null, tip: "" };
+  assert.deepEqual(text(usageItem(T, over5, true, null, false, true)), ["⚠ 5h 82%"]);
+  const overWk = { five: { text: "5h 79%", used: 79, over: false }, week: { text: "⚠ wk 91%", used: 91, over: true }, out: null, tip: "" };
+  assert.deepEqual(text(usageItem(T, overWk, true, null, false, true)), ["⚠ wk 91%"]);
+  // Both over: the higher wins, a tie goes to 5h.
+  const both = { five: { text: "⚠ 5h 85%", used: 85, over: true }, week: { text: "⚠ wk 95%", used: 95, over: true }, out: null, tip: "" };
+  assert.deepEqual(text(usageItem(T, both, true, null, false, true)), ["⚠ wk 95%"]);
+  assert.deepEqual(tighterReading({ five: { used: 90, over: true }, week: { used: 90, over: true } }).five?.used, 90);
+  // usage.js decides "over": the real thresholds feed it.
+  const real = usageView({ five: { used: 82, resets: 9e9 }, week: { used: 85, resets: 9e9 }, at: 1 }, null, 2000);
+  assert.deepEqual(text(usageItem(T, real, true, null, false, true)), ["⚠ 5h 82%"]);
+});
+
+test("a 300px strip fits Claude 5h + wk, Codex 5h + wk, ctx and 2 Claudes needing you", () => {
   const c = CASES["Claude + Codex 5h + wk + ctx"];
-  const texts = leftTexts({});
-  const left = (lvl) => leftPx(texts, metersPx(lvl, { usage: c.usage, quota: c.quota, codex: c.codex }));
+  const s = { blocked: 2, done: 0, ready: 0, held: 0, oldest_since: Date.now() - 14 * 60_000 };
+  const TT = { ...T, foreground: "#f", done: "#d", hover: "#h" };
+  const textsAt = (lvl) => leftTexts({ counts: countLabels(s, Date.now(), 0, lvl === "icons"), short: lvl === "icons" });
+  const left = (lvl) => leftPx(textsAt(lvl), metersPx(lvl, { usage: c.usage, quota: c.quota, codex: c.codex }));
   const level = stripFit(300, left, "Small Moon", false);
   assert.equal(level, "icons");
-  const compact = level !== "full";
+  const short = level === "icons";
+  const counts = stripCounts(TT, s, () => {}, 0, Date.now(), undefined, null, undefined, short);
+  const shown = counts.flatMap(text);
+  assert.ok(shown.includes("✋ 2"), `the count draws whole, got ${JSON.stringify(shown)}`);
   const meters = [
-    usageItem(T, c.usage, compact, METER_TEXT.claude, metersLabelled(level), level === "icons"),
-    usageItem(T, c.quota, compact, METER_TEXT.codex, metersLabelled(level), level === "icons"),
-    codexContextItem(T, c.codex.ctxLeft, compact),
+    usageItem(T, c.usage, true, METER_TEXT.claude, metersLabelled(level), short),
+    usageItem(T, c.quota, true, METER_TEXT.codex, metersLabelled(level), short),
+    codexContextItem(T, c.codex.ctxLeft, true),
   ];
-  const metersDrawn = meters.reduce((s, i) => s + drawnPx(i), 0) + 6 * (meters.length - 1);
+  const metersDrawn = meters.reduce((s2, i) => s2 + drawnPx(i), 0) + 6 * (meters.length - 1);
   const b = buttonTexts(level, "Small Moon", false);
-  const buttons = [b.focus, b.share, b.scene, b.view].reduce((s, x) => s + x.length * METRICS.CHAR_PX + 10, 0) + 4 * 3; // px(5) each side, gap 4
-  // The row: px(8) each side, a gap of 8 before the meters and before the buttons. The left text
-  // takes whatever is left (it clips first), so the meters and buttons must fit on their own.
-  const content = 16 + 16 + metersDrawn + buttons;
-  assert.ok(content <= 300, `meters and buttons need ${content}px of a 300px strip`);
+  const buttons = [b.focus, b.share, b.scene, b.view].reduce((s2, x) => s2 + x.length * METRICS.CHAR_PX + 10, 0) + 4 * 3; // px(5) each side, gap 4
+  const leftDrawn = counts.reduce((s2, i) => s2 + drawnPx(i), 0) + 16 * Math.max(0, counts.length - 1);
+  // The row: px(8) each side, a gap of 8 before the meters and before the buttons. Nothing may clip.
+  const content = 16 + 16 + leftDrawn + metersDrawn + buttons;
+  assert.ok(content <= 300, `strip content needs ${content}px of a 300px strip`);
+  assert.ok(leftPx(textsAt(level)) >= leftDrawn, "the budget covers the left group");
 });
