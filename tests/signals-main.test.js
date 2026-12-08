@@ -559,6 +559,23 @@ test("a live Codex reading reaches the rail model only for the current session",
   assert.equal(agent().ctx_left, null);
 });
 
+test("a fresh live Codex reading of a switched model beats the older hook record", async () => {
+  resetHost();
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
+  host.agents = [{ address: "t7", pane: "p7", tab: "tab", tab_name: "dev",
+    space: "sp", space_name: "Dev", status: "idle", app: "codex" }];
+  view.files = { t7: { provider: "codex", session_id: "s7" } };
+  view.models = { t7: { app: "codex", session: "s7", id: "gpt-6.2-astra", at: host.now - 600_000 } };
+  host.shared["kit.codexTelemetry"] = { at: host.now, sessions: {
+    t7: { session: "s7", id: "gpt-6-luna", effort: "medium", ctxLeft: 70 },
+  } };
+  view.polls = 0;
+  await cx.advance(2_000);
+  const model = host.shared["herdr-kit"].agents.find((a) => a.address === "t7").model;
+  assert.match(model.label, /luna/);
+  assert.doesNotMatch(model.label, /astra/);
+});
+
 test("the footer renders both quota meters while focused Codex context is unknown", async () => {
   resetHost();
   const { cx, view } = await start(FILE_BLOCK, { tree: coreTree() });
