@@ -46,6 +46,52 @@ test("rollout cursor advances over complete records, rereads a split line and re
   assert.equal(readRollout(path, "s2", switched).effort, "medium");
 });
 
+const applied = (model, extra = {}, at = 4_000) => row("event_msg", {
+  type: "thread_settings_applied", thread_settings: { model, model_provider_id: "openai", ...extra },
+}, new Date(at).toISOString());
+
+test("a thread_settings_applied model switch wins over the earlier turn, and a later turn wins over it", (t) => {
+  const path = join(temp(t), "rollout.jsonl");
+  writeFileSync(path, meta("s1") + turn("gpt-6.2-astra", "low") + usage(32_000));
+  const before = readRollout(path, "s1");
+  assert.equal(before.id, "gpt-6.2-astra");
+  assert.equal(before.ctxLeft, 80);
+
+  appendFileSync(path, applied("gpt-6-luna", { reasoning_effort: "medium" }));
+  const switched = readRollout(path, "s1", before);
+  assert.equal(switched.id, "gpt-6-luna");
+  assert.equal(switched.effort, "medium");
+  assert.equal(switched.ctxLeft, null);
+  assert.equal(switched.turnProvider, "openai");
+
+  // Same model again keeps the context reading; no effort keeps the old one.
+  appendFileSync(path, usage(32_000) + applied("gpt-6-luna"));
+  const same = readRollout(path, "s1", switched);
+  assert.equal(same.ctxLeft, 80);
+  assert.equal(same.effort, "medium");
+
+  appendFileSync(path, turn("gpt-6.2-sol", "high", 5_000));
+  assert.equal(readRollout(path, "s1", same).id, "gpt-6.2-sol");
+
+  // The whole file at once gives the same answer.
+  assert.equal(readRollout(path, "s1").id, "gpt-6.2-sol");
+});
+
+test("settings records with no model, bad JSON or a split tail are ignored", (t) => {
+  const path = join(temp(t), "rollout.jsonl");
+  const bad = '{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-bad"\n';
+  writeFileSync(path, meta("s1") + turn("gpt-6.2-astra", "low") + bad +
+    applied(null) + applied("") + row("event_msg", { type: "thread_settings_applied" }));
+  const first = readRollout(path, "s1");
+  assert.equal(first.id, "gpt-6.2-astra");
+  const line = applied("gpt-6-luna");
+  appendFileSync(path, line.slice(0, -12));
+  const partial = readRollout(path, "s1", first);
+  assert.equal(partial.id, "gpt-6.2-astra");
+  appendFileSync(path, line.slice(-12));
+  assert.equal(readRollout(path, "s1", partial).id, "gpt-6-luna");
+});
+
 test("context uses active tokens and matches the Codex reserve and rounding", () => {
   const info = (used, limit) => ({ last_token_usage: { total_tokens: used }, model_context_window: limit });
   assert.equal(contextLeft(info(12_000, 112_000)), 100);
