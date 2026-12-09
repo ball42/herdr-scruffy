@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { closeSync, mkdirSync, mkdtempSync, openSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -504,17 +504,25 @@ test("name hook: a background session writes bg-<session>.json, never its stale 
   assert.deepEqual(readdirSync(dir).sort(), ["bg-8852b980-cd24.json", "bg-9a1b-77.json", "t5q.json"], "a normal session keeps its terminal's file");
 });
 
-test("name hook: outside Herdr it leaves without waiting on stdin", async () => {
-  const env = { ...process.env };
-  delete env.HC_TERMINAL_ID;
-  // stdin is left open: a hook that read it would never exit.
-  const child = spawn("node", [NAME_HOOK], { env, stdio: ["pipe", "ignore", "ignore"] });
-  const code = await new Promise((resolve) => {
-    const t = setTimeout(() => { child.kill(); resolve("hung"); }, 3000);
-    child.on("exit", (c) => { clearTimeout(t); resolve(c); });
-  });
-  child.stdin.destroy();
-  assert.equal(code, 0);
+test("name hook: outside Herdr it leaves without reading stdin", () => {
+  const home = mkdtempSync(join(tmpdir(), "kit-home-"));
+  const payload = JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" }, session_id: "s1" });
+  writeFileSync(join(home, "stdin"), payload);
+  // stdin is a file this test holds open too. The two share one read position, so
+  // what's left to read here is what the hook didn't: no clock needed to tell.
+  const leftBy = (terminal) => {
+    const env = { ...process.env, HOME: home, CLAUDE_JOB_DIR: "", CLAUDE_CODE_SESSION_KIND: "", HC_TERMINAL_ID: terminal };
+    if (!terminal) delete env.HC_TERMINAL_ID;
+    const fd = openSync(join(home, "stdin"), "r");
+    try {
+      assert.equal(spawnSync("node", [NAME_HOOK], { env, stdio: [fd, "ignore", "ignore"] }).status, 0);
+      return readFileSync(fd, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+  };
+  assert.equal(leftBy("t1"), "", "in Herdr the hook reads it all");
+  assert.equal(leftBy(null), payload, "outside Herdr it reads none");
 });
 
 test("isHarnessPrompt: Run notes, hand-backs and task notifications, not the user", () => {

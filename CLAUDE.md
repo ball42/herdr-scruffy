@@ -18,6 +18,8 @@ node --test tests/grid.test.js
 node --test --test-name-pattern="summary picks" tests/
 ```
 
+A test never bounds wall time, which grows with whatever else the machine runs. Bound a script's own CPU time with `spawnTimed` (`tests/support/cpu-clock.mjs`), or check what the script did (the lock it took, the stdin it left).
+
 CI (`.github/workflows/test.yml`) runs both suites on a GitHub-hosted Mac. On working days GitHub can run out of them: it tries for 15 minutes, then cancels the job with no steps run. `.github/workflows/rerun.yml` starts such a run again, up to 4 attempts in all (`scripts/rerun-unacquired.mjs` decides), and leaves a run somebody cancelled alone. `gh workflow run rerun.yml -f run_id=<id>` asks by hand. `tests/workflows.test.js` fails on an action version that targets an older Node than 24.
 
 `tests/scrub.test.js` keeps personal strings (home paths, hostnames, private IPs, names) out of every tracked file's text and name, and metadata out of the pictures and SVGs. A file counts as binary, and gets the picture checks instead of the text scan, when it has a NUL byte, a picture's magic or name, or bytes that aren't UTF-8; a JPEG or PNG with bytes after its end marker fails. Rename the string; never add an allow-list entry. The one exception is built into the pattern: the account name as the repo's own path (`<owner>/scruffyherdr`, the README's clone URL).

@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dropCd, summarizeAsk, summarizeTool, truncate } from "../claude/titles.js";
+import { acquireLock } from "../claude/lock.js";
+import { spawnTimed } from "./support/cpu-clock.mjs";
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "claude", "name-hook.mjs");
 const lone = /[\ud800-\udbff](?![\udc00-\udfff])/;
@@ -15,13 +17,14 @@ function setup(lines = []) {
   const transcript = join(home, "t.jsonl");
   writeFileSync(transcript, lines.join("\n") + "\n");
   const names = join(home, ".config", "herdr-kit", "names");
-  const run = (event, extra = {}) =>
-    spawnSync(process.execPath, [HOOK], {
-      input: JSON.stringify({ hook_event_name: event, session_id: "s1", transcript_path: transcript, ...extra }),
-      env: { PATH: process.env.PATH, HOME: home, HC_TERMINAL_ID: "t1" },
-    });
+  const opts = (event, extra) => ({
+    input: JSON.stringify({ hook_event_name: event, session_id: "s1", transcript_path: transcript, ...extra }),
+    env: { PATH: process.env.PATH, HOME: home, HC_TERMINAL_ID: "t1" },
+  });
+  const run = (event, extra = {}) => spawnSync(process.execPath, [HOOK], opts(event, extra));
+  const timed = (event, extra = {}) => spawnTimed(HOOK, opts(event, extra));
   const read = () => JSON.parse(readFileSync(join(names, "t1.json"), "utf8"));
-  return { home, names, run, read, transcript };
+  return { home, names, run, timed, read, transcript };
 }
 
 test("summarizeAsk picks the first field, squashes and cuts at 80", () => {
@@ -187,16 +190,16 @@ test("gitBranch reads the branch from a repo and from a worktree", async () => {
   assert.equal(gitBranch(root), null);
 });
 
-test("a first prompt on a long transcript finishes inside 2 s", () => {
+// The hook's own CPU time, not the clock on the wall: a busy machine can hold any
+// process up for seconds. It takes about 10 ms, and under 30 on a starved efficiency core.
+test("a first prompt on a long transcript takes the hook under 200 ms of work", () => {
   // First sight of the session reads the whole transcript once: give it ~4 MB.
   const line = JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "x".repeat(2000) }] } });
   const h = setup([JSON.stringify({ type: "custom-title", customTitle: "Night Shift" }), ...Array(2000).fill(line)]);
-  const t0 = performance.now();
-  const r = h.run("UserPromptSubmit", { prompt: "go" });
-  const ms = performance.now() - t0;
+  const r = h.timed("UserPromptSubmit", { prompt: "go" });
   assert.equal(r.status, 0);
   assert.equal(h.read().name, "Night Shift");
-  assert.ok(ms < 2000, `took ${Math.round(ms)} ms`);
+  assert.ok(r.cpuMs < 200, `took ${Math.round(r.cpuMs)} ms of CPU`);
 });
 
 test("install runs the name hook async on every event, so Claude never waits on it", () => {
@@ -297,10 +300,25 @@ test("a lock older than 5 s is stale and is broken", () => {
   mkdirSync(lock, { recursive: true });
   const old = new Date(Date.now() - 6000);
   utimesSync(lock, old, old);
-  const t0 = Date.now();
   h.run("SubagentStart", { agent_id: "a1" });
-  assert.ok(Date.now() - t0 < 1400, "did not wait out the lock");
   assert.equal(h.read().subagents.length, 1);
+  assert.equal(existsSync(lock), false);
+});
+
+// With no time to wait, only a first look that breaks the stale lock can take it.
+test("a stale lock is broken at the first look, not waited out; a held one is left", () => {
+  const lock = join(mkdtempSync(join(tmpdir(), "lock-")), "x.lock");
+  mkdirSync(lock);
+  writeFileSync(join(lock, "theirs"), "");
+  const at = (ms) => utimesSync(lock, new Date(Date.now() + ms), new Date(Date.now() + ms));
+  at(3600_000);
+  acquireLock(lock, { waitMs: 0 })();
+  assert.equal(existsSync(join(lock, "theirs")), true, "a held lock is left alone");
+  at(-6000);
+  const release = acquireLock(lock, { waitMs: 0 });
+  assert.equal(existsSync(lock), true, "we hold it");
+  assert.equal(existsSync(join(lock, "theirs")), false, "the stale lock was replaced by ours");
+  release();
   assert.equal(existsSync(lock), false);
 });
 
@@ -308,6 +326,9 @@ test("a lock that never frees delays the hook but does not stop it", () => {
   const h = setup();
   const lock = join(h.names, "t1.json.lock");
   mkdirSync(lock, { recursive: true });
+  // Dated ahead, so a hook slow to start on a busy machine doesn't find it stale.
+  const ahead = new Date(Date.now() + 3600_000);
+  utimesSync(lock, ahead, ahead);
   const r = h.run("SubagentStart", { agent_id: "a1" });
   assert.equal(r.status, 0);
   assert.equal(h.read().subagents.length, 1);
