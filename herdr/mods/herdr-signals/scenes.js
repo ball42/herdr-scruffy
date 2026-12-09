@@ -10,9 +10,12 @@ export const SCENES = {
     walls: { dark: "backgrounds/twin-suns.jpg", light: "backgrounds/twin-suns-day.jpg" },
     // The theme pair's backgrounds: the glass tint over the sidebar and bars (glass.js).
     panel: { dark: "#14111f", light: "#fbf5ef" },
-    // Needs-you: desert amber (the same tones as kit-rail's look.js), twin suns on the strip.
+    // Needs-you: desert amber (the same tones as kit-rail's look.js); on the strip, twin suns
+    // setting over a dune line, drawn (strip.js), "☀☀" where only text will do.
     needs: { dark: "#fd9f01", light: "#b35900" },
-    asks: "☀☀",
+    asks: "suns",
+    // The drawn strip glyph's own colours, the same as kit-rail look.js TONES.tatooine (tests/strip.test.js).
+    strip: { dark: { sun: "#fff1d6", dune: "#a8714f" }, light: { sun: "#e8a35a", dune: "#7a4f4a" } },
   },
   endor: {
     label: "Endor",
@@ -269,6 +272,13 @@ export function isGridTree(tree) {
   return Array.isArray(tree.children) && tree.children.some(isGridTree);
 }
 
+// The strip glyphs that are drawn rather than typed, and the text that stands in for each
+// where only text will do (tooltips, the picker, the strip's width budget).
+const ASKS_TEXT = { fireflies: "✦", suns: "☀☀" };
+
+/** A scene's asks glyph as text: the stand-in for a drawn one, else the glyph itself. */
+export const asksText = (asks) => (Object.prototype.hasOwnProperty.call(ASKS_TEXT, asks) ? ASKS_TEXT[asks] : asks);
+
 /** What a scene publishes for the picker: its thumbnails sit next to its pictures, under backgrounds/thumbs/. */
 export function sceneList(scenes = active, alertColors = undefined) {
   const thumb = (wall) => wall.replace(/^backgrounds\//, "backgrounds/thumbs/");
@@ -276,6 +286,6 @@ export function sceneList(scenes = active, alertColors = undefined) {
     // The picker previews each scene's needs-you as the config resolves it.
     const { tones } = resolveAlerts(alertColors, key, s);
     const needs = { dark: tones.dark.orange, light: tones.light.orange };
-    return { key, label: s.label, thumbs: { dark: thumb(s.walls.dark), light: thumb(s.walls.light) }, needs, asks: s.asks, glyph: s.asks === "fireflies" ? "✦" : s.asks, ...(typeof s.status === "string" ? { status: s.status } : {}) };
+    return { key, label: s.label, thumbs: { dark: thumb(s.walls.dark), light: thumb(s.walls.light) }, needs, asks: s.asks, glyph: asksText(s.asks), ...(typeof s.status === "string" ? { status: s.status } : {}) };
   });
 }

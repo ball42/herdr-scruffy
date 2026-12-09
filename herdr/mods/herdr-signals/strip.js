@@ -1,15 +1,18 @@
-// The bottom strip's counts: "✋ 2 NEEDS YOU · 14m", "☀☀ 3 asks" (a fir with
-// fireflies on Endor) and "✓ 1 DONE".
+// The bottom strip's counts: "✋ 2 NEEDS YOU · 14m", "3 asks" behind the scene's
+// glyph (twin suns over a dune on Tatooine, a fir with fireflies on Endor, a
+// typed one elsewhere) and "✓ 1 DONE".
 // Each is a button: blocked and done go to the most urgent Claude, asks to the
 // next Claude with an open card, ready to the next with a merge-ready PR
 // (main.js passes onUrgent, onAsks and onReady).
 import { div, image, svg } from "gpui-kit";
 import { focusLabel, focusOn, heldLabel } from "./focus.js";
-import { sceneFor } from "./scenes.js";
+import { isLight } from "./grid.js";
+import { asksText, sceneFor } from "./scenes.js";
 import { ICON_PX, METER_TEXT, tighterReading } from "./strip-fit.js";
 
-// kit-rail's tree, the one its fireflies glyph draws.
+// kit-rail's tree and dune line, the ones its fireflies and suns glyphs draw.
 const TREE_SVG = "mods/kit-rail/tree.svg";
+const DUNES_SVG = "mods/kit-rail/dunes.svg";
 
 // Under a minute the age is noise: a prompt you are about to answer.
 const AGE_AFTER_MS = 60_000;
@@ -66,7 +69,7 @@ export const readyLabel = (n, short = false) => `✓✓ ${n}${short ? "" : " REA
  * Asks and ready use two-digit stand-ins, so the budget errs wide.
  */
 export function countLabels(s, now, asks, short, scene = null) {
-  const glyph = sceneFor(scene).asks === "fireflies" ? "✦" : sceneFor(scene).asks;
+  const glyph = asksText(sceneFor(scene).asks);
   const ready = s.ready ?? 0;
   return [
     s.blocked > 0 ? (short ? `✋ ${s.blocked}` : blockedLabel(s, now)) : null,
@@ -109,13 +112,26 @@ export function digestLine(t, digest, now, onGo) {
 export function asksTip(asks, scene = null) {
   const words = `${asks} ${asks === 1 ? "ask" : "asks"}`;
   const glyph = sceneFor(scene).asks;
-  return glyph === "fireflies" ? words : `${glyph} ${words}`;
+  return glyph === "fireflies" ? words : `${asksText(glyph)} ${words}`;
 }
 
-/** "☀☀ 3 asks", or on Endor a small fir with a firefly before "3 asks". `scene` is a scene key; unknown or null gives the default scene's glyph. */
+/**
+ * "3 asks" behind the scene's glyph: on Tatooine two suns, pale and needs-you, setting
+ * over a dune line; on Endor a small fir with a firefly; elsewhere the typed glyph
+ * ("❄ 3 asks"). `scene` is a scene key; unknown or null gives the default scene's glyph.
+ */
 export function asksLabel(t, asks, scene = null, short = false) {
   const words = short ? `${asks}` : `${asks} ${asks === 1 ? "ask" : "asks"}`;
   const glyph = sceneFor(scene).asks;
+  if (glyph === "suns") {
+    const own = sceneFor(scene).strip?.[isLight(t.background) ? "light" : "dark"] ?? {};
+    const sun = (left, top, color) => div().absolute().left(left).top(top).size(5).rounded(5).bg(color);
+    const suns = div().relative().flex_none().w(13).h(12)
+      .child(sun(1, 1, own.sun ?? t.foreground))
+      .child(sun(6, 3, t.blocked))
+      .child(svg(DUNES_SVG).absolute().left(0).top(0).size(12).text_color(own.dune ?? t.accent));
+    return div().flex().items_center().gap(4).child(suns).child(words);
+  }
   if (glyph !== "fireflies") return `${glyph} ${words}`;
   const fir = div().relative().flex_none().w(12).h(12)
     .child(svg(TREE_SVG).absolute().left(0).top(0).w(8).h(12).text_color(t.accent))
