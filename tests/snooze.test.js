@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TILL_DONE_CAP_MS, pruneSnooze, snoozeActive, snoozeInfo } from "../herdr/mods/herdr-signals/snooze.js";
+import { attentionStep } from "../herdr/mods/herdr-signals/model.js";
 import "./support/gpui-stub.js";
 
 const { snoozeLabel, snoozeSet } = await import("../herdr/mods/kit-rail/look.js");
@@ -77,4 +78,19 @@ test("snoozeLabel: time left rounds up to the minute", () => {
   assert.equal(snoozeLabel({ snoozed: true, snooze_until: null, snooze_till_done: true }, 0), "zz till done");
   assert.equal(snoozeLabel({ snoozed: false }, 0), null);
   assert.equal(snoozeLabel(null, 0), null);
+});
+
+test("till done pressed between the finish and the poll that shows it still wakes", () => {
+  const ag = (status, since) => [{ address: "a", status, since, focused: false }];
+  let att = attentionStep({}, ag("working", 10), 1_000);
+  att = attentionStep(att, ag("done", 1_500), 3_000); // snoozed at 2000, from a card that still said working
+  assert.equal(att.a.since, 1_500);
+  assert.deepEqual(pruneSnooze({ a: { done: 2_000 } }, att, 3_000).snooze, {});
+});
+
+test("a reload doesn't wake a till-done snooze on what it was already showing", () => {
+  for (const status of ["done", "blocked"]) {
+    const att = attentionStep({}, [{ address: "a", status, since: 1_500, focused: false }], 60_000);
+    assert.equal(pruneSnooze({ a: { done: 2_000 } }, att, 60_000).changed, false, status);
+  }
 });

@@ -103,6 +103,7 @@ function rawAgents() {
   return agents().map((a) => ({
     address: a.address,
     status: a.status,
+    since: a.since ?? null,
     focused: a.focused,
     tab: a.tab,
     tab_name: a.tab_name,
@@ -1256,7 +1257,7 @@ export default class Signals extends View {
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
 
       const snap = raw.map((a) => ({
-        address: a.address, status: a.status, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), a.status) || settledNow(settle[a.address], a.status),
+        address: a.address, status: a.status, since: a.since, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), a.status) || settledNow(settle[a.address], a.status),
         // What a blocked Claude needs, for the Discord card (same as the rail).
         ask: a.status === "blocked" ? (resolved.names[a.address].ask ?? null) : null,
         card: a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,
