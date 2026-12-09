@@ -2,14 +2,23 @@
 # Tests for install.sh. Runs in throwaway HOME / HERDR_APP_HOME dirs.
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+# Every throwaway dir (each case's HOME and HERDR_APP_HOME, the stub bins) is made by tmpd under
+# one root, which the exit trap removes, failing and interrupted runs included. macOS mktemp
+# ignores TMPDIR without a template, so tmpd names the root; TMPDIR points there for the rest.
+TEST_TMP="$(mktemp -d)"
+trap 'chmod -R u+w "$TEST_TMP" 2>/dev/null; rm -rf "$TEST_TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export TMPDIR="$TEST_TMP"
+tmpd() { mktemp -d "$TEST_TMP/tmp.XXXXXXXXXX"; }
 FAILS=0
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; FAILS=$((FAILS + 1)); }
 
 fresh() {
   export HERDR_KIT_NO_SWITCH=1
-  export HOME="$(mktemp -d)"
-  export HERDR_APP_HOME="$(mktemp -d)"
+  export HOME="$(tmpd)"
+  export HERDR_APP_HOME="$(tmpd)"
   # Herdr writes its main layout on first launch; most tests assume it ran.
   mkdir -p "$HERDR_APP_HOME/layouts"
   echo '{"id":"root","type":"column","children":[{"id":"work-body","type":"row","children":[{"id":"main","type":"block","content":{"tab":"active"}}]},{"id":"status","type":"block","content":{"mod":"workspace-status"}}]}' > "$HERDR_APP_HOME/layouts/main.json"
@@ -146,7 +155,7 @@ fi
 # A fake herdr-app: `status` reports the layout in $FAKEBIN/shown (exit 2 when
 # $FAKEBIN/down exists, as with Herdr closed); `do` logs to $DOLOG, and
 # `do layout.switch --name X` lands unless $FAKEBIN/stuck exists.
-FAKEBIN="$(mktemp -d)"
+FAKEBIN="$(tmpd)"
 DOLOG="$FAKEBIN/do.log"
 cat > "$FAKEBIN/herdr-app" <<FAKE
 #!/bin/sh
@@ -489,7 +498,7 @@ else
 fi
 # A node that dies while comparing (killed or out of memory on a loaded Mac) isn't a
 # changed layout: --check warns that it couldn't compare, and calls nothing drift.
-NODESHIM="$(mktemp -d)"
+NODESHIM="$(tmpd)"
 REALNODE="$(command -v node)"
 printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = "--changed" ] && exit 137; done\nexec "%s" "$@"\n' "$REALNODE" > "$NODESHIM/node"
 chmod +x "$NODESHIM/node"
@@ -576,7 +585,7 @@ if grep -q '"image"' "$HERDR_APP_HOME/layouts/scruffy.json"; then fail "look off
 # wallpaper.sh copies a picture in, records it, and rebuilds the layout
 fresh
 "$REPO/install.sh" >/dev/null 2>&1
-PIC="$(mktemp -d)/My Dunes.jpg"; echo jpg > "$PIC"
+PIC="$(tmpd)/My Dunes.jpg"; echo jpg > "$PIC"
 "$REPO/scripts/wallpaper.sh" "$PIC" 0.4 >/dev/null 2>&1
 CFG="$HOME/.config/herdr-kit/config.json"
 if [ -f "$HERDR_APP_HOME/backgrounds/My Dunes.jpg" ] \
@@ -589,7 +598,7 @@ else
 fi
 
 # wallpaper.sh --light records the light-mode picture and leaves the dark one
-DAYPIC="$(mktemp -d)/Noon.jpg"; echo jpg > "$DAYPIC"
+DAYPIC="$(tmpd)/Noon.jpg"; echo jpg > "$DAYPIC"
 "$REPO/scripts/wallpaper.sh" --light "$DAYPIC" >/dev/null 2>&1
 if grep -q '"wallpaper_light": "backgrounds/Noon.jpg"' "$CFG" \
   && grep -q '"backgrounds/My Dunes.jpg"' "$HERDR_APP_HOME/layouts/scruffy.json"; then
@@ -800,7 +809,7 @@ fi
 
 # the hook path is quoted, so a repo under a folder with a space still works
 fresh
-SP="$(mktemp -d)/my repos"
+SP="$(tmpd)/my repos"
 mkdir -p "$SP"
 tar -C "$REPO" --exclude=.git --exclude=node_modules -cf - . | tar -C "$SP" -xf -
 "$SP/install.sh" --hooks >/dev/null 2>&1
@@ -961,7 +970,7 @@ for order in "--hooks --no-hooks" "--no-hooks --hooks"; do
 done
 # a failing overlay script, run last after the core's hooks, fails the install, saying the overlay failed
 fresh
-BADPRIV="$(mktemp -d)/install.sh"
+BADPRIV="$(tmpd)/install.sh"
 printf '#!/usr/bin/env bash\n[ "${1:-}" = install ] && exit 3\nexit 0\n' > "$BADPRIV"
 OUT="$(HERDR_KIT_PRIVATE=$BADPRIV "$REPO/install.sh" </dev/null 2>&1)"; RC=$?
 if [ $RC -eq 1 ] && echo "$OUT" | grep -qxF "overlay install failed" && [ "$(echo "$OUT" | tail -n 1)" = "overlay install failed" ] \
@@ -1351,7 +1360,7 @@ fi
 
 # without private/: no settings.json or private mods linked, an old link into herdr/ that went is removed, and install exits 0
 fresh
-PUB="$(mktemp -d)/kit"
+PUB="$(tmpd)/kit"
 mkdir -p "$PUB"
 tar -C "$REPO" --exclude=.git --exclude=node_modules --exclude=./private -cf - . | tar -C "$PUB" -xf -
 ln -s "$PUB/herdr/settings.json" "$HERDR_APP_HOME/settings.json"   # an install from before the move
@@ -1451,7 +1460,7 @@ fi
 if "$PUB/install.sh" --check --verbose 2>&1 | grep -q "ok    $S (name hook)"; then pass "no card hook: check wants the name hook only"; else fail "no card hook: check wants the name hook only"; fi
 # the same with an overlay script: the overlay brings its own card hook, so no note
 fresh
-OVL="$(mktemp -d)/install.sh"
+OVL="$(tmpd)/install.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$OVL"
 mkdir -p "$HOME/.config/herdr-kit"
 echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
@@ -1490,7 +1499,7 @@ fi
 
 # An overlay outside the checkout (HERDR_KIT_PRIVATE): its picture over the kit's is an override, not drift
 fresh
-OV="$(mktemp -d)"
+OV="$(tmpd)"
 mkdir -p "$OV/herdr/backgrounds"
 cp "$REPO/herdr/backgrounds/bespin.jpg" "$OV/herdr/backgrounds/bespin.jpg"
 cat > "$OV/install.sh" <<'SH'
@@ -1523,7 +1532,7 @@ listing() {
   done
 }
 fresh
-OV="$(mktemp -d)"
+OV="$(tmpd)"
 printf 'echo ran >> "%s/ran"\n' "$OV" > "$OV/install.sh"
 BEFORE="$(listing)"
 for args in "--chek" "--export" "--export out.bundle" "--hooks --chek" "--check extra" "--check --uninstall" "-h" "install" ""; do
@@ -1591,7 +1600,7 @@ fi
 # core already reported as its override isn't listed twice, other lines pass through, and its
 # DRIFT lines (or a bare non-zero exit) are drift in the summary.
 fresh
-OV="$(mktemp -d)"
+OV="$(tmpd)"
 mkdir -p "$OV/herdr/backgrounds"
 cp "$REPO/herdr/backgrounds/bespin.jpg" "$OV/herdr/backgrounds/bespin.jpg"
 cat > "$OV/install.sh" <<'SH'
@@ -1680,7 +1689,7 @@ if [ $RC -eq 0 ] && echo "$OUT" | grep -qF "warn  kit-jira is in addons, but acl
 else
   fail "acli: listed with no acli at the config's path warns, naming it, exit 0"
 fi
-STUB="$(mktemp -d)"
+STUB="$(tmpd)"
 printf '#!/bin/sh\nexit 0\n' > "$STUB/acli-stub"
 chmod +x "$STUB/acli-stub"
 echo "{\"addons\":[\"kit-jira\"],\"acli\":\"$STUB/acli-stub\"}" > "$CFG"
@@ -1701,7 +1710,7 @@ fi
 # The checkout against its upstream as last fetched: a line before the summary, never a fetch,
 # nothing without an upstream or without git.
 fresh
-GITK="$(mktemp -d)/kit"
+GITK="$(tmpd)/kit"
 mkdir -p "$GITK"
 tar -C "$REPO" --exclude=.git --exclude=node_modules -cf - . | tar -C "$GITK" -xf -
 g() { git -C "$GITK" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
@@ -1744,7 +1753,7 @@ rm -rf "$(dirname "$GITK")"
 # The overlay runs after every core step that can fail: it sees the Claude hooks already in,
 # and a core that fails late (here, no folder for the hooks) stops before the overlay changes anything.
 fresh
-OV="$(mktemp -d)"
+OV="$(tmpd)"
 cat > "$OV/install.sh" <<'SH'
 [ "$1" = install ] || exit 0
 echo ran > "$(dirname "$0")/ran"

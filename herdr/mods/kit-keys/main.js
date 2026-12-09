@@ -11,10 +11,11 @@ import { HEADER, HEAD_H, LIST_H, PAD, ROW_H, buildSheet, flatten, keysStart, key
 
 export default class KitKeys extends View {
   init(_props, cx) {
+    // render() tracks this handle, so it exists under the check too.
+    this.handle = cx.focus_handle();
     // `herdr-app check` runs init() for real: do nothing that reaches outside.
     if (checking()) { this.closed = true; this.state = keysStart(); return; }
     this.closed = false;
-    this.handle = cx.focus_handle();
     this.handle.focus();
     this.state = keysStart();
     this.scroll = ScrollHandle.new();
