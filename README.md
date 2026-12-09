@@ -283,6 +283,20 @@ npm test
 bash tests/install.test.sh
 ```
 
+### The gallery picture
+
+`herdr/preview.png` is three real shots of one staged window, in Yavin, Bespin and Asteroid Belt at night, joined with two diagonal cuts. To remake it, open an isolated test window (its own `HOME` and `HERDR_APP_HOME`, never your own Herdr) and stage it:
+
+```sh
+python3 -I scripts/demo/stage.py --preview
+```
+
+That stages six agents in one space (four Claudes, a Codex and an Antigravity pane), with two needing you. In that window, open the grid, click the radar overlay card on the rail so it expands, and save one `herdr-app shot` per scene. Then join the three shots, left to right:
+
+```sh
+python3 -I scripts/demo/preview.py herdr/preview.png yavin.png bespin.png asteroid-belt.png
+```
+
 ## License
 
 MIT. See [LICENSE](LICENSE). `herdr/mods/kit-spaces` is adapted from Herdr's own `spaces` mod and stays under its Apache License 2.0 (`herdr/mods/kit-spaces/LICENSE`); its `main.js` header says what changed. `herdr/mods/herdr-signals/codex.svg` is the Codex glyph from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, LobeHub), as shipped in Herdr's `icons/codex.svg` minus its white tile (the MIT text is in `herdr/mods/herdr-signals/LICENSE-lobe-icons`); the Claude and Antigravity icons are Herdr's own and are not copied here.
