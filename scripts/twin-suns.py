@@ -304,11 +304,14 @@ if DAY:
 # galaxy band (colour, strength), suns as (x, y, radius, colour) in frame
 # fractions, glow strength, the haze far layers fade into, six layers far to
 # near as (top, bottom) colours, the crest light on dunes, and grain.
+# The binary sunset: both suns sit on the far mesas, the sky warms from the
+# skyline up, and the land is lit from the suns' side.
 DUSK = dict(
-    sky=[(0.0, "#03050d"), (0.30, "#0a1128"), (0.44, "#1a1c3e"), (0.50, "#43305a"),
-         (0.535, "#a4573f"), (0.56, "#e39a58"), (1.0, "#e39a58")],
-    stars=(260, 255), galaxy=("#9a94cc", 0.9),
-    suns=[(0.615, 0.505, 0.022, (255, 214, 140)), (0.655, 0.52, 0.014, (255, 160, 90))], glow=0.16,
+    sky=[(0.0, "#04060f"), (0.20, "#0a1029"), (0.33, "#1b1f47"), (0.41, "#3c2d5c"),
+         (0.46, "#83465e"), (0.50, "#c4645c"), (0.53, "#e8866a"), (1.0, "#e8866a")],
+    stars=(260, 255), galaxy=("#9a94cc", 0.45),
+    suns=[(0.588, 0.428, 0.029, (255, 250, 242)), (0.66, 0.496, 0.028, (252, 208, 120))], glow=0.2,
+    warm=(255, 128, 64),
     haze="#7c4452",
     layers=[("#7a4458", "#6a3a4c"), ("#9a5442", "#5e3236"), ("#6a3836", "#4a2830"),
             ("#7a3e34", "#3a2028"), ("#43262a", "#1e131c"), ("#160e16", "#08060a")],
@@ -317,7 +320,7 @@ DUSK = dict(
 )
 P = DUSK
 # How much each layer, far to near, fades into the haze.
-FADE = [0.62, 0.48, 0.34, 0.2, 0.08, 0.0]
+FADE = [0.5, 0.36, 0.24, 0.13, 0.05, 0.0]
 rng = random.Random(42)
 
 
@@ -350,6 +353,29 @@ for y, c in enumerate(gradient(P["sky"], H)):
     sky.putpixel((0, y), c)
 img = sky.resize((W, H))
 
+# Where the suns sit (the middle of the pair), and how much of their light a
+# point catches: 1 at the suns, falling off wider than tall, 0 far away.
+SUN_X = sum(s[0] for s in P["suns"]) / len(P["suns"]) * W
+SUN_Y = 0.53 * H
+
+
+def sun_light(x, y, rx=0.42, ry=0.3):
+    d = math.hypot((x - SUN_X) / (rx * W), (y - SUN_Y) / (ry * H))
+    return max(0.0, 1 - d) ** 1.6
+
+
+def sun_light_map(rx=0.42, ry=0.3, peak=255):
+    small = Image.new("L", (W // 8, H // 8))
+    for yy in range(H // 8):
+        for xx in range(W // 8):
+            small.putpixel((xx, yy), int(peak * sun_light(xx * 8, yy * 8, rx, ry)))
+    return small.resize((W, H), Image.BILINEAR)
+
+
+# The sunset glow: a broad warm bloom over the skyline around the suns.
+warm = Image.new("RGB", (W, H), tuple(int(c * 0.55) for c in P["warm"]))
+img = ImageChops.add(img, ImageChops.multiply(warm, sun_light_map(0.55, 0.22).convert("RGB")))
+
 # The galaxy: a soft diagonal band, thick with faint stars.
 BAND_ANGLE = math.radians(-20)
 
@@ -366,7 +392,7 @@ if P["galaxy"]:
     bd = ImageDraw.Draw(band)
     r = random.Random(9)
     for _ in range(int(W * H / 2500)):
-        x, y = r.uniform(0, W), r.uniform(0, 0.5 * H)
+        x, y = r.uniform(0, W), r.uniform(0, 0.36 * H)
         d = band_dist(x, y)
         if d < 0.12 and r.random() < 1 - d / 0.12:
             rr = r.uniform(0.004, 0.02) * W
@@ -380,13 +406,13 @@ if P["stars"]:
     stars = Image.new("RGB", (W, H))
     glow = Image.new("RGB", (W, H))
     sd, gd = ImageDraw.Draw(stars), ImageDraw.Draw(glow)
-    horizon = 0.53 * H
+    horizon = 0.47 * H
     for _ in range(int(W * H / 1e6 * per_mp * 7)):
         x, y = rng.uniform(0, W), rng.uniform(0, horizon)
         d = band_dist(x, y)
         if d > 0.1 and rng.random() < 0.55:
             continue
-        fade = (1 - y / horizon) ** 0.6
+        fade = (1 - y / horizon) ** 0.6 * (1 - sun_light(x, y, 0.5, 0.5)) ** 2
         b = int(peak * fade * rng.uniform(0.3, 1) ** 1.6)
         r = rng.choice([1, 1.2, 1.4, 1.8, 2.4, 3.2]) * W / 3024
         tint = rng.choice([(1, 1, 1.05), (1, 0.95, 0.85), (0.9, 0.95, 1.1)])
@@ -401,15 +427,20 @@ if P["stars"]:
 # Twin suns with soft glow
 glow = Image.new("RGB", (W, H))
 gd = ImageDraw.Draw(glow)
-for cx, cy, r, col in P["suns"]:
-    x, y, rr = cx * W, cy * H, r * W
-    gd.ellipse([x - rr * 7, y - rr * 7, x + rr * 7, y + rr * 7], fill=tuple(int(c * P["glow"]) for c in col))
-img = ImageChops.add(img, glow.filter(ImageFilter.GaussianBlur(W * 0.05)))
+# Three blooms each: a wide flattened haze, a middle glow and a tight halo.
+for k, (spread, flat, strength, soft) in enumerate([(13, 0.45, 0.5, 0.05), (4.5, 0.85, 0.4, 0.022), (1.6, 1.0, 0.35, 0.005)]):
+    glow = Image.new("RGB", (W, H))
+    gd = ImageDraw.Draw(glow)
+    for cx, cy, r, col in P["suns"]:
+        x, y, rr = cx * W, cy * H, r * W
+        gd.ellipse([x - rr * spread, y - rr * spread * flat, x + rr * spread, y + rr * spread * flat],
+                   fill=tuple(min(255, int(c * P["glow"] * strength)) for c in col))
+    img = ImageChops.add(img, glow.filter(ImageFilter.GaussianBlur(W * soft)))
 for cx, cy, r, col in P["suns"]:
     x, y, rr = cx * W, cy * H, r * W
     mask = Image.new("L", (W, H))
     ImageDraw.Draw(mask).ellipse([x - rr, y - rr, x + rr, y + rr], fill=255)
-    mask = mask.filter(ImageFilter.GaussianBlur(W * 0.003))
+    mask = mask.filter(ImageFilter.GaussianBlur(W * 0.0015))
     img = Image.composite(Image.new("RGB", (W, H), col), img, mask)
 
 
@@ -461,12 +492,19 @@ def layer(points, top, bottom, fade, strata=False, crest=False):
             yy = y0 + k * H * 0.006 + r.uniform(-2, 2)
             sd.line([(0, yy), (W, yy)], fill=lerp(top, bottom, 0.6), width=max(1, int(H * 0.0015)))
     img.paste(fill, (0, 0), mask)
+    # The land away from the suns falls into shadow; near them it warms.
+    shade = Image.new("RGB", (W, H), (0, 0, 0))
+    lit = sun_light_map(0.6, 0.9, 255)
+    away = ImageChops.invert(lit).point(lambda v: int(v * 0.45))
+    img.paste(shade, (0, 0), ImageChops.multiply(mask, away))
+    warmth = Image.new("RGB", (W, H), tuple(int(c * 0.22) for c in P["warm"]))
+    img.paste(ImageChops.add(img, warmth), (0, 0), ImageChops.multiply(mask, lit.point(lambda v: int(v * 0.8))))
     if crest:
-        # Light catching the dune crests.
-        cr = Image.new("RGBA", (W, H))
-        ImageDraw.Draw(cr).line(points, fill=P["crest"], width=max(2, int(H * 0.003)))
-        cr = cr.filter(ImageFilter.GaussianBlur(H * 0.002))
-        img.paste(cr, (0, 0), cr)
+        # Rim light: crests and mesa tops catch the suns, brightest nearest them.
+        line = Image.new("L", (W, H))
+        ImageDraw.Draw(line).line(points, fill=200, width=max(2, int(H * 0.006)))
+        line = ImageChops.multiply(line.filter(ImageFilter.GaussianBlur(H * 0.004)), sun_light_map(0.55, 1.0, 255))
+        img.paste(Image.new("RGB", (W, H), P["crest"][:3]), (0, 0), line)
 
 
 def haze_band(y, height, alpha):
@@ -481,13 +519,23 @@ def haze_band(y, height, alpha):
 
 L = P["layers"]
 layer(mesas(0.53, [(0.08, 0.075, 0.07), (0.42, 0.05, 0.045), (0.86, 0.09, 0.085)], 1), *L[0], FADE[0], strata=True)
-img = haze_band(0.535 * H, 0.05 * H, 110)
+img = haze_band(0.535 * H, 0.04 * H, 75)
 layer(ridge(0.585, 0.018, 1), *L[1], FADE[1], crest=True)
 layer(mesas(0.625, [(0.2, 0.06, 0.05), (0.71, 0.045, 0.035)], 2), *L[2], FADE[2], strata=True)
-img = haze_band(0.63 * H, 0.05 * H, 80)
+img = haze_band(0.63 * H, 0.04 * H, 45)
 layer(ridge(0.70, 0.03, 2), *L[3], FADE[3], crest=True)
 layer(ridge(0.81, 0.04, 3), *L[4], FADE[4], crest=True)
 layer(ridge(0.92, 0.035, 4), *L[5], FADE[5])
+
+# The light path: the suns' glow laid across the near dunes toward the viewer.
+path = Image.new("L", (W, H))
+ImageDraw.Draw(path).polygon([(SUN_X - 0.012 * W, 0.54 * H), (SUN_X + 0.012 * W, 0.54 * H),
+                              (SUN_X + 0.14 * W, H), (SUN_X - 0.1 * W, H)], fill=255)
+fall = Image.new("L", (1, H))
+for y in range(H):
+    fall.putpixel((0, y), int(120 * max(0.0, 1 - (y - 0.54 * H) / (0.46 * H)) ** 1.4) if y > 0.54 * H else 0)
+path = ImageChops.multiply(path.filter(ImageFilter.GaussianBlur(W * 0.04)), fall.resize((W, H)))
+img = Image.composite(ImageChops.add(img, Image.new("RGB", (W, H), P["warm"])), img, path)
 
 # Film grain
 noise = Image.effect_noise((W, H), P["grain"]).convert("RGB")
