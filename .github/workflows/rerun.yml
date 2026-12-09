@@ -1,0 +1,31 @@
+name: rerun
+
+# Reruns a test run GitHub cancelled because no macOS runner picked it up
+# (scripts/rerun-unacquired.mjs says which, and how many times). By hand:
+# gh workflow run rerun.yml -f run_id=<id>
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: the cancelled run's id
+        required: true
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  rerun:
+    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["cancelled", "failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    steps:
+      # main's copy of the script, never the pull request's
+      - uses: actions/checkout@v7
+      - run: node scripts/rerun-unacquired.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
