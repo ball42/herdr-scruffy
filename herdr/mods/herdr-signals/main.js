@@ -30,6 +30,7 @@ import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
 import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
+import { readAppearance, setAppearance } from "./appearance.js";
 import { configChanged, reloadConfig, validArrowMode } from "./config.js";
 import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
@@ -149,6 +150,8 @@ export default class Signals extends View {
     this.sceneProblems = []; // the scene file's own problems; the core scenes work without it
     this.sceneNote = null; // {text, at}: a scene request this layout lacks, shown briefly
     this.lastScene = null; // the scene key last published
+    this.appearanceProblem = null; // settings.json is bad, or a picker choice wasn't saved (appearance.js)
+    this.appearanceBusy = false;
     // Add-on data published before this start is a past session's (addons.js readAddon).
     this.started = Date.now();
     // Module state outlives a copy: the extras this copy loaded from the scene file (null until it loads), set on every entry (useScenes).
@@ -222,6 +225,7 @@ export default class Signals extends View {
     this.failing = { discord: false, deck: false };
     cx.spawn(async (cx) => {
       await this.loadConfig();
+      await this.loadAppearance();
       this.loadPrograms(cx);
       // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
@@ -242,6 +246,8 @@ export default class Signals extends View {
       cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
       cx.timer.every(LAND_CHECK_MS, () => { if (shared("kit.land")) this.landKeyboard(Date.now()); });
+      // The picker's Appearance row: a click should show at once too.
+      cx.timer.every(LAND_CHECK_MS, (cx) => { if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); }); });
       cx.timer.every(RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
         if (this.retired) return;
         await this.pruneRunState();
@@ -250,6 +256,8 @@ export default class Signals extends View {
       }));
       // Config edits (alert_colors among them) apply without a restart.
       cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadConfig()) { this.kick(cx); cx.notify(); } }));
+      // So does a change made in Herdr's own Settings.
+      cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadAppearance()) cx.notify(); }));
       cx.timer.every(LAYOUT_CHECK_MS, (cx) => cx.spawn(async (cx) => { await this.checkLayout(); cx.notify(); }));
       if (this.cfg.run_cards) {
         cx.spawn(async (cx) => {
@@ -312,6 +320,7 @@ export default class Signals extends View {
   // One scene picker at a time: a second press replaces the first.
   openScenes() {
     this.useScenes();
+    this.loadAppearance().catch(() => null); // the row should open on Herdr's setting as it is now
     if (this.scenesOverlay) {
       try { closeOverlay(this.scenesOverlay); } catch { /* already closed */ }
       this.scenesOverlay = null;
@@ -751,6 +760,51 @@ export default class Signals extends View {
     this.arrowProblem = validArrowMode(this.cfg.alert_arrow).problem;
     this.publishConfigKeys();
     return true;
+  }
+
+  /** Reads Herdr's light/dark setting and publishes it as kit.appearance ("system", "light" or "dark"); true when it or its problem changed. */
+  async loadAppearance() {
+    const text = await readTextFile(`${appHome()}/settings.json`).catch(() => null);
+    if (!this.owns()) return false;
+    const { mode, problem } = readAppearance(text);
+    const changed = (shared("kit.appearance") ?? null) !== mode || this.appearanceProblem !== problem;
+    if ((shared("kit.appearance") ?? null) !== mode) setShared("kit.appearance", mode);
+    this.appearanceProblem = problem;
+    return changed;
+  }
+
+  /**
+   * The picker's Appearance choice (kit.appearanceWant), written to Herdr's
+   * settings.json: one key, over exactly the text read, with one more try when
+   * Herdr saved in between. Only a request gets here: install, updates and
+   * rotation never change it.
+   */
+  async applyAppearance() {
+    if (!this.owns() || checking() || this.appearanceBusy) return;
+    this.appearanceBusy = true;
+    const want = shared("kit.appearanceWant");
+    const path = `${appHome()}/settings.json`;
+    let failed = false;
+    try {
+      for (let i = 0; i < 2; i++) {
+        failed = false;
+        try {
+          const prev = await readTextFile(path);
+          const { text } = setAppearance(prev, want);
+          if (text !== null) await writeTextFile(path, text, prev);
+          break;
+        } catch (e) {
+          failed = true;
+          console.log(`herdr-signals: appearance not saved: ${e}`);
+        }
+      }
+      // A choice made while this one was written is the next tick's.
+      if (shared("kit.appearanceWant") === want) setShared("kit.appearanceWant", null);
+      await this.loadAppearance();
+      if (failed) this.appearanceProblem = "herdr-signals: appearance not saved";
+    } finally {
+      this.appearanceBusy = false;
+    }
   }
 
   // An apply pass soon, from a handler or a render: the request shouldn't wait for the poll.
@@ -1534,7 +1588,7 @@ export default class Signals extends View {
     const parts = [];
     // A layout or scene-picker problem first; a bad config `look` stays until the config is fixed.
     if (this.sceneNote && Date.now() - this.sceneNote.at > 8000) this.sceneNote = null;
-    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem;
+    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem;
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");

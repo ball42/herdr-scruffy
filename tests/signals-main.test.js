@@ -910,3 +910,78 @@ test("a reload mid-block keeps the wait's start in the model and the Discord clo
   const [seen] = await run(null);
   assert.ok(seen >= 1_000_000, "no since: the time this copy saw it");
 });
+
+// Herdr's own light/dark setting: the picker's Appearance row asks, herdr-signals edits settings.json.
+const SETTINGS = "/app/settings.json";
+const BAD_SETTINGS = "herdr-signals: Herdr's settings.json isn't valid JSON: fix it first";
+const withSettings = (text, more = {}) => {
+  resetHost();
+  return start({}, { tree: coreTree(), files: { [SETTINGS]: text, ...more } });
+};
+
+test("kit.appearance says whether Herdr follows the system or is set to light or dark", async () => {
+  await withSettings('{"appearance":"dark"}');
+  assert.equal(host.shared["kit.appearance"], "dark");
+  await withSettings('{"zoom":1}');
+  assert.equal(host.shared["kit.appearance"], "system");
+});
+
+test("a change made in Herdr's own Settings shows on the next config tick", async () => {
+  const { cx } = await withSettings('{"appearance":"dark"}');
+  host.files[SETTINGS] = "{}";
+  await quiet(cx, 11_000);
+  assert.equal(host.shared["kit.appearance"], "system");
+});
+
+test("an appearance request changes only that key, at once, and is spent", async () => {
+  const { cx } = await withSettings('{"zoom":1.1,"appearance":"dark"}');
+  host.shared["kit.appearanceWant"] = "system";
+  await quiet(cx, 400);
+  assert.deepEqual(JSON.parse(host.files[SETTINGS]), { zoom: 1.1 });
+  assert.equal(host.shared["kit.appearance"], "system");
+  assert.equal(host.shared["kit.appearanceWant"], null);
+});
+
+test("Herdr saving at the same moment loses nothing: its change and the request both land", async () => {
+  const { cx } = await withSettings('{"zoom":1}');
+  let raced = false;
+  host.beforeWrite = (p) => {
+    if (p !== SETTINGS || raced) return;
+    raced = true;
+    host.files[SETTINGS] = '{"zoom":1.2}';
+  };
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  assert.ok(raced);
+  assert.deepEqual(JSON.parse(host.files[SETTINGS]), { zoom: 1.2, appearance: "light" });
+});
+
+test("a write that keeps failing is said on the strip and doesn't repeat", async () => {
+  const { cx, view } = await withSettings('{"n":0}');
+  let tries = 0;
+  host.beforeWrite = (p) => { if (p === SETTINGS) host.files[SETTINGS] = JSON.stringify({ n: ++tries }); };
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 2_000);
+  assert.equal(tries, 2, "one try and one retry");
+  assert.equal(host.shared["kit.appearanceWant"], null);
+  assert.ok(strings(view.render(cx)).includes("herdr-signals: appearance not saved"));
+});
+
+test("a broken settings.json is left alone, and the strip says so", async () => {
+  const { cx, view } = await withSettings("{nope");
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  assert.equal(host.files[SETTINGS], "{nope");
+  assert.ok(strings(view.render(cx)).includes(BAD_SETTINGS));
+});
+
+test("nothing writes settings.json without a request, or while Herdr is checking the mod", async () => {
+  const { cx } = await withSettings('{"appearance":"dark"}');
+  await quiet(cx, 30_000);
+  assert.ok(!host.writes.includes(SETTINGS));
+  host.checking = true;
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  host.checking = false;
+  assert.ok(!host.writes.includes(SETTINGS));
+});
