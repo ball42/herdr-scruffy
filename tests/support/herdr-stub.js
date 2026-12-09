@@ -61,7 +61,7 @@ export const layout = () => h.layout;
 export const layouts = () => h.layouts;
 export const run = (a, args) => { h.runs.push([a, args]); if (h.onRun) h.onRun(a, args); if (a === "layout.set") h.layout = args.layout; return null; };
 // nextCommand and watchFolder never resolve: main.js loops on them, so a resolving stub would spin. A test that needs a command or a folder event must not rely on them.
-export const nextCommand = () => new Promise(() => {});
+export const nextCommand = () => { h.commandWaits = (h.commandWaits ?? 0) + 1; return new Promise(() => {}); };
 export const watchFolder = () => new Promise(() => {});
 export const focused = () => h.focused;
 export const setAgentOrder = () => null;

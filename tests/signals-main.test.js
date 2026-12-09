@@ -1155,3 +1155,16 @@ test("a keyboard landing that throws doesn't stop the picker's rows", async () =
   await quiet(cx, 400);
   assert.equal(host.shared["kit.appearance"], "system");
 });
+
+test("it listens for commands from the start: Herdr never delivers to a loop begun after init's reads", async () => {
+  resetHost();
+  host.commandWaits = 0;
+  host.shared = { layout: "scruffy" };
+  host.layout = coreTree();
+  host.props = {};
+  const view = new Signals();
+  view.loadConfig = () => new Promise(() => {}); // the first read never ends
+  view.init({}, fakeCx());
+  await new Promise((r) => setImmediate(r));
+  assert.equal(host.commandWaits, 1, "listening while the first read is still out");
+});

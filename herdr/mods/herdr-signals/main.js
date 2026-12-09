@@ -231,6 +231,19 @@ export default class Signals extends View {
     this.awayTrack = null;
     this.lastDeck = { body: "", at: 0 };
     this.failing = { discord: false, deck: false };
+    // First, before anything is read: Herdr (0.1.21) never delivers a command to a loop begun
+    // after those reads, and every key and `herdr-app do` command went nowhere.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        try {
+          this.command(c, cx);
+        } catch (e) {
+          console.log(`herdr-signals: command ${c} failed (${e})`);
+        }
+        cx.notify();
+      }
+    });
     cx.spawn(async (cx) => {
       await this.loadConfig();
       await this.loadAppearance();
@@ -286,17 +299,6 @@ export default class Signals extends View {
         for (;;) {
           const paths = await watchFolder(this.namesDir);
           await this.reloadNames(changedFiles(paths, this.namesDir));
-        }
-      });
-      cx.spawn(async (cx) => {
-        for (;;) {
-          const c = await nextCommand();
-          try {
-            this.command(c, cx);
-          } catch (e) {
-            console.log(`herdr-signals: command ${c} failed (${e})`);
-          }
-          cx.notify();
         }
       });
     });
