@@ -239,7 +239,9 @@ export default class Signals extends View {
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
-      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null); }
+      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
+        // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
+        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); }
       await this.loadRotate();
       cx.notify();
       await this.checkLayout();
@@ -256,7 +258,8 @@ export default class Signals extends View {
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
       // Nor should a choice in the scene picker's Appearance and Rotate rows.
       cx.timer.every(LAND_CHECK_MS, (cx) => {
-        if (shared("kit.land")) this.landKeyboard(Date.now());
+        // Its own try: a landing that throws must not take the picker's rows with it.
+        try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
       });
@@ -787,13 +790,13 @@ export default class Signals extends View {
     return true;
   }
 
-  /** Rotation's state from rotate.json, at start. Only an interval that came from the config needs writing back. */
+  /** Rotation's state from rotate.json, at start. Written back only when the config's interval changed it. */
   async loadRotate() {
     const text = await readTextFile(this.rotatePath).catch(() => null);
     const state = readRotate(text, this.rotateMin, Date.now());
     let was = null;
-    try { was = JSON.parse(text)?.choice ?? null; } catch { /* no choice made */ }
-    this.setRotate(state, state.choice !== (was ?? "off"));
+    try { was = JSON.parse(text); } catch { /* no choice made */ }
+    this.setRotate(state, was ? was.choice !== state.choice || was.seen !== state.seen : state.choice !== "off");
   }
 
   /** Takes a new rotation state: publishes kit.rotate for the picker, and keeps it in rotate.json. */

@@ -1130,3 +1130,28 @@ test("kit.scenePin names a kept look for the picker, and clears with it", async 
   await quiet(cx, 3_000);
   assert.equal(host.shared["kit.scenePin"], null);
 });
+
+test("a picker choice left over from a past session changes nothing at start", async () => {
+  resetHost();
+  await start({}, { tree: coreTree(), files: { [SETTINGS]: '{"appearance":"dark"}' }, stale: { "kit.appearanceWant": "light", "kit.rotateWant": "hourly" } });
+  assert.equal(host.files[SETTINGS], '{"appearance":"dark"}');
+  assert.equal(host.shared["kit.rotate"].choice, "off");
+});
+
+test("a rotate_minutes changed while Herdr was closed is saved, so the next start knows it", async () => {
+  for (const [choice, minutes, want] of [["custom", 30, { choice: "custom", seen: 30 }], ["off", 0, { choice: "off", seen: 0 }]]) {
+    resetHost();
+    await start({}, { tree: coreTree(), files: { [ROTATE]: JSON.stringify({ choice, seen: 45, at: 5 }), [CONFIG]: JSON.stringify({ rotate_minutes: minutes }) } });
+    const { at, ...rest } = saved();
+    assert.deepEqual(rest, want);
+  }
+});
+
+test("a keyboard landing that throws doesn't stop the picker's rows", async () => {
+  const { cx, view } = await withSettings('{"appearance":"dark"}');
+  view.landKeyboard = () => { throw new Error("no"); };
+  host.shared["kit.land"] = { address: "t1" };
+  host.shared["kit.appearanceWant"] = "system";
+  await quiet(cx, 400);
+  assert.equal(host.shared["kit.appearance"], "system");
+});

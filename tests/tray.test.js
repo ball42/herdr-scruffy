@@ -242,3 +242,31 @@ test("kit.railOpen is up while a card is open, for herdr-signals to hold a rotat
   r.init({}, cx);
   assert.equal(host.shared["kit.railOpen"], null);
 });
+
+test("a strip or chip-row copy of the rail leaves an open card's flag alone", () => {
+  const r = rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  r.answer.expand(agents[0], cx);
+  const flag = host.shared["kit.railOpen"];
+  assert.ok(flag);
+  for (const p of [{ strip: true }, { compact: true }]) {
+    host.props = p;
+    new Rail().init({}, cx);
+    assert.equal(host.shared["kit.railOpen"], flag, JSON.stringify(p));
+  }
+  host.props = {};
+});
+
+test("share mode closing an open card doesn't write a shared key while drawing", async () => {
+  const r = rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  host.shared["herdr-kit"] = { agents, current_space: "s1" };
+  r.answer.expand(agents[0], cx);
+  host.shared["kit.share"] = true;
+  const n = host.sets.length;
+  r.render(cx);
+  assert.equal(r.answer.open, null);
+  assert.deepEqual(host.sets.slice(n).filter(([k]) => k === "kit.railOpen"), []);
+  await cx.advance(1);
+  assert.equal(host.shared["kit.railOpen"], null);
+});

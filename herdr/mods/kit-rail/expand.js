@@ -385,7 +385,7 @@ export class OpenCard {
   /** Closes the card and keeps the saved pane (a send may open the next card). */
   close(cx) {
     this.open = null;
-    this.release();
+    if (cx) this.release(); // null: from render, which releases after it
     this.stopTail();
     this.clearInputs();
     this.typing = null;
