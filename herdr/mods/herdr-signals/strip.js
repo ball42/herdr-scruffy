@@ -127,7 +127,7 @@ export function asksLabel(t, asks, scene = null, short = false) {
     const own = sceneFor(scene).strip?.[isLight(t.background) ? "light" : "dark"] ?? {};
     const sun = (left, top, color) => div().absolute().left(left).top(top).size(5).rounded(5).bg(color);
     const suns = div().relative().flex_none().w(13).h(12)
-      .child(sun(1, 1, own.sun ?? t.foreground))
+      .child(sun(1, 3, own.sun ?? t.foreground))
       .child(sun(6, 3, t.blocked))
       .child(svg(DUNES_SVG).absolute().left(0).top(0).size(12).text_color(own.dune ?? t.accent));
     return div().flex().items_center().gap(4).child(suns).child(words);

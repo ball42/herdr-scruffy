@@ -611,13 +611,15 @@ export function needsGlyph(pulse) {
 export function suns(pulse) {
   // Two suns alike in size on a diagonal, the needs-you one lower, setting behind a dune
   // line drawn last; while unseen each sinks a little and rises, at its own pace.
-  const sun = (left, top, color, period) => {
+  const sun = (left, top, color, dip, period) => {
     const dot = div().absolute().left(left).top(top).size(6).rounded(6).bg(color);
-    return pulse ? dot.loop("top", { from: top, to: top + 2, period }) : dot;
+    return pulse ? dot.loop("top", { from: top, to: top + dip, period }) : dot;
   };
+  // The pale sun is half set behind the crest; the needs-you one sits in the trough and
+  // dips only a pixel, so the state colour stays in view.
   return div().relative().flex_none().w(16).h(14)
-    .child(sun(2, 1, tone.sun, 2600))
-    .child(sun(8, 4, ORANGE, 2200))
+    .child(sun(2, 3, tone.sun, 2, 2600))
+    .child(sun(8, 4, ORANGE, 1, 2200))
     .child(svg(DUNES_SVG).absolute().left(1).top(0).size(14).text_color(tone.dune));
 }
 

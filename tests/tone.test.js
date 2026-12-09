@@ -48,6 +48,8 @@ test("Tatooine: twin suns setting over rolling dunes, sinking while unseen", asy
   const sunsOnly = lit.slice(0, -1);
   assert.deepEqual(sunsOnly.map(bgOf), [look.TONES.tatooine.dark.sun, look.ORANGE]);
   assert.ok(sunsOnly.every((s) => s.calls.some((c) => c[0] === "loop" && c[1] === "top")), "both suns sink while unseen");
+  const dip = (s) => { const l = s.calls.find((c) => c[0] === "loop")[2]; return l.to - l.from; };
+  assert.equal(dip(sunsOnly[1]), 1, "the needs-you sun dips only a pixel, so the state cue stays in view");
   assert.equal(kids(look.suns(false)).some((k) => k.calls.some((c) => c[0] === "loop")), false, "still once seen");
   for (const [mode, panel] of [["dark", "#14111f"], ["light", "#fbf5ef"]]) {
     const t = look.TONES.tatooine[mode];
