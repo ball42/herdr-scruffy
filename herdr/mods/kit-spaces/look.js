@@ -445,8 +445,9 @@ export function useTheme(t, sceneKey = null, resolved = null) {
   const mine = resolved && (resolved.scene === undefined || resolved.scene === scene);
   const over = mine && typeof resolved[mode] === "object" ? resolved[mode] : null;
   tone = over ? { ...tones[mode], ...over } : tones[mode];
-  // A carried scene need only name orange, blue and ink: its glyph's body and sun take the blue and orange.
-  if (carried) tone = { body: tone.blue, sun: tone.orange, ...tone };
+  // A carried scene need only name orange, blue and ink: its glyph's body and sun take the blue and orange,
+  // and the suns glyph it falls back to draws its dune in a neutral grey, never a state colour.
+  if (carried) tone = { body: tone.blue, sun: tone.orange, dune: mode === "light" ? "#6e7781" : "#8b949e", ...tone };
   ORANGE = tone.orange; BLUE = tone.blue; INK = tone.ink;
   // An overlay's scene may name no model tones: Tatooine's stand in.
   models = tone.models ?? TONES.tatooine[mode].models;

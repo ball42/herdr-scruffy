@@ -56,6 +56,17 @@ test("Tatooine: twin suns setting over rolling dunes, sinking while unseen", asy
   }
 });
 
+test("Tatooine's glyph on an overlay scene with no glyph of its own still colours its dune", () => {
+  const full = { dark: { orange: "#ff9900", blue: "#58a6ff", ink: "#0d1117" }, light: { orange: "#aa5500", blue: "#0969da", ink: "#ffffff" } };
+  for (const background of ["#0d1117", "#fbf5ef"]) {
+    look.useTheme({ background }, "fixture-scene", { scene: "fixture-scene", full });
+    const dune = look.suns(false).calls.filter((c) => c[0] === "child").map((c) => c[1]).at(-1);
+    const color = dune.calls.find((c) => c[0] === "text_color")?.[1];
+    assert.match(String(color), /^#[0-9a-f]{6}$/, `${background}: a carried scene's dune has a colour`);
+    assert.notEqual(color, look.BLUE, "not the done colour, which would read as a state");
+  }
+});
+
 test("the needs-you glyph is a fir with fireflies on Endor", () => {
   look.useTheme({ background: "#0c1a18" }, "endor");
   const g = look.mark("blocked", true);

@@ -24,8 +24,6 @@ S = W / 3024  # scale for sizes drawn in 3024-wide pixels
 # ---- Day: down a dry canyon wash toward the dunes. Runs and exits before the night code below.
 DAY_SKY = [(0.0, "#7f93d6"), (0.30, "#a5a6e0"), (0.45, "#d0acd2"), (0.52, "#eab1a4"), (0.56, "#eda77c"), (1.0, "#e89e70")]
 DAY_HAZE = "#e2b9b4"
-DAY_LAYERS = [("#b98fb4", "#b087ab"), ("#d0927a", "#c4846e"), ("#b4747a", "#a6686e"),
-              ("#b06e58", "#9f604c"), ("#8e5650", "#7e4a45"), ("#6c403f", "#5e3636")]
 DAY_SUNS = [(255, 252, 246), (255, 226, 160)]
 drng = random.Random(41)
 
@@ -119,17 +117,6 @@ def vfade(img, col, y0, y1, a0, a1):
     lay = Image.new("RGBA", (W, H), rgb_of(col) + (0,))
     lay.putalpha(m)
     img.alpha_composite(lay)
-
-
-def noise_line(x0, x1, base, amps, drng, step=6):
-    """A wavy horizon line: list of (x, y). amps: [(amp, freq)]."""
-    ph = [drng.uniform(0, 6.28) for _ in amps]
-    pts = []
-    for x in range(int(x0), int(x1) + step, step):
-        u = x / W
-        y = base + sum(a * math.sin(u * f + p) for (a, f), p in zip(amps, ph))
-        pts.append((x, y))
-    return pts
 
 
 def blur(im, r):
