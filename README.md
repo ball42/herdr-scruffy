@@ -185,7 +185,9 @@ directory and see the result. Remove the three entries to disable the hook.
 
 Numbered cards run in sequence. An action items section replaces the open
 set and an unchanged card keeps its result. A completed card stays visible
-until your next ordinary prompt.
+until your next ordinary prompt. The rail holds a section's first 8 Run cards;
+the hook tells Codex so at session start, and sends a longer section back once,
+naming the cards past the eighth, so Codex can merge or trim them.
 
 ### Antigravity CLI questions
 

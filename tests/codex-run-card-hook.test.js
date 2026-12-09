@@ -259,3 +259,26 @@ test("Codex codex_model is kept across events that carry no model", (t) => {
   f.fire("Stop", { turn_id: "turn-a" });
   assert.deepEqual(f.read().codex_model, kept);
 });
+
+test("Codex: a section over the rail's 8 Run cards is sent back once, naming the dropped cards", (t) => {
+  const { fire, read } = fixture(t);
+  const start = JSON.parse(fire("SessionStart"));
+  assert.match(start.hookSpecificOutput.additionalContext, /at most 8 Run cards/i);
+  fire("UserPromptSubmit", { turn_id: "turn-a", prompt: "Give me commands" });
+  const many = `Ready.\n\n## Your action items\n\n${Array.from({ length: 11 }, (_, i) => card(`c${i + 1}`, `echo ${i + 1}`)).join("\n\n")}`;
+  const out = JSON.parse(fire("Stop", { turn_id: "turn-a", last_assistant_message: many }));
+  assert.equal(out.decision, "block");
+  assert.match(out.reason, /11 Run cards/);
+  assert.match(out.reason, /"c9", "c10", "c11"/);
+  assert.equal(read().runs.length, 8, "the rail still shows the first 8 meanwhile");
+  // Codex marks the rewrite's Stop with stop_hook_active: no second block.
+  assert.equal(fire("Stop", { turn_id: "turn-a", stop_hook_active: true, last_assistant_message: many }), "");
+  const eight = `Ready.\n\n## Your action items\n\n${Array.from({ length: 8 }, (_, i) => card(`c${i + 1}`, `echo ${i + 1}`)).join("\n\n")}`;
+  assert.equal(fire("Stop", { turn_id: "turn-a", last_assistant_message: eight }), "");
+});
+
+test("Codex with run_cards off never blocks a long section", (t) => {
+  const { fire } = fixture(t, false);
+  const many = `## Your action items\n\n${Array.from({ length: 9 }, (_, i) => card(`c${i + 1}`, `echo ${i + 1}`)).join("\n\n")}`;
+  assert.equal(fire("Stop", { turn_id: "turn-a", model: "gpt-7", last_assistant_message: many }), "");
+});

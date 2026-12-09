@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { acquireLock } from "../claude/lock.js";
-import { dropRan, isRunNote, lastSaid, nextRuns } from "../claude/cards.js";
+import { RUN_CAP_SPEC, capReason, dropRan, isRunNote, lastSaid, nextRuns, runCap } from "../claude/cards.js";
 import { writeModelRecord } from "../claude/model.js";
 import { readRollout, rolloutProvider } from "./rollout.mjs";
 
@@ -11,7 +11,9 @@ const RUN_SPEC = `When the user needs to run a shell command, end your final rep
 
 For steps that depend on each other, use consecutive labels "**▶ Run 1/N:**" through "**▶ Run N/N:**", each with its own block. Herdr can run those steps in order and stops on failure. Leave independent commands unnumbered. Omit the section when the user has no command to run.
 
-A message starting with "[herdr-kit] ▶ Run" reports the result of a user clicking Run. If it includes an output log, read it and summarize the outcome. The section is the whole open set: list every card still open, unchanged to keep its result, and Herdr drops any card a section leaves out. A message without the section leaves the cards as they are. A block stops at its first failing line, as under set -e.`;
+A message starting with "[herdr-kit] ▶ Run" reports the result of a user clicking Run. If it includes an output log, read it and summarize the outcome. The section is the whole open set: list every card still open, unchanged to keep its result, and Herdr drops any card a section leaves out. A message without the section leaves the cards as they are. A block stops at its first failing line, as under set -e.
+
+${RUN_CAP_SPEC}`;
 
 function readRecord(file) {
   try {
@@ -132,6 +134,14 @@ function publish(input, dir, terminal, file, runCards, model) {
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(next) + "\n");
     renameSync(tmp, file);
+  }
+
+  // The rail keeps a section's first 8 Run cards; send a longer
+  // one back once, naming the cards it drops (Codex sets stop_hook_active on
+  // the rewrite's Stop).
+  const cap = runCards && event === "Stop" && !input.stop_hook_active ? runCap(input.last_assistant_message) : null;
+  if (cap) {
+    process.stdout.write(JSON.stringify({ decision: "block", reason: `Run cards: ${capReason(cap)}. Rewrite your last message to fix this.` }) + "\n");
   }
 
   if (runCards && event === "SessionStart") {
