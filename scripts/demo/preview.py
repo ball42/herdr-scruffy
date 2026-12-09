@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Joins three shots of the staged kit (stage.py --preview), each in another
 scene, into the gallery picture: left, middle and right slices split by two
-diagonal cuts with a thin light seam. Every pixel of UI is a real shot.
+diagonal cuts, each blended softly from one scene into the next. Every pixel of UI is a real shot.
 
   python3 -I scripts/demo/preview.py herdr/preview.png LEFT.png MIDDLE.png RIGHT.png
 
@@ -10,16 +10,16 @@ tests/scrub.test.js). Needs Pillow."""
 import io
 import sys
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
-SIZE = (1600, 1000)
+WIDTH = 1600
 LIMIT = 400 * 1024
 # Each cut as fractions of the width at the top and at the bottom; it leans
 # right at the top. Chosen against the real shots so no cut runs through the
 # rail's expanded card or a tile's permission prompt.
 CUTS = [(0.40, 0.30), (0.72, 0.62)]
-SEAM = 3
-SEAM_FILL = (255, 255, 255, 153)
+# How soft each cut is: the blur radius, in output pixels, of its mask.
+FEATHER = 6
 
 
 def cuts(w, h):
@@ -27,20 +27,24 @@ def cuts(w, h):
     return [(round(top * w), round(bottom * w)) for top, bottom in CUTS]
 
 
-def compose(shots, size=SIZE):
+def compose(shots, width=WIDTH):
+    """1600 wide, as tall as the left shot's shape gives; the others are scaled to that."""
+    w0, h0 = shots[0].size
+    size = (width, round(width * h0 / w0))
     w, h = size
     out = shots[0].convert("RGB").resize(size, Image.LANCZOS)
     lines = cuts(w, h)
+    pad = FEATHER * 3
     for shot, (top, bottom) in zip(shots[1:], lines):
         layer = shot.convert("RGB").resize(size, Image.LANCZOS)
-        mask = Image.new("L", size, 0)
-        ImageDraw.Draw(mask).polygon([(top, 0), (w, 0), (w, h), (bottom, h)], fill=255)
+        # Drawn on a padded canvas so the blur doesn't fade the picture's own edges.
+        mask = Image.new("L", (w + 2 * pad, h + 2 * pad), 0)
+        slope = (top - bottom) / h
+        ImageDraw.Draw(mask).polygon([(top + pad + slope * pad, 0), (w + 2 * pad, 0), (w + 2 * pad, h + 2 * pad),
+                                      (bottom + pad - slope * pad, h + 2 * pad)], fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(FEATHER)).crop((pad, pad, pad + w, pad + h))
         out.paste(layer, (0, 0), mask)
-    seams = Image.new("RGBA", size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(seams)
-    for top, bottom in lines:
-        draw.line([(top, 0), (bottom, h)], fill=SEAM_FILL, width=SEAM)
-    return Image.alpha_composite(out.convert("RGBA"), seams).convert("RGB")
+    return out
 
 
 def save(img, path, limit=LIMIT):

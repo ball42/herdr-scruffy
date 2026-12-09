@@ -68,6 +68,23 @@ test("preview: two cuts lean right at the top and stay inside 20% to 80% of the 
   assert.ok(cuts[0][0] < cuts[1][0] && cuts[0][1] < cuts[1][1], "left cut first");
 });
 
+test("preview: the cuts blend the shots, with no light seam", { skip: !hasPil && "no Pillow" }, () => {
+  const d = shots();
+  const out = join(d, "out.png");
+  execFileSync("python3", ["-I", SCRIPT, out, join(d, "r.png"), join(d, "g.png"), join(d, "b.png")]);
+  const mid = JSON.parse(py(`import sys, json
+sys.path.insert(0, sys.argv[1])
+from PIL import Image
+import preview
+im = Image.open(sys.argv[2]).convert("RGB")
+(t1, b1), (t2, b2) = preview.cuts(*im.size)
+y = im.height // 2
+print(json.dumps([im.getpixel(((t1 + b1) // 2, y)), im.getpixel(((t2 + b2) // 2, y))]))`, join(ROOT, "scripts/demo"), out));
+  const [rg, gb] = mid;
+  assert.ok(rg[0] > 60 && rg[1] > 60 && rg[2] < 120, `red-green mix at the first cut: ${rg}`);
+  assert.ok(gb[1] > 60 && gb[2] > 60 && gb[0] < 120, `green-blue mix at the second cut: ${gb}`);
+});
+
 test("preview: a shot of another size is scaled to fit", { skip: !hasPil && "no Pillow" }, () => {
   const d = shots();
   const out = join(d, "out.png");
@@ -75,6 +92,17 @@ test("preview: a shot of another size is scaled to fit", { skip: !hasPil && "no 
   const p = probe(out);
   assert.deepEqual(p.size, [1600, 1000]);
   assert.deepEqual(p.px.map(dominant), ["red", "green", "blue"]);
+});
+
+test("preview: the picture keeps the shots' shape, 1600 wide", { skip: !hasPil && "no Pillow" }, () => {
+  const d = mkdtempSync(join(tmpdir(), "preview-"));
+  py(`import sys
+from PIL import Image
+for n, c in (("a", (220, 30, 30)), ("b", (30, 200, 30)), ("c", (30, 30, 220))):
+    Image.new("RGB", (2400, 1540), c).save(sys.argv[1] + "/" + n + ".png")`, d);
+  const out = join(d, "out.png");
+  execFileSync("python3", ["-I", SCRIPT, out, join(d, "a.png"), join(d, "b.png"), join(d, "c.png")]);
+  assert.deepEqual(probe(out).size, [1600, 1027]);
 });
 
 test("preview: noise still saves under 400 KB, or fails saying the size", { skip: !hasPil && "no Pillow" }, () => {
