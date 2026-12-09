@@ -19,8 +19,9 @@ export function snoozeActive(entry, now) {
 
 /**
  * Drop entries that have ended. `attention` is attentionStep's state
- * ({[address]: {kind, since}}): a till-done entry ends once its Claude's
- * done or blocked stretch began at or after the snooze.
+ * ({[address]: {kind, since, saw?}}): a till-done entry ends once its Claude's
+ * done or blocked stretch first showed (`saw`, else `since`) at or after the
+ * snooze, so one that began just before the click, unshown, still wakes it.
  * @returns {{snooze: object, changed: boolean}}
  */
 export function pruneSnooze(snooze, attention, now) {
@@ -28,7 +29,7 @@ export function pruneSnooze(snooze, attention, now) {
   let changed = false;
   for (const [addr, entry] of Object.entries(snooze ?? {})) {
     const att = attention?.[addr];
-    const woke = tillDone(entry) && (att?.kind === "done" || att?.kind === "blocked") && typeof att.since === "number" && att.since >= entry.done;
+    const woke = tillDone(entry) && (att?.kind === "done" || att?.kind === "blocked") && typeof att.since === "number" && (att.saw ?? att.since) >= entry.done;
     if (snoozeActive(entry, now) && !woke) next[addr] = entry;
     else changed = true;
   }

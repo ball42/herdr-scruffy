@@ -152,3 +152,35 @@ test("a Run card whose every run went clean no longer counts as waiting", () => 
   assert.equal(card(clean, { asks: ["which box?"] }), "run");
   assert.equal(card({}), "run");
 });
+
+test("a reload mid-block keeps the start Herdr reports, for blocked and done", () => {
+  for (const kind of ["blocked", "done"]) {
+    const as = [ag("t1", kind, { since: 1_000 })];
+    const before = attentionStep({}, as, 2_000);
+    assert.equal(before.t1.since, 1_000);
+    const after = attentionStep({}, as, 900_000); // a fresh copy of the mod remembers nothing
+    assert.equal(after.t1.since, 1_000, kind);
+    assert.equal(buildModel(as, names(as), after, "s1", {}, 900_000).agents[0].attention.since, 1_000);
+  }
+});
+
+test("without a usable since from Herdr, attention keeps the time it saw", () => {
+  for (const since of [undefined, null, NaN, 0, -5, "9", 99_999]) {
+    let s = attentionStep({}, [ag("t1", "blocked", { since })], 5_000);
+    assert.equal(s.t1.since, 5_000, String(since));
+    s = attentionStep(s, [ag("t1", "blocked", { since })], 7_000);
+    assert.equal(s.t1.since, 5_000, String(since));
+  }
+});
+
+test("a since that goes missing mid-block doesn't restart the wait", () => {
+  let s = attentionStep({}, [ag("t1", "blocked", { since: 1_000 })], 2_000);
+  s = attentionStep(s, [ag("t1", "blocked", { since: null })], 4_000);
+  assert.equal(s.t1.since, 1_000);
+});
+
+test("a block answered and asked again between two polls starts a new wait", () => {
+  let s = attentionStep({}, [ag("t1", "blocked", { since: 1_000 })], 2_000);
+  s = attentionStep(s, [ag("t1", "blocked", { since: 3_000 })], 4_000);
+  assert.equal(s.t1.since, 3_000);
+});

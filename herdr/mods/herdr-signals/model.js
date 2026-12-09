@@ -2,6 +2,7 @@
 // Attention: blocked flares once (`since`) and pulses until the user has focused
 // it; done is steady. Pure: no herdr globals, no I/O.
 import { focusHolds } from "./focus.js";
+import { herdrSince } from "./since.js";
 import { snoozeInfo } from "./snooze.js";
 import { settledNow } from "./settle.js";
 
@@ -22,16 +23,23 @@ function allRan(card, runs, asks) {
     runs.every((r) => r.state?.state === "done" && r.state.exit === 0);
 }
 
-/** Per-address attention: {kind: "blocked"|"done"|null, since, seen}. */
+/**
+ * Per-address attention: {kind: "blocked"|"done"|null, since, seen, saw?}.
+ * `since` is Herdr's own time for the change when it has one (since.js), else
+ * the poll that first showed it. `saw` is that poll when the two differ, for
+ * judging a click made from what was on screen (snooze.js); a first look at a
+ * Claude, as after a reload, has no such poll.
+ */
 export function attentionStep(prev, agents, now) {
   const next = {};
   for (const a of agents) {
     const p = prev[a.address];
-    if (a.status === "blocked") {
-      const same = p && p.kind === "blocked";
-      next[a.address] = { kind: "blocked", since: same ? p.since : now, seen: (same && p.seen) || a.focused };
-    } else if (a.status === "done") {
-      next[a.address] = { kind: "done", since: p && p.kind === "done" ? p.since : now, seen: false };
+    if (a.status === "blocked" || a.status === "done") {
+      const same = p && p.kind === a.status;
+      const since = herdrSince(a.since, now) ?? (same ? p.since : now);
+      const saw = !p ? since : same && since === p.since ? (p.saw ?? since) : now;
+      const seen = a.status === "blocked" && ((same && p.seen) || a.focused);
+      next[a.address] = { kind: a.status, since, seen, ...(saw === since ? {} : { saw }) };
     } else {
       next[a.address] = { kind: null, since: null, seen: false };
     }
