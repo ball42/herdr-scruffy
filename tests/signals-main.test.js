@@ -37,8 +37,8 @@ const BASE_TREE = () => ({
 const coreTree = () => { setActiveScenes(null); return dress(BASE_TREE(), { scene: "naboo" }); };
 const sets = () => host.runs.filter(([a]) => a === "layout.set");
 
-async function start(props, { layoutName = "scruffy", tree, files = {}, sceneWant = null } = {}) {
-  host.shared = {};
+async function start(props, { layoutName = "scruffy", tree, files = {}, sceneWant = null, stale = {} } = {}) {
+  host.shared = { ...stale }; // what a past session left behind
   host.sets = [];
   host.runs = [];
   host.files = {
@@ -1015,4 +1015,109 @@ test("an appearance choice clears a kept look", async () => {
   await quiet(cx, 3_000);
   assert.deepEqual(sets().at(-1)?.[1].layout.theme, SCENES.naboo.theme);
   assert.deepEqual(JSON.parse(host.files[SETTINGS]), {});
+});
+
+// Rotation: the choice and the last change live in rotate.json.
+const ROTATE = "/home/test/.config/herdr-kit/rotate.json";
+const CONFIG = "/home/test/.config/herdr-kit/config.json";
+const HOUR = 3_600_000;
+const NEXT = CORE[CORE.indexOf("naboo") + 1];
+const rotating = async (ago, { choice = "hourly", files = {}, ...more } = {}) => {
+  resetHost();
+  return start({}, { tree: coreTree(), files: { [ROTATE]: JSON.stringify({ choice, seen: 0, at: host.now - ago }), ...files }, ...more });
+};
+const sceneSets = () => host.sets.filter(([k]) => k === "kit.scene").map(([, v]) => v);
+const saved = () => JSON.parse(host.files[ROTATE]);
+
+test("a due rotation shows the next core scene once, however long the Mac slept", async () => {
+  for (const ago of [HOUR, 10 * HOUR]) {
+    const { cx } = await rotating(ago);
+    await quiet(cx, 20_000);
+    assert.deepEqual(sceneSets().filter((s) => s !== "naboo"), [NEXT]);
+    assert.ok(saved().at >= 1_000_000, "the change is recorded");
+    assert.deepEqual(host.shared["kit.rotate"], { choice: "hourly", minutes: 0 });
+  }
+});
+
+test("rotation stays out of an overlay's scenes", async () => {
+  const last = CORE.at(-1);
+  resetHost();
+  setActiveScenes(null);
+  const tree = dress(BASE_TREE(), { scene: last });
+  await start(FILE_BLOCK, { tree, files: { [SCENE_FILE]: sceneFile(["fixture-scene"]), [ROTATE]: JSON.stringify({ choice: "hourly", seen: 0, at: host.now - HOUR }) } });
+  assert.equal(host.shared["kit.scene"], CORE[0]);
+  setActiveScenes(null);
+});
+
+test("a rotation whose layout write fails waits for the next interval", async () => {
+  resetHost();
+  host.onRun = (a) => { if (a === "layout.set") throw new Error("no"); };
+  const { cx } = await start({}, { tree: coreTree(), files: { [ROTATE]: JSON.stringify({ choice: "hourly", seen: 0, at: host.now - HOUR }) } });
+  const tries = () => sets().filter(([, a]) => a.layout.theme.dark === SCENES[NEXT].theme.dark).length;
+  assert.equal(tries(), 1);
+  await quiet(cx, 30_000);
+  assert.equal(tries(), 1);
+});
+
+const blockedAgent = { address: "t9", status: "blocked", since: 1, focused: false, tab: "tab9", tab_name: "x", space: "s1", space_name: "S", pane: "p9", seq: 1, app: "claude-code", title: "x" };
+for (const [why, hold, free] of [
+  ["another layout is shown", () => { host.shared.layout = "main"; }, () => { host.shared.layout = "scruffy"; }],
+  ["the picker is open", () => { host.shared["kit.scenesOpen"] = "ov1"; }, () => { host.shared["kit.scenesOpen"] = null; }],
+  ["a rail card is open", () => { host.shared["kit.railOpen"] = "t1 5"; }, () => { host.shared["kit.railOpen"] = null; }],
+  ["cards are ticked for a reply", () => { host.shared["kit.multi"] = ["t1"]; }, () => { host.shared["kit.multi"] = []; }],
+  ["a Claude is flaring", () => { host.agents = [blockedAgent]; }, () => { host.agents = []; }],
+]) {
+  test(`a due rotation waits while ${why}, then runs`, async () => {
+    const { cx } = await rotating(HOUR - 20_000);
+    hold();
+    await quiet(cx, 40_000);
+    assert.deepEqual(sceneSets().filter((s) => s !== "naboo" && s !== null), []);
+    free();
+    await quiet(cx, 5_000);
+    assert.equal(host.shared["kit.scene"], NEXT);
+  });
+}
+
+test("flags a past session left up don't hold rotation", async () => {
+  await rotating(HOUR, { stale: { "kit.scenesOpen": "ov9", "kit.railOpen": "t1 5" } });
+  assert.equal(host.shared["kit.scene"], NEXT);
+});
+
+test("picking a scene restarts the interval; starting again on the same scene doesn't", async () => {
+  const { cx } = await rotating(HOUR - 60_000);
+  assert.equal(saved().at, 1_000_000 - HOUR + 60_000, "a start changes nothing");
+  host.shared["kit.sceneWant"] = "endor:auto";
+  await quiet(cx, 3_000);
+  assert.ok(saved().at > 1_000_000);
+  await quiet(cx, 90_000);
+  assert.equal(host.shared["kit.scene"], "endor");
+});
+
+test("a picker choice is kept in rotate.json and spent; config.json is never written", async () => {
+  resetHost();
+  const { cx } = await start({}, { tree: coreTree() });
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "off", minutes: 0 });
+  assert.ok(!host.writes.includes(ROTATE), "nothing to keep yet");
+  host.shared["kit.rotateWant"] = "daily";
+  await quiet(cx, 400);
+  assert.equal(saved().choice, "daily");
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "daily", minutes: 0 });
+  assert.equal(host.shared["kit.rotateWant"], null);
+  assert.ok(!host.writes.includes(CONFIG));
+});
+
+test("rotate_minutes turns on its own interval when it changes; a bad one is named on the strip", async () => {
+  resetHost();
+  const { cx, view } = await start({}, { tree: coreTree(), files: { [CONFIG]: '{"rotate_minutes":45}' } });
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 45 });
+  host.shared["kit.rotateWant"] = "off";
+  await quiet(cx, 11_000);
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "off", minutes: 45 }, "the picker's later choice stands");
+  host.files[CONFIG] = '{"rotate_minutes":30}';
+  await quiet(cx, 11_000);
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 30 });
+  host.files[CONFIG] = '{"rotate_minutes":2}';
+  await quiet(cx, 11_000);
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 30 });
+  assert.ok(strings(view.render(cx)).includes("rotate_minutes: use 0, or a whole number of minutes from 5"));
 });

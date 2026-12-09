@@ -4,7 +4,7 @@
 // I/O; the functions above it only draw, from the OpenCard passed as `rail`.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { checking, exec, focused, home, readTextFile, run, shared, writeTextFile } from "herdr";
+import { checking, exec, focused, home, readTextFile, run, setShared, shared, writeTextFile } from "herdr";
 import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock } from "./look.js";
 import { OPEN_PAD, hereFill, hereOutline } from "./here.js";
 import {
@@ -364,6 +364,9 @@ export class OpenCard {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
       tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: null,
     };
+    // herdr-signals holds a due scene rotation while a card is open.
+    this.flag = `${a.address} ${Date.now()}`;
+    setShared("kit.railOpen", this.flag);
     this.handle.focus();
     if (canAnswer(blockKind(a, null), a, null) && blockKind(a, null) === "reply") this.inputs.reply.focus();
     this.reread(cx);
@@ -382,10 +385,17 @@ export class OpenCard {
   /** Closes the card and keeps the saved pane (a send may open the next card). */
   close(cx) {
     this.open = null;
+    this.release();
     this.stopTail();
     this.clearInputs();
     this.typing = null;
     cx?.notify();
+  }
+
+  /** Clears kit.railOpen only while it is this card's: another copy of the rail may have opened one. */
+  release() {
+    if (this.flag && shared("kit.railOpen") === this.flag) setShared("kit.railOpen", null);
+    this.flag = null;
   }
 
   stopTail() {

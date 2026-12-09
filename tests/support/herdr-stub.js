@@ -16,6 +16,7 @@ export const host = {
   writes: [],
   beforeWrite: null, // called with the path before a writeTextFile compares, to play another writer
   settings: {}, // settings()
+  onRun: null, // called with (action, args) before run() acts; a throw is run()'s
   execs: [], // [command, args]
   exec: async () => ({ code: 0, stdout: "", stderr: "" }),
   openOverlay: null, // a function to replace the default
@@ -58,7 +59,7 @@ export const openOverlay = (spec) => { if (h.openOverlay) return h.openOverlay(s
 export const appHome = () => "/app";
 export const layout = () => h.layout;
 export const layouts = () => h.layouts;
-export const run = (a, args) => { h.runs.push([a, args]); if (a === "layout.set") h.layout = args.layout; return null; };
+export const run = (a, args) => { h.runs.push([a, args]); if (h.onRun) h.onRun(a, args); if (a === "layout.set") h.layout = args.layout; return null; };
 // nextCommand and watchFolder never resolve: main.js loops on them, so a resolving stub would spin. A test that needs a command or a folder event must not rely on them.
 export const nextCommand = () => new Promise(() => {});
 export const watchFolder = () => new Promise(() => {});
@@ -165,7 +166,7 @@ export function fakeCx() {
 /** Resets the host for a fresh mod start. */
 export function resetHost() {
   Object.assign(host, {
-    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], beforeWrite: null, settings: {}, execs: [],
+    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], beforeWrite: null, settings: {}, onRun: null, execs: [],
     exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }

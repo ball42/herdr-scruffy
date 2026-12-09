@@ -46,6 +46,7 @@ import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
+import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -72,6 +73,7 @@ const DEFAULTS = {
   run_log_pipe: "",
   focus_max_minutes: 120,
   share_mode: false, // start with share mode (names hidden) on; it is always off after a restart otherwise
+  rotate_minutes: 0, // a rotation interval of your own, beside the picker's presets (rotate.js); 0 is none
   cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
   addons: [],
 };
@@ -152,6 +154,12 @@ export default class Signals extends View {
     this.lastScene = null; // the scene key last published
     this.appearanceProblem = null; // settings.json is bad, or a picker choice wasn't saved (appearance.js)
     this.appearanceBusy = false;
+    this.rotatePath = `${home()}/.config/herdr-kit/rotate.json`;
+    this.rotate = null; // rotate.js's state, once rotate.json is read
+    this.rotateMin = 0; // config rotate_minutes, null while it is bad
+    this.rotateProblem = null;
+    this.rotateScene = null; // the last scene published, to see it change
+    this.rotateWriting = null;
     // Add-on data published before this start is a past session's (addons.js readAddon).
     this.started = Date.now();
     // Module state outlives a copy: the extras this copy loaded from the scene file (null until it loads), set on every entry (useScenes).
@@ -231,7 +239,8 @@ export default class Signals extends View {
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
-      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); }
+      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null); }
+      await this.loadRotate();
       cx.notify();
       await this.checkLayout();
       await this.loadSizes();
@@ -246,6 +255,7 @@ export default class Signals extends View {
       cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
       cx.timer.every(LAND_CHECK_MS, () => { if (shared("kit.land")) this.landKeyboard(Date.now()); });
+      cx.timer.every(LAND_CHECK_MS, (cx) => { if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); } });
       // The picker's Appearance row: a click should show at once too.
       cx.timer.every(LAND_CHECK_MS, (cx) => { if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); }); });
       cx.timer.every(RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
@@ -406,7 +416,7 @@ export default class Signals extends View {
     if (c === "scene-next" || c === "scene-prev") {
       if (shared("layout") !== KIT_LAYOUT) return;
       const from = parseWant(shared("kit.sceneWant") ?? null)?.scene ?? shared("kit.scene") ?? null;
-      const to = cycleScene(shared("kit.scenes"), from, c === "scene-next" ? 1 : -1);
+      const to = from && cycleScene(shared("kit.scenes"), from, c === "scene-next" ? 1 : -1);
       if (to) { setShared("kit.sceneWant", `${to}:auto`); this.kick(cx); }
       return;
     }
@@ -766,8 +776,74 @@ export default class Signals extends View {
     this.checkAlerts();
     // alert_arrow: what clicking the rail's arrow does (kit-rail/arrow.js).
     this.arrowProblem = validArrowMode(this.cfg.alert_arrow).problem;
+    // rotate_minutes: an edit to it wins over the picker's earlier choice.
+    const rot = rotateMinutes(this.cfg.rotate_minutes);
+    this.rotateMin = rot.minutes;
+    this.rotateProblem = rot.problem;
+    if (this.rotate) this.setRotate(withConfig(this.rotate, rot.minutes, Date.now()));
     this.publishConfigKeys();
     return true;
+  }
+
+  /** Rotation's state from rotate.json, at start. Only an interval that came from the config needs writing back. */
+  async loadRotate() {
+    const text = await readTextFile(this.rotatePath).catch(() => null);
+    const state = readRotate(text, this.rotateMin, Date.now());
+    let was = null;
+    try { was = JSON.parse(text)?.choice ?? null; } catch { /* no choice made */ }
+    this.setRotate(state, state.choice !== (was ?? "off"));
+  }
+
+  /** Takes a new rotation state: publishes kit.rotate for the picker, and keeps it in rotate.json. */
+  setRotate(state, save = state !== this.rotate) {
+    if (!this.owns()) return;
+    this.rotate = state;
+    const pub = { choice: state.choice, minutes: state.seen };
+    if (JSON.stringify(shared("kit.rotate") ?? null) !== JSON.stringify(pub)) setShared("kit.rotate", pub);
+    if (save) this.saveRotate().catch(() => null);
+  }
+
+  /** One writer at a time; a state set while it writes goes next. A failure is logged: the choice still holds until a restart. */
+  async saveRotate() {
+    if (checking()) return;
+    if (this.rotateWriting) { this.rotateWriting.again = true; return; }
+    const job = { again: true };
+    this.rotateWriting = job;
+    try {
+      while (job.again) {
+        job.again = false;
+        const text = JSON.stringify(this.rotate) + "\n";
+        const prev = await readTextFile(this.rotatePath).catch(() => null);
+        if (prev !== text) await writeTextFile(this.rotatePath, text, prev);
+      }
+    } catch (e) {
+      console.log(`herdr-signals: rotate.json not saved: ${e}`);
+    } finally {
+      this.rotateWriting = null;
+    }
+  }
+
+  /** The picker's Rotate choice (kit.rotateWant). */
+  chooseRotate() {
+    if (!this.owns() || checking() || !this.rotate) return;
+    const want = shared("kit.rotateWant");
+    setShared("kit.rotateWant", null);
+    this.setRotate(choose(this.rotate, want, Date.now()));
+  }
+
+  /** Asks for the next core scene when one is due and nothing holds it; the apply after it draws it. The interval restarts here, so a write that fails isn't tried every poll. */
+  rotateStep(agents, now) {
+    if (!this.owns() || checking() || !this.rotate || !rotateDue(this.rotate, now) || shared("kit.sceneWant")) return;
+    const held = rotateHeld({
+      onKit: shared("layout") === KIT_LAYOUT, scenesOpen: shared("kit.scenesOpen"), railOpen: shared("kit.railOpen"), ticked: shared("kit.multi"), agents,
+    });
+    if (held) return;
+    // Not known until the first apply after a start, or after coming back from another layout: the next poll has it.
+    const from = shared("kit.scene") ?? null;
+    const to = from && cycleScene(shared("kit.scenes"), from, 1, { coreOnly: true });
+    if (!to) return;
+    this.setRotate({ ...this.rotate, at: now });
+    setShared("kit.sceneWant", `${to}:auto`);
   }
 
   /** Reads Herdr's light/dark setting and publishes it as kit.appearance ("system", "light" or "dark"); true when it or its problem changed. */
@@ -1020,6 +1096,11 @@ export default class Signals extends View {
     if (!this.owns()) return;
     this.useScenes();
     this.lastScene = scene;
+    if (scene) {
+      // Whoever changed the scene, the rotation interval starts again from it.
+      if (this.rotateScene && this.rotateScene !== scene && this.rotate && this.rotate.choice !== "off") this.setRotate({ ...this.rotate, at: Date.now() });
+      this.rotateScene = scene;
+    }
     if ((shared("kit.view") ?? null) !== view) setShared("kit.view", view);
     // The active card's bar and fill, for this theme; checked on every apply,
     // since a light/dark switch changes the theme without changing the scene.
@@ -1310,6 +1391,7 @@ export default class Signals extends View {
       // The kit layout: requests first, then the scene's dress and the grid's tiles (apply).
       this.model = model;
       this.saveDismissed().catch(() => null);
+      this.rotateStep(model.agents, now);
       await this.apply(cx);
       // The strip's "· 14m" ages without the model changing, so redraw when its text does.
       const counts = summary(model.agents);
@@ -1601,7 +1683,7 @@ export default class Signals extends View {
     const parts = [];
     // A layout or scene-picker problem first; a bad config `look` stays until the config is fixed.
     if (this.sceneNote && Date.now() - this.sceneNote.at > 8000) this.sceneNote = null;
-    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem;
+    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem ?? this.rotateProblem;
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");

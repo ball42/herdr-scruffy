@@ -6,7 +6,7 @@
 // Dialog and display are separate copies, so only shared keys cross.
 import { View, div, image } from "gpui-kit";
 import { ScrollHandle, v_flex, h_flex } from "gpui-base";
-import { closeOverlay, nextCommand, props, setShared, shared, theme } from "herdr";
+import { checking, closeOverlay, nextCommand, props, setShared, shared, theme } from "herdr";
 import { COLS, GAP, HEADER, LABEL, PAD, ROWS, TILE, gridHeight, pageStep, pickerStart, pickerStep, rowOf, splitPages, tileInputs } from "./picker.js";
 import { isLight, useTheme } from "./look.js";
 
@@ -15,6 +15,8 @@ export default class KitScenes extends View {
     this.closed = false;
     this.handle = cx.focus_handle();
     this.handle.focus();
+    // herdr-signals holds a due rotation while the picker is up.
+    if (!checking()) { this.mine = props()?.overlay ?? true; setShared("kit.scenesOpen", this.mine); }
     // Built once, here: render only reads these.
     this.scenes = shared("kit.scenes") ?? [];
     const tiles = tileInputs(this.scenes);
@@ -31,8 +33,14 @@ export default class KitScenes extends View {
     });
   }
 
+  /** Clears the open flag only while it is this picker's: a newer one may have set its own. */
+  release() {
+    if (this.mine !== undefined && shared("kit.scenesOpen") === this.mine) setShared("kit.scenesOpen", null);
+  }
+
   async close() {
     this.closed = true;
+    this.release();
     this.scroll?.release();
     this.scroll = null;
   }
@@ -58,7 +66,7 @@ export default class KitScenes extends View {
     this.state = r.state;
     if (moved && this.tiles.length > COLS * ROWS) this.scroll?.scroll_to_item(rowOf(r.state.index));
     if (r.pick) setShared("kit.sceneWant", r.pick);
-    if (r.close) { this.closed = true; closeOverlay(props()?.overlay); } else cx.notify();
+    if (r.close) { this.closed = true; this.release(); closeOverlay(props()?.overlay); } else cx.notify();
   }
 
   key(e, cx) {

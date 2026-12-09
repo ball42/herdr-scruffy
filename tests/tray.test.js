@@ -226,3 +226,19 @@ test("render draws one tray per space around the Claudes, with the loose rows ou
   const heads = walk(root).map((x) => last(x, "id")).filter((i) => typeof i === "string" && i.startsWith("space-"));
   assert.deepEqual(heads, ["space-s1", "space-s2"], "one heading per space");
 });
+
+test("kit.railOpen is up while a card is open, for herdr-signals to hold a rotation", async () => {
+  const r = rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  assert.equal(host.shared["kit.railOpen"] ?? null, null);
+  r.answer.expand(agents[0], cx);
+  assert.ok(host.shared["kit.railOpen"]);
+  r.answer.collapse(cx, false);
+  assert.equal(host.shared["kit.railOpen"], null);
+  r.answer.expand(agents[0], cx);
+  await r.close();
+  assert.equal(host.shared["kit.railOpen"], null, "the rail went away with a card open");
+  host.shared["kit.railOpen"] = "stale";
+  r.init({}, cx);
+  assert.equal(host.shared["kit.railOpen"], null);
+});

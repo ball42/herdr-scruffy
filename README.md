@@ -217,6 +217,7 @@ with multiple pages, open the pane and answer there.
 | `gh` | `""` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). GitHub CLI for PR state (`pr_status`). Unset, it tries `/opt/homebrew/bin/gh` (Apple silicon), then `/usr/local/bin/gh` (Intel). |
 | `focus_max_minutes` | `120` | Minutes after which focus mode turns itself off. |
 | `share_mode` | `false` | `true` starts Herdr with share mode on (names hidden). Otherwise it is off after every restart. |
+| `rotate_minutes` | `0` | A scene rotation interval of your own, in whole minutes from 5. The scene picker's Rotate row then offers it beside Hourly, Every 4 hours and Daily. Changing it turns it on; a later choice in the picker wins. `0` is none. |
 | `cache_cold_minutes` | `5` | Minutes after a Claude's turn ends before its card shows the "cold" mark (its prompt cache has expired). `0` turns the mark off. |
 | `readme_tabs` | `false` | Keep a README tab first in every space whose repo has a README. |
 | `dock_badge` | `false` | Put the number of blocked Claudes (snoozed ones aside) on Herdr's Dock icon badge, cleared when none is blocked. Turning it off clears the badge. macOS only; edits apply within 10 s. |

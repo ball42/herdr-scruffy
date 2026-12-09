@@ -124,3 +124,17 @@ test("kit-scenes: close releases the scroll handle", async () => {
   assert.equal(handle.released, true);
   assert.equal(view.scroll, null);
 });
+
+test("kit-scenes: kit.scenesOpen is up while the picker is, and a newer picker's flag is left alone", async () => {
+  const { view, cx } = start();
+  assert.equal(host.shared["kit.scenesOpen"], "ov1");
+  view.press("escape", cx);
+  assert.equal(host.shared["kit.scenesOpen"], null);
+  const b = start();
+  await b.view.close();
+  assert.equal(host.shared["kit.scenesOpen"], null, "closed by Herdr");
+  const c = start();
+  host.shared["kit.scenesOpen"] = "ov2";
+  await c.view.close();
+  assert.equal(host.shared["kit.scenesOpen"], "ov2");
+});
