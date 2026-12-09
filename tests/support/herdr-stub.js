@@ -79,6 +79,8 @@ function el() {
   const p = new Proxy({}, { get: (_, k) => {
     if (k === "calls") return calls;
     if (k === "when") return (c, fn) => (c ? fn(p) : p);
+    // As Herdr's own: anything but a handle from cx.focus_handle() throws.
+    if (k === "track_focus") return (h) => { if (!h || typeof h !== "object" || Array.isArray(h.calls) || typeof h.focus !== "function") throw new TypeError("track_focus(handle) expects a FocusHandle from cx.focus_handle(), not a name or an element"); calls.push([k, h]); return p; };
     return (...a) => { calls.push([k, ...a]); return p; };
   } });
   return p;
@@ -100,6 +102,7 @@ export const VirtualListScrollHandle = { new: el };
 export const v_virtual_list = el;
 export const AvatarImage = { new: (...a) => { const e = el(); e.src(...a); return e; } };
 export const AvatarFallback = { new: el };
+export const TextView = { markdown: el };
 `;
 
 registerHooks({
@@ -117,6 +120,7 @@ export function fakeCx() {
   const cx = {
     notifies: 0,
     notify() { cx.notifies++; },
+    focus_handle() { return { focused: false, focus() { this.focused = true; }, blur() { this.focused = false; } }; },
     spawn(fn) { tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
     timer: {
       every(ms, fn) { timers.push({ due: host.now + ms, every: ms, fn }); return { cancel() {} }; },

@@ -5,7 +5,12 @@ import { registerHooks } from "node:module";
 const STUB = `
 function el() {
   const calls = [];
-  const p = new Proxy({}, { get: (_, k) => k === "calls" ? calls : (...a) => { calls.push([k, ...a]); return p; } });
+  const p = new Proxy({}, { get: (_, k) => {
+    if (k === "calls") return calls;
+    // As Herdr's own: anything but a handle from cx.focus_handle() throws.
+    if (k === "track_focus") return (h) => { if (!h || typeof h !== "object" || Array.isArray(h.calls) || typeof h.focus !== "function") throw new TypeError("track_focus(handle) expects a FocusHandle from cx.focus_handle(), not a name or an element"); calls.push([k, h]); return p; };
+    return (...a) => { calls.push([k, ...a]); return p; };
+  } });
   return p;
 }
 export const div = el;
