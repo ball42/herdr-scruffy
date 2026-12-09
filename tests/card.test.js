@@ -209,3 +209,36 @@ test("buildCard: the embed takes the shown scene's resolved colours", () => {
   assert.equal(buildCard([{ address: "t2", kind: "done", name: "b", minutes: 6 }], 0, colors).embeds[0].color, 0x3fb950);
   assert.equal(buildCard([{ address: "t1", kind: "blocked", name: "a" }], 0, { needs: "junk" }).embeds[0].color, 0xfd9f01, "a bad colour falls back");
 });
+
+test("a reload mid-block keeps the start Herdr reports, and still counts the block as sent", () => {
+  const blocked = [a("t1", "blocked", { since: 1_000 })];
+  let st = cardStep(initialCardState(), [a("t1", "working", { since: 500 })], 600, AWAY).state;
+  st = cardStep(st, blocked, 2_000, AWAY).state;
+  assert.equal(st.agents.t1.blockedSince, 1_000);
+  const reloaded = cardStep(initialCardState(), blocked, 900_000, AWAY);
+  assert.equal(reloaded.state.agents.t1.blockedSince, 1_000);
+  assert.equal(cardStep(reloaded.state, blocked, 990_000, AWAY).action, null);
+});
+
+test("a reload mid-turn keeps the turn's start, so its finish is still told with its full length", () => {
+  const st = cardStep(initialCardState(), [a("t1", "working", { since: 60_000 })], 600_000, AWAY).state;
+  assert.equal(st.agents.t1.workingSince, 60_000);
+  const out = cardStep(st, [a("t1", "done", { since: 660_000 })], 660_000, AWAY);
+  assert.deepEqual(out.action.items.map((i) => [i.kind, i.minutes]), [["done", 10]]);
+});
+
+test("a permission prompt mid-turn keeps the turn's start when Herdr reports since", () => {
+  let st = cardStep(initialCardState(), [a("t1", "working", { since: 1_000 })], 2_000, AWAY).state;
+  st = cardStep(st, [a("t1", "blocked", { since: 100_000 })], 101_000, AWAY).state;
+  st = cardStep(st, [a("t1", "working", { since: 110_000 })], 111_000, AWAY).state;
+  assert.deepEqual([st.agents.t1.workingSince, st.agents.t1.blockedSince], [1_000, null]);
+});
+
+test("without a usable since from Herdr, the card's clocks keep the times they saw", () => {
+  for (const since of [undefined, null, 99_999_999]) {
+    let st = cardStep(initialCardState(), [a("t1", "working", { since })], 1_000, AWAY).state;
+    st = cardStep(st, [a("t1", "blocked", { since })], 5_000, AWAY).state;
+    st = cardStep(st, [a("t1", "blocked", { since })], 9_000, AWAY).state;
+    assert.deepEqual([st.agents.t1.workingSince, st.agents.t1.blockedSince], [1_000, 5_000], String(since));
+  }
+});

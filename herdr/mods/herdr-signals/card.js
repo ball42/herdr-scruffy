@@ -4,6 +4,7 @@
 // Pure: no herdr globals, no I/O.
 import { DONE } from "./colour.js";
 import { SCENES } from "./scenes.js";
+import { herdrSince } from "./since.js";
 
 const MAX_DESCRIPTION = 4000;
 const MAX_ASK = 120;
@@ -22,7 +23,8 @@ export function initialCardState() {
 }
 
 /**
- * One poll. `snapshot` is [{address, status, name, focused, ask?, card?}], `now` ms,
+ * One poll. `snapshot` is [{address, status, since?, name, focused, ask?, card?}]
+ * (`since` is Herdr's own time for the status, see since.js), `now` ms,
  * `cfg` is {away, graceSeconds, doneMinSeconds, snoozed?}. Snoozed rows (a
  * `snoozed` flag, or an address in cfg.snoozed) are ignored entirely.
  * @returns {{state: object, action: null | {type: "post"|"edit", items: object[]}}}
@@ -40,10 +42,11 @@ export function cardStep(state, snapshot, now, cfg) {
     let skip = prev ? prev.skip : !state.started && a.status === "blocked";
     if (prev && a.status !== prevStatus) skip = false;
 
+    const since = herdrSince(a.since, now);
     // A permission prompt mid-turn (working → blocked → working) keeps the turn's start.
-    if (a.status === "working" && prevStatus !== "working" && prevStatus !== "blocked") workingSince = now;
-    if (a.status === "working" && workingSince === null) workingSince = now;
-    if (a.status === "blocked" && prevStatus !== "blocked") blockedSince = now;
+    if (a.status === "working" && prevStatus !== "working" && prevStatus !== "blocked") workingSince = since ?? now;
+    if (a.status === "working" && workingSince === null) workingSince = since ?? now;
+    if (a.status === "blocked") blockedSince = since ?? (prevStatus === "blocked" ? blockedSince : now);
     if (a.status !== "blocked") blockedSince = null;
 
     // Herdr reports "idle" instead of "done" when the tab is focused, so both end a turn.

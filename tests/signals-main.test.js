@@ -895,3 +895,18 @@ test("a needs-you count keeps its width when every meter is over its warning at 
   const count = calls(leftGroup).find(([o, a]) => o === "id" && a === "strip-blocked");
   assert.ok(count, "the count is drawn");
 });
+
+test("a reload mid-block keeps the wait's start in the model and the Discord clock", async () => {
+  const agent = (since) => ({ address: "t9", status: "blocked", since, focused: false, tab: "tab9", tab_name: "x", space: "s1", space_name: "S", pane: "p9", seq: 1, app: "claude-code", title: "x" });
+  const run = async (since) => {
+    resetHost();
+    host.agents = [agent(since)];
+    const { view } = await start(FILE_BLOCK, { tree: coreTree() });
+    return [host.shared["herdr-kit"].agents[0].attention.since, view.state.agents.t9.blockedSince];
+  };
+  const asked = 400_000; // before either copy of the mod started
+  assert.deepEqual(await run(asked), [asked, asked]);
+  assert.deepEqual(await run(asked), [asked, asked], "the second copy, with no memory of the first");
+  const [seen] = await run(null);
+  assert.ok(seen >= 1_000_000, "no since: the time this copy saw it");
+});
