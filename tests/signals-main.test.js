@@ -985,3 +985,34 @@ test("nothing writes settings.json without a request, or while Herdr is checking
   host.checking = false;
   assert.ok(!host.writes.includes(SETTINGS));
 });
+
+test("scene-next and scene-prev step from the request still waiting, so quick presses add up", async () => {
+  resetHost();
+  const { view, cx } = await start({}, { tree: coreTree() });
+  const at = CORE.indexOf("naboo");
+  view.command("scene-next");
+  view.command("scene-next");
+  assert.equal(host.shared["kit.sceneWant"], `${CORE[at + 2]}:auto`);
+  view.command("scene-prev");
+  assert.equal(host.shared["kit.sceneWant"], `${CORE[at + 1]}:auto`);
+  await quiet(cx, 3_000);
+  assert.equal(host.shared["kit.scene"], CORE[at + 1]);
+});
+
+test("the scene keys do nothing off the kit layout", async () => {
+  resetHost();
+  const { view } = await start({}, { tree: coreTree(), layoutName: "main" });
+  view.command("scene-next");
+  view.command("scene-prev");
+  assert.equal(host.shared["kit.sceneWant"] ?? null, null);
+});
+
+test("an appearance choice clears a kept look", async () => {
+  const tree = { ...coreTree(), theme: { light: "naboo-day", dark: "naboo-day" } };
+  resetHost();
+  const { cx } = await start({}, { tree, files: { [SETTINGS]: '{"appearance":"dark"}' } });
+  host.shared["kit.appearanceWant"] = "system";
+  await quiet(cx, 3_000);
+  assert.deepEqual(sets().at(-1)?.[1].layout.theme, SCENES.naboo.theme);
+  assert.deepEqual(JSON.parse(host.files[SETTINGS]), {});
+});

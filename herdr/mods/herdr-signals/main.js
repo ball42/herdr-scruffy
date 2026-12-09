@@ -34,9 +34,9 @@ import { readAppearance, setAppearance } from "./appearance.js";
 import { configChanged, reloadConfig, validArrowMode } from "./config.js";
 import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
-import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
+import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -402,6 +402,14 @@ export default class Signals extends View {
     }
     if (c === "view-focus" || c === "view-grid") { setShared("kit.viewWant", c.slice(5)); this.kick(cx); return; }
     if (c === "scenes") { this.openScenes(); return; }
+    // Step from the request still waiting, so quick presses add up. Off the kit layout a scene request would switch to it.
+    if (c === "scene-next" || c === "scene-prev") {
+      if (shared("layout") !== KIT_LAYOUT) return;
+      const from = parseWant(shared("kit.sceneWant") ?? null)?.scene ?? shared("kit.scene") ?? null;
+      const to = cycleScene(shared("kit.scenes"), from, c === "scene-next" ? 1 : -1);
+      if (to) { setShared("kit.sceneWant", `${to}:auto`); this.kick(cx); }
+      return;
+    }
     if (c === "jump") { this.openJump(); return; }
     if (c === "keys") { this.openKeys(); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
@@ -802,6 +810,11 @@ export default class Signals extends View {
       if (shared("kit.appearanceWant") === want) setShared("kit.appearanceWant", null);
       await this.loadAppearance();
       if (failed) this.appearanceProblem = "herdr-signals: appearance not saved";
+      // A kept look would hide the choice, so ask for the scene's own pair.
+      else if (!this.appearanceProblem && shared("layout") === KIT_LAYOUT && pinOf(this.writtenTheme) && !shared("kit.sceneWant")) {
+        const scene = sceneOfTheme(this.writtenTheme.light);
+        if (scene) setShared("kit.sceneWant", `${scene}:auto`);
+      }
     } finally {
       this.appearanceBusy = false;
     }
@@ -1636,7 +1649,8 @@ export default class Signals extends View {
     parts.splice(countsAt, 0, ...(shortCounts ? stripCounts(...countArgs(true)) : fullCounts));
     if (quiet && !shortCounts) parts.splice(countsAt, 0, div().text_color(t.dim).child("all quiet"));
     const pin = pinOf(this.writtenTheme);
-    const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing, plan.hide);
+    const mode = shared("kit.appearance") ?? null;
+    const b = buttonTexts(level, sceneName, grid, sceneLook(pin, mode), buttons, sharing, plan.hide);
     const btn = (id, text, tip, go) => {
       const el = div().id(id).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => st.text_color(t.foreground))
@@ -1673,7 +1687,7 @@ export default class Signals extends View {
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     buttons.forEach((ab, i) => right.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
-    right.push(btn("scene-open", b.scene, sceneName ? `Scene: ${sceneName}${pin ? `, ${pin} look kept` : ""}. Pick another.` : "Pick a scene", () => this.command("scenes")));
+    right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes")));
     if (b.view !== null) right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
 
     return h_flex().id("root").size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()

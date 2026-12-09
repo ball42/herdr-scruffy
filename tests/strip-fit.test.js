@@ -322,3 +322,18 @@ test("asks on a fireflies scene: every tooltip in the short counts is a string",
   assert.equal(asksTip(1, sceneKey), "1 ask");
   assert.equal(asksTip(2, "naboo"), `${SCENES.naboo.asks} 2 asks`);
 });
+
+const { sceneLook, sceneTip } = await import("../herdr/mods/herdr-signals/strip-fit.js");
+
+test("the scene button shows a kept look, else the light or dark Herdr is set to, else that it follows the Mac", () => {
+  assert.equal(sceneLook(null, "system"), null);
+  assert.equal(sceneLook(null, "light"), "day");
+  assert.equal(sceneLook(null, "dark"), "night");
+  assert.equal(sceneLook("day", "dark"), "day", "what is on screen wins");
+  assert.equal(sceneLook(null, null), null);
+  assert.equal(sceneTip("Hoth", null, "system"), "Scene: Hoth, follows the Mac. Pick another.");
+  assert.equal(sceneTip("Hoth", null, "light"), "Scene: Hoth, always light. Pick another.");
+  assert.equal(sceneTip("Hoth", null, "dark"), "Scene: Hoth, always dark. Pick another.");
+  assert.equal(sceneTip("Hoth", "day", "dark"), "Scene: Hoth, day look kept. Pick another.");
+  assert.equal(sceneTip(null, null, "system"), "Pick a scene");
+});

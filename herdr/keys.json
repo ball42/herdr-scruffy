@@ -2,6 +2,8 @@
   "layout:scruffy": {
     "cmd-shift-g": "herdr-signals.view-toggle",
     "cmd-shift-s": "herdr-signals.scenes",
+    "cmd-shift-.": "herdr-signals.scene-next",
+    "cmd-shift-,": "herdr-signals.scene-prev",
     "cmd-alt-]": "herdr-signals.spot-next",
     "cmd-alt-[": "herdr-signals.spot-prev",
     "cmd-shift-a": "herdr-signals.grid-all"

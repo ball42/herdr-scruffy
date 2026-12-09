@@ -279,6 +279,20 @@ const ASKS_TEXT = { fireflies: "✦", suns: "☀☀" };
 /** A scene's asks glyph as text: the stand-in for a drawn one, else the glyph itself. */
 export const asksText = (asks) => (Object.prototype.hasOwnProperty.call(ASKS_TEXT, asks) ? ASKS_TEXT[asks] : asks);
 
+/**
+ * The scene `step` (1 or -1) from `current` in picker order (`list` is
+ * sceneList's), past declined ones and wrapping; `coreOnly` leaves an
+ * overlay's scenes out. A `current` that isn't in the run starts it. Null
+ * with nothing to step to.
+ */
+export function cycleScene(list, current, step, { coreOnly = false } = {}) {
+  const run = (Array.isArray(list) ? list : []).filter((s) => s.status !== "declined" && !(coreOnly && s.status !== undefined)).map((s) => s.key);
+  if (!run.length) return null;
+  const at = run.indexOf(current);
+  if (at < 0) return step > 0 ? run[0] : run.at(-1);
+  return run[(at + step + run.length) % run.length];
+}
+
 /** What a scene publishes for the picker: its thumbnails sit next to its pictures, under backgrounds/thumbs/. */
 export function sceneList(scenes = active, alertColors = undefined) {
   const thumb = (wall) => wall.replace(/^backgrounds\//, "backgrounds/thumbs/");

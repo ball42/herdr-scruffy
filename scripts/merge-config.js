@@ -41,7 +41,10 @@ const GRID_KEYS = {
 // no herdr-signals, so off the kit layout cmd-shift-s switches to it instead
 // of opening the scene picker (layout:<name> beats global).
 const LAYOUT_KEYS = {
-  [`layout:${KIT_LAYOUT}`]: { "cmd-shift-g": "herdr-signals.view-toggle", "cmd-shift-s": "herdr-signals.scenes", ...GRID_KEYS },
+  [`layout:${KIT_LAYOUT}`]: {
+    "cmd-shift-g": "herdr-signals.view-toggle", "cmd-shift-s": "herdr-signals.scenes",
+    "cmd-shift-.": "herdr-signals.scene-next", "cmd-shift-,": "herdr-signals.scene-prev", ...GRID_KEYS,
+  },
   global: {
     "cmd-shift-u": "herdr-signals.urgent",
     "cmd-shift-f": "herdr-signals.focus",

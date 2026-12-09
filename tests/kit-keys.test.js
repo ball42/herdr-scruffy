@@ -115,3 +115,8 @@ test("keysStep: escape and cmd-. close", () => {
   assert.equal(keysStep(keysStart(), { keystroke: "escape" }, 5).close, true);
   assert.equal(keysStep(keysStart(), { keystroke: "cmd-." , key_char: "."}, 5).close, true);
 });
+
+test("the scene cycle keys say what they do", () => {
+  assert.equal(kitLabel("herdr-signals.scene-next"), "Next scene");
+  assert.equal(kitLabel("herdr-signals.scene-prev"), "Previous scene");
+});
