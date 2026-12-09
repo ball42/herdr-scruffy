@@ -43,8 +43,8 @@ export function pageStep(state, key, pages) {
 /**
  * One key press. Arrow keys move within the grid and stop at its edges (no
  * wrap, and never onto a missing tile in a short last row); `enter` picks the
- * tile under the cursor, `escape` closes, `n` and `d` show the night or day
- * pictures. `pick` is the scene key under the cursor (from `keys`, the scene
+ * tile under the cursor, `escape` closes, `n` and `d` preview the night or day
+ * pictures and change nothing else. `pick` is the scene key under the cursor (from `keys`, the scene
  * keys in tile order; also accepted as `state.keys`), null when there is none.
  * Unknown keys change nothing.
  */
@@ -61,9 +61,9 @@ export function pickerStep(state, key, keys = state.keys) {
   else if (key === "d") next.day = true;
   else if (key === "escape") return { state: next, pick: null, close: true };
   else if (key === "enter") {
-    // The pick carries the look its preview shows: herdr-signals pins it when it isn't the appearance's.
+    // ":auto": the scene's own pair, so its look follows Herdr's appearance whichever one is previewed.
     const k = (Array.isArray(keys) && keys[index]) || null;
-    return { state: next, pick: k && `${k}:${next.day ? "day" : "night"}`, close: true };
+    return { state: next, pick: k && `${k}:auto`, close: true };
   }
   return { state: next, pick: null, close: false };
 }
@@ -93,6 +93,24 @@ export function orderTiles(tiles) {
   return [...tiles.filter((t) => t.status !== "declined"), ...tiles.filter((t) => t.status === "declined")];
 }
 
+/** The Appearance row: Herdr's own light/dark setting (kit.appearance). */
+export function appearanceChoices() {
+  return [{ key: "system", label: "Follow Mac" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }];
+}
+
+/** The Rotate row (kit.rotate): the presets, then the config's own interval when it has one. */
+export function rotateChoices(minutes) {
+  return [
+    { key: "off", label: "Off" }, { key: "hourly", label: "Hourly" }, { key: "4h", label: "Every 4 hours" }, { key: "daily", label: "Daily" },
+    ...(minutes > 0 ? [{ key: "custom", label: `Every ${minutes} min` }] : []),
+  ];
+}
+
+/** The choice after `current`, wrapping; the first from an unknown one. */
+export function nextChoice(choices, current) {
+  return choices[(choices.findIndex((c) => c.key === current) + 1) % choices.length].key;
+}
+
 /** The grid row a tile index sits in: the picker scrolls to it past ROWS rows. */
 export function rowOf(index) {
   return Math.floor(index / COLS);
@@ -101,7 +119,9 @@ export function rowOf(index) {
 export const TILE = { w: 124, h: 70 }; // 16:9
 export const GAP = 10;
 export const PAD = 20;
-export const HEADER = 76; // px: the heading, the hint and the night/day toggle
+export const HEAD = 56; // px: the heading, the hint and the page button
+export const SETTING = 32; // px: the Appearance row, and the Rotate row
+export const HEADER = HEAD + 2 * SETTING + 20; // px over the tiles, a gap included
 export const LABEL = 30; // px under each picture
 export const ROWS = 3;
 

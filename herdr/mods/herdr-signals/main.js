@@ -254,10 +254,12 @@ export default class Signals extends View {
       }
       cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
-      cx.timer.every(LAND_CHECK_MS, () => { if (shared("kit.land")) this.landKeyboard(Date.now()); });
-      cx.timer.every(LAND_CHECK_MS, (cx) => { if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); } });
-      // The picker's Appearance row: a click should show at once too.
-      cx.timer.every(LAND_CHECK_MS, (cx) => { if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); }); });
+      // Nor should a choice in the scene picker's Appearance and Rotate rows.
+      cx.timer.every(LAND_CHECK_MS, (cx) => {
+        if (shared("kit.land")) this.landKeyboard(Date.now());
+        if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
+        if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
+      });
       cx.timer.every(RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
         if (this.retired) return;
         await this.pruneRunState();
@@ -1096,6 +1098,9 @@ export default class Signals extends View {
     if (!this.owns()) return;
     this.useScenes();
     this.lastScene = scene;
+    // A look the layout is pinned to, which the picker names beside the Appearance row.
+    const kept = scene ? pinOf(this.writtenTheme) : null;
+    if ((shared("kit.scenePin") ?? null) !== kept) setShared("kit.scenePin", kept);
     if (scene) {
       // Whoever changed the scene, the rotation interval starts again from it.
       if (this.rotateScene && this.rotateScene !== scene && this.rotate && this.rotate.choice !== "off") this.setRotate({ ...this.rotate, at: Date.now() });

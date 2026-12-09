@@ -118,7 +118,7 @@ export function buttonTexts(level, scene, grid, pin = null, addons = [], share =
 const allTexts = (b) => [b.focus, b.share, ...b.addons, b.scene, b.view].filter((t) => t !== null);
 
 /** The scene picker dialog's size in px. kit-scenes/picker.js dialogSize() is the source (a test checks they agree); herdr-signals can't import it. */
-export const SCENES_DIALOG = { width: 834, height: 436 };
+export const SCENES_DIALOG = { width: 834, height: 500 };
 
 /** The key sheet's dialog (kit-keys/keys.js `dialogSize` is the same, a test keeps them equal). */
 export const KEYS_DIALOG = { width: 660, height: 502 };

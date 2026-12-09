@@ -1121,3 +1121,12 @@ test("rotate_minutes turns on its own interval when it changes; a bad one is nam
   assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 30 });
   assert.ok(strings(view.render(cx)).includes("rotate_minutes: use 0, or a whole number of minutes from 5"));
 });
+
+test("kit.scenePin names a kept look for the picker, and clears with it", async () => {
+  resetHost();
+  const { cx } = await start({}, { tree: { ...coreTree(), theme: { light: "naboo-day", dark: "naboo-day" } } });
+  assert.equal(host.shared["kit.scenePin"], "day");
+  host.shared["kit.sceneWant"] = "naboo:auto";
+  await quiet(cx, 3_000);
+  assert.equal(host.shared["kit.scenePin"], null);
+});
