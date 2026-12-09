@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(ROOT, "scripts/demo/preview.py");
 const hasPil = spawnSync("python3", ["-c", "import PIL"]).status === 0;
-const py = (code, ...args) => execFileSync("python3", ["-I", "-c", code, ...args], { encoding: "utf8" });
+// -B: importing preview.py must not leave a __pycache__ in the repo.
+const py = (code, ...args) => execFileSync("python3", ["-I", "-B", "-c", code, ...args], { encoding: "utf8" });
 
 // Solid shots: red, green, blue (2560x1600; blue RGBA, as a shot may be), and a smaller green.
 function shots() {
@@ -103,6 +104,14 @@ for n, c in (("a", (220, 30, 30)), ("b", (30, 200, 30)), ("c", (30, 30, 220))):
   const out = join(d, "out.png");
   execFileSync("python3", ["-I", SCRIPT, out, join(d, "a.png"), join(d, "b.png"), join(d, "c.png")]);
   assert.deepEqual(probe(out).size, [1600, 1027]);
+});
+
+test("preview: the tests leave no __pycache__ in the repo", { skip: !hasPil && "no Pillow" }, () => {
+  const d = shots();
+  const out = join(d, "out.png");
+  execFileSync("python3", ["-I", SCRIPT, out, join(d, "r.png"), join(d, "g.png"), join(d, "b.png")]);
+  probe(out);
+  assert.equal(existsSync(join(ROOT, "scripts/demo/__pycache__")), false);
 });
 
 test("preview: noise still saves under 400 KB, or fails saying the size", { skip: !hasPil && "no Pillow" }, () => {
