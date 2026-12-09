@@ -527,6 +527,34 @@ test("turnText: a task notification between the cards and the menu isn't a new t
   assert.equal(turnText(t), two);
 });
 
+// Claude Code replays earlier messages into the transcript as these, hours later.
+const replayed = ({ message }) => ({ type: "api-request-blob", sessionId: "s1", hash: "0f", message });
+const lines = (...recs) => recs.map((r) => JSON.stringify(r)).join("\n");
+const oldCards = `${AI}\n\n**▶ Run:** stale\n\n${F}sh\necho stale\n${F}`;
+
+test("turnText: a replayed old reply isn't this turn's text", () => {
+  assert.equal(turnText(lines(user("go"), said(two), replayed(said(oldCards)), asks())), two);
+  assert.equal(turnText(lines(user("go"), replayed(said(oldCards)), asks())), "", "nor when this turn has said nothing");
+});
+
+test("turnText: a replayed user string isn't a new turn", () => {
+  assert.equal(turnText(lines(user("go"), said(two), replayed(user("an earlier prompt")), asks())), two);
+});
+
+test("name hook: replayed records between the cards and the menu leave this turn's cards", () => {
+  const { hook, read, say } = hookRig();
+  say(user("go"), said(two), replayed(user("an earlier prompt")), replayed(said(oldCards)), asks());
+  hook({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: {} });
+  assert.deepEqual(read().runs.map((r) => r.label), ["list", "where"]);
+});
+
+test("name hook: Stop without its message skips a replayed old reply", () => {
+  const { hook, read, say } = hookRig();
+  say(user("go"), said(two), replayed(said(oldCards)));
+  hook({ hook_event_name: "Stop" });
+  assert.deepEqual(read().runs.map((r) => r.label), ["list", "where"]);
+});
+
 test("name hook: a menu with no cards before it doesn't read last turn's cards again", () => {
   const { hook, read, say } = hookRig();
   hook({ hook_event_name: "Stop", last_assistant_message: two });

@@ -624,16 +624,20 @@ export function askCards(text) {
     .slice(0, MAX_ASKS);
 }
 
-/** The last assistant message with text in a transcript (JSONL) tail, or "". */
+/**
+ * The last assistant message with text in a transcript (JSONL) tail, or "".
+ * Only a record's own type says it's live: Claude Code also writes
+ * "api-request-blob" records, which replay earlier messages (role and all) hours
+ * later.
+ */
 export function lastAssistantText(transcript) {
   let out = "";
   for (const line of String(transcript ?? "").split("\n")) {
     if (!line.includes('"assistant"')) continue;
     try {
       const rec = JSON.parse(line);
-      const m = rec?.message;
-      if (rec?.type !== "assistant" && m?.role !== "assistant") continue;
-      const c = m?.content;
+      if (rec?.type !== "assistant") continue;
+      const c = rec.message?.content;
       const t =
         typeof c === "string"
           ? c
@@ -652,7 +656,8 @@ export function lastAssistantText(transcript) {
  * The last assistant text written since the user's last real prompt, or "".
  * Tool results and meta records aren't prompts. Used when AskUserQuestion
  * starts: the message before the menu is in the transcript, but no Stop has
- * read it yet, and an earlier turn's text must not count.
+ * read it yet, and an earlier turn's text must not count. Replayed records are
+ * skipped, as in lastAssistantText.
  */
 export function turnText(transcript) {
   let out = "";
@@ -664,14 +669,13 @@ export function turnText(transcript) {
     } catch {
       continue; // partial first line or junk
     }
-    const m = rec?.message;
-    const c = m?.content;
-    if ((rec?.type === "user" || m?.role === "user") && !rec?.isMeta) {
+    const c = rec?.message?.content;
+    if (rec?.type === "user" && !rec.isMeta) {
       const said = typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b?.type === "tool_result") ? c.map((b) => b?.text ?? "").join("") : null;
       if (said !== null && !isHarnessPrompt(said)) out = "";
       continue;
     }
-    if (rec?.type !== "assistant" && m?.role !== "assistant") continue;
+    if (rec?.type !== "assistant") continue;
     const t = typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n") : "";
     if (t.trim()) out = t;
   }
