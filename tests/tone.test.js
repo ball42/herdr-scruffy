@@ -39,9 +39,24 @@ test("useTheme in the Endor scene swaps orange for moss lemon, keeps blue", () =
   assert.equal(look.ORANGE, "#fd9f01", "no scene gets Tatooine's");
 });
 
-test("the needs-you glyph is twin suns on Tatooine, a fir with fireflies on Endor", () => {
-  look.useTheme({ background: "#0c1a18" }, "tatooine");
-  assert.equal(look.suns(false).calls.some((c) => c[0] === "svg_path"), false);
+test("Tatooine: twin suns setting over rolling dunes, sinking while unseen", async () => {
+  const { contrast, deltaESim } = await import("../herdr/mods/herdr-signals/colour.js");
+  look.useTheme({ background: "#14111f" }, "tatooine");
+  const kids = (g) => g.calls.filter((c) => c[0] === "child").map((c) => c[1]);
+  const lit = kids(look.suns(true));
+  assert.deepEqual(lit.at(-1).calls[0], ["svg_path", look.DUNES_SVG], "the dunes are drawn last, over the suns");
+  const sunsOnly = lit.slice(0, -1);
+  assert.deepEqual(sunsOnly.map(bgOf), [look.TONES.tatooine.dark.sun, look.ORANGE]);
+  assert.ok(sunsOnly.every((s) => s.calls.some((c) => c[0] === "loop" && c[1] === "top")), "both suns sink while unseen");
+  assert.equal(kids(look.suns(false)).some((k) => k.calls.some((c) => c[0] === "loop")), false, "still once seen");
+  for (const [mode, panel] of [["dark", "#14111f"], ["light", "#fbf5ef"]]) {
+    const t = look.TONES.tatooine[mode];
+    assert.ok(contrast(t.dune, panel) >= 3, `${mode} dune stands out on the glass`);
+    assert.ok(deltaESim(t.dune, t.orange) >= 15, `${mode} dune isn't mistaken for needs-you with deuteranopia`);
+  }
+});
+
+test("the needs-you glyph is a fir with fireflies on Endor", () => {
   look.useTheme({ background: "#0c1a18" }, "endor");
   const g = look.mark("blocked", true);
   const kids = g.calls.filter((c) => c[0] === "child").map((c) => c[1]);

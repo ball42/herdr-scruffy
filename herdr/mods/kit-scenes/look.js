@@ -22,7 +22,7 @@ export const TONES = {
   tatooine: {
     glyph: "suns",
     dark: {
-      orange: "#fd9f01", blue: "#58a6ff", sun: "#f6c15b", count: "#fd9f01", badge: "#5a3815", ink: "#0d1117",
+      orange: "#fd9f01", blue: "#58a6ff", sun: "#fff1d6", dune: "#a8714f", count: "#fd9f01", badge: "#5a3815", ink: "#0d1117",
       models: {
         opus: { fill: "#7c57db", ink: "#ffffff" }, sonnet: { fill: "#36737d", ink: "#ffffff" }, haiku: { fill: "#c0f2d0", ink: "#0d1117" },
         fable: { fill: "#b63d6b", ink: "#ffffff" }, codex: { fill: "#88929d", ink: "#0d1117" }, other: { fill: "#9e662e", ink: "#ffffff" },
@@ -30,7 +30,7 @@ export const TONES = {
       },
     },
     light: {
-      orange: "#b35900", blue: "#0969da", sun: "#e8a35a", count: "#9d4d00", badge: "#f6f0ef", ink: "#ffffff",
+      orange: "#b35900", blue: "#0969da", sun: "#e8a35a", dune: "#7a4f4a", count: "#9d4d00", badge: "#f6f0ef", ink: "#ffffff",
       models: {
         opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#1a4a4d", ink: "#ffffff" }, haiku: { fill: "#79a970", ink: "#0d1117" },
         fable: { fill: "#d94cc9", ink: "#0d1117" }, codex: { fill: "#67727e", ink: "#ffffff" }, other: { fill: "#623911", ink: "#ffffff" },
@@ -371,6 +371,8 @@ export const ROCK_SVG = "mods/kit-rail/rock.svg";
 export const TOWERS_SVG = "mods/kit-rail/towers.svg";
 /** Bespin's floating city, tinted with the text color. */
 export const CLOUD_CITY_SVG = "mods/kit-rail/cloud-city.svg";
+/** Tatooine's rolling dune line, 14 by 14 and one colour, drawn over its twin suns. */
+export const DUNES_SVG = "mods/kit-rail/dunes.svg";
 /** Naboo's domed palace, tinted with the text color. */
 export const PALACE_SVG = "mods/kit-rail/palace.svg";
 /** Scarif's palm, tinted with the text color. */
@@ -604,12 +606,18 @@ export function needsGlyph(pulse) {
   return (GLYPHS[glyph] ?? suns)(pulse);
 }
 
-/** Tatooine's twin suns, 11px and 7px. */
+/** Tatooine: twin suns, 6px each, setting over a rolling dune line; they sink and rise while unseen. */
 export function suns(pulse) {
-  const el = h_flex().flex_none().items_end().gap(1)
-    .child(div().size(11).rounded(6).bg(ORANGE))
-    .child(div().size(7).rounded(4).bg(tone.sun));
-  return pulse ? el.loop("opacity", { from: 0.55, to: 1, period: 1800 }) : el;
+  // Two suns alike in size on a diagonal, the needs-you one lower, setting behind a dune
+  // line drawn last; while unseen each sinks a little and rises, at its own pace.
+  const sun = (left, top, color, period) => {
+    const dot = div().absolute().left(left).top(top).size(6).rounded(6).bg(color);
+    return pulse ? dot.loop("top", { from: top, to: top + 2, period }) : dot;
+  };
+  return div().relative().flex_none().w(16).h(14)
+    .child(sun(2, 1, tone.sun, 2600))
+    .child(sun(8, 4, ORANGE, 2200))
+    .child(svg(DUNES_SVG).absolute().left(1).top(0).size(14).text_color(tone.dune));
 }
 
 /** A small fir with three fireflies around it; only the fireflies breathe, each at its own pace. */
