@@ -16,6 +16,12 @@ test("a run whose job no runner picked up is rerun", () => {
   assert.equal(verdict(run(), [job(), job({ conclusion: "success", steps: [{}], notes: [] })]).rerun, true);
 });
 
+test("GitHub can call the run itself a failure when no runner came: its jobs decide", () => {
+  assert.equal(verdict(run({ conclusion: "failure" }), [job()]).rerun, true);
+  assert.equal(verdict(run({ conclusion: "failure" }), [job({ conclusion: "failure", steps: [{}], notes: [] })]).rerun, false);
+  assert.equal(verdict(run({ conclusion: "failure" }), [job(), job({ conclusion: "failure", steps: [{}], notes: [] })]).rerun, false);
+});
+
 test("a run someone cancelled is left alone, queued or under way", () => {
   assert.equal(verdict(run(), [job({ notes: ["The run was canceled by @someone."] })]).rerun, false);
   assert.equal(verdict(run(), [job({ notes: [] })]).rerun, false);
@@ -24,7 +30,7 @@ test("a run someone cancelled is left alone, queued or under way", () => {
 });
 
 test("a run that ended any other way, or is already running again, is left alone", () => {
-  for (const conclusion of ["success", "failure"]) assert.equal(verdict(run({ conclusion }), [job()]).rerun, false);
+  assert.equal(verdict(run({ conclusion: "success" }), [job({ conclusion: "success" })]).rerun, false);
   assert.equal(verdict(run({ status: "queued", conclusion: null }), [job()]).rerun, false);
   assert.equal(verdict(run(), []).rerun, false);
 });
@@ -84,6 +90,7 @@ test("the workflow watches the test workflow by its name, and passes ids only th
   const rerun = flow("rerun.yml");
   const name = flow("test.yml").match(/^name: (.+)$/m)[1];
   assert.ok(rerun.includes(`workflows: [${name}]`));
+  for (const end of ["cancelled", "failure"]) assert.ok(rerun.includes(`"${end}"`), end);
   assert.ok(!/run:.*\$\{\{/.test(rerun));
   assert.ok(!/\bref:/.test(rerun), "it runs main's script, never a pull request's");
 });

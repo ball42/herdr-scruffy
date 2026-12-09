@@ -2,7 +2,9 @@
 // Reruns a CI run that GitHub cancelled because no hosted runner picked up its
 // job. macOS runners run short on working days: GitHub tries for 15 minutes,
 // then cancels the job with no steps run. .github/workflows/rerun.yml calls this
-// when the test workflow ends cancelled. A run somebody cancelled is left alone.
+// when the test workflow ends cancelled or failed: GitHub has called such a run
+// either one, so the jobs decide. A run whose job really failed, or that
+// somebody cancelled, is left alone.
 //
 // Env: RUN_ID, GITHUB_REPOSITORY, and a GH_TOKEN with actions: write and
 // checks: read.
@@ -20,9 +22,9 @@ const unacquired = (j) => j.conclusion === "cancelled" && j.steps.length === 0 &
 export function verdict(run, jobs) {
   const no = (why) => ({ rerun: false, why });
   if (run.status !== "completed") return no(`it is ${run.status}`);
-  if (run.conclusion !== "cancelled") return no(`it ended ${run.conclusion}`);
+  if (run.conclusion === "success") return no("it passed");
   const stopped = jobs.filter((j) => j.conclusion !== "success");
-  if (!stopped.length || !stopped.every(unacquired)) return no("it wasn't cancelled for want of a runner");
+  if (!stopped.length || !stopped.every(unacquired)) return no("a job failed, or was cancelled for another reason than no runner");
   if (run.run_attempt >= MAX_ATTEMPTS) return no(`no runner on attempt ${run.run_attempt} of ${MAX_ATTEMPTS}; rerun it by hand later`);
   return { rerun: true, why: `no runner picked it up; starting attempt ${run.run_attempt + 1} of ${MAX_ATTEMPTS}` };
 }

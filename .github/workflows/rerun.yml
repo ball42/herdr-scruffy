@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   rerun:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'cancelled'
+    if: github.event_name == 'workflow_dispatch' || contains(fromJSON('["cancelled", "failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     steps:
       # main's copy of the script, never the pull request's
