@@ -1,8 +1,9 @@
-"""Render an original twin-suns desert wallpaper. The night picture is a
-starry dusk over layered mesas and dunes that fade into dust haze, with two low
-suns and a galaxy band. With --day it is a bright morning looking down a dry
-canyon wash: banded rock walls either side, rippled sand running to the viewer
-and pale dunes under high twin suns at the far mouth, for light mode.
+"""Render an original twin-suns desert wallpaper. The night picture is the binary
+sunset: two suns alike in size, one white and one pale gold, setting on the far
+mesas, the sky warming from the skyline into a starry dusk, and the dunes lit
+from the suns' side. With --day it is a bright morning at a canyon's mouth:
+banded rock walls at the edges, and beyond them rolling sand running out to
+rocky plateaus under the same pair of suns, high in a wide glare, for light mode.
 
 Original artwork, drawn in code. Needs Pillow.
 Usage: python3 scripts/twin-suns.py [--day] OUT.jpg [WIDTH HEIGHT]
@@ -25,7 +26,7 @@ DAY_SKY = [(0.0, "#7f93d6"), (0.30, "#a5a6e0"), (0.45, "#d0acd2"), (0.52, "#eab1
 DAY_HAZE = "#e2b9b4"
 DAY_LAYERS = [("#b98fb4", "#b087ab"), ("#d0927a", "#c4846e"), ("#b4747a", "#a6686e"),
               ("#b06e58", "#9f604c"), ("#8e5650", "#7e4a45"), ("#6c403f", "#5e3636")]
-DAY_SUNS = [(255, 246, 228), (255, 241, 218)]
+DAY_SUNS = [(255, 252, 246), (255, 226, 160)]
 drng = random.Random(41)
 
 
@@ -139,8 +140,10 @@ def blur(im, r):
 
 
 def suns(img, x, y):
-    soft_glow(img, x * W, y * H, 0.024 * W, DAY_SUNS[0], 230)
-    soft_glow(img, (x + 0.055) * W, (y + 0.035) * H, 0.015 * W, DAY_SUNS[1], 220)
+    """The pair as at night: alike in size, white above-left and pale gold below-right, in a wide glare."""
+    soft_glow(img, (x + 0.03) * W, (y + 0.03) * H, 0.12 * W, (255, 234, 190), 55)
+    soft_glow(img, x * W, y * H, 0.021 * W, DAY_SUNS[0], 240)
+    soft_glow(img, (x + 0.05) * W, (y + 0.06) * H, 0.02 * W, DAY_SUNS[1], 235)
 
 
 def mesa(d, cx, base, w, h, col, drng):
@@ -156,22 +159,70 @@ def mesa(d, cx, base, w, h, col, drng):
     d.polygon(pts, fill=col + (255,))
 
 
-def dune_band(img, base, amp, top, bot, crest_a, freq=(3.0, 7.0), haze_k=0.0, shade=0):
-    pts = noise_line(0, W, base, [(amp, freq[0]), (amp * 0.4, freq[1]), (amp * 0.12, 23)], drng)
-    m = poly_mask([(0, H)] + pts + [(W, H)], blur=1.5 * S)
-    t, b = mix(top, DAY_HAZE, haze_k), mix(bot, DAY_HAZE, haze_k)
-    grad_fill(img, m, t, b, min(p[1] for p in pts), H * 0.95)
-    if shade:
-        lay, d = new_layer((90, 50, 60))
-        for k in range(6):
-            dy = shade * (k + 1) / 6
-            d.polygon(pts + [(x, y + dy) for x, y in reversed(pts)], fill=(110, 60, 70, int(26)))
-        img.alpha_composite(blur(lay, shade * 0.35))
-    if crest_a:
-        lay, d = new_layer((255, 236, 214))
-        d.line(pts, fill=(255, 236, 214, crest_a), width=int(4 * S))
+def rolling(img, base, amp, waves, top, bot, hk=0.0, crest=120):
+    """A band of rolling sand: a smooth sum of long waves (cycles across the frame, weight,
+    phase), lit on the slopes that face the suns (up and to the left) and shaded on the
+    slopes that turn away, with a soft glow along the crests. Returns its top line."""
+    step = 6
+    xs = list(range(0, W + step, step))
+    raw = [sum(wt * math.sin(2 * math.pi * f * x / W + ph) for f, wt, ph in waves) for x in xs]
+    lo, hi = min(raw), max(raw)
+    hs = [amp * (v - lo) / max(1e-6, hi - lo) for v in raw]
+    top_pts = [(x, base - h) for x, h in zip(xs, hs)]
+    m = poly_mask(top_pts + [(W, H), (0, H)], blur=1.2 * S)
+    grad_fill(img, m, mix(top, DAY_HAZE, hk), mix(bot, DAY_HAZE, hk), base - amp, base + amp * 1.2)
+    slopes = [(hs[min(len(hs) - 1, i + 1)] - hs[max(0, i - 1)]) / (2 * step) for i in range(len(hs))]
+    smax = max(1e-6, max(abs(s) for s in slopes))
+    lit, dark = Image.new("L", (W, H), 0), Image.new("L", (W, H), 0)
+    ld, dd = ImageDraw.Draw(lit), ImageDraw.Draw(dark)
+    depth = amp * 0.9 + 30 * S
+    for x, h, s in zip(xs, hs, slopes):
+        k = s / smax
+        y0 = base - h
+        if k > 0:  # rising to the right: the face looks left, toward the suns
+            ld.line([(x, y0), (x, y0 + depth)], fill=int(255 * k ** 0.8), width=step)
+        else:
+            dd.line([(x, y0), (x, y0 + depth)], fill=int(255 * (-k) ** 0.8), width=step)
+    fall = Image.new("L", (1, H), 0)
+    for y in range(H):
+        u = (y - (base - amp)) / max(1.0, depth + amp)
+        fall.putpixel((0, y), int(255 * max(0.0, 1 - max(0.0, u)) ** 1.2) if y > base - amp - 4 else 255)
+    fall = fall.resize((W, H))
+    for mask, col, a in ((lit, (255, 242, 220), 110), (dark, (172, 108, 104), 90)):
+        mm = ImageChops.multiply(ImageChops.multiply(mask.filter(ImageFilter.GaussianBlur(amp * 0.35 + 8 * S)), fall), m)
+        lay = Image.new("RGBA", (W, H), col + (0,))
+        lay.putalpha(mm.point(lambda v, a=a: int(v * a / 255 * (1 - hk * 0.6))))
+        img.alpha_composite(lay)
+    if crest:
+        lay, d = new_layer((255, 246, 226))
+        for i in range(len(xs) - 1):
+            if slopes[i] > -smax * 0.15:
+                d.line([top_pts[i], top_pts[i + 1]], fill=(255, 246, 226, int(crest * (1 - hk))), width=int(4 * S))
         img.alpha_composite(blur(lay, 3 * S))
-    return pts
+    return top_pts
+
+
+def plateau(img, cx, base, w, h, hk, seed):
+    """A rocky mesa far off: banded rock, its left face in sun, its right face in shade."""
+    r = random.Random(seed)
+    lay, d = new_layer()
+    mesa(d, cx, base, w, h, (255, 255, 255), r)
+    m = lay.getchannel("A")
+    grad_fill(img, m, mix("#c48a78", DAY_HAZE, hk), mix("#a86e66", DAY_HAZE, hk), base - h, base)
+    strata(img, m, base - h, base, [mix(c, DAY_HAZE, hk) for c in ("#b47a6c", "#d09a84", "#9c6460")],
+           random.Random(seed + 1), alpha=70)
+    for x0, x1, col, a in ((cx - w / 2 - w * 0.12, cx - w * 0.18, (255, 226, 196), 90),
+                           (cx + w * 0.2, cx + w / 2 + w * 0.12, (120, 70, 80), 80)):
+        side = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(side).rectangle([x0, base - h - 10, x1, base], fill=a)
+        side = ImageChops.multiply(side.filter(ImageFilter.GaussianBlur(w * 0.06)), m)
+        sl = Image.new("RGBA", (W, H), col + (0,))
+        sl.putalpha(side.point(lambda v: int(v * (1 - hk * 0.5))))
+        img.alpha_composite(sl)
+    rim = Image.new("RGBA", (W, H), (255, 236, 210, 0))
+    edge = ImageChops.subtract(m, m.transform(m.size, Image.AFFINE, (1, 0, 0, 0, 1, -4 * S)))
+    rim.putalpha(edge.point(lambda v: int(v * 0.6 * (1 - hk * 0.5))))
+    img.alpha_composite(blur(rim, 1 * S))
 
 
 def ripples(img, y0, y1, col, alpha, n, persp=True):
@@ -217,19 +268,20 @@ def strata(img, mask, y0, y1, cols, drng, slope=0.0, alpha=70):
 def day():
     img = sky_gradient(DAY_SKY[:3] + [(0.55, "#eab1a4"), (1.0, "#eda77c")])
     suns(img, 0.42, 0.13)
-    # through the canyon mouth: bright dunes far off
-    lay, d = new_layer()
-    mesa(d, W * 0.52, H * 0.53, 260 * S, 70 * S, mix(DAY_LAYERS[0][0], DAY_HAZE, 0.4), drng)
-    img.alpha_composite(blur(lay, 2 * S))
-    for base, amp, li, hk in ((0.53, 8, 0, 0.5), (0.56, 12, 1, 0.35), (0.60, 16, 1, 0.2)):
-        dune_band(img, H * base, amp * S, DAY_LAYERS[li][0], DAY_LAYERS[li][1], 80, freq=(5, 12), haze_k=hk)
-    vfade(img, DAY_HAZE, H * 0.46, H * 0.56, 0, 60)
-    # the wash floor: pale sand, rippled, running to us
-    floor = noise_line(0, W, H * 0.62, [(6 * S, 3), (3 * S, 11)], drng)
-    m = poly_mask([(0, H)] + floor + [(W, H)])
-    grad_fill(img, m, "#e8b48e", "#d09070", H * 0.62, H)
-    ripples(img, H * 0.63, H * 1.0, "#fbe0c4", 70, 34)
-    ripples(img, H * 0.64, H * 1.0, "#a86a52", 40, 30)
+    # out of the canyon mouth: rocky plateaus far off over rolling sand
+    plateau(img, W * 0.76, H * 0.545, 300 * S, 66 * S, 0.5, 23)
+    plateau(img, W * 0.31, H * 0.54, 380 * S, 86 * S, 0.42, 22)
+    plateau(img, W * 0.57, H * 0.535, 660 * S, 132 * S, 0.3, 21)
+    vfade(img, DAY_HAZE, H * 0.47, H * 0.55, 0, 40)
+    # the sand rolls toward us in long waves, each band larger and nearer
+    for base, amp, waves, top, bot, hk in (
+            (0.565, 0.018, [(1.3, 1, 0.4), (3.1, 0.4, 1.9)], "#ecc6a0", "#dcae8e", 0.4),
+            (0.61, 0.03, [(1.1, 1, 2.2), (2.7, 0.45, 0.3)], "#efc9a2", "#ddaa86", 0.28),
+            (0.67, 0.045, [(0.9, 1, 4.1), (2.2, 0.35, 1.2)], "#f2cda4", "#dfa882", 0.16),
+            (0.75, 0.06, [(0.75, 1, 0.9), (1.9, 0.4, 3.3)], "#f5d2a8", "#e0a680", 0.06),
+            (0.85, 0.075, [(0.6, 1, 2.8), (1.6, 0.35, 0.6)], "#f6d4aa", "#dea27c", 0.0)):
+        rolling(img, H * base, H * amp, waves, top, bot, hk)
+    ripples(img, H * 0.88, H * 1.0, "#fbe0c4", 60, 12)
 
     # canyon walls, banded; left wall in sun, right wall in shade
     def jag(xs, r):
@@ -246,12 +298,12 @@ def day():
     def wall(side):
         rngw = random.Random(7 if side < 0 else 8)
         if side < 0:
-            xs = [(0.0, -0.02), (0.20, 0.0), (0.27, 0.10), (0.29, 0.28), (0.34, 0.36), (0.36, 0.52), (0.40, 0.60),
-                  (0.43, 0.64), (0.30, 0.82), (0.16, 1.02)]
+            xs = [(0.0, -0.02), (0.09, 0.0), (0.13, 0.12), (0.14, 0.30), (0.18, 0.40), (0.19, 0.55), (0.23, 0.66),
+                  (0.25, 0.72), (0.17, 0.86), (0.09, 1.02)]
             poly = [(0, 0)] + jag(xs, rngw) + [(0, H)]
         else:
-            xs = [(1.0, -0.02), (0.84, 0.0), (0.78, 0.14), (0.76, 0.30), (0.70, 0.40), (0.68, 0.55), (0.62, 0.62),
-                  (0.585, 0.645), (0.70, 0.84), (0.86, 1.02)]
+            xs = [(1.0, -0.02), (0.91, 0.0), (0.87, 0.14), (0.86, 0.30), (0.82, 0.42), (0.81, 0.56), (0.77, 0.67),
+                  (0.75, 0.73), (0.84, 0.87), (0.93, 1.02)]
             poly = [(W, 0)] + jag(xs, rngw) + [(W, H)]
         return poly
     for side, top, bot, cols, lit in ((-1, "#d4906e", "#a8644e", ["#e0a682", "#b8745a", "#c8866a", "#eab894"], True),
@@ -275,13 +327,29 @@ def day():
             lay, d = new_layer()
             d.line(poly[1:-1], fill=(255, 230, 200, 120), width=int(6 * S))
             img.alpha_composite(blur(lay, 3 * S))
+    # warm bounce light on the shaded right wall's inner face, thrown off the sunlit sand
+    bounce = poly_mask(wall(1), blur=1 * S)
+    edge = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(edge).line(wall(1)[1:-1], fill=255, width=int(160 * S))
+    edge = ImageChops.multiply(edge.filter(ImageFilter.GaussianBlur(60 * S)), bounce)
+    lay = Image.new("RGBA", (W, H), (255, 178, 120, 0))
+    lay.putalpha(edge.point(lambda v: int(v * 0.42)))
+    img.alpha_composite(lay)
+    # heat shimmer at the far mouth: faint wavering bright lines over the distant dunes
+    lay, d = new_layer((255, 240, 225))
+    for i in range(7):
+        y = H * (0.525 + i * 0.008)
+        y += H * 0.05
+        pts = [(x, y + 2.5 * S * math.sin(x / (38 * S) + i * 1.7)) for x in range(int(W * 0.2), int(W * 0.8), 6)]
+        d.line(pts, fill=(255, 240, 225, 46 - i * 5), width=max(1, int(2 * S)))
+    img.alpha_composite(blur(lay, 2.2 * S))
     # a band of shade across the floor from the right wall
-    sh = poly_mask([(W * 0.585, H * 0.645), (W * 0.70, H * 0.84), (W * 0.86, H), (W * 0.62, H), (W * 0.52, H * 0.80),
-                    (W * 0.50, H * 0.66)], blur=30 * S)
+    sh = poly_mask([(W * 0.75, H * 0.73), (W * 0.84, H * 0.87), (W * 0.93, H), (W * 0.74, H), (W * 0.66, H * 0.86),
+                    (W * 0.66, H * 0.74)], blur=80 * S)
     wash(img, "#8a5a5a", 70, sh)
     # boulders on the floor
     lay, d = new_layer()
-    for x, y, r in ((0.40, 0.78, 50), (0.47, 0.70, 22), (0.62, 0.88, 70), (0.33, 0.93, 34), (0.55, 0.74, 16)):
+    for x, y, r in ((0.36, 0.82, 46), (0.47, 0.76, 20), (0.62, 0.90, 64), (0.30, 0.94, 32), (0.56, 0.79, 15)):
         x, y, r = x * W, y * H, r * S
         rock(d, x, y, r, "#b47058", "#e8ae8c", drng, shadow=(130, 80, 70, 90))
     img.alpha_composite(blur(lay, 0.8 * S))
