@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./support/gpui-stub.js";
 
-const { stripCounts } = await import("../herdr/mods/herdr-signals/strip.js");
+const { stripCounts, asksTip, countLabels } = await import("../herdr/mods/herdr-signals/strip.js");
+const { sceneList } = await import("../herdr/mods/herdr-signals/scenes.js");
 const T = { blocked: "#o", done: "#b", hover: "#h" };
 const call = (el, name) => el.calls.find((c) => c[0] === name);
 
@@ -54,23 +55,40 @@ test("strip: the age is the longest wait among unsnoozed blocked Claudes", () =>
 
 test("strip: the asks count is a button too, for the next Claude with a card", () => {
   let asked = 0;
-  const parts = stripCounts(T, { blocked: 0, done: 0 }, () => {}, 3, 0, () => asked++);
+  const parts = stripCounts(T, { blocked: 0, done: 0 }, () => {}, 3, 0, () => asked++, "hoth");
   assert.equal(parts.length, 1);
   assert.equal(call(parts[0], "id")[1], "strip-asks");
-  assert.equal(call(parts[0], "child")[1], "☀☀ 3 asks");
+  assert.equal(call(parts[0], "child")[1], "❄ 3 asks");
   assert.ok(call(parts[0], "cursor_pointer"));
   call(parts[0], "on_click")[1]();
   assert.equal(asked, 1);
 });
 
+test("strip: the asks count draws twin suns over a dune on Tatooine, the default scene", async () => {
+  const { TONES } = await import("../herdr/mods/kit-rail/look.js");
+  const kidsOf = (el) => el.calls.filter((c) => c[0] === "child").map((c) => c[1]);
+  for (const [mode, background] of [["dark", "#14111f"], ["light", "#fbf5ef"]]) {
+    const t = { ...T, background, foreground: "#f", accent: "#a" };
+    for (const scene of ["tatooine", null, "endor-grid"]) {
+      const [tat] = stripCounts(t, { blocked: 0, done: 0 }, () => {}, 1, 0, () => {}, scene);
+      const [glyph, words] = kidsOf(call(tat, "child")[1]);
+      assert.equal(words, "1 ask", `${scene}: a layout name or none falls back to Tatooine`);
+      const parts = kidsOf(glyph);
+      assert.deepEqual(parts.at(-1).calls[0], ["svg_path", "mods/kit-rail/dunes.svg"], "the dune line is drawn over the suns");
+      assert.equal(call(parts.at(-1), "text_color")[1], TONES.tatooine[mode].dune, `${mode}: the rail's dune tone`);
+      assert.deepEqual(parts.slice(0, -1).map((p) => call(p, "bg")[1]), [TONES.tatooine[mode].sun, "#o"], `${mode}: the rail's sun, then needs-you`);
+    }
+  }
+  assert.equal(asksTip(1, "tatooine"), "☀☀ 1 ask", "the tooltip keeps the text glyph");
+  assert.ok(countLabels({ blocked: 0, done: 0 }, 0, 3, false, "tatooine").includes("☀☀ 00 asks"), "the fit budget measures the text glyph");
+  const tat = sceneList().find((s) => s.key === "tatooine");
+  assert.equal(tat.glyph, "☀☀", "the picker shows the text glyph");
+});
+
 test("strip: the asks count shows a fir with a firefly on Endor", () => {
   const t = { ...T, foreground: "#f", accent: "#a" };
-  const [tat] = stripCounts(t, { blocked: 0, done: 0 }, () => {}, 1, 0, () => {}, "tatooine");
-  assert.equal(call(tat, "child")[1], "☀☀ 1 ask");
   const [hoth] = stripCounts(t, { blocked: 0, done: 0 }, () => {}, 1, 0, () => {}, "hoth");
   assert.equal(call(hoth, "child")[1], "❄ 1 ask", "the glyph follows the kit.scene key");
-  const [none] = stripCounts(t, { blocked: 0, done: 0 }, () => {}, 1, 0, () => {}, "endor-grid");
-  assert.equal(call(none, "child")[1], "☀☀ 1 ask", "a layout name isn't a scene key");
   const [end] = stripCounts(t, { blocked: 0, done: 0 }, () => {}, 2, 0, () => {}, "endor");
   const label = call(end, "child")[1];
   const kids = label.calls.filter((c) => c[0] === "child").map((c) => c[1]);
