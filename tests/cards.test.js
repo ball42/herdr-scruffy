@@ -372,3 +372,35 @@ test("askText takes the Ask card, else a closing question", () => {
   assert.equal(askText("All set.\n\nShould the b58 pass run on the iPhone first?"), "Should the b58 pass run on the iPhone first?");
   assert.equal(askText("All set, nothing for you."), null);
 });
+
+// --- the rail's Run card cap ---
+const runCard = (n) => `**▶ Run:** step ${n}\n\n${F}sh\necho ${n}\n${F}`;
+const section = (n) => `Done.\n\n## Your action items\n\n${Array.from({ length: n }, (_, i) => runCard(i + 1)).join("\n\n")}`;
+
+test("CARD_SPEC states the rail's cap of 8 Run cards, before the example", () => {
+  const at = CARD_SPEC.indexOf("## At most 8 Run cards");
+  assert.ok(at > 0, "the cap has its own section");
+  assert.ok(at < CARD_SPEC.indexOf("## Example ending"), "before the example ending");
+  assert.match(CARD_SPEC, /first 8 Run cards and drops the rest/);
+});
+
+test("lintMessage names the Run cards a section over the cap would drop", () => {
+  assert.deepEqual(lintMessage(section(8)), []);
+  const [reason, ...rest] = lintMessage(section(11));
+  assert.deepEqual(rest, []);
+  assert.match(reason, /11 Run cards/);
+  assert.match(reason, /first 8/);
+  assert.match(reason, /drops 3: "step 9", "step 10", "step 11"/);
+  assert.doesNotMatch(reason, /"step 8"/);
+});
+
+test("runCap counts a card listed twice once, as the rail does", async () => {
+  const { runCap, nextRuns } = await import("../claude/cards.js");
+  const twice = `${section(8)}\n\n${runCard(1)}`;
+  assert.equal(runCap(twice), null);
+  assert.equal(nextRuns([], twice).length, 8);
+  const nine = `${section(8)}\n\n${runCard(1)}\n\n${runCard(9)}`;
+  assert.deepEqual(runCap(nine), { count: 9, dropped: ["step 9"] });
+  // The rail keeps the same first 8 the reason leaves out of its list.
+  assert.deepEqual(nextRuns([], nine).map((r) => r.label), Array.from({ length: 8 }, (_, i) => `step ${i + 1}`));
+});

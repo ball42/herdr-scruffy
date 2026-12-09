@@ -3,6 +3,15 @@
 // hook gives Claude, lintMessage the check a Stop hook can block on, and
 // name-hook.mjs records cardKind() for the UI.
 
+// The rail holds a section's first MAX_RUNS Run cards.
+const MAX_RUNS = 8;
+
+/** The card rules' section on the rail's Run card cap; the Codex hook gives it too. */
+export const RUN_CAP_SPEC = `## At most ${MAX_RUNS} Run cards
+
+The rail holds a section's first ${MAX_RUNS} Run cards and drops the rest. With more steps than that, merge cards that run together into one block, move a long procedure into a runbook, or leave the least urgent out until earlier ones have run.
+`;
+
 export const CARD_SPEC = `# Asking the user for things: action items made of cards
 
 The user watches a stream of output from several sessions; asks get buried in it. So every ask has one fixed shape.
@@ -52,6 +61,7 @@ When a run ends, its terminal closes and types one message into your session. Th
 - Only for an answer the user has to type: a name, a value, a description. If it could be answered yes/no or by picking, it is a decision: use AskUserQuestion.
 - One question per card, on one line. No option list under it.
 
+${RUN_CAP_SPEC}
 ## Example ending
 
 ## Your action items
@@ -330,6 +340,10 @@ export function lintMessage(text) {
   // 6. An offer of more work hidden in a sentence (outside the action items).
   if (body.some((p) => OFFER.some((re) => re.test(unquoted(p.text))))) reasons.add(OFFER_REASON);
 
+  // 7. A section with more Run cards than the rail keeps: name the ones it drops.
+  const cap = runCap(text);
+  if (cap) reasons.add(capReason(cap));
+
   // 4. "Run `cmd`" in prose, with no fenced block anywhere in the message.
   if (!fences.length) {
     const flat = prose.map((p) => p.text).join("\n");
@@ -355,8 +369,6 @@ export function cardKind(text) {
   }
   return run ? "run" : ask ? "ask" : null;
 }
-
-const MAX_RUNS = 8;
 
 /**
  * A short stable id for a Run card (FNV-1a over label, command and the message
@@ -504,7 +516,7 @@ export function hasItems(text) {
  */
 export function nextRuns(kept, text, clean = new Set()) {
   const old = kept ?? [];
-  const fresh = mergeRuns([], runCards(text));
+  const fresh = mergeRuns([], readRuns(text));
   const byText = new Map(old.map((r) => [runText(r), r]));
   const same = (r) => { const o = byText.get(runText(r)); return o ? { ...r, id: o.id } : r; };
   if (!hasItems(text)) {
@@ -531,7 +543,7 @@ export function nextRuns(kept, text, clean = new Set()) {
  * Adds `fresh` cards to `kept` (by id), keeping kept's order. A reply to a
  * Run note keeps the list and only adds new cards.
  */
-export function mergeRuns(kept, fresh) {
+export function mergeRuns(kept, fresh, max = MAX_RUNS) {
   const out = [...(kept ?? [])];
   const seen = runText;
   const ids = new Set(out.map((r) => r.id));
@@ -539,7 +551,7 @@ export function mergeRuns(kept, fresh) {
   for (const r of fresh ?? []) {
     // The same card read from two views of one turn (the text before a question,
     // then the last message) has two ids: keep the first.
-    if (ids.has(r.id) || texts.has(seen(r)) || out.length >= MAX_RUNS) continue;
+    if (ids.has(r.id) || texts.has(seen(r)) || out.length >= max) continue;
     out.push(r); ids.add(r.id); texts.add(seen(r));
   }
   return out;
@@ -553,10 +565,33 @@ const MAX_COMMAND = 4000;
  * or the whole message when it has none (a closing card).
  */
 export function runCards(text) {
+  return readRuns(text).slice(0, MAX_RUNS);
+}
+
+/**
+ * The action items section's Run cards past the rail's cap, as
+ * {count, dropped: [labels]}, or null. A card listed twice counts once, as
+ * nextRuns keeps it, so `dropped` is what the rail leaves out.
+ */
+export function runCap(text) {
+  if (!hasItems(text)) return null;
+  const cards = mergeRuns([], readRuns(text), Infinity);
+  if (cards.length <= MAX_RUNS) return null;
+  return { count: cards.length, dropped: cards.slice(MAX_RUNS).map((c) => c.label) };
+}
+
+/** The lint reason for a section over the cap, naming the cards the rail drops. */
+export function capReason({ count, dropped }) {
+  const names = dropped.map((l) => `"${l}"`).join(", ");
+  return `the section has ${count} Run cards and the rail keeps only its first ${MAX_RUNS}, so it drops ${dropped.length}: ${names}. Merge cards that run together into one block, move a long procedure into a runbook, or leave the least urgent out until earlier ones have run`;
+}
+
+/** Every Run card runCards reads, uncapped. */
+function readRuns(text) {
   const blocks = parse(text);
   const h = itemsStart(blocks);
   const out = [];
-  for (let j = h + 1; j < blocks.length && out.length < MAX_RUNS; j++) {
+  for (let j = h + 1; j < blocks.length; j++) {
     const b = blocks[j];
     if (b.fence || !RUN_LABEL.test(b.text.trim())) continue;
     let k = j + 1;
