@@ -1858,11 +1858,37 @@ UN="$(tmpd)/kit"
 UPD_CP "$UN"
 HERDR_KIT_PRIVATE=/nonexistent "$UN/install.sh" </dev/null >/dev/null 2>&1; URC=$?
 if [ $URC -eq 0 ] && [ ! -e "$(UREC)" ]; then pass "update record: a copy with no .git writes none and exits 0"; else fail "update record: a copy with no .git writes none and exits 0 (rc $URC)"; fi
+# ...and never starts git for the record: a git on PATH that marks a --show-superproject-working-tree call
+fresh
+UN="$(tmpd)/kit"
+UPD_CP "$UN"
+UGB="$(tmpd)/gitstub"
+mkdir -p "$UGB"
+REALGIT="$(command -v git)"
+printf '#!/bin/bash\ncase " $* " in *" --show-superproject-working-tree "*) : > "%s/marker";; esac\nexec "%s" "$@"\n' "$UGB" "$REALGIT" > "$UGB/git"
+chmod +x "$UGB/git"
+PATH="$UGB:$PATH" HERDR_KIT_PRIVATE=/nonexistent "$UN/install.sh" </dev/null >/dev/null 2>&1
+if [ ! -e "$UGB/marker" ]; then pass "update record: a copy with no .git never asks git about a superproject"; else fail "update record: a copy with no .git never asks git about a superproject"; fi
+# a record that can't be written: one line, install still exits 0 (a mktemp that fails for the record's file only)
+fresh
+UW="$(tmpd)/kit"
+UPD_CP "$UW" git
+UMB="$(tmpd)/mktempstub"
+mkdir -p "$UMB"
+REALMKTEMP="$(command -v mktemp)"
+printf '#!/bin/bash\ncase "$*" in *.update-source.*) exit 1;; esac\nexec "%s" "$@"\n' "$REALMKTEMP" > "$UMB/mktemp"
+chmod +x "$UMB/mktemp"
+OUT="$(PATH="$UMB:$PATH" HERDR_KIT_PRIVATE=/nonexistent "$UW/install.sh" </dev/null 2>&1)"; URC=$?
+if [ $URC -eq 0 ] && [ ! -e "$(UREC)" ] && echo "$OUT" | grep -qF "couldn't write the update record"; then
+  pass "update record: a record that can't be written prints one line and install exits 0"
+else
+  fail "update record: a record that can't be written prints one line and install exits 0 (rc $URC)"
+fi
 # a core that is a submodule of another repo: none
 fresh
 USP="$(tmpd)/over"
-UPD_CP "$(tmpd)/src" git
-USRC="$(ls -d "$TEST_TMP"/tmp.*/src | tail -n 1)"
+USRC="$(tmpd)/src"
+UPD_CP "$USRC" git
 git init -q -b main "$USP"
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always \
   git -C "$USP" -c user.name=test -c user.email=test@example.invalid submodule add -q "$USRC" core >/dev/null 2>&1

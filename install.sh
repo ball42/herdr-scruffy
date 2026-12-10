@@ -774,7 +774,8 @@ if [ -n "$OPEN_HINT" ]; then echo "to open the layout: cmd-shift-s, or Settings 
 # The update button reads this record to find the checkout and the commit that is installed, so it
 # is written last, only by a run that got here. A core that is a submodule writes none: its overlay
 # records its own checkout (docs/addons.md, Overlays). update.sh record skips a copy with no .git.
-if [ -f "$REPO/scripts/update.sh" ] && [ -z "$(git -C "$REPO" rev-parse --show-superproject-working-tree 2>/dev/null)" ]; then
+if [ -f "$REPO/scripts/update.sh" ] && [ -e "$REPO/.git" ] && command -v git >/dev/null 2>&1 \
+  && [ -z "$(git -C "$REPO" rev-parse --show-superproject-working-tree 2>/dev/null)" ]; then
   bash "$REPO/scripts/update.sh" record "$REPO" release || echo "couldn't write the update record ($KIT_HOME/update-source)"
 fi
 exit 0

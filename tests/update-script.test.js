@@ -142,6 +142,14 @@ test("record without a git checkout writes nothing and exits 0", () => {
   assert.equal(existsSync(join(fx.home, ".config", "herdr-kit", "update-source")), false);
 });
 
+test("record that can't write exits 1 with no output; nothing to record still exits 0", () => {
+  const fx = fixture();
+  rmSync(join(fx.home, ".config"), { recursive: true });
+  writeFileSync(join(fx.home, ".config"), "a file where the config folder goes\n");
+  const r = script(fx, ["record", fx.clone, "main"], "");
+  assert.deepEqual([r.status, r.out, r.err], [1, "", ""]);
+});
+
 test("check, release: nothing at the newest tag; version=v0.1.10 with v0.1.9 and v0.1.10 both ahead", () => {
   const fx = fixture({ follow: "release" });
   assert.deepEqual([check(fx).status, check(fx).out], [0, ""]);

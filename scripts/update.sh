@@ -29,10 +29,10 @@ do_record() {
   root=$(cd "$root" 2>/dev/null && pwd) || return 0
   commit=$(git -C "$root" rev-parse HEAD 2>/dev/null) || return 0
   self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
-  mkdir -p "$CONF_DIR" || return 0
-  tmp=$(umask 077; mktemp "$CONF_DIR/.update-source.XXXXXX") || return 0
-  printf 'root=%s\nfollow=%s\ncommit=%s\nscript=%s\n' "$root" "$follow" "$commit" "$self" >"$tmp" \
-    && chmod 600 "$tmp" && mv -f "$tmp" "$RECORD" || { rm -f "$tmp"; return 0; }
+  mkdir -p "$CONF_DIR" 2>/dev/null || return 1
+  tmp=$(umask 077; mktemp "$CONF_DIR/.update-source.XXXXXX" 2>/dev/null) || return 1
+  printf 'root=%s\nfollow=%s\ncommit=%s\nscript=%s\n' "$root" "$follow" "$commit" "$self" >"$tmp" 2>/dev/null \
+    && chmod 600 "$tmp" && mv -f "$tmp" "$RECORD" 2>/dev/null || { rm -f "$tmp"; return 1; }
   return 0
 }
 
