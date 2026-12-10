@@ -1217,8 +1217,8 @@ const UPDATE_SH = "/kit dir/scripts/update.sh";
 const record = (commit = "abc") => `root=/kit dir\nfollow=release\ncommit=${commit}\nscript=${UPDATE_SH}\n`;
 const THREE_HOURS = 10_800_000;
 const FOUND = { code: 0, stdout: "version=v0.1.59\n", stderr: "" };
-const OPEN_TAB = ["terminal.open", { argv: ["zsh", "-lic", 'exec bash "$0" run', UPDATE_SH], folder: "/kit dir", place: "tab", name: "update" }];
-const opened = () => host.runs.filter(([a]) => a === "terminal.open");
+const OPEN_UPDATE = { mod: "kit-update", kind: "dialog", width: 513, height: 500, props: { root: "/kit dir", script: UPDATE_SH } };
+const opened = () => host.overlays.filter((o) => o.mod === "kit-update");
 
 /** Starts the mod with a record and `answer()` behind update.sh; `checks` collects [command, args, options]. */
 async function updateStart({ answer = async () => FOUND, files = { [UPDATE_RECORD]: record() }, props = {}, checking = false } = {}) {
@@ -1262,7 +1262,7 @@ test("update: the button sits beside add-on buttons without taking their words o
   walk(view.render(cx));
   assert.deepEqual(buttons.map((b) => [b.id, b.text]), [["strip-update", "↑ update v0.1.59"], ["addon-day", "◷ day"], ["scene-open", "◐ Naboo"]]);
   buttons[0].click(null, cx);
-  assert.deepEqual(opened(), [OPEN_TAB]);
+  assert.deepEqual(opened(), [OPEN_UPDATE]);
   assert.equal(host.shared["kit.addon.press"] ?? null, null, "no add-on hears of it");
   buttons[1].click(null, cx);
   assert.equal(host.shared["kit.addon.press"].id, "day");
@@ -1289,14 +1289,19 @@ test("an add-on button's alert is drawn in the needs-you colour and its short fo
 });
 
 // cx.sleep skips the hours: the 150 ms and 2 s timers make three played hours take minutes.
-test("update: checks once at start, then within a minute of 3 hours by the wall clock, never two at once", async () => {
+test("update: checks once at start, then within seconds of 3 hours by the wall clock, never two at once", async () => {
   const { cx, checks } = await updateStart();
   assert.deepEqual(checks, [["bash", [UPDATE_SH, "check"], { timeout: 60_000 }]]);
   cx.sleep(THREE_HOURS - 120_000);
+  const reads = countReads();
   await cx.advance(60_000);
-  assert.equal(checks.length, 1, "not yet");
-  await cx.advance(60_000);
+  assert.ok(reads.n >= 10, `the record is read every few seconds (${reads.n})`);
+  assert.equal(checks.length, 1, "which runs no check before it is due");
+  cx.sleep(60_000);
+  await cx.advance(5_000);
   assert.equal(checks.length, 2);
+  await cx.advance(60_000);
+  assert.equal(checks.length, 2, "nor after");
   setActiveScenes(null);
 });
 
@@ -1319,15 +1324,15 @@ for (const [how, settle] of [["answer", (p) => p.resolve(FOUND)], ["error", (p) 
     assert.equal(checks.length, 2, "this one hangs");
     const reads = countReads();
     host.files[UPDATE_RECORD] = record("def");
-    await cx.advance(60_000);
+    await cx.advance(5_000);
     assert.equal(reads.n, 0, "still within its deadline: no tick starts another");
     assert.ok(draw().includes("↑ update v0.1.59"));
-    await cx.advance(60_000);
-    assert.equal(reads.n, 1, "past it, a tick takes over");
+    await cx.advance(10_000);
+    assert.ok(reads.n > 0, "past it, a tick takes over");
     assert.ok(!draw().some((x) => x.startsWith("↑")), "and can clear a stale button");
 
     cx.sleep(THREE_HOURS);
-    await cx.advance(60_000);
+    await cx.advance(5_000);
     assert.equal(checks.length, 3, "the next check runs when due; it hangs too");
     const lines = [];
     const log = console.log;
@@ -1353,12 +1358,12 @@ test("update: a record read that never settles gives way too, and its late text 
   let release;
   const reads = countReads(() => new Promise((r) => { release = r; }));
   cx.sleep(THREE_HOURS);
-  await cx.advance(120_000);
+  await cx.advance(60_000);
   assert.equal(reads.n, 1, "one read, still waiting");
   assert.equal(checks.length, 1);
   host.holdRead = null;
   host.files[UPDATE_RECORD] = record("def");
-  await cx.advance(60_000);
+  await cx.advance(20_000);
   assert.equal(checks.length, 2, "the overdue check runs");
   assert.ok(draw().includes("↑ update v0.1.59"));
   release(); // the old record's text: acted on, it would clear the button
@@ -1434,60 +1439,91 @@ test("update: a check that can't run clears the button and is logged once", asyn
 });
 
 // Install reloads this mod before it writes the record, so the check at that start still answers for the old commit.
-test("update: an answer about a commit that is no longer the installed one is dropped, without another check", async () => {
+test("update: an answer about a commit that is no longer the installed one is dropped within 5 s, without another check", async () => {
   const { cx, checks, draw } = await updateStart();
   assert.ok(draw().includes("↑ update v0.1.59"));
   host.files[UPDATE_RECORD] = record("def");
-  await cx.advance(60_000);
+  await cx.advance(5_000);
   assert.ok(!draw().some((x) => x.startsWith("↑")));
   assert.equal(checks.length, 1);
   setActiveScenes(null);
 });
 
-test("update: the command opens the update tab; with no update it does nothing", async () => {
+// Install removes the record for a moment before it writes it again, and a read can fail.
+test("update: one empty read of the record keeps the button; two in a row clear it", async () => {
+  const { cx, checks, draw } = await updateStart();
+  const shown = () => draw().includes("↑ update v0.1.59");
+  for (let i = 0; i < 2; i++) {
+    delete host.files[UPDATE_RECORD];
+    await cx.advance(5_000);
+    assert.ok(shown(), "one empty read");
+    host.files[UPDATE_RECORD] = record();
+    await cx.advance(5_000);
+    assert.ok(shown(), "the same record again");
+  }
+  delete host.files[UPDATE_RECORD];
+  await cx.advance(5_000);
+  host.files[UPDATE_RECORD] = record("def");
+  await cx.advance(5_000);
+  assert.ok(!shown(), "a record that changed clears at once, after an empty read too");
+  assert.equal(checks.length, 1);
+
+  const gone = await updateStart();
+  delete host.files[UPDATE_RECORD];
+  await gone.cx.advance(10_000);
+  assert.ok(!gone.draw().some((x) => x.startsWith("↑")));
+  setActiveScenes(null);
+});
+
+test("update: the command opens the dialog in either view, one at a time; with no update it does nothing", async () => {
   const { cx, view } = await updateStart();
   view.command("update", cx);
-  assert.deepEqual(opened(), [OPEN_TAB]);
+  assert.deepEqual(opened(), [OPEN_UPDATE]);
+  assert.deepEqual(host.closed, []);
+  host.shared["kit.view"] = "grid";
+  view.command("update", cx);
+  assert.deepEqual(opened(), [OPEN_UPDATE, OPEN_UPDATE]);
+  assert.deepEqual(host.closed, ["ov1"], "the first one gives way");
+  assert.equal(host.shared["kit.viewWant"] ?? null, null, "the grid stays");
+  assert.deepEqual(host.runs.filter(([a]) => a === "terminal.open"), []);
 
   const none = await updateStart({ answer: async () => ({ code: 0, stdout: "", stderr: "" }) });
   none.view.command("update", none.cx);
   assert.deepEqual(opened(), []);
-  assert.equal(host.shared["kit.viewWant"] ?? null, null);
   setActiveScenes(null);
 });
 
-test("update: in the grid it goes to focus first, and the tab opens once focus is shown", async () => {
-  // The saved focus shape the grid gives way to, as install leaves it.
-  const files = { [UPDATE_RECORD]: record(), "/home/test/.config/herdr-kit/layout-focus-scruffy.json": JSON.stringify(BASE_TREE()) };
-  const { cx, view } = await updateStart({ files });
-  host.agents = [{ address: "t1", pane: "p1", tab: "tab", tab_name: "dev", space: "sp", space_name: "Dev", status: "idle", focused: true }];
-  host.focused = { space: "sp", terminal: "t1" };
-  host.spaces = [{ id: "sp", name: "Dev", tabs: [{ id: "tab", name: "dev", named: true }] }];
-  view.command("view-grid", cx);
-  await cx.advance(2_000);
-  assert.equal(host.shared["kit.view"], "grid");
+test("update: a Herdr that hasn't loaded kit-update yet says to install and restart, until it opens", async () => {
+  const { cx, view, draw } = await updateStart();
+  const NOTE = "update: run ./install.sh, then restart Herdr";
+  host.openOverlay = () => { throw new Error("no mod"); };
   view.command("update", cx);
-  assert.equal(host.shared["kit.viewWant"], "focus");
-  assert.deepEqual(opened(), [], "not while the grid is up");
-  await cx.settle();
-  assert.equal(host.shared["kit.view"], "focus");
-  assert.deepEqual(opened(), [OPEN_TAB]);
-  const at = (name) => host.runs.findLastIndex(([a]) => a === name);
-  assert.ok(at("layout.set") < at("terminal.open"), "focus was written first");
-  await cx.advance(4_000);
-  assert.equal(opened().length, 1, "once");
+  assert.ok(draw().includes(NOTE));
+  host.openOverlay = null;
+  view.command("update", cx);
+  assert.ok(!draw().includes(NOTE));
+  setActiveScenes(null);
+});
 
-  // A switch Herdr refuses leaves the grid up: no tab there, nor later on its own.
-  view.command("view-grid", cx);
+// Seen in a real window after install reloaded the mods: the cleared button's redraw was asked for and never came.
+test("update: a redraw that never came is asked for again by the next poll, until it does", async () => {
+  const { cx, view } = await updateStart();
+  let drawn = [];
+  let lost = 0;
+  const draw = () => { drawn = strings(view.render(cx)); };
+  view.stripPx = 1400;
+  draw();
+  assert.ok(drawn.includes("↑ update v0.1.59"));
+  await cx.advance(4_000); // the first polls' own redraws
+  cx.notify = () => { cx.notifies++; if (lost++ > 0) draw(); };
+  host.files[UPDATE_RECORD] = record("def");
+  await view.checkUpdate(cx);
+  assert.equal(lost, 1, "asked once");
+  assert.ok(drawn.includes("↑ update v0.1.59"), "and lost: the old button is still drawn");
   await cx.advance(2_000);
-  assert.equal(host.shared["kit.view"], "grid");
-  host.onRun = (a) => { if (a === "layout.set") throw new Error("no"); };
-  view.command("update", cx);
-  await quiet(cx, 2_000);
-  host.onRun = null;
-  view.command("view-focus", cx);
-  await quiet(cx, 4_000);
-  assert.equal(host.shared["kit.view"], "focus");
-  assert.equal(opened().length, 1);
+  assert.ok(!drawn.some((x) => x.startsWith("↑")), "gone within a poll");
+  const n = cx.notifies;
+  await cx.advance(6_000);
+  assert.equal(cx.notifies, n, "then quiet");
   setActiveScenes(null);
 });

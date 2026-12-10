@@ -10,7 +10,7 @@
 #                         exists and neither is given, install behaves as --hooks.
 #                         With the hooks, install also wraps Claude Code's status line so ctx-tap
 #                         gets fed (claude/statusline.mjs), unless something already feeds it.
-# HERDR_KIT_UPDATE=1 (scripts/update.sh run sets it) means an update: with neither hook flag, install
+# HERDR_KIT_UPDATE=1 (scripts/update.sh sets it) means an update: with neither hook flag, install
 # never asks. It behaves as --hooks when the kit's name hook is in the Claude settings, the scruffyherdr
 # plugin is enabled or an overlay script exists, and else skips the hooks. Without an overlay it
 # doesn't wrap a status line that isn't wrapped, nor add a card hook beside the plugin.
@@ -219,7 +219,7 @@ if [ "$MODE" = "--uninstall" ]; then
     herdr-app do layout.switch --name main >/dev/null 2>&1 || true
   fi
   for name in $KIT_LAYOUTS $LEGACY_LAYOUTS; do rm -f "$APP_HOME/layouts/$name.json"; done
-  rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock"
+  rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"
   echo "removed the Claude name and card hooks, the kit keys and the kit layout (links and config stay; delete them by hand if you want)"
   exit 0
 fi

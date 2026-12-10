@@ -1,4 +1,4 @@
-// scripts/update.sh: record, check and run, against local folders as remotes
+// scripts/update.sh: record, check, run, show, apply and state, against local folders as remotes
 // and a throwaway HOME. Never the network, never the real HOME.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -62,7 +62,11 @@ function fixture({ follow = "main", core = false } = {}) {
     'ROOT=$(cd "$(dirname "$0")" && pwd)',
     'echo installed >> "$HOME/installed"',
     'echo "${HERDR_KIT_UPDATE-unset}" > "$HOME/update-env"',
-    '[ -e "$HOME/fail-install" ] && exit 1',
+    'echo "$PPID" > "$HOME/updater"',
+    'while [ -e "$HOME/hold-install" ]; do sleep 0.1; done',
+    'command -v node > "$HOME/node-at"',
+    '[ -e "$HOME/say" ] && cat "$HOME/say"',
+    '[ -e "$HOME/fail-install" ] && echo "install broke here" && exit 1',
     '[ -e "$ROOT/core/.git" ] && git -C "$ROOT/core" rev-parse HEAD > "$HOME/core-head"',
     '/bin/bash "$ROOT/scripts/update.sh" record "$ROOT" ' + follow + " || true",
     "exit 0",
@@ -381,7 +385,7 @@ test("run with Enter: HEAD is the tag's commit, installed has one line, and chec
   commit(fx, "app.txt", "three\n", "untagged third");
   const r = run(fx);
   assert.equal(r.status, 0, r.out + r.err);
-  assert.match(r.out, /Updated to v0\.2\.0\. Press Enter to close\./);
+  assert.match(r.out, /Updated to v0\.2\.0\.\n$/);
   assert.equal(head(fx), git(fx.env, fx.origin, "rev-parse", "v0.2.0^{commit}"));
   assert.equal(installs(fx), 1);
   assert.equal(check(fx).out, "");
@@ -402,7 +406,7 @@ function refused(fx, reason) {
   assert.equal(head(fx), before);
   assert.equal(installs(fx), 0);
   assert.match(r.out, reason);
-  assert.match(r.out, /Press Enter to close\./);
+  assert.doesNotMatch(r.out, /Press Enter/);
 }
 
 test("run refuses on another branch, on a tracked edit, on an edit inside core/, and on diverged history", () => {
@@ -453,7 +457,7 @@ test("a failing install exits 1, check still reports the update, and a second ru
   writeFileSync(join(fx.home, "fail-install"), "");
   const r = run(fx);
   assert.equal(r.status, 1);
-  assert.match(r.out, /Update failed: install\. Press Enter to close\./);
+  assert.match(r.out, /Update failed: install\.\n$/);
   assert.equal(check(fx).out, "count=1\n");
   rmSync(join(fx.home, "fail-install"));
   const r2 = run(fx);
@@ -511,18 +515,14 @@ test("two runs at once: the second refuses, and after the first is killed with S
   assert.equal(installs(fx), 1);
 });
 
-test("the lock is released before the final wait", { skip: !HAS_PERL }, async () => {
+test("run ends on its own after the update, with stdin still open", async () => {
   const fx = fixture();
   commit(fx, "app.txt", "two\n", "code");
   const a = start(fx, ["run"]);
   await a.waitFor(PROMPT);
   a.send("\n");
-  await a.waitFor(/Updated to/);
-  const b = run(fx, "\n");
-  assert.doesNotMatch(b.out, /already running/);
-  assert.equal(b.status, 0);
-  a.send("\n");
   assert.equal((await a.exited).status, 0);
+  assert.match(a.out(), /Updated to \S+\.\n$/);
 });
 
 test("switching branches while the prompt is open stops the update", async () => {
@@ -534,7 +534,6 @@ test("switching branches while the prompt is open stops the update", async () =>
   git(fx.env, fx.clone, "checkout", "-q", "-b", "side");
   a.send("\n");
   await a.waitFor(/Not on main \(on side\)/);
-  a.send("\n");
   assert.equal((await a.exited).status, 1);
   assert.equal(git(fx.env, fx.clone, "rev-parse", "side"), old);
   assert.equal(installs(fx), 0);
@@ -549,7 +548,6 @@ test("an edit made while the prompt is open stops the update", async () => {
   writeFileSync(join(fx.clone, "app.txt"), "edited\n");
   a.send("\n");
   await a.waitFor(/Edits to tracked files/);
-  a.send("\n");
   assert.equal((await a.exited).status, 1);
   assert.equal(head(fx), old);
 });
@@ -608,7 +606,6 @@ test("run never opens a pager under a terminal", { skip: !HAS_SCRIPT }, async ()
   assert.match(a.out(), /pager subject/);
   a.send("\n");
   await a.waitFor(/Updated to/);
-  a.send("\n");
   a.end();
   await a.exited;
   assert.equal(existsSync(marker), false);
@@ -641,4 +638,882 @@ test("an Enter typed before the prompt appears is discarded", { skip: !HAS_SCRIP
   assert.doesNotMatch(a.out(), /Updated to/);
   assert.equal(head(fx), old);
   assert.equal(installs(fx), 0);
+});
+
+// --- show, apply and state: the update without a terminal ---
+
+const kitFile = (fx, name) => join(fx.home, ".config", "herdr-kit", name);
+const show = (fx) => script(fx, ["show"], "");
+const fetched = (fx) => git(fx.env, fx.clone, "fetch", "-q", "--tags", "--no-recurse-submodules");
+const originHead = (fx) => git(fx.env, fx.origin, "rev-parse", "HEAD");
+// key=value lines as an object; `change` lines become a list.
+function pairs(text) {
+  const out = { changes: [] };
+  for (const line of text.split("\n").filter(Boolean)) {
+    const at = line.indexOf("=");
+    assert.ok(at > 0, "not a key=value line: " + line);
+    const [key, value] = [line.slice(0, at), line.slice(at + 1)];
+    if (key === "change") out.changes.push(value);
+    else {
+      assert.equal(key in out, false, "twice: " + key);
+      out[key] = value;
+    }
+  }
+  return out;
+}
+const stateNow = (fx) => (existsSync(kitFile(fx, "update-state")) ? pairs(readFileSync(kitFile(fx, "update-state"), "utf8")) : {});
+const reach = (fx, step) => until(() => {
+  const now = stateNow(fx).step;
+  if (now !== step && (now === "done" || now === "failed")) throw new Error("ended on " + JSON.stringify(stateNow(fx)) + "\n" + logText(fx));
+  return now === step;
+}, () => "step=" + step + ", at " + JSON.stringify(stateNow(fx)));
+const logText = (fx) => readFileSync(kitFile(fx, "logs/update.log"), "utf8");
+const updater = (fx) => Number(readFileSync(join(fx.home, "updater"), "utf8"));
+const holdInstall = (fx) => {
+  const hold = join(fx.home, "hold-install");
+  writeFileSync(hold, "");
+  return () => rmSync(hold, { force: true });
+};
+// The update holds the lock until it has ended, so a released lock means nothing more is written.
+const lockFree = (fx) => until(() => spawnSync("perl", ["-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; exit(flock(F, LOCK_EX | LOCK_NB) ? 0 : 1)', kitFile(fx, "update.lock")]).status === 0, () => "the lock");
+function apply(fx, sha = originHead(fx)) {
+  const r = script(fx, ["apply", sha], "");
+  assert.deepEqual(r, { status: 0, out: "", err: "" });
+  return sha;
+}
+
+test("show lists from, to, target, total and subjects, newest first, without fetching", () => {
+  const fx = fixture({ follow: "release" });
+  for (let i = 1; i <= 22; i++) commit(fx, "app.txt", i + "\n", "change " + i);
+  git(fx.env, fx.origin, "tag", "v0.2.0");
+  assert.deepEqual(show(fx), { status: 0, out: "root=" + fx.clone + "\nnone=1\n", err: "" });
+  fetched(fx);
+  const target = originHead(fx);
+  commit(fx, "app.txt", "later\n", "not fetched");
+  git(fx.env, fx.origin, "tag", "v0.3.0");
+  const r = show(fx);
+  assert.deepEqual([r.status, r.err], [0, ""]);
+  assert.deepEqual(pairs(r.out), {
+    root: fx.clone, from: "v0.1.0", to: "v0.2.0", target, total: "22",
+    changes: Array.from({ length: 20 }, (_, i) => "change " + (22 - i)),
+  });
+});
+
+test("show, main: a moved core pin is named without fetching core, by its tag once that is here", () => {
+  const fx = fixture({ core: true });
+  movePin(fx);
+  fetched(fx);
+  const tags = () => git(fx.env, join(fx.clone, "core"), "tag");
+  const before = tags();
+  const bare = pairs(show(fx).out);
+  assert.equal(tags(), before);
+  assert.equal(bare.to, git(fx.env, fx.origin, "rev-parse", "--short", "HEAD"));
+  check(fx);
+  const named = pairs(show(fx).out);
+  assert.deepEqual([named.from, named.to], ["v0.0.5", "v0.1.1"]);
+});
+
+test('show keeps a subject with "=", emoji and 200 characters whole', () => {
+  const fx = fixture();
+  const subject = "a=b 🚀 " + "x".repeat(193) + "=end";
+  commit(fx, "app.txt", "two\n", subject);
+  fetched(fx);
+  assert.deepEqual(pairs(show(fx).out).changes, [subject]);
+});
+
+test("show gives the same refusals run prints", () => {
+  const same = (fx, reason) => {
+    const r = show(fx);
+    assert.deepEqual([r.status, r.err], [0, ""]);
+    const said = pairs(r.out);
+    assert.deepEqual(Object.keys(said).sort(), ["changes", "refuse", "root"]);
+    assert.match(said.refuse, reason);
+    const words = (s) => s.replace(/[\s,]+/g, " ").trim();
+    assert.ok(words(run(fx).out).endsWith(words(said.refuse)), said.refuse);
+    return said;
+  };
+  let fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  git(fx.env, fx.clone, "checkout", "-q", "-b", "side");
+  same(fx, /^Not on main \(on side\)/);
+
+  fx = fixture();
+  writeFileSync(join(fx.clone, "app.txt"), "edited\n");
+  writeFileSync(join(fx.clone, "install.sh"), "edited\n");
+  same(fx, /^Edits to tracked files .* first: M app\.txt, M install\.sh$/);
+
+  fx = fixture({ core: true });
+  writeFileSync(join(fx.clone, "core", "core.txt"), "edited\n");
+  same(fx, /^Edits inside core\/ .* first: M core\.txt$/);
+
+  fx = fixture();
+  commit(fx, "app.txt", "origin side\n", "origin change");
+  commit(fx, "local.txt", "local\n", "local commit", fx.clone);
+  fetched(fx);
+  same(fx, /diverged/);
+
+  fx = fixture();
+  rmSync(fx.clone, { recursive: true });
+  fx.script = SCRIPT;
+  assert.equal(same(fx, /^The checkout at .* is gone\./).root, fx.clone);
+  rmSync(kitFile(fx, "update-source"));
+  assert.equal(same(fx, /^No install record yet/).root, "");
+});
+
+test("apply fast-forwards to the given commit, not a newer one fetched since, installs and ends on step=done", async () => {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  git(fx.env, fx.origin, "tag", "v0.2.0");
+  const sha = originHead(fx);
+  commit(fx, "app.txt", "three\n", "third");
+  git(fx.env, fx.origin, "tag", "v0.3.0");
+  fetched(fx);
+  apply(fx, sha);
+  await reach(fx, "done");
+  assert.equal(head(fx), sha);
+  assert.equal(installs(fx), 1);
+  assert.equal(readFileSync(join(fx.home, "update-env"), "utf8").trim(), "1");
+  const log = kitFile(fx, "logs/update.log");
+  assert.deepEqual(stateNow(fx), { step: "done", target: sha, from: "v0.1.0", to: "v0.2.0", total: "1", log, changes: [] });
+  assert.equal(statSync(log).mode & 0o777, 0o600);
+  assert.equal(statSync(kitFile(fx, "update-state")).mode & 0o777, 0o600);
+});
+
+test("apply passes through download, then install, then done, with the target at every step", { skip: !HAS_PERL }, async () => {
+  const fx = fixture({ core: true });
+  movePin(fx);
+  check(fx);
+  const bin = join(fx.tmp, "slowgit");
+  const hold = join(fx.tmp, "submodule-hold");
+  mkdirSync(bin);
+  writeFileSync(hold, "");
+  const real = spawnSync("/bin/sh", ["-c", "command -v git"], { env: fx.env, encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" submodule update "*) while [ -e "${hold}" ]; do sleep 0.1; done;; esac\nexec "${real}" "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  fx.env.PATH = bin + ":" + fx.env.PATH;
+  const release = holdInstall(fx);
+  const target = apply(fx);
+  const same = { target, from: "v0.0.5", to: "v0.1.1", total: "1", log: kitFile(fx, "logs/update.log"), changes: [] };
+  assert.deepEqual(stateNow(fx), { step: "download", ...same });
+  rmSync(hold);
+  await reach(fx, "install");
+  assert.deepEqual(stateNow(fx), { step: "install", ...same });
+  release();
+  await reach(fx, "done");
+  assert.deepEqual(stateNow(fx), { step: "done", ...same });
+  assert.equal(readFileSync(join(fx.home, "core-head"), "utf8").trim(), git(fx.env, fx.corerepo, "rev-parse", "HEAD"));
+});
+
+test("apply refuses a commit that isn't on origin/main", () => {
+  const fx = fixture();
+  commit(fx, "local.txt", "local\n", "local commit", fx.clone);
+  const before = head(fx);
+  for (const sha of [before, "0".repeat(40)]) {
+    apply(fx, sha);
+    const now = stateNow(fx);
+    assert.deepEqual([now.step, now.target], ["failed", sha]);
+    assert.match(now.reason, /isn't on origin\/main/);
+    assert.ok(logText(fx).includes(now.reason));
+  }
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+});
+
+test("apply without one full commit id is a usage error and changes nothing", () => {
+  const fx = fixture();
+  for (const args of [[], [""], ["main"], ["abc1234"], ["-".repeat(40)], [head(fx), "more"], [head(fx), ""], [head(fx), "latest", "more"], ["latest"]]) {
+    const r = script(fx, ["apply", ...args], "");
+    assert.deepEqual([r.status, r.out], [2, ""], JSON.stringify(args));
+    assert.match(r.err, /^usage: /);
+  }
+  assert.equal(existsSync(kitFile(fx, "update-state")), false);
+});
+
+test("apply rechecks the checkout: edits made after show, and history that diverged", () => {
+  let fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const before = head(fx);
+  const { target } = pairs(show(fx).out);
+  writeFileSync(join(fx.clone, "app.txt"), "edited\n");
+  writeFileSync(join(fx.clone, "install.sh"), "edited\n");
+  apply(fx, target);
+  assert.equal(stateNow(fx).step, "failed");
+  assert.match(stateNow(fx).reason, /^Edits to tracked files stop the update\. .* first: M app\.txt, M install\.sh$/);
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+
+  fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  commit(fx, "local.txt", "local\n", "local commit", fx.clone);
+  apply(fx);
+  assert.equal(stateNow(fx).step, "failed");
+  assert.match(stateNow(fx).reason, /diverged/);
+  assert.equal(installs(fx), 0);
+});
+
+test("apply with the checkout gone, or no record, says so", () => {
+  const fx = fixture();
+  const sha = head(fx);
+  rmSync(fx.clone, { recursive: true });
+  fx.script = SCRIPT;
+  apply(fx, sha);
+  assert.match(stateNow(fx).reason, /^The checkout at .* is gone\./);
+  rmSync(kitFile(fx, "update-source"));
+  apply(fx, sha);
+  assert.match(stateNow(fx).reason, /^No install record yet/);
+});
+
+test("a failing install gives step=failed, a reason naming install, and its output in the log; the next apply replaces the log", async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  writeFileSync(join(fx.home, "fail-install"), "");
+  const sha = apply(fx);
+  await reach(fx, "failed");
+  assert.match(stateNow(fx).reason, /install/);
+  assert.match(logText(fx), /^install broke here$/m);
+  if (HAS_PERL) await lockFree(fx);
+  rmSync(join(fx.home, "fail-install"));
+  // HEAD already holds the commit by now.
+  assert.equal(head(fx), sha);
+  apply(fx, sha);
+  await reach(fx, "done");
+  assert.equal("reason" in stateNow(fx), false);
+  assert.doesNotMatch(logText(fx), /install broke here/);
+  assert.equal(check(fx).out, "");
+});
+
+test('install\'s "restart Herdr" line lands in restart=; without one there is no restart line', async () => {
+  for (const [say, want] of [
+    ["linked\nrestart Herdr to load new glyph art\nbye\n", "restart Herdr to load new glyph art"],
+    ["restart Herdr to load new glyph art\nrestart Herdr to load the new mods: kit-a\n", "restart Herdr to load new glyph art, restart Herdr to load the new mods: kit-a"],
+    ["nothing to restart Herdr for\n", undefined],
+  ]) {
+    const fx = fixture();
+    commit(fx, "app.txt", "two\n", "code");
+    fetched(fx);
+    writeFileSync(join(fx.home, "say"), say);
+    apply(fx);
+    await reach(fx, "done");
+    assert.equal(stateNow(fx).restart, want);
+  }
+});
+
+test("apply goes on when the process that started it is killed", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const release = holdInstall(fx);
+  // Its own process group, as an exec's is: the kill takes everything still in it.
+  const starter = spawn("/bin/bash", ["-c", '/bin/bash "$1" apply "$2"; exec sleep 600', "sh", fx.script, originHead(fx)], { env: fx.env, detached: true, stdio: "ignore" });
+  kids.push(starter);
+  const gone = new Promise((res) => starter.on("exit", res));
+  await reach(fx, "install");
+  process.kill(-starter.pid, "SIGKILL");
+  await gone;
+  release();
+  await reach(fx, "done");
+  assert.equal(installs(fx), 1);
+});
+
+test("a second apply while one runs prints busy and changes nothing; so does run", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const release = holdInstall(fx);
+  const sha = apply(fx);
+  await reach(fx, "install");
+  const file = () => readFileSync(kitFile(fx, "update-state"), "utf8") + logText(fx);
+  const before = file();
+  const naps = countNaps(fx);
+  fx.env.HERDR_KIT_LOCK_WAIT = "3600";
+  for (const args of [[sha], [sha, "latest"]]) assert.deepEqual(script(fx, ["apply", ...args], ""), { status: 0, out: "busy\n", err: "" });
+  assert.equal(naps(), 0, "an update that runs is not waited for");
+  const r = run(fx);
+  assert.deepEqual([r.status, r.out], [1, "An update is already running.\n"]);
+  assert.equal(script(fx, ["state"], "").out, readFileSync(kitFile(fx, "update-state"), "utf8"));
+  assert.equal(file(), before);
+  release();
+  await reach(fx, "done");
+  assert.equal(installs(fx), 1);
+});
+
+// Holds the update lock as another process would, until the function this resolves to is called.
+async function holdLock(fx) {
+  const holder = spawn("perl", ["-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; flock(F, LOCK_EX) or die; $| = 1; print "held\n"; sleep 3600', kitFile(fx, "update.lock")], { stdio: ["ignore", "pipe", "ignore"] });
+  kids.push(holder);
+  await new Promise((res) => holder.stdout.once("data", res));
+  return () => holder.kill("SIGKILL");
+}
+// Counts update.sh's sleeps: one for each look at a held lock.
+function countNaps(fx) {
+  const f = join(fx.tmp, "naps");
+  wrap(fx, "sleep", `echo "$*" >> "${f}"`);
+  return () => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").length : 0);
+}
+
+test("apply waits out a lock held for a moment, then updates", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const free = await holdLock(fx);
+  const naps = countNaps(fx);
+  const a = start(fx, ["apply", originHead(fx)], { env: { HERDR_KIT_LOCK_WAIT: "3600" } });
+  let ended = false;
+  a.exited.then(() => { ended = true; });
+  await until(() => { assert.equal(ended, false, "gave up: " + a.out()); return naps() > 0; }, () => "a wait");
+  assert.deepEqual(stateNow(fx), {});
+  free();
+  assert.equal((await a.exited).status, 0);
+  await reach(fx, "done");
+  assert.equal(a.out(), "");
+  assert.equal(head(fx), originHead(fx));
+  assert.equal(installs(fx), 1);
+});
+
+test("apply gives up on a held lock at its limit with busy, and writes nothing; state doesn't wait", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const free = await holdLock(fx);
+  const naps = countNaps(fx);
+  fx.env.HERDR_KIT_LOCK_WAIT = "1";
+  assert.deepEqual(script(fx, ["apply", originHead(fx)], ""), { status: 0, out: "busy\n", err: "" });
+  assert.equal(naps(), 5, "a look every 0.2 s for 1 s");
+  assert.equal(existsSync(kitFile(fx, "update-state")), false);
+  assert.equal(existsSync(kitFile(fx, "logs/update.log")), false);
+  writeFileSync(kitFile(fx, "update-state"), "step=install\n");
+  assert.equal(script(fx, ["state"], "").out, "step=install\n");
+  assert.equal(naps(), 5);
+  free();
+});
+
+test("apply takes a wait that isn't whole seconds as 3, and reads 08 as 8", { skip: !HAS_PERL }, async () => {
+  for (const wait of ["0.5", "soon", "08"]) {
+    const fx = fixture();
+    commit(fx, "app.txt", "two\n", "code");
+    fetched(fx);
+    fx.env.HERDR_KIT_LOCK_WAIT = wait;
+    const free = await holdLock(fx);
+    const naps = countNaps(fx);
+    assert.deepEqual(script(fx, ["apply", originHead(fx)], ""), { status: 0, out: "busy\n", err: "" }, wait);
+    assert.equal(naps(), wait === "08" ? 40 : 15, wait);
+    free();
+    await lockFree(fx);
+    apply(fx);
+    await reach(fx, "done");
+  }
+});
+
+test("run turns a dead update's state into failed once it has the lock, and leaves an ended one alone", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  const f = kitFile(fx, "update-state");
+  for (const [was, now] of [
+    ["step=install\ntarget=abc\n", "step=failed\ntarget=abc\nreason=The update stopped before it finished.\n"],
+    ["step=done\ntarget=abc\n", "step=done\ntarget=abc\n"],
+  ]) {
+    writeFileSync(f, was);
+    const a = start(fx, ["run"]);
+    await a.waitFor(PROMPT);
+    assert.equal(readFileSync(f, "utf8"), now);
+    a.end();
+    await a.exited;
+  }
+  writeFileSync(f, "step=install\n");
+  const free = await holdLock(fx);
+  assert.equal(run(fx).status, 1);
+  assert.equal(readFileSync(f, "utf8"), "step=install\n", "without the lock it is another update's");
+  free();
+});
+
+// A failed update to the newest version, which is what Try again starts from.
+async function failedOnce() {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  git(fx.env, fx.origin, "tag", "v0.2.0");
+  fetched(fx);
+  writeFileSync(join(fx.home, "fail-install"), "");
+  const sha = apply(fx);
+  await reach(fx, "failed");
+  if (HAS_PERL) await lockFree(fx);
+  rmSync(join(fx.home, "fail-install"));
+  rmSync(join(fx.home, "installed"));
+  return { fx, sha, files: () => readFileSync(kitFile(fx, "update-state"), "utf8") + logText(fx) };
+}
+const newer = (fx) => {
+  commit(fx, "app.txt", "three\n", "third");
+  git(fx.env, fx.origin, "tag", "v0.3.0");
+};
+const CHANGED = { status: 0, out: "changed\n", err: "" };
+
+test("apply latest updates to the version still on offer, from the last fetch", async () => {
+  const { fx, sha } = await failedOnce();
+  newer(fx); // out, but not fetched
+  assert.deepEqual(script(fx, ["apply", sha, "latest"], ""), { status: 0, out: "", err: "" });
+  await reach(fx, "done");
+  assert.equal(head(fx), sha);
+  assert.equal(installs(fx), 1);
+});
+
+test("apply latest prints changed and writes nothing when another version, a refusal or nothing is on offer", async () => {
+  for (const [why, change] of Object.entries({
+    "a newer version": (fx) => { newer(fx); fetched(fx); },
+    "a refusal": (fx) => git(fx.env, fx.clone, "checkout", "-q", "-b", "side"),
+    "nothing": (fx) => script(fx, ["record", fx.clone, "release"], ""),
+  })) {
+    const { fx, sha, files } = await failedOnce();
+    change(fx);
+    const before = files();
+    assert.deepEqual(script(fx, ["apply", sha, "latest"], ""), CHANGED, why);
+    assert.equal(files(), before, why);
+    assert.equal(head(fx), sha, why);
+    assert.equal(installs(fx), 0, why);
+    if (HAS_PERL) await lockFree(fx);
+  }
+});
+
+test("apply latest looks at the offer once it has the lock, not before", { skip: !HAS_PERL }, async () => {
+  const { fx, sha } = await failedOnce();
+  const free = await holdLock(fx);
+  const naps = countNaps(fx);
+  const a = start(fx, ["apply", sha, "latest"], { env: { HERDR_KIT_LOCK_WAIT: "3600" } });
+  let ended = false;
+  a.exited.then(() => { ended = true; });
+  await until(() => { assert.equal(ended, false, "gave up: " + a.out()); return naps() > 0; }, () => "a wait");
+  newer(fx);
+  fetched(fx);
+  free();
+  await a.waitFor(/^changed\n$/);
+  assert.equal((await a.exited).status, 0);
+  assert.equal(installs(fx), 0);
+});
+
+test("state turns a killed update into failed, and leaves an ended one alone", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  assert.deepEqual(script(fx, ["state"], ""), { status: 0, out: "", err: "" });
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const release = holdInstall(fx);
+  apply(fx);
+  await reach(fx, "install");
+  await until(() => existsSync(join(fx.home, "installed")), () => "install");
+  const before = stateNow(fx);
+  process.kill(updater(fx), "SIGKILL");
+  await lockFree(fx);
+  const want = { ...before, step: "failed", reason: "The update stopped before it finished." };
+  const r = script(fx, ["state"], "");
+  assert.deepEqual([r.status, r.err], [0, ""]);
+  assert.deepEqual(pairs(r.out), want);
+  assert.deepEqual(stateNow(fx), want);
+  assert.equal(script(fx, ["state"], "").out, r.out);
+  release();
+});
+
+// The update ends between state's first read and its lock: a perl that finishes it on the way to the lock.
+test("state rereads the file once it holds the lock", { skip: !HAS_PERL }, () => {
+  const fx = fixture();
+  const f = kitFile(fx, "update-state");
+  writeFileSync(f, "step=install\ntarget=abc\n");
+  const bin = join(fx.tmp, "lateperl");
+  mkdirSync(bin);
+  const real = spawnSync("/bin/sh", ["-c", "command -v perl"], { env: fx.env, encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, "perl"), `#!/bin/sh\nprintf 'step=done\\ntarget=abc\\n' > "${f}"\nexec "${real}" "$@"\n`);
+  chmodSync(join(bin, "perl"), 0o755);
+  fx.env.PATH = bin + ":" + fx.env.PATH;
+  assert.equal(script(fx, ["state"], "").out, "step=done\ntarget=abc\n");
+});
+
+// Leaves fx a PATH of one folder: the system's programs, git and node, without the ones named.
+function pathWithout(fx, ...names) {
+  const bin = join(fx.tmp, "without-" + names.join("-"));
+  mkdirSync(bin);
+  spawnSync("/bin/sh", ["-c", 'ln -s /bin/* /usr/bin/* "$1/" 2>/dev/null; ln -sf "$(command -v git)" "$1/git"; ln -sf "$2" "$1/node"; cd "$1" && shift 2 && for n; do rm -f "$n"*; done', "sh", bin, process.execPath, ...names], { env: fx.env });
+  for (const n of names) assert.equal(existsSync(join(bin, n)), false);
+  fx.env.PATH = bin;
+}
+
+test("with no perl, apply still runs on its own and state leaves a running step alone", async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  pathWithout(fx, "perl");
+  const release = holdInstall(fx);
+  apply(fx);
+  await reach(fx, "install");
+  assert.equal(pairs(script(fx, ["state"], "").out).step, "install");
+  release();
+  await reach(fx, "done");
+  assert.equal(installs(fx), 1);
+});
+
+test("apply never prompts: no stdin, and git is told not to ask", async () => {
+  const fx = fixture();
+  writeFileSync(join(fx.origin, "install.sh"), [
+    "#!/bin/bash",
+    'read -r line; echo "read=$? line=$line" > "$HOME/asked"',
+    'echo "TP=$GIT_TERMINAL_PROMPT AP=$GIT_ASKPASS SSH=$GIT_SSH_COMMAND" >> "$HOME/asked"',
+    "",
+  ].join("\n"));
+  git(fx.env, fx.origin, "commit", "-q", "-am", "an installer that asks");
+  fetched(fx);
+  const r = script(fx, ["apply", originHead(fx)], "typed\n");
+  assert.equal(r.status, 0);
+  await reach(fx, "done");
+  assert.equal(readFileSync(join(fx.home, "asked"), "utf8"), "read=1 line=\nTP=0 AP=/usr/bin/false SSH=ssh -o BatchMode=yes\n");
+});
+
+test("an apply that rewrites update.sh itself still finishes", async () => {
+  const fx = fixture();
+  writeFileSync(join(fx.origin, "scripts", "update.sh"), "exit 9\n");
+  git(fx.env, fx.origin, "commit", "-q", "-am", "shorter script");
+  fetched(fx);
+  apply(fx);
+  await reach(fx, "done");
+  assert.equal(installs(fx), 1);
+});
+
+// --- HEAD past the target, the download limit, and failures said as what they are ---
+
+const PAST = (to) => "This checkout is already past " + to + ". Run ./install.sh in it to install what is there.";
+
+// Installed at v0.1.0 with v0.2.0 out and one untagged commit after it, all fetched.
+function releasedWithMore() {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  git(fx.env, fx.origin, "tag", "v0.2.0");
+  const target = originHead(fx);
+  commit(fx, "app.txt", "three\n", "untagged third");
+  fetched(fx);
+  return { fx, target };
+}
+
+test("show, apply and run refuse a HEAD past the target: pulled by hand, or with local commits on top", () => {
+  for (const how of ["pulled", "local"]) {
+    const { fx, target } = releasedWithMore();
+    if (how === "pulled") git(fx.env, fx.clone, "merge", "-q", "--ff-only", "origin/main");
+    else {
+      git(fx.env, fx.clone, "merge", "-q", "--ff-only", target);
+      commit(fx, "local.txt", "local\n", "local commit", fx.clone);
+    }
+    const before = head(fx);
+    assert.deepEqual(pairs(show(fx).out), { root: fx.clone, refuse: PAST("v0.2.0"), changes: [] }, how);
+    apply(fx, target);
+    assert.deepEqual([stateNow(fx).step, stateNow(fx).reason], ["failed", PAST("v0.2.0")], how);
+    const r = run(fx);
+    assert.deepEqual([r.status, r.out.endsWith(PAST("v0.2.0") + "\n")], [1, true], how + ": " + r.out);
+    assert.equal(head(fx), before);
+    assert.equal(installs(fx), 0);
+  }
+});
+
+test("a HEAD already at the target installs", async () => {
+  const { fx, target } = releasedWithMore();
+  git(fx.env, fx.clone, "merge", "-q", "--ff-only", target);
+  assert.equal(pairs(show(fx).out).target, target);
+  apply(fx, target);
+  await reach(fx, "done");
+  assert.equal(head(fx), target);
+  assert.equal(installs(fx), 1);
+});
+
+test("a pull between show and apply stops the apply", () => {
+  const { fx, target } = releasedWithMore();
+  assert.equal(pairs(show(fx).out).target, target);
+  git(fx.env, fx.clone, "pull", "-q", "--ff-only");
+  const before = head(fx);
+  apply(fx, target);
+  assert.deepEqual([stateNow(fx).step, stateNow(fx).reason], ["failed", PAST("v0.2.0")]);
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+});
+
+test("a pull while run's prompt is open stops the update", async () => {
+  const { fx } = releasedWithMore();
+  const a = start(fx, ["run"]);
+  await a.waitFor(PROMPT);
+  git(fx.env, fx.clone, "pull", "-q", "--ff-only");
+  a.send("\n");
+  assert.equal((await a.exited).status, 1);
+  assert.ok(a.out().includes(PAST("v0.2.0")), a.out());
+  assert.equal(installs(fx), 0);
+});
+
+// Puts a command in front of the real one; `body` runs first and sees its arguments.
+function wrap(fx, name, body) {
+  const bin = join(fx.tmp, "wrap");
+  mkdirSync(bin, { recursive: true });
+  const real = spawnSync("/bin/sh", ["-c", 'command -v "$1"', "sh", name], { env: fx.env, encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, name), `#!/bin/sh\nREAL="${real}"\n${body}\nexec "$REAL" "$@"\n`);
+  chmodSync(join(bin, name), 0o755);
+  fx.env.PATH = bin + ":" + fx.env.PATH;
+}
+
+test("a checkout that moves just before the merge is not installed", async () => {
+  const { fx, target } = releasedWithMore();
+  wrap(fx, "git", 'case " $* " in *" merge --ff-only "*) "$REAL" merge -q --ff-only origin/main;; esac');
+  apply(fx, target);
+  await reach(fx, "failed");
+  assert.match(stateNow(fx).reason, /something else moved the checkout/);
+  assert.equal(installs(fx), 0);
+});
+
+test("a failed fast-forward or submodule update is named in the reason, and nothing is installed", async () => {
+  let fx = fixture();
+  commit(fx, "new.txt", "theirs\n", "new file");
+  fetched(fx);
+  writeFileSync(join(fx.clone, "new.txt"), "mine\n");
+  const before = head(fx);
+  apply(fx);
+  await reach(fx, "failed");
+  assert.equal(stateNow(fx).reason, "Update failed: fast-forward.");
+  assert.match(logText(fx), /new\.txt/);
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+
+  fx = fixture({ core: true });
+  movePin(fx);
+  fetched(fx);
+  rmSync(fx.corerepo, { recursive: true });
+  apply(fx);
+  await reach(fx, "failed");
+  assert.equal(stateNow(fx).reason, "Update failed: submodule update.");
+  assert.equal(installs(fx), 0);
+});
+
+// A core pin whose fetch never ends: its ssh writes its pid to `started` and waits for as long as the hold file is there.
+function stuckDownload(deaf = false) {
+  const fx = fixture({ core: true });
+  movePin(fx);
+  fetched(fx);
+  const started = join(fx.tmp, "ssh-pid");
+  const hold = join(fx.tmp, "ssh-hold");
+  writeFileSync(hold, "");
+  const ssh = join(fx.tmp, "slow-ssh");
+  writeFileSync(ssh, `#!/bin/sh\n${deaf ? "trap '' TERM\n" : ""}echo $$ > "${started}"\nwhile [ -e "${hold}" ]; do sleep 1; done\n`);
+  chmodSync(ssh, 0o755);
+  git(fx.env, join(fx.clone, "core"), "remote", "set-url", "origin", "ssh://example.invalid/kit");
+  fx.env.GIT_SSH_COMMAND = ssh;
+  return { fx, started, hold };
+}
+
+test("an update killed during the download frees the lock, though its ssh goes on", { skip: !HAS_PERL }, async () => {
+  const { fx, started, hold } = stuckDownload();
+  fx.env.HERDR_KIT_DOWNLOAD_LIMIT = "3600";
+  apply(fx);
+  await until(() => existsSync(started) && readFileSync(started, "utf8").trim() !== "", () => "the ssh");
+  const worker = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes("/bin/bash " + fx.script + " worker "));
+  assert.equal(worker.length, 1);
+  const pid = String(parseInt(worker[0], 10));
+  process.kill(Number(pid), "SIGKILL");
+  try {
+    await until(() => spawnSync("/bin/kill", ["-0", pid]).status !== 0, () => "the worker's end");
+    assert.equal(pairs(script(fx, ["state"], "").out).step, "failed");
+    process.kill(Number(readFileSync(started, "utf8")), 0);
+  } finally {
+    rmSync(hold);
+  }
+});
+
+for (const deaf of [false, true]) {
+  test("apply gives up on a download past its limit and ends its ssh" + (deaf ? ", one that ignores SIGTERM too" : ""), { skip: !HAS_PERL }, async () => {
+    const { fx, started } = stuckDownload(deaf);
+    // A longer limit while a loaded Mac hasn't let the ssh start before it ran out.
+    for (let limit = 2; limit <= 256 && !existsSync(started); limit *= 2) {
+      fx.env.HERDR_KIT_DOWNLOAD_LIMIT = String(limit);
+      apply(fx);
+      await reach(fx, "failed");
+      await lockFree(fx);
+      assert.equal(stateNow(fx).reason, "Update failed: the download took too long. To update with no limit, run this in a terminal: bash " + fx.script + " run");
+    }
+    const pid = Number(readFileSync(started, "utf8"));
+    assert.ok(pid > 0);
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the ssh is gone once the update has failed");
+    assert.equal(installs(fx), 0);
+  });
+}
+
+// The command a reason ends on, run by a shell as a person would paste it.
+test("the command a failed apply names is the checkout's own, and runs as it is, with a space and a quote in the path", async () => {
+  const fx = fixture();
+  const moved = join(fx.tmp, "my kit's clone");
+  spawnSync("mv", [fx.clone, moved]);
+  fx.clone = moved;
+  fx.script = join(moved, "scripts", "update.sh");
+  script(fx, ["record", moved, "main"], "");
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const whole = fx.env.PATH;
+  pathWithout(fx, "node", "perl");
+  apply(fx);
+  await reach(fx, "failed");
+  const { reason } = stateNow(fx);
+  fx.env.PATH = whole;
+  const r = spawnSync("/bin/sh", ["-c", reason.slice(reason.indexOf("terminal: ") + 10)], { env: fx.env, input: "\n", encoding: "utf8", cwd: fx.tmp });
+  assert.equal(r.status, 0, reason + "\n" + r.stdout + r.stderr);
+  assert.equal(head(fx), originHead(fx));
+  assert.equal(installs(fx), 1);
+});
+
+// --- no node on the PATH Herdr gives: install would skip the layout and still end well ---
+
+const NO_NODE = (fx) => "Update failed: node isn't on the PATH Herdr gives its programs. To update, run this in a terminal: bash " + fx.script + " run";
+
+// An update ready to apply on a PATH with no node, and a login shell that runs `body`. nodeBin holds a node.
+function nodeless(body) {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  pathWithout(fx, "node");
+  const nodeBin = join(fx.tmp, "node bin");
+  mkdirSync(nodeBin);
+  writeFileSync(join(nodeBin, "node"), "#!/bin/sh\n");
+  chmodSync(join(nodeBin, "node"), 0o755);
+  const asked = join(fx.tmp, "shell-asked");
+  const hold = join(fx.tmp, "shell-hold");
+  fx.env.SHELL = join(fx.tmp, "login shell");
+  writeFileSync(fx.env.SHELL, `#!/bin/sh\necho $$ "$1" >> "${asked}"\nNODE_BIN="${nodeBin}"\nHOLD="${hold}"\n${body}\n`);
+  chmodSync(fx.env.SHELL, 0o755);
+  return { fx, nodeBin, asked, hold, before: head(fx) };
+}
+
+const shellAsked = (fx, asked) => until(() => {
+  if (stateNow(fx).step !== "download") throw new Error("went on without asking the shell: " + JSON.stringify(stateNow(fx)));
+  return existsSync(asked);
+}, () => "the shell");
+
+test("with no node on PATH, apply returns at once and takes PATH from the login shell, whatever its startup files print or leave running", { skip: !HAS_PERL }, async () => {
+  const { fx, nodeBin, asked, hold } = nodeless([
+    'echo "Welcome back"; echo "PATH=/not/this"; echo "a warning" >&2; printf "no newline"',
+    '(while [ -e "$HOLD.left" ]; do sleep 0.1; done) &', // holds the shell's output open after it has gone
+    'while [ -e "$HOLD" ]; do sleep 0.1; done',
+    'PATH="$NODE_BIN:/usr/bin:/bin"; export PATH',
+    '/bin/sh -c "$2"; echo "bye"',
+  ].join("\n"));
+  fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+  writeFileSync(hold, "");
+  writeFileSync(hold + ".left", "");
+  const before = head(fx);
+  try {
+    apply(fx); // back while the shell still waits
+    assert.equal(stateNow(fx).step, "download");
+    await shellAsked(fx, asked);
+    assert.equal(head(fx), before);
+    rmSync(hold);
+    await reach(fx, "done");
+  } finally {
+    rmSync(hold, { force: true });
+    rmSync(hold + ".left");
+  }
+  assert.equal(readFileSync(join(fx.home, "node-at"), "utf8"), join(nodeBin, "node") + "\n");
+  assert.equal(head(fx), originHead(fx));
+  assert.match(readFileSync(asked, "utf8"), /^\d+ -lic\n$/, "asked once");
+  assert.doesNotMatch(logText(fx), /Welcome|warning|bye/);
+});
+
+test("with no node on PATH, a real zsh with a noisy .zshrc supplies it", { skip: !HAS_PERL || !existsSync("/bin/zsh") }, async () => {
+  const { fx, nodeBin } = nodeless("");
+  fx.env.SHELL = "/bin/zsh";
+  fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+  delete fx.env.ZDOTDIR;
+  writeFileSync(join(fx.home, ".zshrc"), `echo hello\npath=("${nodeBin}" $path)\n`);
+  apply(fx);
+  await reach(fx, "done");
+  assert.equal(readFileSync(join(fx.home, "node-at"), "utf8"), join(nodeBin, "node") + "\n");
+});
+
+test("with no node in the login shell either, apply fails with a reason and moves nothing", { skip: !HAS_PERL }, async () => {
+  for (const [why, body] of Object.entries({
+    "a shell without it": 'echo hi; exec /bin/sh -c "$2"',
+    "a shell that takes no -lic": 'echo "unknown option: $1" >&2; exit 1',
+    "a shell that prints only noise": "echo hi",
+    "no such shell": null,
+  })) {
+    const { fx, before } = nodeless(body ?? "");
+    if (body === null) rmSync(fx.env.SHELL);
+    fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+    apply(fx);
+    await reach(fx, "failed");
+    assert.equal(stateNow(fx).reason, NO_NODE(fx), why);
+    assert.equal(head(fx), before, why);
+    assert.equal(installs(fx), 0, why);
+  }
+});
+
+test("with no node on PATH, a login shell that hangs is ended at its limit, and apply fails with a reason", { skip: !HAS_PERL }, async () => {
+  const { fx, asked, hold, before } = nodeless("trap '' TERM\nwhile [ -e \"$HOLD\" ]; do sleep 1; done"); // an interactive shell ignores SIGTERM
+  writeFileSync(hold, "");
+  // A longer limit while a loaded Mac hasn't let the shell start before it ran out.
+  for (let limit = 2; limit <= 256 && !existsSync(asked); limit *= 2) {
+    fx.env.HERDR_KIT_SHELL_LIMIT = String(limit);
+    apply(fx);
+    await reach(fx, "failed");
+    await lockFree(fx);
+  }
+  assert.equal(stateNow(fx).reason, NO_NODE(fx));
+  const pid = parseInt(readFileSync(asked, "utf8"), 10);
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the shell is gone");
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+});
+
+test("a branch switched while apply asks the login shell stops the update", { skip: !HAS_PERL }, async () => {
+  const { fx, asked, hold, before } = nodeless('while [ -e "$HOLD" ]; do sleep 0.1; done\nPATH="$NODE_BIN:$PATH"; export PATH\nexec /bin/sh -c "$2"');
+  fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+  writeFileSync(hold, "");
+  apply(fx);
+  try {
+    await shellAsked(fx, asked);
+    git(fx.env, fx.clone, "checkout", "-q", "-b", "side");
+  } finally { rmSync(hold); }
+  await reach(fx, "failed");
+  assert.match(stateNow(fx).reason, /^Not on main \(on side\)/);
+  assert.equal(head(fx), before);
+});
+
+test("with node on PATH apply asks no shell, and run never does", async () => {
+  for (const mode of ["apply", "run"]) {
+    const { fx, asked } = nodeless("");
+    if (mode === "run") assert.equal(run(fx).status, 0);
+    else {
+      fx.env.PATH = dirname(process.execPath) + ":" + fx.env.PATH;
+      apply(fx);
+      await reach(fx, "done");
+    }
+    assert.equal(installs(fx), 1);
+    assert.equal(existsSync(asked), false, mode);
+  }
+});
+
+test("a state that can't be written at the install step is a line in the log, and the update goes on", async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const n = join(fx.tmp, "states");
+  wrap(fx, "mktemp", `case "$*" in *.update-state.*) echo x >> "${n}"; [ "$(grep -c x "${n}")" -eq 2 ] && exit 1;; esac`);
+  apply(fx);
+  await reach(fx, "done");
+  assert.equal(installs(fx), 1);
+  assert.match(logText(fx), /^Could not write the install step to .*update-state\. The update goes on\.$/m);
+});
+
+test("only nothing newer is none=1: no origin/main, or a git that fails, is a refusal in show and run", () => {
+  for (const follow of ["main", "release"]) {
+    const fx = fixture({ follow });
+    assert.equal(pairs(show(fx).out).none, "1");
+    const normal = fx.env.PATH;
+    wrap(fx, "git", 'case " $* " in *" rev-list "*|*" tag -l "*) exit 128;; esac');
+    assert.match(pairs(show(fx).out).refuse, /^git could not compare/);
+    const r = run(fx);
+    assert.deepEqual([r.status, /git could not compare/.test(r.out), /up to date/.test(r.out)], [1, true, false], r.out);
+    fx.env.PATH = normal;
+    // A refspec for another branch, so run's fetch doesn't bring origin/main back.
+    git(fx.env, fx.clone, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/other");
+    git(fx.env, fx.clone, "update-ref", "-d", "refs/remotes/origin/main");
+    assert.match(pairs(show(fx).out).refuse, /no origin\/main/);
+    const r2 = run(fx);
+    assert.deepEqual([r2.status, /no origin\/main/.test(r2.out)], [1, true], r2.out);
+  }
 });

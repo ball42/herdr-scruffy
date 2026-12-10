@@ -2,6 +2,7 @@
 // `gpui-base` to stubs. The herdr stub's state is `host` (shared values, live
 // agents, an exec fake, logs); the clock is `host.now`.
 import { registerHooks } from "node:module";
+import { refuseOwner } from "./task-owner.js";
 
 export const host = {
   now: 0,
@@ -116,6 +117,10 @@ export const v_virtual_list = el;
 export const AvatarImage = { new: (...a) => { const e = el(); e.src(...a); return e; } };
 export const AvatarFallback = { new: el };
 export const TextView = { markdown: el };
+export const PathBuilder = { fill: el };
+export const Background = { linear_gradient: el };
+// Herdr's runtime has a global window too, which paints paths.
+globalThis.window ??= { paint_path: el };
 `;
 
 registerHooks({
@@ -130,18 +135,18 @@ registerHooks({
 export function fakeCx() {
   const timers = [];
   const tasks = [];
+  const add = (timer) => {
+    timers.push(timer);
+    return { cancel() { const i = timers.indexOf(timer); if (i >= 0) timers.splice(i, 1); } };
+  };
   const cx = {
     notifies: 0,
     notify() { cx.notifies++; },
     focus_handle() { return { focused: false, focus() { this.focused = true; }, blur() { this.focused = false; } }; },
-    spawn(fn) { tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
+    spawn(fn, opts) { refuseOwner(opts); tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
     timer: {
-      every(ms, fn) { timers.push({ due: host.now + ms, every: ms, fn }); return { cancel() {} }; },
-      after(ms, fn) {
-        const timer = { due: host.now + ms, every: 0, fn };
-        timers.push(timer);
-        return { cancel() { const i = timers.indexOf(timer); if (i >= 0) timers.splice(i, 1); } };
-      },
+      every(ms, fn, opts) { refuseOwner(opts); return add({ due: host.now + ms, every: ms, fn }); },
+      after(ms, fn, opts) { refuseOwner(opts); return add({ due: host.now + ms, every: 0, fn }); },
     },
     /** Lets every spawned task (and the ones they spawn) finish. */
     async settle() {

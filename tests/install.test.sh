@@ -1902,14 +1902,17 @@ fi
 rm -f "$(UREC)"
 HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" --check </dev/null >/dev/null 2>&1
 if [ ! -e "$(UREC)" ]; then pass "update record: --check writes none"; else fail "update record: --check writes none"; fi
-# --uninstall removes it, and the lock file with it
+# --uninstall removes it, and what update.sh leaves beside it
 HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" </dev/null >/dev/null 2>&1
+mkdir -p "$HOME/.config/herdr-kit/logs"
 : > "$HOME/.config/herdr-kit/update.lock"
+: > "$HOME/.config/herdr-kit/update-state"
+: > "$HOME/.config/herdr-kit/logs/update.log"
 HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" --uninstall </dev/null >/dev/null 2>&1
-if [ ! -e "$(UREC)" ] && [ ! -e "$HOME/.config/herdr-kit/update.lock" ]; then
-  pass "update record: --uninstall removes update-source and update.lock"
+if [ ! -e "$(UREC)" ] && [ ! -e "$HOME/.config/herdr-kit/update.lock" ] && [ ! -e "$HOME/.config/herdr-kit/update-state" ] && [ ! -e "$HOME/.config/herdr-kit/logs/update.log" ]; then
+  pass "update record: --uninstall removes update-source, update.lock, update-state and the update log"
 else
-  fail "update record: --uninstall removes update-source and update.lock"
+  fail "update record: --uninstall removes update-source, update.lock, update-state and the update log"
 fi
 # no .git: none, exit 0
 fresh

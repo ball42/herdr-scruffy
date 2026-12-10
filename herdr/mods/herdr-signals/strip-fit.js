@@ -130,6 +130,9 @@ export const KEYS_DIALOG = { width: 660, height: 502 };
 /** The jump picker's dialog (kit-jump/jump.js `dialogSize` is the same, a test keeps them equal). */
 export const JUMP_DIALOG = { width: 560, height: 432 };
 
+/** The update dialog (kit-update/update.js `dialogSize` is the same, a test keeps them equal). */
+export const UPDATE_DIALOG = { width: 513, height: 500 };
+
 /**
  * The strings drawn left of the buttons: a problem line, the counts, the
  * focus digest and the layout note, or "all quiet" when none of the first

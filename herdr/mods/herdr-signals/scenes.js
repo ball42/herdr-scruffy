@@ -293,13 +293,13 @@ export function cycleScene(list, current, step, { coreOnly = false } = {}) {
   return run[(at + step + run.length) % run.length];
 }
 
-/** What a scene publishes for the picker: its thumbnails sit next to its pictures, under backgrounds/thumbs/. */
+/** What a scene publishes for the picker and the update dialog: its thumbnails sit next to its pictures, under backgrounds/thumbs/. */
 export function sceneList(scenes = active, alertColors = undefined) {
   const thumb = (wall) => wall.replace(/^backgrounds\//, "backgrounds/thumbs/");
   return Object.entries(scenes).map(([key, s]) => {
     // The picker previews each scene's needs-you as the config resolves it.
     const { tones } = resolveAlerts(alertColors, key, s);
     const needs = { dark: tones.dark.orange, light: tones.light.orange };
-    return { key, label: s.label, thumbs: { dark: thumb(s.walls.dark), light: thumb(s.walls.light) }, needs, asks: s.asks, glyph: asksText(s.asks), ...(typeof s.status === "string" ? { status: s.status } : {}) };
+    return { key, label: s.label, walls: { dark: s.walls.dark, light: s.walls.light }, thumbs: { dark: thumb(s.walls.dark), light: thumb(s.walls.light) }, needs, asks: s.asks, glyph: asksText(s.asks), ...(typeof s.status === "string" ? { status: s.status } : {}) };
   });
 }

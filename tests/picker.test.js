@@ -96,6 +96,7 @@ test("sceneList: every scene's thumbnails exist on disk and carry its needs colo
       assert.match(t, /^backgrounds\/thumbs\/[\w-]+\.jpg$/);
       assert.ok(existsSync(new URL(`../herdr/${t}`, import.meta.url)), t);
     }
+    assert.deepEqual(s.walls, SCENES[s.key].walls, "the update dialog's header");
     assert.deepEqual(s.needs, SCENES[s.key].needs);
   }
 });
