@@ -11,16 +11,27 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, "..", "scripts", "update.sh");
 const made = [];
-after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
+const kids = [];
+after(() => {
+  for (const k of kids) k.kill("SIGKILL");
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
 
 const GIT_ENV = {
-  GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
+  GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
   GIT_AUTHOR_NAME: "Kit Test", GIT_AUTHOR_EMAIL: "kit@example.com",
   GIT_COMMITTER_NAME: "Kit Test", GIT_COMMITTER_EMAIL: "kit@example.com",
   GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "protocol.file.allow", GIT_CONFIG_VALUE_0: "always",
 };
 
-function envFor(home) { return { ...process.env, ...GIT_ENV, HOME: home }; }
+function envFor(home) {
+  const env = { ...process.env, ...GIT_ENV, HOME: home };
+  for (const k of ["GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_SSH_COMMAND", "GIT_PAGER"]) delete env[k];
+  return env;
+}
+const HAS_PERL = spawnSync("perl", ["-e", "1"]).status === 0;
+// script(1) wants a pipe or file on stdin, not the socket node gives a child, so a cat sits in front.
+const HAS_SCRIPT = spawnSync("/bin/sh", ["-c", "echo -n | script -q /dev/null /usr/bin/true"]).status === 0;
 
 function git(env, cwd, ...args) {
   const r = spawnSync("git", args, { cwd, env, encoding: "utf8" });
@@ -49,7 +60,7 @@ function fixture({ follow = "main", core = false } = {}) {
     'echo installed >> "$HOME/installed"',
     '[ -e "$HOME/fail-install" ] && exit 1',
     '[ -e "$ROOT/core/.git" ] && git -C "$ROOT/core" rev-parse HEAD > "$HOME/core-head"',
-    'bash "$ROOT/scripts/update.sh" record "$ROOT" ' + follow + " || true",
+    '/bin/bash "$ROOT/scripts/update.sh" record "$ROOT" ' + follow + " || true",
     "exit 0",
     "",
   ].join("\n");
@@ -62,7 +73,7 @@ function fixture({ follow = "main", core = false } = {}) {
     writeFileSync(join(corerepo, "core.txt"), "c1\n");
     git(env, corerepo, "add", "-A");
     git(env, corerepo, "commit", "-q", "-m", "core one");
-    git(env, corerepo, "tag", "v0.1.0");
+    git(env, corerepo, "tag", "v0.0.5");
     git(env, origin, "submodule", "add", "-q", corerepo, "core");
   }
   git(env, origin, "add", "-A");
@@ -70,7 +81,7 @@ function fixture({ follow = "main", core = false } = {}) {
   git(env, origin, "tag", "v0.1.0");
   git(env, tmp, "clone", "-q", "--recurse-submodules", origin, clone);
   const fx = { tmp, home, env, origin, clone, corerepo, script: join(clone, "scripts", "update.sh") };
-  assert.equal(spawnSync("bash", [join(clone, "install.sh")], { env, encoding: "utf8" }).status, 0);
+  assert.equal(spawnSync("/bin/bash", [join(clone, "install.sh")], { env, encoding: "utf8" }).status, 0);
   rmSync(join(home, "installed"));
   return fx;
 }
@@ -82,9 +93,28 @@ function commit(fx, file, text, msg, repo = fx.origin) {
 }
 
 function script(fx, args, input) {
-  const r = spawnSync("bash", [fx.script, ...args], { env: fx.env, input, encoding: "utf8", timeout: 60000 });
+  const r = spawnSync("/bin/bash", [fx.script, ...args], { env: fx.env, input, encoding: "utf8", timeout: 60000 });
   return { status: r.status, out: r.stdout, err: r.stderr };
 }
+// A run kept open: send input when it asks, read what it printed.
+function start(fx, args, { pty = false, env = {} } = {}) {
+  const [cmd, argv] = pty ? ["/bin/sh", ["-c", 'cat | script -q /dev/null "$@"', "sh", "/bin/bash", fx.script, ...args]] : ["/bin/bash", [fx.script, ...args]];
+  const child = spawn(cmd, argv, { env: { ...fx.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+  kids.push(child);
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  child.stderr.on("data", (d) => { out += d; });
+  const exited = new Promise((res) => child.on("exit", (status, signal) => res({ status, signal })));
+  const waitFor = async (re, ms = 30000) => {
+    const t = Date.now();
+    while (!re.test(out)) {
+      if (Date.now() - t > ms) throw new Error("timed out waiting for " + re + "\n" + out);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
+  return { child, exited, waitFor, send: (s) => child.stdin.write(s), end: () => child.stdin.end(), out: () => out };
+}
+const PROMPT = /Press Enter to update/;
 const check = (fx) => script(fx, ["check"], "");
 const run = (fx, input = "\n\n") => script(fx, ["run"], input);
 const head = (fx) => git(fx.env, fx.clone, "rev-parse", "HEAD");
@@ -295,25 +325,173 @@ test("an update that rewrites update.sh itself still finishes", () => {
   assert.equal(installs(fx), 1);
 });
 
-test("a second run while one holds the lock exits 1 with an update is already running", async () => {
+// --- review fixes ---
+
+test("a plain-file lock held by another process refuses a run; a holder killed with SIGKILL frees it", { skip: !HAS_PERL }, async () => {
   const fx = fixture();
   commit(fx, "app.txt", "two\n", "code");
-  const holder = spawn("sleep", ["60"]);
+  const lock = join(fx.home, ".config", "herdr-kit", "update.lock");
+  mkdirSync(dirname(lock), { recursive: true });
+  const holder = spawn("perl", ["-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; flock(F, LOCK_EX) or die; $| = 1; print "held\n"; sleep 120', lock], { stdio: ["ignore", "pipe", "ignore"] });
   try {
-    const lock = join(fx.home, ".config", "herdr-kit", "update.lock");
-    mkdirSync(lock, { recursive: true });
-    writeFileSync(join(lock, "pid"), String(holder.pid) + "\n");
-    const r = run(fx);
+    await new Promise((res) => holder.stdout.once("data", res));
+    const r = run(fx, "\n");
     assert.equal(r.status, 1);
     assert.match(r.out, /an update is already running/);
-    assert.equal(existsSync(lock), true, "a lock it doesn't own stays");
-    // A dead holder's lock is taken over.
-    holder.kill();
+    holder.kill("SIGKILL");
     await new Promise((res) => holder.on("exit", res));
     const r2 = run(fx);
     assert.equal(r2.status, 0, r2.out + r2.err);
-    assert.equal(existsSync(lock), false, "released on exit");
+    assert.equal(existsSync(lock), true, "the lock file is never deleted");
   } finally {
-    holder.kill();
+    holder.kill("SIGKILL");
   }
+});
+
+test("two runs at once: the second refuses, and after the first is killed with SIGKILL a third runs", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  const a = start(fx, ["run"]);
+  await a.waitFor(PROMPT);
+  const b = run(fx, "\n");
+  assert.equal(b.status, 1);
+  assert.match(b.out, /an update is already running/);
+  a.child.kill("SIGKILL");
+  await a.exited;
+  const c = run(fx);
+  assert.equal(c.status, 0, c.out + c.err);
+  assert.equal(installs(fx), 1);
+});
+
+test("an older update.lock folder, empty or with a pid, doesn't block a run", () => {
+  for (const withPid of [false, true]) {
+    const fx = fixture();
+    commit(fx, "app.txt", "two\n", "code");
+    const lock = join(fx.home, ".config", "herdr-kit", "update.lock");
+    mkdirSync(lock, { recursive: true });
+    if (withPid) writeFileSync(join(lock, "pid"), "999999\n");
+    const r = run(fx);
+    assert.equal(r.status, 0, r.out + r.err);
+    assert.equal(installs(fx), 1);
+  }
+});
+
+test("the lock is released before the final wait", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  const a = start(fx, ["run"]);
+  await a.waitFor(PROMPT);
+  a.send("\n");
+  await a.waitFor(/Updated to/);
+  const b = run(fx, "\n");
+  assert.doesNotMatch(b.out, /already running/);
+  assert.equal(b.status, 0);
+  a.send("\n");
+  assert.equal((await a.exited).status, 0);
+});
+
+test("switching branches while the prompt is open stops the update", async () => {
+  const fx = fixture();
+  const old = head(fx);
+  commit(fx, "app.txt", "two\n", "code");
+  const a = start(fx, ["run"]);
+  await a.waitFor(PROMPT);
+  git(fx.env, fx.clone, "checkout", "-q", "-b", "side");
+  a.send("\n");
+  await a.waitFor(/Not on main \(on side\)/);
+  a.send("\n");
+  assert.equal((await a.exited).status, 1);
+  assert.equal(git(fx.env, fx.clone, "rev-parse", "side"), old);
+  assert.equal(installs(fx), 0);
+});
+
+test("an edit made while the prompt is open stops the update", async () => {
+  const fx = fixture();
+  const old = head(fx);
+  commit(fx, "app.txt", "two\n", "code");
+  const a = start(fx, ["run"]);
+  await a.waitFor(PROMPT);
+  writeFileSync(join(fx.clone, "app.txt"), "edited\n");
+  a.send("\n");
+  await a.waitFor(/Edits to tracked files/);
+  a.send("\n");
+  assert.equal((await a.exited).status, 1);
+  assert.equal(head(fx), old);
+});
+
+function fakeSsh(fx) {
+  const bin = join(fx.tmp, "fakessh");
+  const log = join(fx.tmp, "ssh.log");
+  writeFileSync(bin, '#!/bin/sh\nprintf "AP=%s TP=%s ARGS=%s\\n" "$GIT_ASKPASS" "${GIT_TERMINAL_PROMPT-unset}" "$*" >> "' + log + '"\nexit 255\n');
+  chmodSync(bin, 0o755);
+  git(fx.env, fx.clone, "config", "core.sshCommand", bin);
+  git(fx.env, fx.clone, "remote", "set-url", "origin", "ssh://kit.invalid/x");
+  return () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+}
+
+test("check keeps the user's core.sshCommand, adds BatchMode, and sets GIT_ASKPASS to /usr/bin/false", () => {
+  const fx = fixture();
+  const seen = fakeSsh(fx);
+  const r = check(fx);
+  assert.deepEqual([r.status, r.out], [0, ""]);
+  assert.match(seen(), /AP=\/usr\/bin\/false /);
+  assert.match(seen(), /ARGS=-o BatchMode=yes /);
+});
+
+test("run's fetch neither sets GIT_TERMINAL_PROMPT nor GIT_ASKPASS, and shows git's own error", () => {
+  const fx = fixture();
+  const seen = fakeSsh(fx);
+  const r = run(fx, "\n");
+  assert.equal(r.status, 1);
+  assert.match(seen(), /AP= TP=unset /);
+  assert.match(r.out + r.err, /Could not fetch from origin\./);
+  assert.match(r.out + r.err, /kit\.invalid|Could not read from remote repository/);
+});
+
+test("run shows why a fetch failed: a moved tag", () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  git(fx.env, fx.origin, "tag", "-f", "v0.1.0");
+  const r = run(fx, "\n");
+  assert.equal(r.status, 1);
+  assert.match(r.out + r.err, /clobber|rejected/);
+});
+
+test("run names core's old and new tags when the core pin moved", () => {
+  const fx = fixture({ core: true });
+  movePin(fx);
+  const r = run(fx, "");
+  assert.match(r.out, /v0\.0\.5 → v0\.1\.1\n/);
+});
+
+test("run never opens a pager under a terminal", { skip: !HAS_SCRIPT }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "pager subject");
+  const marker = join(fx.tmp, "pager-ran");
+  const a = start(fx, ["run"], { pty: true, env: { GIT_PAGER: "touch " + marker + "; cat" } });
+  await a.waitFor(PROMPT);
+  assert.match(a.out(), /pager subject/);
+  a.send("\n");
+  await a.waitFor(/Updated to/);
+  a.send("\n");
+  a.end();
+  await a.exited;
+  assert.equal(existsSync(marker), false);
+});
+
+test("an Enter typed before the prompt appears is discarded", { skip: !HAS_SCRIPT || !HAS_PERL }, async () => {
+  const fx = fixture();
+  const old = head(fx);
+  commit(fx, "app.txt", "two\n", "code");
+  const a = start(fx, ["run"], { pty: true });
+  a.send("\n");
+  await a.waitFor(PROMPT);
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.doesNotMatch(a.out(), /Updated to/);
+  assert.equal(head(fx), old);
+  a.send("\n");
+  await a.waitFor(/Updated to/);
+  a.send("\n");
+  a.end();
+  await a.exited;
 });

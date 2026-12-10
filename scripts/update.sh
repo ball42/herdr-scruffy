@@ -9,12 +9,17 @@
 # installed commit and this script's path. Updates only fast-forward.
 # Bash 3.2 compatible. Everything is a function and the last line is one
 # statement, so Bash has read the whole file before a pull rewrites it.
+#
+# The run lock is an flock on fd 9 of $HOME/.config/herdr-kit/update.lock, a
+# plain file that is never deleted: the kernel drops the lock when the shell
+# dies, however it dies. Commands that can outlive the run close fd 9 (9>&-).
+# With no perl there is no lock.
 
 CONF_DIR="$HOME/.config/herdr-kit"
 RECORD="$CONF_DIR/update-source"
 LOCK="$CONF_DIR/update.lock"
-LOCKED=0
-ROOT="" FOLLOW="" COMMIT="" BASE="" TARGET="" VERSION="" COUNT=0
+MODE=run
+ROOT="" FOLLOW="" COMMIT="" BASE="" TARGET="" VERSION="" COUNT=0 PIN_OLD=""
 
 do_record() {
   local root=${1-} follow=${2-} commit self tmp
@@ -46,14 +51,20 @@ load_record() {
   case $FOLLOW in release|main) ;; *) return 1;; esac
 }
 
-fetch_origin() {
-  GIT_TERMINAL_PROMPT=0 git -C "$ROOT" fetch --quiet --tags --no-recurse-submodules origin </dev/null
+# The check never prompts and says nothing; a run may ask the person at the
+# terminal for a password and shows git's own errors.
+fetch_in() {
+  if [ "$MODE" = check ]; then
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false git -C "$1" fetch --quiet --tags --no-recurse-submodules origin </dev/null
+  else
+    git --no-pager -C "$1" fetch --tags --no-recurse-submodules origin 9>&-
+  fi
 }
 
-# Sets BASE, TARGET, VERSION, COUNT. Fails when there is nothing to install.
+# Sets BASE, TARGET, VERSION, COUNT, PIN_OLD. Fails when there is nothing to install.
 find_target() {
   local old new
-  BASE="" TARGET="" VERSION="" COUNT=0
+  BASE="" TARGET="" VERSION="" COUNT=0 PIN_OLD=""
   cd "$ROOT" || return 1
   BASE=$COMMIT
   git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=$(git rev-parse HEAD 2>/dev/null) || return 1
@@ -69,18 +80,22 @@ find_target() {
     old=$(git rev-parse "$BASE:core" 2>/dev/null)
     new=$(git rev-parse "origin/main:core" 2>/dev/null)
     if [ -n "$new" ] && [ "$old" != "$new" ] && [ -e core/.git ]; then
-      GIT_TERMINAL_PROMPT=0 git -C core fetch --quiet --tags </dev/null 2>/dev/null
+      fetch_in core 2>/dev/null
       VERSION=$(git -C core describe --tags --exact-match "$new" 2>/dev/null)
+      [ -n "$VERSION" ] && PIN_OLD=$old
     fi
   fi
   return 0
 }
 
 do_check() {
+  MODE=check
   {
+    local ssh_cmd
     load_record || return 0
-    export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -o BatchMode=yes"
-    fetch_origin
+    ssh_cmd=${GIT_SSH_COMMAND:-$(git -C "$ROOT" config core.sshCommand 2>/dev/null)}
+    export GIT_SSH_COMMAND="${ssh_cmd:-ssh} -o BatchMode=yes"
+    fetch_in "$ROOT"
     find_target || return 0
     [ -n "$VERSION" ] && printf 'version=%s\n' "$VERSION"
     [ "$FOLLOW" = main ] && printf 'count=%s\n' "$COUNT"
@@ -89,29 +104,25 @@ do_check() {
 }
 
 release_lock() {
-  [ "$LOCKED" = 1 ] && rm -rf "$LOCK"
-  LOCKED=0
+  { exec 9>&-; } 2>/dev/null
+  return 0
 }
 
 take_lock() {
-  local pid
-  mkdir -p "$CONF_DIR" || return 1
-  if ! mkdir "$LOCK" 2>/dev/null; then
-    pid=$(cat "$LOCK/pid" 2>/dev/null)
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
-      rm -rf "$LOCK"
-      mkdir "$LOCK" 2>/dev/null || return 1
-    else
-      return 1
-    fi
-  fi
-  LOCKED=1
-  echo $$ >"$LOCK/pid"
+  local rc
+  mkdir -p "$CONF_DIR" || return 0
+  [ -d "$LOCK" ] && rm -rf "$LOCK"
+  { exec 9>>"$LOCK"; } 2>/dev/null || return 0
+  command -v perl >/dev/null 2>&1 || return 0
+  perl -e 'use Fcntl ":flock"; open(my $f, ">&=", 9) or exit 2; flock($f, LOCK_EX | LOCK_NB) or exit 1; exit 0'
+  rc=$?
+  [ "$rc" -eq 1 ] && return 1
   return 0
 }
 
 # The terminal tab closes when the script exits, so keep what it said readable.
 wait_close() {
+  release_lock
   read -r _ || true
 }
 
@@ -127,14 +138,10 @@ fail() {
   return 1
 }
 
-do_run() {
-  local branch edits cedits from to total
-  take_lock || { refuse "an update is already running"; return 1; }
-  trap release_lock EXIT
-  trap 'exit 130' INT TERM
-  load_record || { refuse "No install record yet. Run ./install.sh in the checkout first."; return 1; }
-  cd "$ROOT" || { refuse "Cannot enter $ROOT."; return 1; }
-
+# Checked before the prompt and again after it: the checkout can change while
+# the person reads. Refuses (and waits for Enter) with the reason.
+preflight() {
+  local branch edits cedits
   branch=$(git symbolic-ref --short -q HEAD)
   [ "$branch" = main ] || { refuse "Not on main (on ${branch:-a detached HEAD}). Switch to main, then update again."; return 1; }
   edits=$(git status --porcelain --untracked-files=no --ignore-submodules=all)
@@ -145,8 +152,18 @@ $edits"; return 1; }
     [ -z "$cedits" ] || { refuse "Edits inside core/ stop the update. Commit or stash them first:
 $cedits"; return 1; }
   fi
+  return 0
+}
 
-  fetch_origin || { refuse "Could not fetch from origin."; return 1; }
+do_run() {
+  local from to total
+  MODE=run
+  take_lock || { refuse "an update is already running"; return 1; }
+  load_record || { refuse "No install record yet. Run ./install.sh in the checkout first."; return 1; }
+  cd "$ROOT" || { refuse "Cannot enter $ROOT."; return 1; }
+  preflight || return 1
+
+  fetch_in "$ROOT" || { refuse "Could not fetch from origin."; return 1; }
   if ! find_target; then
     printf 'Already up to date. Press Enter to close.\n'
     wait_close
@@ -157,20 +174,29 @@ $cedits"; return 1; }
     return 1
   fi
 
-  from=$(git describe --tags --always "$BASE")
+  if [ -n "$PIN_OLD" ]; then
+    from=$(git -C core describe --tags --exact-match "$PIN_OLD" 2>/dev/null || echo "${PIN_OLD:0:7}")
+  else
+    from=$(git describe --tags --always "$BASE")
+  fi
   to=${VERSION:-$(git rev-parse --short "$TARGET")}
   printf '%s → %s\n\n' "$from" "$to"
-  git log --format='  · %s' -n 20 "$BASE..$TARGET"
+  git --no-pager log --format='  · %s' -n 20 "$BASE..$TARGET"
   total=$(git rev-list --count "$BASE..$TARGET")
   [ "$total" -le 20 ] || printf '  and %s more\n' $((total - 20))
+  # An Enter typed during the fetch must not accept the prompt unread.
+  if [ -t 0 ] && command -v perl >/dev/null 2>&1; then
+    perl -MPOSIX -e 'POSIX::tcflush(0, TCIFLUSH)' 2>/dev/null
+  fi
   printf '\nPress Enter to update, or Ctrl-C to leave things as they are.\n'
   read -r _ || return 130
+  preflight || return 1
 
-  git merge --ff-only "$TARGET" || { fail "fast-forward"; return 1; }
+  git merge --ff-only "$TARGET" 9>&- || { fail "fast-forward"; return 1; }
   if [ -f .gitmodules ]; then
-    git submodule update --init || { fail "submodule update"; return 1; }
+    git submodule update --init 9>&- || { fail "submodule update"; return 1; }
   fi
-  ./install.sh || { fail "install"; return 1; }
+  ./install.sh 9>&- || { fail "install"; return 1; }
   printf 'Updated to %s. Press Enter to close.\n' "$to"
   wait_close
   return 0
