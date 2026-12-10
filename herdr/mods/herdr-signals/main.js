@@ -152,7 +152,9 @@ export default class Signals extends View {
     this.sceneProblems = []; // the scene file's own problems; the core scenes work without it
     this.sceneNote = null; // {text, at}: a scene request this layout lacks, shown briefly
     this.lastScene = null; // the scene key last published
-    this.appearanceProblem = null; // settings.json is bad, or a picker choice wasn't saved (appearance.js)
+    this.appearanceProblem = null; // settings.json is bad (appearance.js)
+    this.appearanceUnsaved = false; // a picker choice wasn't saved: stays until another choice, or the setting changes
+    this.appearanceReads = 0; // reads of settings.json begun: only the newest may publish
     this.appearanceBusy = false;
     this.rotatePath = `${home()}/.config/herdr-kit/rotate.json`;
     this.rotate = null; // rotate.js's state, once rotate.json is read
@@ -855,11 +857,16 @@ export default class Signals extends View {
 
   /** Reads Herdr's light/dark setting and publishes it as kit.appearance ("system", "light" or "dark"); true when it or its problem changed. */
   async loadAppearance() {
+    const read = ++this.appearanceReads;
     const text = await readTextFile(`${appHome()}/settings.json`).catch(() => null);
-    if (!this.owns()) return false;
+    // A later read has begun: this text may be from before a choice was written.
+    if (!this.owns() || read !== this.appearanceReads) return false;
     const { mode, problem } = readAppearance(text);
     const changed = (shared("kit.appearance") ?? null) !== mode || this.appearanceProblem !== problem;
-    if ((shared("kit.appearance") ?? null) !== mode) setShared("kit.appearance", mode);
+    if ((shared("kit.appearance") ?? null) !== mode) {
+      setShared("kit.appearance", mode);
+      this.appearanceUnsaved = false;
+    }
     this.appearanceProblem = problem;
     return changed;
   }
@@ -892,9 +899,10 @@ export default class Signals extends View {
       // A choice made while this one was written is the next tick's.
       if (shared("kit.appearanceWant") === want) setShared("kit.appearanceWant", null);
       await this.loadAppearance();
-      if (failed) this.appearanceProblem = "herdr-signals: appearance not saved";
+      this.appearanceUnsaved = failed;
+      if (failed) return;
       // A kept look would hide the choice, so ask for the scene's own pair.
-      else if (!this.appearanceProblem && shared("layout") === KIT_LAYOUT && pinOf(this.writtenTheme) && !shared("kit.sceneWant")) {
+      if (!this.appearanceProblem && shared("layout") === KIT_LAYOUT && pinOf(this.writtenTheme) && !shared("kit.sceneWant")) {
         const scene = sceneOfTheme(this.writtenTheme.light);
         if (scene) setShared("kit.sceneWant", `${scene}:auto`);
       }
@@ -1693,7 +1701,7 @@ export default class Signals extends View {
     const parts = [];
     // A layout or scene-picker problem first; a bad config `look` stays until the config is fixed.
     if (this.sceneNote && Date.now() - this.sceneNote.at > 8000) this.sceneNote = null;
-    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem ?? this.rotateProblem;
+    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? (this.appearanceUnsaved ? "herdr-signals: appearance not saved" : null) ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem ?? this.rotateProblem;
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");

@@ -14,6 +14,7 @@ export const host = {
   notes: [],
   files: {},
   writes: [],
+  holdRead: null, // awaited with the path after a readTextFile has its text, to play a slow read
   beforeWrite: null, // called with the path before a writeTextFile compares, to play another writer
   settings: {}, // settings()
   onRun: null, // called with (action, args) before run() acts; a throw is run()'s
@@ -47,7 +48,11 @@ export const setShared = (k, v) => { h.shared[k] = v; h.sets.push([k, v]); retur
 export const agents = () => h.agents;
 export const panes = () => h.panes;
 export const exec = (cmd, args) => { h.execs.push([cmd, args]); return h.exec(cmd, args); };
-export const readTextFile = async (p) => (p in h.files ? h.files[p] : null);
+export const readTextFile = async (p) => {
+  const text = p in h.files ? h.files[p] : null;
+  if (h.holdRead) await h.holdRead(p);
+  return text;
+};
 // As Herdr's: rejects when the file isn't what the caller last read.
 export const writeTextFile = async (p, text, expected) => {
   if (h.beforeWrite) h.beforeWrite(p);
@@ -166,7 +171,7 @@ export function fakeCx() {
 /** Resets the host for a fresh mod start. */
 export function resetHost() {
   Object.assign(host, {
-    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], beforeWrite: null, settings: {}, onRun: null, execs: [],
+    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
     exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }
