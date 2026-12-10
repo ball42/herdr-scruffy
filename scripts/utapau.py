@@ -349,6 +349,12 @@ def day():
             dd.polygon(ring(q * 0.43, h), fill=lerp(top, side, 0.22))
         if decks:
             shaft = big.resize((W, H), Image.LANCZOS)
+            # Sunlit dust hangs at the right end, where the rail's faint idle cards sit over it.
+            dust = Image.new("L", (100, 1))
+            for i in range(100):
+                q = min(1.0, max(0.0, (i / 99 - 0.70) / 0.12))
+                dust.putpixel((i, 0), int(255 * 0.62 * q * q * (3 - 2 * q)))
+            shaft = Image.composite(solid(rgb("#d9b78a")), shaft, dust.resize((W, H), Image.BICUBIC))
         return Image.composite(shaft, img, mask_poly(mouth, 0.9 * S))
 
     holes = [(-5.2, 11.5, 1.5, 3.2, 3, []), (5.6, 13.5, 1.7, 3.2, 4, []), (0.2, 15.0, 1.3, 3, 5, []), (-4.3, 6.4, 1.25, 3.2, 8, [(0.1, 0.1, 0.9, 0.07), (0.9, 0.3, 1.1, 0.06)]),
