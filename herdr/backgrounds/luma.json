@@ -76,8 +76,8 @@
     "sha256": "1a21a0ec50c388d4033596cbb13a4a908944cee40d26f034d86fa5663b5958de"
   },
   "kessel.jpg": {
-    "luma": 52.7,
-    "sha256": "fb21593e322ed76bf44cb0fee4d3cb816adae016745ca7e2577ef6dc60e6526c"
+    "luma": 39.6,
+    "sha256": "83d934f0aadfb54325aadd56bdcd68e3a2baa68123c3db03c412a7a792819a32"
   },
   "lothal-day.jpg": {
     "luma": 167.6,
@@ -104,12 +104,12 @@
     "sha256": "e532f5d7e88cafc0da9ac582440778e19b49ac71a9eb8bac63c67d8096853821"
   },
   "scarif-day.jpg": {
-    "luma": 140.6,
-    "sha256": "6dbd4bd7613c0bbaca9cc0ca88238b78511abea0066610712d08da8b111e588d"
+    "luma": 148.9,
+    "sha256": "17ccef02c0e1468fdcc7e5dc027ef58eb932ad67b24bb060067ebbbc84c4baa3"
   },
   "scarif.jpg": {
-    "luma": 48.9,
-    "sha256": "ba992f394e560059ef47bc233284d7f989d7ae2e0a172d05c2cb96ce80b3407a"
+    "luma": 45.1,
+    "sha256": "e706f8da6b986d502d6eab0b1601c112cf77214ed8cb96d4269f7af819315c8e"
   },
   "small-moon-day.jpg": {
     "luma": 144.2,

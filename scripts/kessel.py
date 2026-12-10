@@ -19,14 +19,6 @@ OUT = ARGS[0]
 S = W / 3024
 rng = random.Random(21)
 
-P = dict(
-    ground=("#120c1e", "#05030a"),
-    gas=["#4e3290", "#17716c", "#7a3c9c"],
-    dust="#ffcf5c",
-    well="#000000",
-    ring="#ffd27a",
-    grain=5,
-)
 CX, CY = W * 0.56, H * 0.47
 TILT = 0.58           # the disc seen at a slant
 ROT = -0.22           # and turned a little
@@ -474,73 +466,136 @@ def day():
     print(OUT)
 
 
+# ---- Night: the spiral itself. Gas streams along three arms, drawn in the arms' own curved
+# coordinates so its grain follows them, with dark lanes between and gold dust on their crests.
+def night():
+    n = 1512
+    m = max(2, round(n * H / W))
+    grid = random.Random(31).randbytes(65536)
+
+    def lerp(a, b, t):
+        t = max(0.0, min(1.0, t))
+        return tuple(p + (q - p) * t for p, q in zip(a, b))
+
+    def smooth(a, b, v):
+        t = max(0.0, min(1.0, (v - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+
+    def field(x, y):
+        """Smooth value noise, 0 to 1."""
+        i, j = math.floor(x), math.floor(y)
+        a, b = x - i, y - j
+        a, b = a * a * (3 - 2 * a), b * b * (3 - 2 * b)
+        i0, i1, j0, j1 = i & 255, (i + 1) & 255, (j & 255) << 8, ((j + 1) & 255) << 8
+        top = grid[i0 + j0] + (grid[i1 + j0] - grid[i0 + j0]) * a
+        return (top + (grid[i0 + j1] + (grid[i1 + j1] - grid[i0 + j1]) * a - top) * b) / 255
+
+    def fbm(x, y, octaves):
+        total, k, norm = 0, 1, 0
+        for _ in range(octaves):
+            total += k * field(x, y)
+            norm += k
+            x, y, k = x * 2.07 + 13.7, y * 2.07 + 5.1, k * 0.5
+        return total / norm
+
+    arms, r0, grow = 3, 70 / 3024, 0.82         # a log spiral: r0 at the lip, e to the grow every half turn
+    void, deep = rgb("#030208"), rgb("#120b26")
+    gas = [(rgb("#5a2fc0"), rgb("#c78bff")), (rgb("#0c7f86"), rgb("#6ff0dc")), (rgb("#8a2a94"), rgb("#f08ad8"))]
+    ember, gold = rgb("#ff9a4a"), rgb("#ffd98a")
+    cr, sr = math.cos(ROT), math.sin(ROT)
+
+    img = Image.new("RGB", (n, m))
+    px = img.load()
+    for j in range(m):
+        for i in range(n):
+            dx, dy = i / n - CX / W, (j - m * CY / H) / n
+            x, y = dx * cr + dy * sr, (dy * cr - dx * sr) / TILT
+            r = math.hypot(x, y) + 1e-6
+            turn = math.log(r / r0) * math.pi / grow
+            stir = fbm(x * 6 + 9, y * 6 + 3, 4) - 0.5
+            a = math.atan2(y, x) - turn + 0.75 * stir * smooth(0.02, 0.25, r)
+            ca, sa, lr = math.cos(a), math.sin(a), math.log(r)
+            phase = a * arms / (2 * math.pi)
+            arm = phase - math.floor(phase)              # 0.5 in the middle of an arm's gap, 0 on its crest
+            off = min(arm, 1 - arm)
+            grain = fbm(ca * 5.5 + lr * 1.3 + 20, sa * 5.5 - lr * 0.9 + 40, 5)
+            fine = fbm(ca * 17 + lr * 2.6 + 70, sa * 17 - lr * 2.0 + 10, 3)
+            cloud = fbm(x * 11 + 60, y * 11 + 25, 5)         # billows, which the grain combs along the arms
+            body = math.exp(-(off / 0.36) ** 2) * (0.30 + 1.10 * smooth(0.30, 0.68, 0.45 * grain + 0.55 * cloud))
+            crest = math.exp(-(off / 0.15) ** 2) * smooth(0.42, 0.74, 0.30 * grain + 0.25 * fine + 0.45 * cloud)
+            lane = math.exp(-((arm - 0.22) / 0.055) ** 2) * smooth(0.35, 0.6, fine)
+            fade = smooth(1.05, 0.30, r) * smooth(r0 * 0.9, r0 * 2.4, r)
+            # each arm keeps its own colour, and drifts toward the next one's as it winds out
+            hue = (math.floor(phase + 0.5) + 0.9 * smooth(0.10, 0.60, r) + 0.7 * (field(x * 3 + 5, y * 3 + 8) - 0.5)) % arms
+            k = int(hue)
+            mix = smooth(0.35, 0.65, hue - k)
+            dark_c, lit_c = lerp(gas[k][0], gas[(k + 1) % arms][0], mix), lerp(gas[k][1], gas[(k + 1) % arms][1], mix)
+            c = lerp(void, deep, 0.9 * smooth(0.9, 0.1, r) + 0.5 * grain - 0.2)
+            c = lerp(c, dark_c, 0.80 * body * fade)
+            c = lerp(c, lit_c, 0.66 * crest * fade * (0.55 + 0.45 * smooth(0.05, 0.30, r)))
+            c = lerp(c, void, 0.62 * lane * smooth(0.04, 0.12, r))
+            heat = math.exp(-((r - r0 * 1.2) / 0.052) ** 2) * (0.55 + 0.75 * (grain - 0.3))
+            c = lerp(c, ember, 0.50 * heat)
+            px[i, j] = tuple(int(v) for v in c)
+    img = img.resize((W, H), Image.BICUBIC)
+
+    # Stars, only where the gas is thin, and none bright near the middle.
+    d2 = 2                                      # points are drawn at double size and scaled down
+    stars = Image.new("L", (W * d2, H * d2), 0)
+    sd = ImageDraw.Draw(stars)
+    for _ in range(1500):
+        x, y, true = rng.random() * W, rng.random() * H, (0.55 + 1.5 * rng.random() ** 5) * S
+        s = max(true, 0.3)
+        sd.ellipse([(x - s) * d2, (y - s) * d2, (x + s) * d2, (y + s) * d2], fill=int(rng.randint(70, 230) * (true / s) ** 2))
+    stars = stars.resize((W, H), Image.LANCZOS)
+    thin = img.convert("L").point(lambda v: max(0, 255 - max(0, v - 14) * 9))
+    img = Image.composite(solid(rgb("#e6e4ff")), img, ImageChops.multiply(stars, thin))
+
+    # Gold dust on the crests: fine and dense toward the well, loose further out, in drifts.
+    dust = Image.new("L", (W * d2, H * d2), 0)
+    dd = ImageDraw.Draw(dust)
+    for _ in range(46000):
+        t = rng.random() ** 1.15 * 4 * math.pi
+        loose = 0.035 + 0.075 * t / (4 * math.pi)
+        a = t + rng.randrange(arms) * 2 * math.pi / arms + rng.gauss(0, loose)
+        r = r0 * math.exp(grow * t / math.pi) * W
+        drift = field(math.cos(a - t) * 4 + t * 2.1 + 30, math.sin(a - t) * 4 + t * 1.7)
+        if drift < 0.16 + 0.42 * rng.random():
+            continue
+        x, y = at(a, r)
+        true = (0.6 + 1.7 * rng.random() ** 3) * S
+        s = max(0.3, true)                     # a dot too small to draw is drawn fainter instead
+        dd.ellipse([(x - s) * d2, (y - s) * d2, (x + s) * d2, (y + s) * d2], fill=int(255 * min(1, 0.25 + 0.9 * rng.random() ** 1.5) * (true / s) ** 2))
+    dust = dust.resize((W, H), Image.LANCZOS)
+    glow = dust.resize((max(1, W // 4), max(1, H // 4)), Image.BOX).filter(ImageFilter.GaussianBlur(3.2 * S)).resize((W, H), Image.BICUBIC)
+    img = Image.composite(solid(ember), img, glow.point(lambda v: min(150, int(v * 1.5))))
+    img = Image.composite(solid(gold), img, dust)
+
+    # The well: black, its lip a thread of gold that burns brightest on the side turning toward us.
+    wr = r0 * W
+    q = 3
+    bw, bh = max(8, int(wr * 8)), max(8, int(wr * 5))
+    lip, hole = Image.new("L", (bw * q, bh * q), 0), Image.new("L", (bw * q, bh * q), 0)
+    ImageDraw.Draw(hole).polygon([((bw / 2 + at(k * math.pi / 60, wr * 1.28)[0] - CX) * q, (bh / 2 + at(k * math.pi / 60, wr * 1.28)[1] - CY) * q) for k in range(120)], fill=255)
+    ld = ImageDraw.Draw(lip)
+    for k in range(180):
+        a = k * math.pi / 90
+        bright = 0.35 + 0.65 * (0.5 - 0.5 * math.cos(a - 0.4)) ** 1.4
+        pts = [at(b, wr * g) for b, g in ((a, 1.30), (a + math.pi / 88, 1.30), (a + math.pi / 88, 1.36 + 0.10 * bright), (a, 1.36 + 0.10 * bright))]
+        ld.polygon([((bw / 2 + x - CX) * q, (bh / 2 + y - CY) * q) for x, y in pts], fill=int(255 * bright))
+    box = (int(CX - bw / 2), int(CY - bh / 2))
+    for mask, col in ((hole.resize((bw, bh), Image.LANCZOS).filter(ImageFilter.GaussianBlur(5 * S)), (0, 0, 0)),
+                      (lip.resize((bw, bh), Image.LANCZOS).filter(ImageFilter.GaussianBlur(16 * S)).point(lambda v: min(255, int(v * 2.4))), ember),
+                      (lip.resize((bw, bh), Image.LANCZOS), gold)):
+        img.paste(tuple(int(v) for v in col), box, mask)
+    img.paste((0, 0, 0), box, hole.resize((bw, bh), Image.LANCZOS).filter(ImageFilter.GaussianBlur(3 * S)).point(lambda v: max(0, v * 2 - 255)))
+
+    g = Image.frombytes("L", (W, H), random.Random(11).randbytes(W * H)).filter(ImageFilter.GaussianBlur(0.8))
+    ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // 42), 1, -3).save(OUT, quality=90)
+    print(OUT)
+
+
 if DAY:
     day()
-    sys.exit(0)
-
-# ---- Ground: dark at the edges, a little lighter round the spiral.
-reach = math.hypot(W, H) * 0.6
-g = Image.radial_gradient("L").resize((int(reach * 2), int(reach * 2)))
-fall = Image.new("L", (W, H), 255)
-fall.paste(g.point(lambda v: min(255, int(v * 1.5))), (int(CX - reach), int(CY - reach)))
-img = Image.composite(solid(rgb(P["ground"][1])), solid(rgb(P["ground"][0])), fall)
-d = ImageDraw.Draw(img)
-for _ in range(int(1000 * S * S) + 300):
-    x, y = rng.random() * W, rng.random() * H
-    v = rng.randint(80, 220)
-    d.ellipse([x, y, x + 2 * S, y + 2 * S], fill=(v, v - 10, min(255, v + 25)))
-
-# ---- Gas: soft blobs along three log-spiral arms, one mask per colour,
-# blurred at two scales so the arms have both body and wisps.
-ARMS, R0, GROW, TURNS = 3, 70 * S, 0.82, 2.0
-masks = [Image.new("L", (W, H), 0) for _ in P["gas"]]
-draws = [ImageDraw.Draw(m) for m in masks]
-for arm in range(ARMS):
-    for _ in range(int(5200 * S) + 600):
-        t = rng.random() ** 0.8 * TURNS * 2 * math.pi
-        a = t + arm * 2 * math.pi / ARMS + rng.gauss(0, 0.11)
-        r = R0 * math.exp(GROW * t / math.pi) * rng.uniform(0.9, 1.12)
-        x, y = at(a, r)
-        s = (10 + r * 0.08) * rng.uniform(0.5, 1.6)
-        k = (arm + (1 if t > TURNS * math.pi else 0) + (2 if rng.random() < 0.12 else 0)) % len(masks)
-        draws[k].ellipse([x - s, y - s * TILT, x + s, y + s * TILT], fill=rng.randint(20, 70))
-for m, col in zip(masks, P["gas"]):
-    wide = m.filter(ImageFilter.GaussianBlur(60 * S))
-    fine = m.filter(ImageFilter.GaussianBlur(10 * S))
-    img = Image.composite(solid(rgb(col)), img, wide.point(lambda v: min(255, int(v * 1.7))))
-    img = Image.composite(solid(rgb(col)), img, fine.point(lambda v: min(255, int(v * 1.1))))
-
-# ---- Dust: fine gold specks strung along the arms, thicker toward the well.
-dust = Image.new("L", (W, H), 0)
-dd = ImageDraw.Draw(dust)
-for _ in range(int(16000 * S) + 3000):
-    arm = rng.randrange(ARMS)
-    t = rng.random() ** 1.2 * TURNS * 2 * math.pi
-    a = t + arm * 2 * math.pi / ARMS + rng.gauss(0, 0.1)
-    r = R0 * math.exp(GROW * t / math.pi) * rng.uniform(0.95, 1.06)
-    x, y = at(a, r)
-    s = rng.uniform(0.8, 2.6) * S
-    dd.ellipse([x - s, y - s, x + s, y + s], fill=rng.randint(120, 255))
-img = Image.composite(solid(rgb(P["dust"])), img, dust.filter(ImageFilter.GaussianBlur(0.7 * S)))
-img = Image.composite(solid(rgb(P["dust"])), img, dust.filter(ImageFilter.GaussianBlur(6 * S)).point(lambda v: int(v * 0.5)))
-
-# ---- The well: a dark lens with a thin gold ring at its lip.
-wr = 70 * S
-well = Image.new("L", (W, H), 0)
-ImageDraw.Draw(well).ellipse([CX - wr * 1.4, CY - wr * 0.85, CX + wr * 1.4, CY + wr * 0.85], fill=255)
-img = Image.composite(solid(rgb(P["ring"])), img, well.filter(ImageFilter.GaussianBlur(26 * S)).point(lambda v: int(v * 0.55)))
-img = Image.composite(solid(rgb(P["well"])), img, well.filter(ImageFilter.GaussianBlur(5 * S)))
-ring = Image.new("L", (W, H), 0)
-ImageDraw.Draw(ring).ellipse([CX - wr * 1.75, CY - wr * 1.0, CX + wr * 1.75, CY + wr * 1.0], outline=255, width=max(1, int(3 * S)))
-img = Image.composite(solid(rgb(P["ring"])), img, ring.filter(ImageFilter.GaussianBlur(1.5 * S)))
-
-# ---- Vignette and grain.
-vig = Image.new("L", (W, H), 255)
-ImageDraw.Draw(vig).ellipse([-W * 0.1, -H * 0.15, W * 1.1, H * 1.15], fill=0)
-vig = vig.filter(ImageFilter.GaussianBlur(260 * S))
-img = Image.composite(solid((0, 0, 0)), img, vig.point(lambda v: int(v * (0.6))))
-noise = Image.effect_noise((W, H), 40).convert("RGB")
-img = Image.blend(img, ImageChops.overlay(img, noise), P["grain"] / 30)
-
-img.save(OUT, quality=90)
-print(OUT)
+else:
+    night()
