@@ -12,7 +12,7 @@ import { checking, focused, nextCommand, panes, props, run, settings, setShared,
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
-import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
+import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railAgents, railRows, scrollStep } from "./here.js";
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
@@ -449,10 +449,23 @@ export default class Rail extends View {
     return div().w_full().when(bottom, (el) => el.pb(TRAY_GAP)).child(chrome);
   }
 
-  /** An add-on's row for work no Claude is on: its text, a dim sub-line, and a click to its link. */
+  /** An add-on's `top` row, a card above the trays: its text, `side` on the right, a sub-line, and a click that presses it (or opens its link). */
+  topRow(r, t) {
+    const go = r.press ? () => press(r.press) : r.url ? (_e, cx) => cx.open_url(r.url) : null;
+    return v_flex().id(`top-${r.id}`).w_full().px(10).py(8).gap(3).rounded(8).bg(t.raised).border(1).border_color(t.border)
+      .when(Boolean(go), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(go)
+        .role("button").accessibility_label([r.text, r.sub, r.side].filter(Boolean).join(", ")).tab_index(0))
+      .child(h_flex().gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(r.text))
+        .when(Boolean(r.side), (e) => e.child(div().flex_none().text_size(11).text_color(t.muted).child(r.side))))
+      .when(Boolean(r.sub), (e) => e.child(div().text_size(12).text_color(t.muted).child(r.sub)));
+  }
+
+  /** An add-on's row for work no Claude is on: its text, a dim sub-line, and a click that presses it or opens its link. */
   looseRow(r, t) {
     return v_flex().id(`loose-${r.id}`).w_full().px(10).py(4).gap(1).rounded(6)
-      .when(Boolean(r.url), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(r.url)))
+      .when(Boolean(r.press), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => press(r.press)))
+      .when(Boolean(r.url) && !r.press, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(r.url)))
       .child(div().truncate().text_size(12).text_color(t.foreground).child(r.text))
       .when(Boolean(r.sub), (e) => e.child(div().truncate().text_size(11).text_color(t.dim).child(r.sub)));
   }
@@ -549,9 +562,11 @@ export default class Rail extends View {
         .children([ends.before, list, ends.after].filter(Boolean));
     }
 
-    if (!this.share) this.multi.sync(agents, cx);
+    // The Claudes an add-on groups are its row's to show; the strip and chip row above still list them.
+    const listed = railAgents(agents, this.answer.open?.address);
+    if (!this.share) this.multi.sync(listed, cx);
     const bar = this.share ? null : this.multi.bar(t);
-    const plan = railRows(agents, { bar: Boolean(bar), loose: model?.rows ?? [] });
+    const plan = railRows(listed, { bar: Boolean(bar), loose: model?.rows ?? [] });
     const rowOf = plan.rowOf;
     const hereRow = rowOf[here] ?? -1;
     const drawClaude = (a) => {
@@ -561,15 +576,16 @@ export default class Rail extends View {
     };
     const rows = plan.rows.map((r, n) => {
       if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
-      if (r.kind === "claude") return this.trayRow(r, agents, model?.current_space, t, drawClaude);
-      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child("No Claudes yet"));
+      if (r.kind === "claude") return this.trayRow(r, listed, model?.current_space, t, drawClaude);
+      if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t));
+      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child(agents.length ? "No other Claudes" : "No Claudes yet"));
       if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(plan.rows[n - 1]?.kind === "claude" ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these"));
       return div().pb(ROW_GAP).child(this.looseRow(r.r, t));
     });
     this.scrollTo(here, hereRow);
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;
     // the list is always its own element, so an arrow appearing keeps its scroll.
-    const ends = this.arrows(agents, here, rowOf, t, ["up", "down"]);
+    const ends = this.arrows(listed, here, rowOf, t, ["up", "down"]);
     const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(8)
       .overflow_y_scrollbar().track_scroll(this.scroll).children(rows);
     const edge = (el, top) => el && div().flex_none().w_full().px(8).when(top, (d) => d.pt(8)).when(!top, (d) => d.pb(8)).child(el);

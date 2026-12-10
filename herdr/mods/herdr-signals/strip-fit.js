@@ -90,15 +90,19 @@ export function sceneTip(name, pin, mode) {
   return `Scene: ${name}, ${why}. Pick another.`;
 }
 
+/** Between an add-on button's words and its alert; main.js draws the alert apart, in the needs-you colour. */
+export const ALERT_SEP = " · ";
+
 /**
  * The buttons' texts at a level: full words, the scene button without its name, or glyphs only.
  * The scene glyph is ◐ while Herdr follows the Mac, ☀ or ☾ while one look is held (`pin`, from sceneLook).
- * `addons` are add-on strip buttons ({glyph, label}, addons.js): "✦ notes", or the glyph alone at icons.
+ * `addons` are add-on strip buttons ({glyph, label, short?, alert?}, addons.js): "✦ notes", or at icons its
+ * `short`, else the glyph alone. An `alert` ("✋ 2") follows at every level.
  */
 export function buttonTexts(level, scene, grid, pin = null, addons = [], share = false, hide = {}) {
   const view = grid ? ["▣", "focus"] : ["▦", "grid"];
   const look = pin === "day" ? "☀" : pin === "night" ? "☾" : "◐";
-  const extra = addons.map((b) => (level === "icons" ? b.glyph : `${b.glyph} ${b.label}`));
+  const extra = addons.map((b) => [level === "icons" ? b.short ?? b.glyph : `${b.glyph} ${b.label}`, b.alert].filter(Boolean).join(ALERT_SEP));
   // Share mode shows its word at every level while on, as focus does.
   const sh = share ? "◍ sharing" : null;
   // `hide` ({share, view}) drops those two buttons (null text): both have keys. A share button that is on stays.

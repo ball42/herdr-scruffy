@@ -138,10 +138,13 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
 }
 
 /** The Claude "most urgent" goes to (cmd-shift-u, a strip count click): the
- *  first blocked one, else the first done one, skipping snoozed. Model order. */
+ *  first blocked one, else the first done one, skipping snoozed. Model order.
+ *  The Claudes an add-on groups come last, and only blocked: the counts leave them out. */
 export function urgentHit(agents) {
   const live = (agents ?? []).filter((a) => !a.snoozed);
-  return live.find((a) => a.attention.kind === "blocked") ?? live.find((a) => a.attention.kind === "done") ?? null;
+  const own = live.filter((a) => !a.group);
+  return own.find((a) => a.attention.kind === "blocked") ?? own.find((a) => a.attention.kind === "done")
+    ?? live.find((a) => a.attention.kind === "blocked") ?? null;
 }
 
 /** Addresses in rail order, for setAgentOrder (cmd-] / cmd-[ follow the rail). */

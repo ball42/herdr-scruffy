@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import "./support/gpui-stub.js";
 
 const { div } = await import("gpui-kit");
-const { HERE_BORDER, HERE_PAD, hereBar, hereBorder, hereFill, railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
+const { HERE_BORDER, HERE_PAD, hereBar, hereBorder, hereFill, railAgents, railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
 
 test("scrollStep: no scroll on the first render", () => {
   assert.deepEqual(scrollStep(undefined, "t1", 3), { index: null, prev: "t1" });
@@ -75,6 +75,22 @@ test("railRows: no bar and no Claudes is one empty row; rowOf is empty", () => {
   const { rows, rowOf } = railRows([], { bar: false, loose: [] });
   assert.deepEqual(rows.map((r) => r.kind), ["empty"]);
   assert.deepEqual(rowOf, {});
+});
+
+test("railRows: an add-on's top rows come before the Claudes, the rest stay under their heading", () => {
+  const loose = [{ id: "r1" }, { id: "g", top: true }];
+  const { rows, rowOf } = railRows([claude("a", "s1")], { bar: true, loose });
+  assert.deepEqual(rows.map((r) => r.kind), ["bar", "top", "claude", "looseHead", "loose"]);
+  assert.equal(rows[1].r.id, "g");
+  assert.deepEqual(rowOf, { a: 2 }, "scrolling still finds the Claude's own row");
+  assert.deepEqual(railRows([], { loose: [{ id: "g", top: true }] }).rows.map((r) => r.kind), ["top", "empty"], "no heading with nothing under it");
+});
+
+test("railAgents: grouped Claudes leave the rail, except one that waits on the user", () => {
+  const list = [{ address: "a" }, { address: "b", group: "g", status: "working" }, { address: "c", group: "g", status: "blocked" }, { address: "d", group: "g", status: "done" }];
+  assert.deepEqual(railAgents(list).map((a) => a.address), ["a", "c"]);
+  assert.deepEqual(railAgents(list, "b").map((a) => a.address), ["a", "b", "c"], "an open card isn't pulled from under the user");
+  assert.deepEqual(railAgents(undefined), []);
 });
 
 test("hereBorder: a 1.5-px border in kit.here's colour, else foreground, with padding that gives the half pixel back", () => {

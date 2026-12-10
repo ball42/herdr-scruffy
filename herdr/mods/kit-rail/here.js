@@ -75,8 +75,18 @@ export function scrollStep(prev, focus, index) {
 }
 
 /**
+ * The Claudes the rail lists: all but the ones an add-on shows as a group
+ * (`group`, docs/addons.md), keeping a grouped one that waits on the user, so
+ * its question can be answered from the rail like any other. `open` is the
+ * Claude whose card is open: it stays until the card closes, whatever its state.
+ */
+export function railAgents(agents, open = null) {
+  return (agents ?? []).filter((a) => !a.group || a.status === "blocked" || a.address === open);
+}
+
+/**
  * The rail list's rows in order, as plain records the render draws: the
- * multi-select bar, each Claude (its `tray` says which space's tray it is
+ * multi-select bar, the add-on rows marked `top`, each Claude (its `tray` says which space's tray it is
  * drawn in and where: the first row carries the heading and the top edge, the
  * last the bottom edge, every row the side edges), the "no Claudes" line, then
  * the loose rows under their heading. `rowOf` is each Claude's own row index,
@@ -88,6 +98,8 @@ export function railRows(agents, { bar = false, loose = [] } = {}) {
   const rows = [];
   const rowOf = {};
   if (bar) rows.push({ kind: "bar" });
+  for (const r of loose) if (r.top) rows.push({ kind: "top", r });
+  const under = loose.filter((r) => !r.top);
   let prev = null;
   // A tray's last row closes it: "last", or "only" when it is also the first.
   const close = () => { if (prev) prev.tray.pos = prev.tray.pos === "first" ? "only" : "last"; };
@@ -100,10 +112,10 @@ export function railRows(agents, { bar = false, loose = [] } = {}) {
     prev = row;
   }
   close();
-  if (!rows.length) rows.push({ kind: "empty" });
-  if (loose.length) {
+  if (!agents.length && !bar) rows.push({ kind: "empty" });
+  if (under.length) {
     rows.push({ kind: "looseHead" });
-    for (const r of loose) rows.push({ kind: "loose", r });
+    for (const r of under) rows.push({ kind: "loose", r });
   }
   return { rows, rowOf };
 }

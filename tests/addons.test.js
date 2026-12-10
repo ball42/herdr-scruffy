@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, pressCommand, readAddon, withAddons, withBadges } from "../herdr/mods/herdr-signals/addons.js";
-import { deckAsks, summary } from "../herdr/mods/herdr-signals/policy.js";
+import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, pressCommand, readAddon, readGrouped, withAddons, withBadges, withGroups } from "../herdr/mods/herdr-signals/addons.js";
+import { deckAsks, dockCount, readyNext, summary } from "../herdr/mods/herdr-signals/policy.js";
 
 /** Each key's value as an add-on publishes it: {at, items}. */
 const fresh = (o, at = 1000) => Object.fromEntries(Object.entries(o).map(([k, items]) => [k, { at, items }]));
@@ -14,7 +14,7 @@ const R = (o, since = 0) => readAddon(fresh(o), since);
 const EMPTY = { badges: {}, rows: [], buttons: [] };
 
 test("the add-on keys", () => {
-  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", press: "kit.addon.press" });
+  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", grouped: "kit.addon.grouped", press: "kit.addon.press" });
 });
 
 test("readAddon of nothing gives empty values", () => {
@@ -363,4 +363,47 @@ test("the model carries each Claude's session id, for add-on records", () => {
 test("herdr-signals no longer keeps the wait record (kit-private does)", () => {
   const src = readFileSync(new URL("../herdr/mods/herdr-signals/main.js", import.meta.url), "utf8");
   assert.doesNotMatch(src, /waits\.js|waitStep|kit\.waitsOpen|herdr-kit\/waits/);
+});
+
+test("a row can press instead of opening a link, sit at the top, and carry a side text", () => {
+  const top = { id: "g", text: "Batch 4", sub: "3 working", side: "1h 5m", press: "batch:4", top: true };
+  const out = R({ rows: [top, { id: "a", text: "t", press: "" }, { id: "b", text: "t", press: 4 }, { id: "c", text: "t", top: "yes" }, { id: "d", text: "t", side: 9 }, { id: "e", text: "t", top: false }] });
+  assert.deepEqual(out.rows, [top, { id: "e", text: "t" }], "a bad press, top or side drops the row; top: false is an ordinary row");
+});
+
+test("a button can carry a short form for the icons level and an alert", () => {
+  const b = { id: "g", glyph: "⚑", label: "batch 4 · 2 of 6 done", tip: "Open it", short: "⚑ 2/6", alert: "✋ 2" };
+  const out = R({ buttons: [b, { ...b, id: "x", short: "" }, { ...b, id: "y", alert: 3 }, { ...b, id: "z", short: "s".repeat(41) }] });
+  assert.deepEqual(out.buttons, [b]);
+});
+
+test("readGrouped: good entries of a fresh envelope, and nothing from junk or a past session", () => {
+  const items = { t1: "batch-4", t2: "", t3: 7, t4: "x".repeat(41), t5: "batch-5" };
+  assert.deepEqual({ ...readGrouped({ at: 1000, items }, 1000) }, { t1: "batch-4", t5: "batch-5" });
+  assert.deepEqual({ ...readGrouped({ at: 999, items }, 1000) }, {}, "stamped before start");
+  for (const raw of [undefined, null, "x", [], { items }, { at: 1000 }, { at: 1000, items: [] }]) assert.deepEqual({ ...readGrouped(raw, 0) }, {});
+  assert.deepEqual({ ...readGrouped({ at: 1, get items() { throw new Error("boom"); } }, 0) }, {});
+  const evil = readGrouped({ at: 1, items: JSON.parse('{"__proto__": "x", "t1": "ok"}') }, 0);
+  assert.deepEqual(Object.keys(evil), ["t1"]);
+});
+
+const row = (address, status, more = {}) => ({ address, name: address, status, snoozed: false, attention: { kind: status === "blocked" || status === "done" ? status : null, since: 5 }, ...more });
+
+test("withGroups marks only the grouped Claudes in the model", () => {
+  const model = { v: 1, agents: [row("a", "working"), row("toString", "idle")] };
+  const out = withGroups(model, readGrouped({ at: 1, items: { a: "batch-4", gone: "batch-4" } }, 0));
+  assert.deepEqual(out.agents.map((a) => a.group), ["batch-4", undefined]);
+  assert.equal("group" in out.agents[1], false, "an ungrouped row keeps its old shape");
+  assert.equal(withGroups(model, {}), model, "nothing grouped, nothing copied");
+});
+
+test("grouped Claudes leave the strip's and the deck's counts, but the Dock still counts a blocked one", () => {
+  const list = [row("g1", "blocked", { group: "b", card: "ask" }), row("g2", "done", { group: "b", card: "ask", pr: { state: "OPEN" } }), row("a", "blocked"), row("b", "done")];
+  const s = summary(list);
+  assert.deepEqual([s.blocked, s.done, s.top], [1, 1, "a"]);
+  assert.deepEqual(s.agents.map((a) => a.address), ["a", "b"]);
+  assert.deepEqual(deckAsks(list, null), { count: 0, next: null });
+  assert.equal(readyNext(list, null).count, 0);
+  assert.equal(dockCount(list), 2);
+  assert.equal(dockCount([row("g1", "blocked", { group: "b", snoozed: true })]), 0);
 });
