@@ -821,7 +821,7 @@ test("apply refuses a commit that isn't on origin/main", () => {
 
 test("apply without one full commit id is a usage error and changes nothing", () => {
   const fx = fixture();
-  for (const args of [[], [""], ["main"], ["abc1234"], ["-".repeat(40)], [head(fx), "more"]]) {
+  for (const args of [[], [""], ["main"], ["abc1234"], ["-".repeat(40)], [head(fx), "more"], [head(fx), ""], [head(fx), "latest", "more"], ["latest"]]) {
     const r = script(fx, ["apply", ...args], "");
     assert.deepEqual([r.status, r.out], [2, ""], JSON.stringify(args));
     assert.match(r.err, /^usage: /);
@@ -927,7 +927,10 @@ test("a second apply while one runs prints busy and changes nothing; so does run
   await reach(fx, "install");
   const file = () => readFileSync(kitFile(fx, "update-state"), "utf8") + logText(fx);
   const before = file();
-  assert.deepEqual(script(fx, ["apply", sha], ""), { status: 0, out: "busy\n", err: "" });
+  const naps = countNaps(fx);
+  fx.env.HERDR_KIT_LOCK_WAIT = "3600";
+  for (const args of [[sha], [sha, "latest"]]) assert.deepEqual(script(fx, ["apply", ...args], ""), { status: 0, out: "busy\n", err: "" });
+  assert.equal(naps(), 0, "an update that runs is not waited for");
   const r = run(fx);
   assert.deepEqual([r.status, r.out], [1, "An update is already running.\n"]);
   assert.equal(script(fx, ["state"], "").out, readFileSync(kitFile(fx, "update-state"), "utf8"));
@@ -935,6 +938,118 @@ test("a second apply while one runs prints busy and changes nothing; so does run
   release();
   await reach(fx, "done");
   assert.equal(installs(fx), 1);
+});
+
+// Holds the update lock as another process would, until the function this resolves to is called.
+async function holdLock(fx) {
+  const holder = spawn("perl", ["-e", 'use Fcntl ":flock"; open(F, ">>", $ARGV[0]) or die; flock(F, LOCK_EX) or die; $| = 1; print "held\n"; sleep 3600', kitFile(fx, "update.lock")], { stdio: ["ignore", "pipe", "ignore"] });
+  kids.push(holder);
+  await new Promise((res) => holder.stdout.once("data", res));
+  return () => holder.kill("SIGKILL");
+}
+// Counts update.sh's sleeps: one for each look at a held lock.
+function countNaps(fx) {
+  const f = join(fx.tmp, "naps");
+  wrap(fx, "sleep", `echo "$*" >> "${f}"`);
+  return () => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").length : 0);
+}
+
+test("apply waits out a lock held for a moment, then updates", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const free = await holdLock(fx);
+  const naps = countNaps(fx);
+  const a = start(fx, ["apply", originHead(fx)], { env: { HERDR_KIT_LOCK_WAIT: "3600" } });
+  let ended = false;
+  a.exited.then(() => { ended = true; });
+  await until(() => { assert.equal(ended, false, "gave up: " + a.out()); return naps() > 0; }, () => "a wait");
+  assert.deepEqual(stateNow(fx), {});
+  free();
+  assert.equal((await a.exited).status, 0);
+  await reach(fx, "done");
+  assert.equal(a.out(), "");
+  assert.equal(head(fx), originHead(fx));
+  assert.equal(installs(fx), 1);
+});
+
+test("apply gives up on a held lock at its limit with busy, and writes nothing; state doesn't wait", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const free = await holdLock(fx);
+  const naps = countNaps(fx);
+  fx.env.HERDR_KIT_LOCK_WAIT = "1";
+  assert.deepEqual(script(fx, ["apply", originHead(fx)], ""), { status: 0, out: "busy\n", err: "" });
+  assert.equal(naps(), 5, "a look every 0.2 s for 1 s");
+  assert.equal(existsSync(kitFile(fx, "update-state")), false);
+  assert.equal(existsSync(kitFile(fx, "logs/update.log")), false);
+  writeFileSync(kitFile(fx, "update-state"), "step=install\n");
+  assert.equal(script(fx, ["state"], "").out, "step=install\n");
+  assert.equal(naps(), 5);
+  free();
+});
+
+// A failed update to the newest version, which is what Try again starts from.
+async function failedOnce() {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  git(fx.env, fx.origin, "tag", "v0.2.0");
+  fetched(fx);
+  writeFileSync(join(fx.home, "fail-install"), "");
+  const sha = apply(fx);
+  await reach(fx, "failed");
+  if (HAS_PERL) await lockFree(fx);
+  rmSync(join(fx.home, "fail-install"));
+  rmSync(join(fx.home, "installed"));
+  return { fx, sha, files: () => readFileSync(kitFile(fx, "update-state"), "utf8") + logText(fx) };
+}
+const newer = (fx) => {
+  commit(fx, "app.txt", "three\n", "third");
+  git(fx.env, fx.origin, "tag", "v0.3.0");
+};
+const CHANGED = { status: 0, out: "changed\n", err: "" };
+
+test("apply latest updates to the version still on offer, from the last fetch", async () => {
+  const { fx, sha } = await failedOnce();
+  newer(fx); // out, but not fetched
+  assert.deepEqual(script(fx, ["apply", sha, "latest"], ""), { status: 0, out: "", err: "" });
+  await reach(fx, "done");
+  assert.equal(head(fx), sha);
+  assert.equal(installs(fx), 1);
+});
+
+test("apply latest prints changed and writes nothing when another version, a refusal or nothing is on offer", async () => {
+  for (const [why, change] of Object.entries({
+    "a newer version": (fx) => { newer(fx); fetched(fx); },
+    "a refusal": (fx) => git(fx.env, fx.clone, "checkout", "-q", "-b", "side"),
+    "nothing": (fx) => script(fx, ["record", fx.clone, "release"], ""),
+  })) {
+    const { fx, sha, files } = await failedOnce();
+    change(fx);
+    const before = files();
+    assert.deepEqual(script(fx, ["apply", sha, "latest"], ""), CHANGED, why);
+    assert.equal(files(), before, why);
+    assert.equal(head(fx), sha, why);
+    assert.equal(installs(fx), 0, why);
+    if (HAS_PERL) await lockFree(fx);
+  }
+});
+
+test("apply latest looks at the offer once it has the lock, not before", { skip: !HAS_PERL }, async () => {
+  const { fx, sha } = await failedOnce();
+  const free = await holdLock(fx);
+  const naps = countNaps(fx);
+  const a = start(fx, ["apply", sha, "latest"], { env: { HERDR_KIT_LOCK_WAIT: "3600" } });
+  let ended = false;
+  a.exited.then(() => { ended = true; });
+  await until(() => { assert.equal(ended, false, "gave up: " + a.out()); return naps() > 0; }, () => "a wait");
+  newer(fx);
+  fetched(fx);
+  free();
+  await a.waitFor(/^changed\n$/);
+  assert.equal((await a.exited).status, 0);
+  assert.equal(installs(fx), 0);
 });
 
 test("state turns a killed update into failed, and leaves an ended one alone", { skip: !HAS_PERL }, async () => {

@@ -2,7 +2,6 @@
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 const { default: KitUpdate } = await import("../herdr/mods/kit-update/main.js");
 
@@ -22,25 +21,20 @@ const out = (stdout, code = 0, stderr = "") => ({ code, stdout, stderr });
 const env = (...args) => ["env", ["HERDR_APP_HOME=/app", "bash", SH, ...args]];
 
 /**
- * Gives `cx` Herdr's task owners (gpui-kit.d.ts, TaskOptions): a task is the running view's unless it names an owner.
- * Once the dialog has closed, its own tasks and timers never go on; one with owner null does, and has no view to redraw.
+ * Ends the dialog's work when it closes, as Herdr does: its tasks and timers never go on, whoever owns them, and no
+ * answer reaches them. An exec that has begun runs to its end.
  */
-function ownTasks(cx, view) {
-  const tasks = new AsyncLocalStorage();
-  const owner = () => (tasks.getStore() ? tasks.getStore().owner : view);
-  const dead = (who = owner()) => who !== null && host.closed.length > 0;
-  const own = (opts) => (opts?.owner === undefined ? owner() : opts.owner);
-  const { spawn, notify } = cx;
+function endOnClose(cx) {
+  const closed = () => host.closed.length > 0;
+  const never = new Promise(() => {});
+  const { spawn } = cx;
   const { after, every } = cx.timer;
-  cx.spawn = (fn, opts) => tasks.run({ owner: own(opts) }, () => spawn(fn));
-  const timer = (arm) => (ms, fn, opts) => { const who = own(opts); cx.timerOwners.push(who); cx.timerNamed.push(opts?.owner !== undefined); return arm(ms, (tcx) => { if (!dead(who)) tasks.run({ owner: who }, () => fn(tcx)); }); };
-  cx.timerOwners = [];
-  cx.timerNamed = [];
+  cx.spawn = (fn, opts) => spawn((tcx) => (closed() ? never : fn(tcx)), opts);
+  const timer = (arm) => (ms, fn, opts) => arm(ms, (tcx) => { if (!closed()) fn(tcx); }, opts);
   cx.timer = { after: timer(after), every: timer(every) };
-  cx.notify = () => { assert.notEqual(owner(), null, "a task of no view has nothing to redraw"); notify(); };
   const { exec } = host;
-  host.exec = async (...a) => { try { return await exec(...a); } finally { if (dead()) await new Promise(() => {}); } };
-  host.holdRead = () => (dead() ? new Promise(() => {}) : null);
+  host.exec = async (...a) => { try { return await exec(...a); } finally { if (closed()) await never; } };
+  host.holdRead = () => (closed() ? never : null);
 }
 
 /**
@@ -66,7 +60,7 @@ async function open({ show = READY, state = null, apply = () => { host.files[STA
   const flush = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
   cx.settle = flush;
   const view = new KitUpdate();
-  ownTasks(cx, view);
+  endOnClose(cx);
   view.init({}, cx);
   await flush();
   const render = () => view.render(cx);
@@ -214,16 +208,12 @@ test("kit-update: busy with an update running shows that one", async () => {
   assert.equal(ran("apply").length, 1);
 });
 
-test("kit-update: busy with nothing running tries once more, then says so", async () => {
+test("kit-update: busy with nothing running says so, after one apply: update.sh has done the waiting", async () => {
   const { cx, press, words } = await open({ apply: () => out("busy\n") });
   await press("update-update");
-  assert.equal(ran("apply").length, 1);
-  assert.ok(words().includes("Updating"));
-  await cx.advance(1_500);
-  assert.equal(ran("apply").length, 2);
   assert.ok(words().includes("Another update is running, or waiting in a terminal tab."));
   await cx.advance(5_000);
-  assert.equal(ran("apply").length, 2);
+  assert.equal(ran("apply").length, 1);
 });
 
 test("kit-update: an apply that can't start says why instead of staying on Updating", async () => {
@@ -242,24 +232,25 @@ test("kit-update: an apply that can't start says why instead of staying on Updat
   }
 });
 
-test("kit-update: Try again asks show afresh and applies the same version", async () => {
+test("kit-update: Try again applies the same version if it is still the latest, in one exec", async () => {
   const { press, words } = await open({ state: st("failed", "reason=Update failed: install.\n") });
   assert.ok(words().includes("Update failed: install."));
+  const n = host.execs.length;
   await press("update-again");
-  assert.equal(ran("show").length, 2);
-  assert.deepEqual(ran("apply"), [env("apply", SHA)]);
+  assert.deepEqual(host.execs.slice(n), [env("apply", SHA, "latest")]);
   assert.ok(words().includes("Updating"));
 });
 
-test("kit-update: Try again never applies a version nobody has seen: a newer one is shown and waits for Update", async () => {
+test("kit-update: Try again never installs a version nobody has seen: a newer one is shown and waits for Update", async () => {
   const next = "c".repeat(40);
-  const { sh, press, words } = await open({ state: st("failed", "reason=Update failed: install.\n") });
+  const { sh, press, words } = await open({ state: st("failed", "reason=Update failed: install.\n"), apply: () => out("changed\n") });
   sh.show = READY.replace(SHA, next).replace("v0.1.60", "v0.1.61");
   await press("update-again");
-  assert.equal(ran("apply").length, 0);
+  assert.deepEqual(ran("apply"), [env("apply", SHA, "latest")]);
+  assert.equal(ran("show").length, 2);
   for (const w of ["A newer version is ready", "v0.1.61", "Update"]) assert.ok(words().includes(w), w);
   await press("update-update");
-  assert.deepEqual(ran("apply"), [env("apply", next)]);
+  assert.deepEqual(ran("apply").slice(1), [env("apply", next)]);
 });
 
 test("kit-update: Try again on a failure that names no version applies nothing", async () => {
@@ -274,37 +265,20 @@ test("kit-update: Try again on a failure that names no version applies nothing",
   }
 });
 
-test("kit-update: closing while Try again looks doesn't drop the update, nor start one for another version", async () => {
-  for (const [show, applies] of [[READY, [env("apply", SHA)]], [READY.replace(SHA, "c".repeat(40)), []]]) {
-    const { sh, key, press, flush, words } = await open({ state: st("failed") });
-    let answer;
-    sh.show = () => new Promise((r) => { answer = r; });
-    await press("update-again");
-    assert.ok(words().includes("Keeps going if you close this"));
-    key("escape");
-    assert.deepEqual(host.closed, ["ov1"]);
-    answer(out(show));
-    await flush();
-    assert.deepEqual(ran("apply"), applies);
+// Closing ends all that the dialog has yet to do, so the press itself must have begun the whole update.
+test("kit-update: closed right after Update or Try again, it has begun its one exec, and nothing follows", async () => {
+  for (const [id, state, args] of [["update-update", null, ["apply", SHA]], ["update-again", st("failed"), ["apply", SHA, "latest"]]]) {
+    for (const answer of ["", "busy\n", "changed\n"]) {
+      const { cx, render, key, flush } = await open({ state, apply: () => out(answer) });
+      const n = host.execs.length;
+      call(byId(render(), id), "on_click")[1]({}, cx);
+      key("escape");
+      assert.deepEqual(host.closed, ["ov1"]);
+      await flush();
+      await cx.advance(20_000);
+      assert.deepEqual(host.execs.slice(n), [env(...args)], `${id}, ${JSON.stringify(answer)}`);
+    }
   }
-});
-
-test("kit-update: closing between two tries at a held lock doesn't drop the second", async () => {
-  const { cx, sh, key, press } = await open({ apply: () => out("busy\n") });
-  await press("update-update");
-  key("escape");
-  sh.apply = () => { host.files[STATE] = st("download"); return out(""); };
-  await cx.advance(1_500);
-  assert.equal(ran("apply").length, 2);
-  const n = host.execs.length;
-  await cx.advance(20_000);
-  assert.equal(host.execs.length, n, "and nothing follows it");
-});
-
-test("kit-update: the timer that follows an update belongs to this dialog by name", async () => {
-  const { cx, view } = await open({ state: st("install") });
-  assert.equal(cx.timerOwners.length, 1);
-  assert.ok(cx.timerOwners[0] === view && cx.timerNamed[0], "named, not left to the default");
 });
 
 test("kit-update: a copy that starts as an install finishes doesn't offer what was just installed", async () => {
@@ -315,11 +289,11 @@ test("kit-update: a copy that starts as an install finishes doesn't offer what w
 
 test("kit-update: Try again with nothing left to apply shows what show says", async () => {
   for (const [show, title] of [[NONE, "You're up to date"], ["root=/k\nrefuse=Not on main.\n", "Can't update yet"]]) {
-    const { sh, press, words } = await open({ state: st("failed") });
+    const { sh, press, words } = await open({ state: st("failed"), apply: () => out("changed\n") });
     sh.show = show;
     await press("update-again");
     assert.ok(words().includes(title), title);
-    assert.equal(ran("apply").length, 0);
+    assert.equal(ran("apply").length, 1);
   }
 });
 

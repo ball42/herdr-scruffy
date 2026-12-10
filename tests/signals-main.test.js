@@ -1270,14 +1270,19 @@ test("update: the button sits beside add-on buttons without taking their words o
 });
 
 // cx.sleep skips the hours: the 150 ms and 2 s timers make three played hours take minutes.
-test("update: checks once at start, then within a minute of 3 hours by the wall clock, never two at once", async () => {
+test("update: checks once at start, then within seconds of 3 hours by the wall clock, never two at once", async () => {
   const { cx, checks } = await updateStart();
   assert.deepEqual(checks, [["bash", [UPDATE_SH, "check"], { timeout: 60_000 }]]);
   cx.sleep(THREE_HOURS - 120_000);
+  const reads = countReads();
   await cx.advance(60_000);
-  assert.equal(checks.length, 1, "not yet");
-  await cx.advance(60_000);
+  assert.ok(reads.n >= 10, `the record is read every few seconds (${reads.n})`);
+  assert.equal(checks.length, 1, "which runs no check before it is due");
+  cx.sleep(60_000);
+  await cx.advance(5_000);
   assert.equal(checks.length, 2);
+  await cx.advance(60_000);
+  assert.equal(checks.length, 2, "nor after");
   setActiveScenes(null);
 });
 
@@ -1300,15 +1305,15 @@ for (const [how, settle] of [["answer", (p) => p.resolve(FOUND)], ["error", (p) 
     assert.equal(checks.length, 2, "this one hangs");
     const reads = countReads();
     host.files[UPDATE_RECORD] = record("def");
-    await cx.advance(60_000);
+    await cx.advance(5_000);
     assert.equal(reads.n, 0, "still within its deadline: no tick starts another");
     assert.ok(draw().includes("↑ update v0.1.59"));
-    await cx.advance(60_000);
-    assert.equal(reads.n, 1, "past it, a tick takes over");
+    await cx.advance(10_000);
+    assert.ok(reads.n > 0, "past it, a tick takes over");
     assert.ok(!draw().some((x) => x.startsWith("↑")), "and can clear a stale button");
 
     cx.sleep(THREE_HOURS);
-    await cx.advance(60_000);
+    await cx.advance(5_000);
     assert.equal(checks.length, 3, "the next check runs when due; it hangs too");
     const lines = [];
     const log = console.log;
@@ -1334,12 +1339,12 @@ test("update: a record read that never settles gives way too, and its late text 
   let release;
   const reads = countReads(() => new Promise((r) => { release = r; }));
   cx.sleep(THREE_HOURS);
-  await cx.advance(120_000);
+  await cx.advance(60_000);
   assert.equal(reads.n, 1, "one read, still waiting");
   assert.equal(checks.length, 1);
   host.holdRead = null;
   host.files[UPDATE_RECORD] = record("def");
-  await cx.advance(60_000);
+  await cx.advance(20_000);
   assert.equal(checks.length, 2, "the overdue check runs");
   assert.ok(draw().includes("↑ update v0.1.59"));
   release(); // the old record's text: acted on, it would clear the button
@@ -1415,11 +1420,11 @@ test("update: a check that can't run clears the button and is logged once", asyn
 });
 
 // Install reloads this mod before it writes the record, so the check at that start still answers for the old commit.
-test("update: an answer about a commit that is no longer the installed one is dropped, without another check", async () => {
+test("update: an answer about a commit that is no longer the installed one is dropped within 5 s, without another check", async () => {
   const { cx, checks, draw } = await updateStart();
   assert.ok(draw().includes("↑ update v0.1.59"));
   host.files[UPDATE_RECORD] = record("def");
-  await cx.advance(60_000);
+  await cx.advance(5_000);
   assert.ok(!draw().some((x) => x.startsWith("↑")));
   assert.equal(checks.length, 1);
   setActiveScenes(null);

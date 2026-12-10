@@ -138,7 +138,7 @@ const CODEX_ICON = "mods/herdr-signals/codex.svg";
 // How exec words a program that isn't there (or can't be started): the next place to look is worth trying.
 const NOT_STARTED = /ENOENT|no such file|not found|not installed|cannot find|can't start|failed to (spawn|start)/i;
 const PROGRAMS_RETRY_MS = 3_600_000; // the program table is asked again this often while an icon is missing
-const UPDATE_TICK_MS = 60_000; // how often checkUpdate looks whether a check is due, so a Mac waking from sleep checks soon
+const UPDATE_TICK_MS = 5_000; // how often checkUpdate reads the install record, which clears the button after an update, and looks whether a check is due
 const UPDATE_TIMEOUT_MS = 60_000; // exec's limit on one check: it fetches
 const UPDATE_LIMIT_MS = UPDATE_TIMEOUT_MS + 10_000; // past this a check that never settled is given up on
 
@@ -280,8 +280,7 @@ export default class Signals extends View {
         if (!this.retired) await this.pruneRunState();
         await this.reloadRunState();
       }
-      // Owned by this copy by name, since the default is whichever view is running: poll's redraws must be this strip's.
-      cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx), { owner: this });
+      cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
       // Nor should a choice in the scene picker's Appearance and Rotate rows.
       cx.timer.every(LAND_CHECK_MS, (cx) => {
@@ -1378,7 +1377,7 @@ export default class Signals extends View {
     // Another copy may set the badge while this one isn't shown, so set it afresh on taking over.
     if (this.retired) { this.leaveRetired(); return; }
     this.useScenes();
-    // A redraw setUpdateFound asked for once never came (after install had reloaded the mods), and the old button stayed.
+    // Asked again while the old button is drawn: a redraw asked for once was seen to be missed after an install reloaded the mods (cause unknown).
     if (this.updateLabel() !== this.updateDrawn) cx.notify();
     cx.spawn(async (cx) => {
       this.polls++;

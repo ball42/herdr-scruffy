@@ -2,6 +2,7 @@
 // `gpui-base` to stubs. The herdr stub's state is `host` (shared values, live
 // agents, an exec fake, logs); the clock is `host.now`.
 import { registerHooks } from "node:module";
+import { refuseOwner } from "./task-owner.js";
 
 export const host = {
   now: 0,
@@ -142,10 +143,10 @@ export function fakeCx() {
     notifies: 0,
     notify() { cx.notifies++; },
     focus_handle() { return { focused: false, focus() { this.focused = true; }, blur() { this.focused = false; } }; },
-    spawn(fn) { tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
+    spawn(fn, opts) { refuseOwner(opts); tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
     timer: {
-      every(ms, fn) { return add({ due: host.now + ms, every: ms, fn }); },
-      after(ms, fn) { return add({ due: host.now + ms, every: 0, fn }); },
+      every(ms, fn, opts) { refuseOwner(opts); return add({ due: host.now + ms, every: ms, fn }); },
+      after(ms, fn, opts) { refuseOwner(opts); return add({ due: host.now + ms, every: 0, fn }); },
     },
     /** Lets every spawned task (and the ones they spawn) finish. */
     async settle() {

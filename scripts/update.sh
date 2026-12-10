@@ -5,7 +5,8 @@
 #   update.sh check                          print version=<tag> and/or count=<n> when an update is ready
 #   update.sh run                            interactive: show what changed, wait for Enter, then update
 #   update.sh show                           print what an update would do, from the last fetch
-#   update.sh apply <sha>                    update to that commit in the background; prints busy when one runs
+#   update.sh apply <sha> [latest]           update to that commit in the background; prints busy when it can't have
+#                                            the lock, and with latest, changed when <sha> isn't what show offers now
 #   update.sh state                          print how the last apply went, or where it is now
 #
 # The record is $HOME/.config/herdr-kit/update-source: root, follow, the
@@ -18,14 +19,17 @@
 #          total=<commits> and up to 20 change=<subject>, newest first. Always exits 0.
 #   state  step=download|install|done|failed, target=, from=, to=, total=, log=, and restart=
 #          (install's own line) on done or reason= on failed. Nothing before the first apply.
-# apply writes them to update-state beside the record, and its output to logs/update.log.
+# apply writes them to update-state beside the record, and its output to logs/update.log. An apply that
+# prints busy or changed has started nothing and written to neither.
 #
 # The run lock is an flock on fd 9 of $HOME/.config/herdr-kit/update.lock, a
 # plain file that is never deleted: the kernel drops the lock when the shell
 # dies, however it dies. Commands that can outlive the run close fd 9 (9>&-).
 # apply hands fd 9, lock held, to the worker it starts. With no perl there is no lock.
+# apply waits for a held lock, unless the state says an update is running; run and state only try it.
 #
 # HERDR_KIT_FETCH_LIMIT: seconds the check gives each fetch (default 20).
+# HERDR_KIT_LOCK_WAIT: whole seconds apply waits for a held lock (default 3). The dialog gives all of apply 60 s.
 # HERDR_KIT_DOWNLOAD_LIMIT: seconds apply gives the submodule update (default 120).
 # HERDR_KIT_SHELL_LIMIT: seconds apply gives the login shell it asks for a PATH with node (default 15).
 # run and apply set HERDR_KIT_UPDATE=1 for install.sh, which then never asks about the Claude hooks.
@@ -212,6 +216,17 @@ take_lock() {
   [ "$rc" -eq 1 ] && return 1
   [ "$rc" -eq 0 ] && LOCKED=1
   return 0
+}
+
+# take_lock for apply: a person has pressed Update, so a lock held for a moment (by state, or a run about to
+# end) is waited for. Fails at once when an update is running.
+wait_lock() {
+  local looks=$((${HERDR_KIT_LOCK_WAIT:-3} * 5))
+  until take_lock; do
+    if unfinished || [ "$looks" -le 0 ]; then return 1; fi
+    looks=$((looks - 1))
+    sleep 0.2
+  done
 }
 
 refuse() {
@@ -412,14 +427,17 @@ detach() {
   fi
 }
 
-# The checks and the first state are in before this returns; the rest is do_worker's.
+# The checks and the first state are in before this returns; the rest is do_worker's. The dialog can
+# close right after it starts this, so all that a press of its buttons needs is in here.
 do_apply() {
   local sha=${1-} self
   case $sha in *[!0123456789abcdef]*) sha="";; esac
-  [ $# -eq 1 ] && [ "${#sha}" -eq 40 ] || { echo "usage: update.sh apply <full commit sha>" >&2; return 2; }
+  [ $# -le 1 ] || { [ $# -eq 2 ] && [ "$2" = latest ]; } || sha=""
+  [ "${#sha}" -eq 40 ] || { echo "usage: update.sh apply <full commit sha> [latest]" >&2; return 2; }
   MODE=apply TARGET=$sha
   self=$(script_path)
-  take_lock || { echo busy; return 0; }
+  wait_lock || { echo busy; return 0; }
+  if [ $# -eq 2 ] && [ "$(do_show | sed -n 's/^target=//p')" != "$sha" ]; then echo changed; return 0; fi
   mkdir -p "${LOG%/*}" && (umask 077; : >"$LOG") || return 1
   open_checkout || { fail_apply; return; }
   if ! git merge-base --is-ancestor "$TARGET" origin/main 2>/dev/null; then
@@ -446,7 +464,7 @@ do_worker() {
 }
 
 unfinished() {
-  grep -qE '^step=(download|install)$' "$STATE"
+  grep -qE '^step=(download|install)$' "$STATE" 2>/dev/null
 }
 
 # A running step with the lock free is an update that died. The file is read again once the lock
@@ -468,7 +486,7 @@ main() {
     apply) shift; do_apply "$@";;
     worker) shift; do_worker "$@";;
     state) do_state;;
-    *) echo "usage: update.sh record <root> <release|main> | check | run | show | apply <sha> | state" >&2; return 2;;
+    *) echo "usage: update.sh record <root> <release|main> | check | run | show | apply <sha> [latest] | state" >&2; return 2;;
   esac
 }
 

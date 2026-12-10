@@ -12,8 +12,7 @@ import { dialogSize, dialogView, isRunning, parseShow, parseState, versionPx } f
 
 const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
-const BUSY_MS = 1500; // before the second try when the lock is held but nothing runs
-const APPLY_TIMEOUT_MS = 60_000;
+const APPLY_TIMEOUT_MS = 60_000; // well past the 3 s update.sh apply waits for a held lock
 const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: it was meant for the ones before
 
 const HERO = 196; // the picture's height in the dialog
@@ -88,7 +87,7 @@ export default class KitUpdate extends View {
   }
 
   /** Runs update.sh. HERDR_APP_HOME names this Herdr's home, so an update installs into it and not into the default one. */
-  sh(args, options) {
+  async sh(args, options) {
     return exec("env", [`HERDR_APP_HOME=${appHome()}`, "bash", this.script, ...args], options);
   }
 
@@ -128,7 +127,7 @@ export default class KitUpdate extends View {
         const state = await this.askState();
         if (state !== undefined) await take(state, tcx);
       });
-    }, { owner: this }); // by name: the default is whichever view is running, and its redraws must be this dialog's
+    });
   }
 
   /** An update ended in `state`. What was showing stays until show has answered again, so an old offer never flashes by. */
@@ -142,55 +141,47 @@ export default class KitUpdate extends View {
   }
 
   /**
-   * Update, or Try again (`again`). One at a time. The work belongs to no view, so it goes on when the dialog closes,
-   * as the footer says; a second task, the dialog's own, waits for it and redraws.
+   * Update, or Try again (`again`), one at a time. Closing the dialog ends every task of its own, but not an exec that
+   * has begun: so the press itself starts the one exec that does it all, and a task only waits for the answer.
+   * `latest` has update.sh look first whether that version is still the one on offer: nobody has seen a newer one yet.
    */
   start(cx, again) {
     if (this.waiting || isRunning(this.state)) return;
     const offer = again ? this.state : this.show;
+    // A failure that names no version has nothing to try again.
+    const work = !offer.target ? Promise.resolve({ code: 0, stdout: "changed", stderr: "" })
+      : this.sh(["apply", offer.target, ...(again ? ["latest"] : [])], { timeout: APPLY_TIMEOUT_MS })
+        .catch((e) => ({ code: -1, stdout: "", stderr: e?.message ?? String(e) }));
     this.waiting = true;
     this.followed = true;
     this.redraw(cx);
-    const work = new Promise((done) => cx.spawn(async (wcx) => done(await this.install(wcx, offer, again)), { owner: null }));
     cx.spawn(async (acx) => {
-      const { show, state } = await work;
-      if (state && !isRunning(state)) { await this.end(state, acx); return; }
+      const r = await work;
+      if (this.closed) return;
+      if (r.code === 0 && r.stdout.trim() === "changed") {
+        this.followed = false;
+        await this.end(null, acx);
+        return;
+      }
+      const state = await this.outcome(r, offer);
+      if (!isRunning(state)) { await this.end(state, acx); return; }
       this.waiting = false;
       this.state = state;
-      if (state) this.follow(acx);
-      else { this.show = show; this.followed = false; }
+      this.follow(acx);
       this.redraw(acx);
     });
   }
 
-  /**
-   * Applies `offer`, and resolves to `{state}`: running, or how it ended. `again` looks first, and resolves to
-   * `{show, state: null}` when that version is no longer the one on offer: nobody has seen the new one yet.
-   * It can outlive the dialog, so it touches nothing of the view's and never redraws.
-   */
-  async install(cx, offer, again) {
-    if (again) {
-      const show = await this.askShow();
-      // A failure can name no version, and a refusal never does: those two don't match.
-      if (!offer.target || show.target !== offer.target) return { show, state: null };
-      offer = show;
-    }
-    const { target, from, to, total } = offer;
-    const failed = (reason) => ({ state: { step: "failed", target, from, to, total, log: null, restart: null, reason } });
-    for (let attempt = 1; ; attempt++) {
-      const r = await this.sh(["apply", target], { timeout: APPLY_TIMEOUT_MS }).catch((e) => ({ code: -1, stdout: "", stderr: e?.message ?? String(e) }));
-      const busy = r.code === 0 && r.stdout.trim() === "busy";
-      const state = parseState(await readTextFile(this.statePath).catch(() => null));
-      if (isRunning(state)) return { state };
-      if (!busy) {
-        // An ended state is a refusal, or a very quick update. After an apply that failed it is an earlier one's.
-        if (r.code === 0 && state) return { state };
-        const why = r.stderr.trim().split("\n").at(-1);
-        return failed(`The update could not start${why ? `: ${why}` : "."}`);
-      }
-      if (attempt === 2) return failed("Another update is running, or waiting in a terminal tab.");
-      await new Promise((done) => cx.timer.after(BUSY_MS, done, { owner: null }));
-    }
+  /** The state after an apply of `offer` that answered `r`: running, or how it ended. */
+  async outcome(r, { target, from, to, total }) {
+    const state = parseState(await readTextFile(this.statePath).catch(() => null));
+    if (isRunning(state)) return state;
+    const busy = r.code === 0 && r.stdout.trim() === "busy";
+    // An ended state is a refusal, or a very quick update. After an apply that failed it is an earlier one's.
+    if (r.code === 0 && !busy && state) return state;
+    const why = r.stderr.trim().split("\n").at(-1);
+    const reason = busy ? "Another update is running, or waiting in a terminal tab." : `The update could not start${why ? `: ${why}` : "."}`;
+    return { step: "failed", target, from, to, total, log: null, restart: null, reason };
   }
 
   /** What each button does, by its id. */
