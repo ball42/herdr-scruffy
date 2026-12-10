@@ -38,7 +38,7 @@ test("kit-scenes: with no extra scenes there is one page: no page button, and th
   const { view, cx } = start({ scenes: [tile("a"), tile("c")] });
   const root = view.render(cx);
   assert.equal(byId(root, "scene-page"), undefined);
-  assert.ok(texts(root).includes("arrows move · enter picks · esc closes"));
+  assert.ok(texts(root).includes("arrows move · enter picks · a appearance · r rotate · n/d preview · esc closes"));
   // p changes nothing, and the key handler leaves it alone.
   let stopped = 0;
   view.key({ keystroke: "p" }, { ...cx, stop_propagation() { stopped++; } });
@@ -91,7 +91,7 @@ test("kit-scenes: p, pagedown and pageup flip the page; enter on page 2 picks th
   assert.equal(view.state.index, 0, "page 2 has one row");
   view.key({ keystroke: "right" }, kcx);
   view.key({ keystroke: "enter" }, kcx);
-  assert.equal(host.shared["kit.sceneWant"], "d1:night");
+  assert.equal(host.shared["kit.sceneWant"], "d1:auto");
   assert.deepEqual(host.closed, ["ov1"]);
 });
 
@@ -123,4 +123,114 @@ test("kit-scenes: close releases the scroll handle", async () => {
   await view.close();
   assert.equal(handle.released, true);
   assert.equal(view.scroll, null);
+});
+
+test("kit-scenes: kit.scenesOpen is up while the picker is, and a newer picker's flag is left alone", async () => {
+  const { view, cx } = start();
+  assert.equal(host.shared["kit.scenesOpen"], "ov1");
+  view.press("escape", cx);
+  assert.equal(host.shared["kit.scenesOpen"], null);
+  const b = start();
+  await b.view.close();
+  assert.equal(host.shared["kit.scenesOpen"], null, "closed by Herdr");
+  const c = start();
+  host.shared["kit.scenesOpen"] = "ov2";
+  await c.view.close();
+  assert.equal(host.shared["kit.scenesOpen"], "ov2");
+});
+
+const withRows = (over = {}) => {
+  const s = start();
+  Object.assign(host.shared, { "kit.appearance": "dark", "kit.rotate": { choice: "off", minutes: 0 } }, over);
+  return s;
+};
+const choice = (root, id) => byId(root, id);
+const word = (el) => call(el, "child")[1];
+const name = (el) => call(el, "accessibility_label")[1];
+
+test("kit-scenes: the Appearance row shows Herdr's setting; each choice is a named Tab stop, the selected one marked by shape and word", () => {
+  const { view, cx } = withRows();
+  const root = view.render(cx);
+  const [sys, light, dark] = ["system", "light", "dark"].map((k) => choice(root, `appearance-${k}`));
+  assert.deepEqual([sys, light, dark].map(word), ["Follow Mac", "Light", "● Dark"]);
+  assert.deepEqual([sys, light, dark].map(name), ["Appearance: Follow Mac", "Appearance: Light", "Appearance: Dark, selected"]);
+  for (const el of [sys, light, dark]) {
+    assert.equal(call(el, "role")[1], "button");
+    assert.equal(call(el, "tab_index")[1], 0);
+    assert.ok(call(el, "focus"), "a focus ring");
+  }
+  assert.notEqual(call(dark, "border_color")[1], call(light, "border_color")[1], "an outline too");
+  assert.ok(texts(root).includes("all of Herdr"));
+  assert.equal(byId(root, "mode-night"), undefined, "the old toggle is gone");
+});
+
+test("kit-scenes: choosing an appearance asks for it, shows it at once and leaves the picker open", async (t) => {
+  const { view, cx } = withRows();
+  // The picker's command loop never ends, so settle() can't wait for it; the choice runs out on the host's clock.
+  cx.settle = async () => {};
+  const real = Date.now;
+  Date.now = () => host.now;
+  t.after(() => { Date.now = real; });
+  call(choice(view.render(cx), "appearance-system"), "on_click")[1]({}, cx);
+  assert.equal(host.shared["kit.appearanceWant"], "system");
+  assert.deepEqual(host.closed, []);
+  assert.equal(word(choice(view.render(cx), "appearance-system")), "● Follow Mac", "before herdr-signals has written it");
+  const before = cx.notifies;
+  await cx.advance(3_500);
+  assert.ok(cx.notifies > before, "it redraws on its own");
+  assert.equal(word(choice(view.render(cx), "appearance-dark")), "● Dark", "it never landed, so the setting as it is");
+});
+
+test("kit-scenes: a and r step through their rows, from a choice still on its way too", () => {
+  const { view, cx } = withRows({ "kit.rotate": { choice: "daily", minutes: 45 } });
+  const kcx = { ...cx, stop_propagation() {} };
+  view.key({ keystroke: "a" }, kcx);
+  assert.equal(host.shared["kit.appearanceWant"], "system");
+  view.key({ keystroke: "a" }, kcx);
+  assert.equal(host.shared["kit.appearanceWant"], "light");
+  view.key({ keystroke: "r" }, kcx);
+  assert.equal(host.shared["kit.rotateWant"], "custom");
+  view.key({ keystroke: "r" }, kcx);
+  assert.equal(host.shared["kit.rotateWant"], "off");
+  assert.deepEqual(host.closed, []);
+});
+
+test("kit-scenes: the Rotate row offers the config's interval only when there is one", () => {
+  const { view, cx } = withRows();
+  assert.equal(byId(view.render(cx), "rotate-custom"), undefined);
+  host.shared["kit.rotate"] = { choice: "custom", minutes: 45 };
+  const el = byId(view.render(cx), "rotate-custom");
+  assert.equal(word(el), "● Every 45 min");
+  assert.equal(name(el), "Rotate: Every 45 min, selected");
+});
+
+test("kit-scenes: a kept look is said beside the Appearance row", () => {
+  const { view, cx } = withRows({ "kit.scenePin": "day" });
+  assert.ok(texts(view.render(cx)).includes("this scene is kept in its day look"));
+  host.shared["kit.scenePin"] = null;
+  assert.ok(!texts(view.render(cx)).some((t) => t.includes("is kept in")));
+});
+
+test("kit-scenes: the pictures follow the look on screen until n or d is pressed", () => {
+  const { view, cx } = withRows();
+  const pics = () => walk(view.render(cx)).flatMap((e) => e.calls.filter(([k]) => k === "image_path").map(([, p]) => p));
+  assert.ok(pics().every((p) => p === "d.png"));
+  host.themeJson = THEME.replace("#101010", "#fafafa");
+  assert.ok(pics().every((p) => p === "l.png"), "the window turned light");
+  view.key({ keystroke: "n" }, { ...cx, stop_propagation() {} });
+  assert.ok(pics().every((p) => p === "d.png"));
+});
+
+test("kit-scenes: Enter on a focused choice is the button's, not a scene pick; an arrow goes back to the scenes", () => {
+  const { view, cx } = withRows();
+  let root = false;
+  view.handle.is_focused = () => root;
+  view.handle.focus = () => { root = true; };
+  const kcx = { ...cx, stop_propagation() {} };
+  view.key({ keystroke: "enter" }, kcx);
+  assert.equal(host.shared["kit.sceneWant"] ?? null, null);
+  assert.deepEqual(host.closed, []);
+  view.key({ keystroke: "right" }, kcx);
+  view.key({ keystroke: "enter" }, kcx);
+  assert.equal(host.shared["kit.sceneWant"], "a:auto");
 });

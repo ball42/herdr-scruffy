@@ -40,10 +40,10 @@ test("picker: a short last row doesn't reach a missing tile", () => {
 
 test("picker: enter picks the tile under the cursor, in the look it shows", () => {
   const r = pickerStep(at(6), "enter", keys);
-  assert.equal(r.pick, `${keys[6]}:night`);
+  assert.equal(r.pick, `${keys[6]}:auto`);
   assert.equal(r.close, true);
-  assert.equal(pickerStep({ ...at(6), keys }, "enter").pick, `${keys[6]}:night`);
-  assert.equal(pickerStep({ ...at(6), day: true }, "enter", keys).pick, `${keys[6]}:day`);
+  assert.equal(pickerStep({ ...at(6), keys }, "enter").pick, `${keys[6]}:auto`);
+  assert.equal(pickerStep({ ...at(6), day: true }, "enter", keys).pick, `${keys[6]}:auto`);
 });
 
 test("picker: escape closes without a pick", () => {
@@ -109,7 +109,7 @@ test("tileInputs: skips entries that aren't scenes and never throws", () => {
 test("dialogSize: exact content size, 16:9 tiles", () => {
   assert.equal(TILE.h, Math.round((TILE.w * 9) / 16));
   assert.equal(gridHeight(), 360);
-  assert.deepEqual(dialogSize(), { width: 834, height: 436 });
+  assert.deepEqual(dialogSize(), { width: 834, height: 500 });
 });
 
 test("dialogSize: fits a half-screen window on a 1728 px wide screen", () => {
@@ -187,5 +187,29 @@ test("picker: more than eighteen tiles scroll past three rows, six columns wide"
   assert.equal(rowOf(23), 3);
   assert.equal(pickerStep(at(17, { count: 24 }), "down", keys).state.index, 23);
   const size = dialogSize();
-  assert.equal(size.height, 76 + gridHeight(3));
+  assert.equal(size.height, 140 + gridHeight(3));
+});
+
+// ---- the Appearance and Rotate rows ----
+import { appearanceChoices, nextChoice, rotateChoices } from "../herdr/mods/kit-scenes/picker.js";
+
+test("picker: the Appearance and Rotate rows' choices, the config's own interval last", () => {
+  assert.deepEqual(appearanceChoices().map((c) => [c.key, c.label]), [["system", "Follow Mac"], ["light", "Light"], ["dark", "Dark"]]);
+  const fixed = [["off", "Off"], ["hourly", "Hourly"], ["4h", "Every 4 hours"], ["daily", "Daily"]];
+  assert.deepEqual(rotateChoices(0).map((c) => [c.key, c.label]), fixed);
+  assert.deepEqual(rotateChoices(undefined).map((c) => [c.key, c.label]), fixed);
+  assert.deepEqual(rotateChoices(45).map((c) => [c.key, c.label]), [...fixed, ["custom", "Every 45 min"]]);
+});
+
+test("picker: nextChoice wraps, and starts at the first from an unknown one", () => {
+  assert.equal(nextChoice(appearanceChoices(), "system"), "light");
+  assert.equal(nextChoice(appearanceChoices(), "dark"), "system");
+  assert.equal(nextChoice(appearanceChoices(), null), "system");
+});
+
+test("picker: a pick never pins a look, whichever look is previewed", () => {
+  assert.equal(pickerStep(at(2, { day: true }), "enter", keys).pick, `${keys[2]}:auto`);
+  assert.equal(pickerStep(at(2, { day: false }), "enter", keys).pick, `${keys[2]}:auto`);
+  assert.equal(pickerStep(at(2), "d", keys).state.day, true, "d still previews");
+  assert.equal(pickerStep(at(2, { day: true }), "n", keys).state.day, false);
 });

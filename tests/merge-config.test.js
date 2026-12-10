@@ -74,6 +74,8 @@ test("adds layout keys without touching global's existing keys", () => {
   assert.deepEqual(out["layout:scruffy"], {
     "cmd-shift-g": "herdr-signals.view-toggle",
     "cmd-shift-s": "herdr-signals.scenes",
+    "cmd-shift-.": "herdr-signals.scene-next",
+    "cmd-shift-,": "herdr-signals.scene-prev",
     "cmd-alt-]": "herdr-signals.spot-next",
     "cmd-alt-[": "herdr-signals.spot-prev",
     "cmd-shift-a": "herdr-signals.grid-all",
@@ -302,7 +304,7 @@ test("keys: a layout:scruffyherdr section holding only kit entries goes, layout:
   const old = { global: { "cmd-q": "app.quit", "cmd-shift-s": { command: "layout.switch", args: { name: "scruffyherdr" } } }, "layout:scruffyherdr": { ...OLD_KIT_KEYS } };
   const out = addLayoutKeys(old);
   assert.equal(out["layout:scruffyherdr"], undefined);
-  assert.deepEqual(out["layout:scruffy"], OLD_KIT_KEYS);
+  assert.deepEqual(out["layout:scruffy"], { ...OLD_KIT_KEYS, "cmd-shift-.": "herdr-signals.scene-next", "cmd-shift-,": "herdr-signals.scene-prev" });
   assert.deepEqual(out.global["cmd-shift-s"], TO_KIT, "the old global switch to scruffyherdr now switches to scruffy");
   assert.deepEqual(layoutKeyNotices(old), []);
   assert.deepEqual(removeLayoutKeys(old), { global: { "cmd-q": "app.quit" } });
@@ -348,4 +350,14 @@ test("keys: kept on scruffyherdr, then landed, a user's rebinding of a kit key s
   assert.equal(landed["layout:scruffy"]["cmd-k"], "x");
   assert.deepEqual(landed, addLayoutKeys(old), "the same outcome as landing straight away");
   assert.match(layoutKeyNotices(kept).join("\n"), /moved layout:scruffyherdr cmd-alt-\] \(space\.next\) to layout:scruffy/);
+});
+
+test("cmd-shift-. and cmd-shift-, cycle scenes on the kit layout; a user's own binding stays", () => {
+  const out = addLayoutKeys({});
+  assert.equal(out["layout:scruffy"]["cmd-shift-."], "herdr-signals.scene-next");
+  assert.equal(out["layout:scruffy"]["cmd-shift-,"], "herdr-signals.scene-prev");
+  assert.equal(out.global["cmd-shift-."], undefined);
+  const mine = { "layout:scruffy": { "cmd-shift-.": "tab.new" } };
+  assert.equal(addLayoutKeys(mine)["layout:scruffy"]["cmd-shift-."], "tab.new");
+  assert.match(layoutKeyNotices(mine).join("\n"), /cmd-shift-\./);
 });

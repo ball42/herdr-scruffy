@@ -8,7 +8,7 @@
 // don't expand: a click there still jumps.
 import { View, div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { focused, nextCommand, panes, props, run, settings, setShared, shared, theme } from "herdr";
+import { checking, focused, nextCommand, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
@@ -153,6 +153,9 @@ export default class Rail extends View {
     this.lastFocus = undefined;
     this.answer = new OpenCard(this.handle, click);
     this.multi = new MultiReply();
+    // A rail starts with no card open, whatever the last one left behind. The strip and chip-row
+    // copies come and go beside it (the grid), and its card may be open then.
+    if (!checking() && !props()?.strip && !props()?.compact && shared("kit.railOpen")) setShared("kit.railOpen", null);
     // "focusable": pane.go hands the rail the keyboard with "focus".
     cx.spawn(async (acx) => {
       for (;;) {
@@ -161,6 +164,10 @@ export default class Rail extends View {
         acx.notify();
       }
     });
+  }
+
+  async close() {
+    this.answer.release();
   }
 
   /**
@@ -506,7 +513,10 @@ export default class Rail extends View {
     this.share = shared("kit.share") === true;
     const model = maskModel(shared("herdr-kit"), this.share);
     const agents = model?.agents ?? [];
-    if (this.share && this.answer.open) this.answer.close(null);
+    if (this.share && this.answer.open) {
+      this.answer.close(null);
+      cx.timer.after(0, () => this.answer.release()); // a shared key isn't written while drawing
+    }
     runTick(this, agents.some((a) => (a.runs ?? []).some((r) => r.state?.state === "running")), cx);
     const here = focused()?.terminal;
     this.flares.update(agents.map((a) => ({ key: a.address, kind: a.attention.kind, since: a.attention.since, pulse: a.attention.pulse, snoozed: Boolean(a.snoozed) })), cx);

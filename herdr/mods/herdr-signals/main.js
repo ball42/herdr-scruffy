@@ -30,12 +30,13 @@ import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
 import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
+import { readAppearance, setAppearance } from "./appearance.js";
 import { configChanged, reloadConfig, validArrowMode } from "./config.js";
 import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
-import { KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
+import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -45,6 +46,7 @@ import { badgeStep } from "./badge.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
+import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
 
 const DEFAULTS = {
@@ -71,6 +73,7 @@ const DEFAULTS = {
   run_log_pipe: "",
   focus_max_minutes: 120,
   share_mode: false, // start with share mode (names hidden) on; it is always off after a restart otherwise
+  rotate_minutes: 0, // a rotation interval of your own, beside the picker's presets (rotate.js); 0 is none
   cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
   addons: [],
 };
@@ -149,6 +152,14 @@ export default class Signals extends View {
     this.sceneProblems = []; // the scene file's own problems; the core scenes work without it
     this.sceneNote = null; // {text, at}: a scene request this layout lacks, shown briefly
     this.lastScene = null; // the scene key last published
+    this.appearanceProblem = null; // settings.json is bad, or a picker choice wasn't saved (appearance.js)
+    this.appearanceBusy = false;
+    this.rotatePath = `${home()}/.config/herdr-kit/rotate.json`;
+    this.rotate = null; // rotate.js's state, once rotate.json is read
+    this.rotateMin = 0; // config rotate_minutes, null while it is bad
+    this.rotateProblem = null;
+    this.rotateScene = null; // the last scene published, to see it change
+    this.rotateWriting = null;
     // Add-on data published before this start is a past session's (addons.js readAddon).
     this.started = Date.now();
     // Module state outlives a copy: the extras this copy loaded from the scene file (null until it loads), set on every entry (useScenes).
@@ -220,14 +231,31 @@ export default class Signals extends View {
     this.awayTrack = null;
     this.lastDeck = { body: "", at: 0 };
     this.failing = { discord: false, deck: false };
+    // First, before anything is read: Herdr (0.1.21) never delivers a command to a loop begun
+    // after those reads, and every key and `herdr-app do` command went nowhere.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        try {
+          this.command(c, cx);
+        } catch (e) {
+          console.log(`herdr-signals: command ${c} failed (${e})`);
+        }
+        cx.notify();
+      }
+    });
     cx.spawn(async (cx) => {
       await this.loadConfig();
+      await this.loadAppearance();
       this.loadPrograms(cx);
       // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
-      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); }
+      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
+        // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
+        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); }
+      await this.loadRotate();
       cx.notify();
       await this.checkLayout();
       await this.loadSizes();
@@ -241,7 +269,13 @@ export default class Signals extends View {
       }
       cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
-      cx.timer.every(LAND_CHECK_MS, () => { if (shared("kit.land")) this.landKeyboard(Date.now()); });
+      // Nor should a choice in the scene picker's Appearance and Rotate rows.
+      cx.timer.every(LAND_CHECK_MS, (cx) => {
+        // Its own try: a landing that throws must not take the picker's rows with it.
+        try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
+        if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
+        if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
+      });
       cx.timer.every(RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
         if (this.retired) return;
         await this.pruneRunState();
@@ -250,6 +284,8 @@ export default class Signals extends View {
       }));
       // Config edits (alert_colors among them) apply without a restart.
       cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadConfig()) { this.kick(cx); cx.notify(); } }));
+      // So does a change made in Herdr's own Settings.
+      cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadAppearance()) cx.notify(); }));
       cx.timer.every(LAYOUT_CHECK_MS, (cx) => cx.spawn(async (cx) => { await this.checkLayout(); cx.notify(); }));
       if (this.cfg.run_cards) {
         cx.spawn(async (cx) => {
@@ -263,17 +299,6 @@ export default class Signals extends View {
         for (;;) {
           const paths = await watchFolder(this.namesDir);
           await this.reloadNames(changedFiles(paths, this.namesDir));
-        }
-      });
-      cx.spawn(async (cx) => {
-        for (;;) {
-          const c = await nextCommand();
-          try {
-            this.command(c, cx);
-          } catch (e) {
-            console.log(`herdr-signals: command ${c} failed (${e})`);
-          }
-          cx.notify();
         }
       });
     });
@@ -312,6 +337,7 @@ export default class Signals extends View {
   // One scene picker at a time: a second press replaces the first.
   openScenes() {
     this.useScenes();
+    this.loadAppearance().catch(() => null); // the row should open on Herdr's setting as it is now
     if (this.scenesOverlay) {
       try { closeOverlay(this.scenesOverlay); } catch { /* already closed */ }
       this.scenesOverlay = null;
@@ -393,6 +419,14 @@ export default class Signals extends View {
     }
     if (c === "view-focus" || c === "view-grid") { setShared("kit.viewWant", c.slice(5)); this.kick(cx); return; }
     if (c === "scenes") { this.openScenes(); return; }
+    // Step from the request still waiting, so quick presses add up. Off the kit layout a scene request would switch to it.
+    if (c === "scene-next" || c === "scene-prev") {
+      if (shared("layout") !== KIT_LAYOUT) return;
+      const from = parseWant(shared("kit.sceneWant") ?? null)?.scene ?? shared("kit.scene") ?? null;
+      const to = from && cycleScene(shared("kit.scenes"), from, c === "scene-next" ? 1 : -1);
+      if (to) { setShared("kit.sceneWant", `${to}:auto`); this.kick(cx); }
+      return;
+    }
     if (c === "jump") { this.openJump(); return; }
     if (c === "keys") { this.openKeys(); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
@@ -749,8 +783,124 @@ export default class Signals extends View {
     this.checkAlerts();
     // alert_arrow: what clicking the rail's arrow does (kit-rail/arrow.js).
     this.arrowProblem = validArrowMode(this.cfg.alert_arrow).problem;
+    // rotate_minutes: an edit to it wins over the picker's earlier choice.
+    const rot = rotateMinutes(this.cfg.rotate_minutes);
+    this.rotateMin = rot.minutes;
+    this.rotateProblem = rot.problem;
+    if (this.rotate) this.setRotate(withConfig(this.rotate, rot.minutes, Date.now()));
     this.publishConfigKeys();
     return true;
+  }
+
+  /** Rotation's state from rotate.json, at start. Written back only when the config's interval changed it. */
+  async loadRotate() {
+    const text = await readTextFile(this.rotatePath).catch(() => null);
+    const state = readRotate(text, this.rotateMin, Date.now());
+    let was = null;
+    try { was = JSON.parse(text); } catch { /* no choice made */ }
+    this.setRotate(state, was ? was.choice !== state.choice || was.seen !== state.seen : state.choice !== "off");
+  }
+
+  /** Takes a new rotation state: publishes kit.rotate for the picker, and keeps it in rotate.json. */
+  setRotate(state, save = state !== this.rotate) {
+    if (!this.owns()) return;
+    this.rotate = state;
+    const pub = { choice: state.choice, minutes: state.seen };
+    if (JSON.stringify(shared("kit.rotate") ?? null) !== JSON.stringify(pub)) setShared("kit.rotate", pub);
+    if (save) this.saveRotate().catch(() => null);
+  }
+
+  /** One writer at a time; a state set while it writes goes next. A failure is logged: the choice still holds until a restart. */
+  async saveRotate() {
+    if (checking()) return;
+    if (this.rotateWriting) { this.rotateWriting.again = true; return; }
+    const job = { again: true };
+    this.rotateWriting = job;
+    try {
+      while (job.again) {
+        job.again = false;
+        const text = JSON.stringify(this.rotate) + "\n";
+        const prev = await readTextFile(this.rotatePath).catch(() => null);
+        if (prev !== text) await writeTextFile(this.rotatePath, text, prev);
+      }
+    } catch (e) {
+      console.log(`herdr-signals: rotate.json not saved: ${e}`);
+    } finally {
+      this.rotateWriting = null;
+    }
+  }
+
+  /** The picker's Rotate choice (kit.rotateWant). */
+  chooseRotate() {
+    if (!this.owns() || checking() || !this.rotate) return;
+    const want = shared("kit.rotateWant");
+    setShared("kit.rotateWant", null);
+    this.setRotate(choose(this.rotate, want, Date.now()));
+  }
+
+  /** Asks for the next core scene when one is due and nothing holds it; the apply after it draws it. The interval restarts here, so a write that fails isn't tried every poll. */
+  rotateStep(agents, now) {
+    if (!this.owns() || checking() || !this.rotate || !rotateDue(this.rotate, now) || shared("kit.sceneWant")) return;
+    const held = rotateHeld({
+      onKit: shared("layout") === KIT_LAYOUT, scenesOpen: shared("kit.scenesOpen"), railOpen: shared("kit.railOpen"), ticked: shared("kit.multi"), agents,
+    });
+    if (held) return;
+    // Not known until the first apply after a start, or after coming back from another layout: the next poll has it.
+    const from = shared("kit.scene") ?? null;
+    const to = from && cycleScene(shared("kit.scenes"), from, 1, { coreOnly: true });
+    if (!to) return;
+    this.setRotate({ ...this.rotate, at: now });
+    setShared("kit.sceneWant", `${to}:auto`);
+  }
+
+  /** Reads Herdr's light/dark setting and publishes it as kit.appearance ("system", "light" or "dark"); true when it or its problem changed. */
+  async loadAppearance() {
+    const text = await readTextFile(`${appHome()}/settings.json`).catch(() => null);
+    if (!this.owns()) return false;
+    const { mode, problem } = readAppearance(text);
+    const changed = (shared("kit.appearance") ?? null) !== mode || this.appearanceProblem !== problem;
+    if ((shared("kit.appearance") ?? null) !== mode) setShared("kit.appearance", mode);
+    this.appearanceProblem = problem;
+    return changed;
+  }
+
+  /**
+   * The picker's Appearance choice (kit.appearanceWant), written to Herdr's
+   * settings.json: one key, over exactly the text read, with one more try when
+   * Herdr saved in between. Only a request gets here: install, updates and
+   * rotation never change it.
+   */
+  async applyAppearance() {
+    if (!this.owns() || checking() || this.appearanceBusy) return;
+    this.appearanceBusy = true;
+    const want = shared("kit.appearanceWant");
+    const path = `${appHome()}/settings.json`;
+    let failed = false;
+    try {
+      for (let i = 0; i < 2; i++) {
+        failed = false;
+        try {
+          const prev = await readTextFile(path);
+          const { text } = setAppearance(prev, want);
+          if (text !== null) await writeTextFile(path, text, prev);
+          break;
+        } catch (e) {
+          failed = true;
+          console.log(`herdr-signals: appearance not saved: ${e}`);
+        }
+      }
+      // A choice made while this one was written is the next tick's.
+      if (shared("kit.appearanceWant") === want) setShared("kit.appearanceWant", null);
+      await this.loadAppearance();
+      if (failed) this.appearanceProblem = "herdr-signals: appearance not saved";
+      // A kept look would hide the choice, so ask for the scene's own pair.
+      else if (!this.appearanceProblem && shared("layout") === KIT_LAYOUT && pinOf(this.writtenTheme) && !shared("kit.sceneWant")) {
+        const scene = sceneOfTheme(this.writtenTheme.light);
+        if (scene) setShared("kit.sceneWant", `${scene}:auto`);
+      }
+    } finally {
+      this.appearanceBusy = false;
+    }
   }
 
   // An apply pass soon, from a handler or a render: the request shouldn't wait for the poll.
@@ -953,6 +1103,14 @@ export default class Signals extends View {
     if (!this.owns()) return;
     this.useScenes();
     this.lastScene = scene;
+    // A look the layout is pinned to, which the picker names beside the Appearance row.
+    const kept = scene ? pinOf(this.writtenTheme) : null;
+    if ((shared("kit.scenePin") ?? null) !== kept) setShared("kit.scenePin", kept);
+    if (scene) {
+      // Whoever changed the scene, the rotation interval starts again from it.
+      if (this.rotateScene && this.rotateScene !== scene && this.rotate && this.rotate.choice !== "off") this.setRotate({ ...this.rotate, at: Date.now() });
+      this.rotateScene = scene;
+    }
     if ((shared("kit.view") ?? null) !== view) setShared("kit.view", view);
     // The active card's bar and fill, for this theme; checked on every apply,
     // since a light/dark switch changes the theme without changing the scene.
@@ -1243,6 +1401,7 @@ export default class Signals extends View {
       // The kit layout: requests first, then the scene's dress and the grid's tiles (apply).
       this.model = model;
       this.saveDismissed().catch(() => null);
+      this.rotateStep(model.agents, now);
       await this.apply(cx);
       // The strip's "· 14m" ages without the model changing, so redraw when its text does.
       const counts = summary(model.agents);
@@ -1534,7 +1693,7 @@ export default class Signals extends View {
     const parts = [];
     // A layout or scene-picker problem first; a bad config `look` stays until the config is fixed.
     if (this.sceneNote && Date.now() - this.sceneNote.at > 8000) this.sceneNote = null;
-    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem;
+    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem ?? this.rotateProblem;
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");
@@ -1582,7 +1741,8 @@ export default class Signals extends View {
     parts.splice(countsAt, 0, ...(shortCounts ? stripCounts(...countArgs(true)) : fullCounts));
     if (quiet && !shortCounts) parts.splice(countsAt, 0, div().text_color(t.dim).child("all quiet"));
     const pin = pinOf(this.writtenTheme);
-    const b = buttonTexts(level, sceneName, grid, pin, buttons, sharing, plan.hide);
+    const mode = shared("kit.appearance") ?? null;
+    const b = buttonTexts(level, sceneName, grid, sceneLook(pin, mode), buttons, sharing, plan.hide);
     const btn = (id, text, tip, go) => {
       const el = div().id(id).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => st.text_color(t.foreground))
@@ -1619,7 +1779,7 @@ export default class Signals extends View {
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     buttons.forEach((ab, i) => right.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
-    right.push(btn("scene-open", b.scene, sceneName ? `Scene: ${sceneName}${pin ? `, ${pin} look kept` : ""}. Pick another.` : "Pick a scene", () => this.command("scenes")));
+    right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes")));
     if (b.view !== null) right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
 
     return h_flex().id("root").size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()

@@ -14,6 +14,9 @@ export const host = {
   notes: [],
   files: {},
   writes: [],
+  beforeWrite: null, // called with the path before a writeTextFile compares, to play another writer
+  settings: {}, // settings()
+  onRun: null, // called with (action, args) before run() acts; a throw is run()'s
   execs: [], // [command, args]
   exec: async () => ({ code: 0, stdout: "", stderr: "" }),
   openOverlay: null, // a function to replace the default
@@ -45,19 +48,24 @@ export const agents = () => h.agents;
 export const panes = () => h.panes;
 export const exec = (cmd, args) => { h.execs.push([cmd, args]); return h.exec(cmd, args); };
 export const readTextFile = async (p) => (p in h.files ? h.files[p] : null);
-export const writeTextFile = async (p, text) => { h.files[p] = text; h.writes.push(p); return null; };
+// As Herdr's: rejects when the file isn't what the caller last read.
+export const writeTextFile = async (p, text, expected) => {
+  if (h.beforeWrite) h.beforeWrite(p);
+  if ((p in h.files ? h.files[p] : null) !== expected) throw new Error("stale snapshot: " + p);
+  h.files[p] = text; h.writes.push(p); return null;
+};
 export const notify = (n) => { h.notes.push(n); return "n"; };
 export const openOverlay = (spec) => { if (h.openOverlay) return h.openOverlay(spec); h.overlays.push(spec); return "ov" + h.overlays.length; };
 export const appHome = () => "/app";
 export const layout = () => h.layout;
 export const layouts = () => h.layouts;
-export const run = (a, args) => { h.runs.push([a, args]); if (a === "layout.set") h.layout = args.layout; return null; };
+export const run = (a, args) => { h.runs.push([a, args]); if (h.onRun) h.onRun(a, args); if (a === "layout.set") h.layout = args.layout; return null; };
 // nextCommand and watchFolder never resolve: main.js loops on them, so a resolving stub would spin. A test that needs a command or a folder event must not rely on them.
-export const nextCommand = () => new Promise(() => {});
+export const nextCommand = () => { h.commandWaits = (h.commandWaits ?? 0) + 1; return new Promise(() => {}); };
 export const watchFolder = () => new Promise(() => {});
 export const focused = () => h.focused;
 export const setAgentOrder = () => null;
-export const settings = () => ({});
+export const settings = () => h.settings;
 export const spaces = () => h.spaces;
 export const machines = () => h.machines;
 export const hc = async (args) => { h.hcs.push(args); return { code: 1, stdout: "", stderr: "" }; };
@@ -158,7 +166,7 @@ export function fakeCx() {
 /** Resets the host for a fresh mod start. */
 export function resetHost() {
   Object.assign(host, {
-    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], execs: [],
+    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], beforeWrite: null, settings: {}, onRun: null, execs: [],
     exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }

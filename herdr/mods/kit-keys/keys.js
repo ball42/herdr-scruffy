@@ -48,6 +48,8 @@ export const KIT_LABELS = {
   "herdr-signals.view-focus": "Show the focus view",
   "herdr-signals.view-grid": "Show the grid",
   "herdr-signals.scenes": "Open the scene picker",
+  "herdr-signals.scene-next": "Next scene",
+  "herdr-signals.scene-prev": "Previous scene",
   "herdr-signals.spot-next": "Spotlight the next Claude",
   "herdr-signals.spot-prev": "Spotlight the previous Claude",
   "herdr-signals.grid-all": "Show every space's Claudes in the grid",

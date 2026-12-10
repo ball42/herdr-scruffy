@@ -588,3 +588,11 @@ test("readFocus: the own file first, then the old name", async () => {
   assert.equal(findNode(await readFocus("/d", reader({ "layout-focus.json": tree("old") })), "strip").content.props.scenes, "old");
   assert.equal(await readFocus("/d", reader({})), null);
 });
+
+test("a `:auto` request names a scene with no pin: the pair follows the appearance, whatever the file was pinned to", () => {
+  assert.deepEqual(parseWant("endor:auto"), { scene: "endor", look: "auto" });
+  assert.equal(parseWant("endor:auto:day"), null);
+  for (const light of [true, false]) assert.equal(pinFor({ look: "auto", light, fileTheme: DAY }), null);
+  const p = pass({ ...dressed(), theme: DAY }, { sceneWant: "naboo:auto" }, { light: false, pin: null, sceneWant: "naboo:auto", fileTheme: DAY });
+  assert.deepEqual(p.write.theme, NABOO);
+});

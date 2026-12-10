@@ -75,8 +75,24 @@ export function identOf(level, key, { others = true, icons = {} } = {}) {
 }
 
 /**
+ * The look the scene button shows: "day" or "night" while one is held, by a
+ * pinned theme pair (`pin`, what is on screen) or by Herdr's appearance being
+ * set to light or dark (`mode`, kit.appearance); null while it follows the Mac.
+ */
+export function sceneLook(pin, mode) {
+  return pin ?? (mode === "light" ? "day" : mode === "dark" ? "night" : null);
+}
+
+/** The scene button's tooltip: the scene, and what decides its look, in words. */
+export function sceneTip(name, pin, mode) {
+  if (!name) return "Pick a scene";
+  const why = pin ? `${pin} look kept` : mode === "light" || mode === "dark" ? `always ${mode}` : "follows the Mac";
+  return `Scene: ${name}, ${why}. Pick another.`;
+}
+
+/**
  * The buttons' texts at a level: full words, the scene button without its name, or glyphs only.
- * The scene glyph is ◐ while the scene follows the appearance, ☀ or ☾ while its day or night look is pinned.
+ * The scene glyph is ◐ while Herdr follows the Mac, ☀ or ☾ while one look is held (`pin`, from sceneLook).
  * `addons` are add-on strip buttons ({glyph, label}, addons.js): "✦ notes", or the glyph alone at icons.
  */
 export function buttonTexts(level, scene, grid, pin = null, addons = [], share = false, hide = {}) {
@@ -102,7 +118,7 @@ export function buttonTexts(level, scene, grid, pin = null, addons = [], share =
 const allTexts = (b) => [b.focus, b.share, ...b.addons, b.scene, b.view].filter((t) => t !== null);
 
 /** The scene picker dialog's size in px. kit-scenes/picker.js dialogSize() is the source (a test checks they agree); herdr-signals can't import it. */
-export const SCENES_DIALOG = { width: 834, height: 436 };
+export const SCENES_DIALOG = { width: 834, height: 500 };
 
 /** The key sheet's dialog (kit-keys/keys.js `dialogSize` is the same, a test keeps them equal). */
 export const KEYS_DIALOG = { width: 660, height: 502 };

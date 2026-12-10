@@ -37,8 +37,8 @@ const BASE_TREE = () => ({
 const coreTree = () => { setActiveScenes(null); return dress(BASE_TREE(), { scene: "naboo" }); };
 const sets = () => host.runs.filter(([a]) => a === "layout.set");
 
-async function start(props, { layoutName = "scruffy", tree, files = {}, sceneWant = null } = {}) {
-  host.shared = {};
+async function start(props, { layoutName = "scruffy", tree, files = {}, sceneWant = null, stale = {} } = {}) {
+  host.shared = { ...stale }; // what a past session left behind
   host.sets = [];
   host.runs = [];
   host.files = {
@@ -909,4 +909,262 @@ test("a reload mid-block keeps the wait's start in the model and the Discord clo
   assert.deepEqual(await run(asked), [asked, asked], "the second copy, with no memory of the first");
   const [seen] = await run(null);
   assert.ok(seen >= 1_000_000, "no since: the time this copy saw it");
+});
+
+// Herdr's own light/dark setting: the picker's Appearance row asks, herdr-signals edits settings.json.
+const SETTINGS = "/app/settings.json";
+const BAD_SETTINGS = "herdr-signals: Herdr's settings.json isn't valid JSON: fix it first";
+const withSettings = (text, more = {}) => {
+  resetHost();
+  return start({}, { tree: coreTree(), files: { [SETTINGS]: text, ...more } });
+};
+
+test("kit.appearance says whether Herdr follows the system or is set to light or dark", async () => {
+  await withSettings('{"appearance":"dark"}');
+  assert.equal(host.shared["kit.appearance"], "dark");
+  await withSettings('{"zoom":1}');
+  assert.equal(host.shared["kit.appearance"], "system");
+});
+
+test("a change made in Herdr's own Settings shows on the next config tick", async () => {
+  const { cx } = await withSettings('{"appearance":"dark"}');
+  host.files[SETTINGS] = "{}";
+  await quiet(cx, 11_000);
+  assert.equal(host.shared["kit.appearance"], "system");
+});
+
+test("an appearance request changes only that key, at once, and is spent", async () => {
+  const { cx } = await withSettings('{"zoom":1.1,"appearance":"dark"}');
+  host.shared["kit.appearanceWant"] = "system";
+  await quiet(cx, 400);
+  assert.deepEqual(JSON.parse(host.files[SETTINGS]), { zoom: 1.1 });
+  assert.equal(host.shared["kit.appearance"], "system");
+  assert.equal(host.shared["kit.appearanceWant"], null);
+});
+
+test("Herdr saving at the same moment loses nothing: its change and the request both land", async () => {
+  const { cx } = await withSettings('{"zoom":1}');
+  let raced = false;
+  host.beforeWrite = (p) => {
+    if (p !== SETTINGS || raced) return;
+    raced = true;
+    host.files[SETTINGS] = '{"zoom":1.2}';
+  };
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  assert.ok(raced);
+  assert.deepEqual(JSON.parse(host.files[SETTINGS]), { zoom: 1.2, appearance: "light" });
+});
+
+test("a write that keeps failing is said on the strip and doesn't repeat", async () => {
+  const { cx, view } = await withSettings('{"n":0}');
+  let tries = 0;
+  host.beforeWrite = (p) => { if (p === SETTINGS) host.files[SETTINGS] = JSON.stringify({ n: ++tries }); };
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 2_000);
+  assert.equal(tries, 2, "one try and one retry");
+  assert.equal(host.shared["kit.appearanceWant"], null);
+  assert.ok(strings(view.render(cx)).includes("herdr-signals: appearance not saved"));
+});
+
+test("a broken settings.json is left alone, and the strip says so", async () => {
+  const { cx, view } = await withSettings("{nope");
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  assert.equal(host.files[SETTINGS], "{nope");
+  assert.ok(strings(view.render(cx)).includes(BAD_SETTINGS));
+});
+
+test("nothing writes settings.json without a request, or while Herdr is checking the mod", async () => {
+  const { cx } = await withSettings('{"appearance":"dark"}');
+  await quiet(cx, 30_000);
+  assert.ok(!host.writes.includes(SETTINGS));
+  host.checking = true;
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  host.checking = false;
+  assert.ok(!host.writes.includes(SETTINGS));
+});
+
+test("scene-next and scene-prev step from the request still waiting, so quick presses add up", async () => {
+  resetHost();
+  const { view, cx } = await start({}, { tree: coreTree() });
+  const at = CORE.indexOf("naboo");
+  view.command("scene-next");
+  view.command("scene-next");
+  assert.equal(host.shared["kit.sceneWant"], `${CORE[at + 2]}:auto`);
+  view.command("scene-prev");
+  assert.equal(host.shared["kit.sceneWant"], `${CORE[at + 1]}:auto`);
+  await quiet(cx, 3_000);
+  assert.equal(host.shared["kit.scene"], CORE[at + 1]);
+});
+
+test("the scene keys do nothing off the kit layout", async () => {
+  resetHost();
+  const { view } = await start({}, { tree: coreTree(), layoutName: "main" });
+  view.command("scene-next");
+  view.command("scene-prev");
+  assert.equal(host.shared["kit.sceneWant"] ?? null, null);
+});
+
+test("an appearance choice clears a kept look", async () => {
+  const tree = { ...coreTree(), theme: { light: "naboo-day", dark: "naboo-day" } };
+  resetHost();
+  const { cx } = await start({}, { tree, files: { [SETTINGS]: '{"appearance":"dark"}' } });
+  host.shared["kit.appearanceWant"] = "system";
+  await quiet(cx, 3_000);
+  assert.deepEqual(sets().at(-1)?.[1].layout.theme, SCENES.naboo.theme);
+  assert.deepEqual(JSON.parse(host.files[SETTINGS]), {});
+});
+
+// Rotation: the choice and the last change live in rotate.json.
+const ROTATE = "/home/test/.config/herdr-kit/rotate.json";
+const CONFIG = "/home/test/.config/herdr-kit/config.json";
+const HOUR = 3_600_000;
+const NEXT = CORE[CORE.indexOf("naboo") + 1];
+const rotating = async (ago, { choice = "hourly", files = {}, ...more } = {}) => {
+  resetHost();
+  return start({}, { tree: coreTree(), files: { [ROTATE]: JSON.stringify({ choice, seen: 0, at: host.now - ago }), ...files }, ...more });
+};
+const sceneSets = () => host.sets.filter(([k]) => k === "kit.scene").map(([, v]) => v);
+const saved = () => JSON.parse(host.files[ROTATE]);
+
+test("a due rotation shows the next core scene once, however long the Mac slept", async () => {
+  for (const ago of [HOUR, 10 * HOUR]) {
+    const { cx } = await rotating(ago);
+    await quiet(cx, 20_000);
+    assert.deepEqual(sceneSets().filter((s) => s !== "naboo"), [NEXT]);
+    assert.ok(saved().at >= 1_000_000, "the change is recorded");
+    assert.deepEqual(host.shared["kit.rotate"], { choice: "hourly", minutes: 0 });
+  }
+});
+
+test("rotation stays out of an overlay's scenes", async () => {
+  const last = CORE.at(-1);
+  resetHost();
+  setActiveScenes(null);
+  const tree = dress(BASE_TREE(), { scene: last });
+  await start(FILE_BLOCK, { tree, files: { [SCENE_FILE]: sceneFile(["fixture-scene"]), [ROTATE]: JSON.stringify({ choice: "hourly", seen: 0, at: host.now - HOUR }) } });
+  assert.equal(host.shared["kit.scene"], CORE[0]);
+  setActiveScenes(null);
+});
+
+test("a rotation whose layout write fails waits for the next interval", async () => {
+  resetHost();
+  host.onRun = (a) => { if (a === "layout.set") throw new Error("no"); };
+  const { cx } = await start({}, { tree: coreTree(), files: { [ROTATE]: JSON.stringify({ choice: "hourly", seen: 0, at: host.now - HOUR }) } });
+  const tries = () => sets().filter(([, a]) => a.layout.theme.dark === SCENES[NEXT].theme.dark).length;
+  assert.equal(tries(), 1);
+  await quiet(cx, 30_000);
+  assert.equal(tries(), 1);
+});
+
+const blockedAgent = { address: "t9", status: "blocked", since: 1, focused: false, tab: "tab9", tab_name: "x", space: "s1", space_name: "S", pane: "p9", seq: 1, app: "claude-code", title: "x" };
+for (const [why, hold, free] of [
+  ["another layout is shown", () => { host.shared.layout = "main"; }, () => { host.shared.layout = "scruffy"; }],
+  ["the picker is open", () => { host.shared["kit.scenesOpen"] = "ov1"; }, () => { host.shared["kit.scenesOpen"] = null; }],
+  ["a rail card is open", () => { host.shared["kit.railOpen"] = "t1 5"; }, () => { host.shared["kit.railOpen"] = null; }],
+  ["cards are ticked for a reply", () => { host.shared["kit.multi"] = ["t1"]; }, () => { host.shared["kit.multi"] = []; }],
+  ["a Claude is flaring", () => { host.agents = [blockedAgent]; }, () => { host.agents = []; }],
+]) {
+  test(`a due rotation waits while ${why}, then runs`, async () => {
+    const { cx } = await rotating(HOUR - 20_000);
+    hold();
+    await quiet(cx, 40_000);
+    assert.deepEqual(sceneSets().filter((s) => s !== "naboo" && s !== null), []);
+    free();
+    await quiet(cx, 5_000);
+    assert.equal(host.shared["kit.scene"], NEXT);
+  });
+}
+
+test("flags a past session left up don't hold rotation", async () => {
+  await rotating(HOUR, { stale: { "kit.scenesOpen": "ov9", "kit.railOpen": "t1 5" } });
+  assert.equal(host.shared["kit.scene"], NEXT);
+});
+
+test("picking a scene restarts the interval; starting again on the same scene doesn't", async () => {
+  const { cx } = await rotating(HOUR - 60_000);
+  assert.equal(saved().at, 1_000_000 - HOUR + 60_000, "a start changes nothing");
+  host.shared["kit.sceneWant"] = "endor:auto";
+  await quiet(cx, 3_000);
+  assert.ok(saved().at > 1_000_000);
+  await quiet(cx, 90_000);
+  assert.equal(host.shared["kit.scene"], "endor");
+});
+
+test("a picker choice is kept in rotate.json and spent; config.json is never written", async () => {
+  resetHost();
+  const { cx } = await start({}, { tree: coreTree() });
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "off", minutes: 0 });
+  assert.ok(!host.writes.includes(ROTATE), "nothing to keep yet");
+  host.shared["kit.rotateWant"] = "daily";
+  await quiet(cx, 400);
+  assert.equal(saved().choice, "daily");
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "daily", minutes: 0 });
+  assert.equal(host.shared["kit.rotateWant"], null);
+  assert.ok(!host.writes.includes(CONFIG));
+});
+
+test("rotate_minutes turns on its own interval when it changes; a bad one is named on the strip", async () => {
+  resetHost();
+  const { cx, view } = await start({}, { tree: coreTree(), files: { [CONFIG]: '{"rotate_minutes":45}' } });
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 45 });
+  host.shared["kit.rotateWant"] = "off";
+  await quiet(cx, 11_000);
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "off", minutes: 45 }, "the picker's later choice stands");
+  host.files[CONFIG] = '{"rotate_minutes":30}';
+  await quiet(cx, 11_000);
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 30 });
+  host.files[CONFIG] = '{"rotate_minutes":2}';
+  await quiet(cx, 11_000);
+  assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 30 });
+  assert.ok(strings(view.render(cx)).includes("rotate_minutes: use 0, or a whole number of minutes from 5"));
+});
+
+test("kit.scenePin names a kept look for the picker, and clears with it", async () => {
+  resetHost();
+  const { cx } = await start({}, { tree: { ...coreTree(), theme: { light: "naboo-day", dark: "naboo-day" } } });
+  assert.equal(host.shared["kit.scenePin"], "day");
+  host.shared["kit.sceneWant"] = "naboo:auto";
+  await quiet(cx, 3_000);
+  assert.equal(host.shared["kit.scenePin"], null);
+});
+
+test("a picker choice left over from a past session changes nothing at start", async () => {
+  resetHost();
+  await start({}, { tree: coreTree(), files: { [SETTINGS]: '{"appearance":"dark"}' }, stale: { "kit.appearanceWant": "light", "kit.rotateWant": "hourly" } });
+  assert.equal(host.files[SETTINGS], '{"appearance":"dark"}');
+  assert.equal(host.shared["kit.rotate"].choice, "off");
+});
+
+test("a rotate_minutes changed while Herdr was closed is saved, so the next start knows it", async () => {
+  for (const [choice, minutes, want] of [["custom", 30, { choice: "custom", seen: 30 }], ["off", 0, { choice: "off", seen: 0 }]]) {
+    resetHost();
+    await start({}, { tree: coreTree(), files: { [ROTATE]: JSON.stringify({ choice, seen: 45, at: 5 }), [CONFIG]: JSON.stringify({ rotate_minutes: minutes }) } });
+    const { at, ...rest } = saved();
+    assert.deepEqual(rest, want);
+  }
+});
+
+test("a keyboard landing that throws doesn't stop the picker's rows", async () => {
+  const { cx, view } = await withSettings('{"appearance":"dark"}');
+  view.landKeyboard = () => { throw new Error("no"); };
+  host.shared["kit.land"] = { address: "t1" };
+  host.shared["kit.appearanceWant"] = "system";
+  await quiet(cx, 400);
+  assert.equal(host.shared["kit.appearance"], "system");
+});
+
+test("it listens for commands from the start: Herdr never delivers to a loop begun after init's reads", async () => {
+  resetHost();
+  host.commandWaits = 0;
+  host.shared = { layout: "scruffy" };
+  host.layout = coreTree();
+  host.props = {};
+  const view = new Signals();
+  view.loadConfig = () => new Promise(() => {}); // the first read never ends
+  view.init({}, fakeCx());
+  await new Promise((r) => setImmediate(r));
+  assert.equal(host.commandWaits, 1, "listening while the first read is still out");
 });

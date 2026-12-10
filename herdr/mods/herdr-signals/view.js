@@ -13,9 +13,10 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const knownScene = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(activeScenes(), k) ? k : null);
 
 /**
- * A scene request: "endor", or "endor:day" / "endor:night" to say which look
- * was picked (the picker's preview, or the half picked in Herdr's theme list).
- * @returns {{scene: string, look: "day"|"night"|null}|null}
+ * A scene request: "endor"; "endor:day" / "endor:night" for a look picked in
+ * Herdr's theme list; or "endor:auto" (the picker, the cycle keys, rotation)
+ * for the scene's own pair, which follows the appearance and clears a pin.
+ * @returns {{scene: string, look: "day"|"night"|"auto"|null}|null}
  */
 export function parseWant(w) {
   if (typeof w !== "string") return null;
@@ -23,7 +24,7 @@ export function parseWant(w) {
   const scene = knownScene(key);
   if (!scene || extra !== undefined) return null;
   if (look === undefined) return { scene, look: null };
-  return look === "day" || look === "night" ? { scene, look } : null;
+  return look === "day" || look === "night" || look === "auto" ? { scene, look } : null;
 }
 
 /** The look a theme pair is pinned to: both halves one scene's day (or night) theme. Else null. */
@@ -37,10 +38,11 @@ export function pinOf(t) {
 /**
  * The look to pin the scene to. A requested look unlike the appearance
  * (`light`, the real one) pins it; one like it unpins (the pair follows the
- * appearance again); no look keeps whatever the file is pinned to.
+ * appearance again), and so does "auto"; no look keeps whatever the file is pinned to.
  * @returns {"day"|"night"|null}
  */
 export function pinFor({ look = null, light = false, fileTheme = null }) {
+  if (look === "auto") return null;
   if (look === "day" || look === "night") return (look === "day") === !!light ? null : look;
   return pinOf(fileTheme);
 }

@@ -226,3 +226,47 @@ test("render draws one tray per space around the Claudes, with the loose rows ou
   const heads = walk(root).map((x) => last(x, "id")).filter((i) => typeof i === "string" && i.startsWith("space-"));
   assert.deepEqual(heads, ["space-s1", "space-s2"], "one heading per space");
 });
+
+test("kit.railOpen is up while a card is open, for herdr-signals to hold a rotation", async () => {
+  const r = rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  assert.equal(host.shared["kit.railOpen"] ?? null, null);
+  r.answer.expand(agents[0], cx);
+  assert.ok(host.shared["kit.railOpen"]);
+  r.answer.collapse(cx, false);
+  assert.equal(host.shared["kit.railOpen"], null);
+  r.answer.expand(agents[0], cx);
+  await r.close();
+  assert.equal(host.shared["kit.railOpen"], null, "the rail went away with a card open");
+  host.shared["kit.railOpen"] = "stale";
+  r.init({}, cx);
+  assert.equal(host.shared["kit.railOpen"], null);
+});
+
+test("a strip or chip-row copy of the rail leaves an open card's flag alone", () => {
+  const r = rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  r.answer.expand(agents[0], cx);
+  const flag = host.shared["kit.railOpen"];
+  assert.ok(flag);
+  for (const p of [{ strip: true }, { compact: true }]) {
+    host.props = p;
+    new Rail().init({}, cx);
+    assert.equal(host.shared["kit.railOpen"], flag, JSON.stringify(p));
+  }
+  host.props = {};
+});
+
+test("share mode closing an open card doesn't write a shared key while drawing", async () => {
+  const r = rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  host.shared["herdr-kit"] = { agents, current_space: "s1" };
+  r.answer.expand(agents[0], cx);
+  host.shared["kit.share"] = true;
+  const n = host.sets.length;
+  r.render(cx);
+  assert.equal(r.answer.open, null);
+  assert.deepEqual(host.sets.slice(n).filter(([k]) => k === "kit.railOpen"), []);
+  await cx.advance(1);
+  assert.equal(host.shared["kit.railOpen"], null);
+});

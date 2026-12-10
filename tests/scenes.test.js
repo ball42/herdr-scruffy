@@ -223,3 +223,18 @@ test("defaultScene is always the core default, whatever the extras hold", (t) =>
   assert.equal(scenes.defaultScene(), DEFAULT_SCENE);
   assert.equal(sceneFor("nope").label, scenes.SCENES[DEFAULT_SCENE].label);
 });
+
+test("cycleScene: the next or previous scene in picker order, past declined ones, wrapping", () => {
+  const { cycleScene } = scenes;
+  const list = [{ key: "a" }, { key: "b" }, { key: "t", status: "trial" }, { key: "d", status: "declined" }];
+  assert.equal(cycleScene(list, "a", 1), "b");
+  assert.equal(cycleScene(list, "b", 1), "t");
+  assert.equal(cycleScene(list, "t", 1), "a");
+  assert.equal(cycleScene(list, "a", -1), "t");
+  assert.equal(cycleScene(list, "b", 1, { coreOnly: true }), "a");
+  assert.equal(cycleScene(list, "t", 1, { coreOnly: true }), "a", "from an extra scene to the first core one");
+  assert.equal(cycleScene(list, "gone", 1), "a");
+  assert.equal(cycleScene(list, "gone", -1), "t");
+  assert.equal(cycleScene([], "a", 1), null);
+  assert.equal(cycleScene(null, "a", 1), null);
+});
