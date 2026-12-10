@@ -66,7 +66,7 @@ function stepList(step, total, restart) {
  * in), `state` parseState's (undefined until it is in, null for none).
  * `waiting`: an update was asked for and hasn't reported yet. `followed`: this
  * dialog started the update or saw it run, so how it ended shows even when
- * `show` offers another version. The last of `buttons` is the main one.
+ * `show` offers another version or refuses. The last of `buttons` is the main one.
  */
 export function dialogView({ show, state, waiting = false, followed = false }) {
   const running = isRunning(state);
@@ -78,7 +78,7 @@ export function dialogView({ show, state, waiting = false, followed = false }) {
     };
   }
   if (!show || state === undefined) return { kind: "loading", title: "Looking for changes", steps: [], buttons: [CLOSE] };
-  if (show.refuse) return { kind: "refused", title: "Can't update yet", reason: show.refuse, steps: [], buttons: [CLOSE] };
+  if (show.refuse && !(followed && state)) return { kind: "refused", title: "Can't update yet", reason: show.refuse, steps: [], buttons: [CLOSE] };
   if (state?.step === "failed" && (followed || state.target === show.target)) {
     return {
       kind: "failed", title: "The update didn't finish", from: state.from, to: state.to, reason: state.reason ?? "It gave no reason.", log: state.log,

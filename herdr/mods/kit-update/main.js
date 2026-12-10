@@ -171,7 +171,8 @@ export default class KitUpdate extends View {
   async install(cx, offer, again) {
     if (again) {
       const show = await this.askShow();
-      if (show.target !== offer.target) return { show, state: null };
+      // A failure can name no version, and a refusal never does: those two don't match.
+      if (!offer.target || show.target !== offer.target) return { show, state: null };
       offer = show;
     }
     const { target, from, to, total } = offer;
@@ -187,7 +188,7 @@ export default class KitUpdate extends View {
         const why = r.stderr.trim().split("\n").at(-1);
         return failed(`The update could not start${why ? `: ${why}` : "."}`);
       }
-      if (attempt === 2) return failed("An update is already running.");
+      if (attempt === 2) return failed("Another update is running, or waiting in a terminal tab.");
       await new Promise((done) => cx.timer.after(BUSY_MS, done, { owner: null }));
     }
   }
@@ -226,8 +227,10 @@ export default class KitUpdate extends View {
   /** A path or a reason for people: ~ for the home folder, and no checkout path while sharing. */
   words(text) {
     const root = this.show?.root;
-    const masked = root && shared("kit.share") === true ? text.replaceAll(root, MASK_FOLDER) : text;
-    return masked.replaceAll(home(), "~");
+    if (!root || shared("kit.share") !== true) return text.replaceAll(home(), "~");
+    // update.sh's by_hand writes the path for a shell, with a backslash before these.
+    const typed = root.replace(/[\][ '"\\`$&|;<>(){}*?!#~^]/g, "\\$&");
+    return text.replaceAll(typed, MASK_FOLDER).replaceAll(root, MASK_FOLDER).replaceAll(home(), "~");
   }
 
   /** The header: the shown scene's picture, in the look on screen, fading into the panel under the title and versions. */

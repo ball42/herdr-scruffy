@@ -1443,9 +1443,9 @@ test("update: the command opens the dialog in either view, one at a time; with n
   setActiveScenes(null);
 });
 
-test("update: a Herdr that hasn't loaded kit-update yet says to restart, until it opens", async () => {
+test("update: a Herdr that hasn't loaded kit-update yet says to install and restart, until it opens", async () => {
   const { cx, view, draw } = await updateStart();
-  const NOTE = "update: restart Herdr to load kit-update";
+  const NOTE = "update: run ./install.sh, then restart Herdr";
   host.openOverlay = () => { throw new Error("no mod"); };
   view.command("update", cx);
   assert.ok(draw().includes(NOTE));

@@ -221,7 +221,7 @@ test("kit-update: busy with nothing running tries once more, then says so", asyn
   assert.ok(words().includes("Updating"));
   await cx.advance(1_500);
   assert.equal(ran("apply").length, 2);
-  assert.ok(words().includes("An update is already running."));
+  assert.ok(words().includes("Another update is running, or waiting in a terminal tab."));
   await cx.advance(5_000);
   assert.equal(ran("apply").length, 2);
 });
@@ -260,6 +260,18 @@ test("kit-update: Try again never applies a version nobody has seen: a newer one
   for (const w of ["A newer version is ready", "v0.1.61", "Update"]) assert.ok(words().includes(w), w);
   await press("update-update");
   assert.deepEqual(ran("apply"), [env("apply", next)]);
+});
+
+test("kit-update: Try again on a failure that names no version applies nothing", async () => {
+  for (const [show, title] of [["root=/k\nrefuse=Not on main.\n", "Can't update yet"], [READY, "A newer version is ready"]]) {
+    const { view, sh, press, words } = await open();
+    view.state = { step: "failed", reason: "No." };
+    view.followed = true;
+    sh.show = show;
+    await press("update-again");
+    assert.equal(ran("apply").length, 0);
+    assert.ok(words().includes(title), title);
+  }
 });
 
 test("kit-update: closing while Try again looks doesn't drop the update, nor start one for another version", async () => {
@@ -444,6 +456,13 @@ test("kit-update: share mode hides the checkout's path, in a reason too", async 
   const { words } = await open({ show: "root=/home/test/kit\nrefuse=The checkout at /home/test/kit is gone.\n", shared: { "kit.share": true } });
   assert.ok(words().includes("folder hidden"));
   assert.ok(!words().some((w) => w.includes("kit is gone") || w.includes("~/kit")), words().join(" | "));
+});
+
+test("kit-update: share mode hides a path written for a shell too, and ~ keeps such a command right", async () => {
+  const props = { state: st("failed", "reason=Run this: bash /home/test/my\\ kit\\'s/scripts/update.sh run\n"), show: READY.replace("/home/test/kit", "/home/test/my kit's") };
+  assert.ok((await open(props)).words().includes("Run this: bash ~/my\\ kit\\'s/scripts/update.sh run"));
+  const w = (await open({ ...props, shared: { "kit.share": true } })).words();
+  assert.ok(w.includes("Run this: bash folder hidden/scripts/update.sh run"), w.join(" | "));
 });
 
 test("kit-update: nothing runs while Herdr is checking", async () => {

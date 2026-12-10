@@ -27,6 +27,7 @@
 #
 # HERDR_KIT_FETCH_LIMIT: seconds the check gives each fetch (default 20).
 # HERDR_KIT_DOWNLOAD_LIMIT: seconds apply gives the submodule update (default 120).
+# HERDR_KIT_SHELL_LIMIT: seconds apply gives the login shell it asks for a PATH with node (default 15).
 # run and apply set HERDR_KIT_UPDATE=1 for install.sh, which then never asks about the Claude hooks.
 
 CONF_DIR="$HOME/.config/herdr-kit"
@@ -264,6 +265,32 @@ can_forward() {
   return 1
 }
 
+# The command that runs this update in a terminal, its path written for a shell. Backslashes, not
+# quotes: the dialog shows the home folder as ~, which a quote would stop from working.
+by_hand() {
+  printf 'bash %s run\n' "$(script_path | sed 's/[][ '\''"\`$&|;<>(){}*?!#~^]/\\&/g')"
+}
+
+# Without node, install skips the layout and still ends well. Herdr's PATH may lack the node a
+# person's startup files add, so this asks their login shell for its PATH, once, and puts it after
+# the one here. The answer is a marked line, since startup files print too, from a /bin/sh that
+# shell starts, so it needn't be a POSIX one. It goes through a file: a pipe would wait for whatever
+# the startup files leave running. With no perl there is no limit, so no asking.
+find_node() {
+  local shell=${SHELL:-/bin/zsh} out found=""
+  command -v node >/dev/null 2>&1 && return 0
+  if command -v perl >/dev/null 2>&1 && out=$(mktemp); then
+    echo "No node on PATH. Asking $shell for its own."
+    limited "${HERDR_KIT_SHELL_LIMIT:-15}" "$shell" -lic "/bin/sh -c 'printf \"\\nherdr-kit-path=%s\\n\" \"\$PATH\"'" </dev/null >"$out" 2>/dev/null
+    found=$(sed -n 's/^herdr-kit-path=//p' "$out" | tail -n 1)
+    rm -f "$out"
+  fi
+  PATH="$PATH${found:+:$found}"
+  command -v node >/dev/null 2>&1 && return 0
+  REASON="Update failed: node isn't on the PATH Herdr gives its programs. To update, run this in a terminal: $(by_hand)"
+  return 1
+}
+
 # Nobody can press Ctrl-C on an apply, so it has a limit; a run has none.
 update_submodules() {
   if [ "$MODE" = apply ]; then
@@ -273,7 +300,7 @@ update_submodules() {
   fi
   case $? in
     0) return 0;;
-    124) REASON="Update failed: the download took too long.";;
+    124) REASON="Update failed: the download took too long. To update with no limit, run this in a terminal: $(by_hand)";;
     *) REASON="Update failed: submodule update.";;
   esac
   return 1
@@ -413,7 +440,8 @@ do_apply() {
 # reads this file whole before the merge rewrites it.
 do_worker() {
   MODE=apply TARGET=$1 FROM=$2 TO=$3 TOTAL=$4
-  install_target || { fail_apply; return 1; }
+  # The shell can take seconds, so the checkout is looked at again.
+  { find_node && preflight && can_forward && install_target; } || { fail_apply; return 1; }
   write_state done restart "$(grep '^restart Herdr' "$LOG")"
 }
 

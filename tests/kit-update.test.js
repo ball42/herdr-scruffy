@@ -93,9 +93,17 @@ test("dialogView: current when nothing is newer and no update ended in done", ()
   }
 });
 
-test("dialogView: refused, whatever an ended update left", () => {
+test("dialogView: how an update this dialog followed ended shows, though the checkout can't update now", () => {
+  const show = { root: "/k", refuse: "Not on main." };
+  const failed = view({ show, state: state("failed", { reason: "Update failed: install." }), followed: true });
+  assert.deepEqual([failed.kind, failed.reason], ["failed", "Update failed: install."]);
+  assert.equal(view({ show, state: state("done"), followed: true }).kind, "done");
+  assert.equal(view({ show, state: null, followed: true }).kind, "refused");
+});
+
+test("dialogView: refused, whatever an update this dialog didn't follow left", () => {
   for (const s of [null, state("done"), state("failed")]) {
-    const v = view({ show: { root: "/k", refuse: "Not on main." }, state: s, followed: true });
+    const v = view({ show: { root: "/k", refuse: "Not on main." }, state: s });
     assert.deepEqual([v.kind, v.title, v.reason], ["refused", "Can't update yet", "Not on main."]);
     assert.deepEqual(labels(v), ["Close"]);
   }

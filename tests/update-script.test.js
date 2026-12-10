@@ -64,6 +64,7 @@ function fixture({ follow = "main", core = false } = {}) {
     'echo "${HERDR_KIT_UPDATE-unset}" > "$HOME/update-env"',
     'echo "$PPID" > "$HOME/updater"',
     'while [ -e "$HOME/hold-install" ]; do sleep 0.1; done',
+    'command -v node > "$HOME/node-at"',
     '[ -e "$HOME/say" ] && cat "$HOME/say"',
     '[ -e "$HOME/fail-install" ] && echo "install broke here" && exit 1',
     '[ -e "$ROOT/core/.git" ] && git -C "$ROOT/core" rev-parse HEAD > "$HOME/core-head"',
@@ -971,14 +972,20 @@ test("state rereads the file once it holds the lock", { skip: !HAS_PERL }, () =>
   assert.equal(script(fx, ["state"], "").out, "step=done\ntarget=abc\n");
 });
 
+// Leaves fx a PATH of one folder: the system's programs, git and node, without the ones named.
+function pathWithout(fx, ...names) {
+  const bin = join(fx.tmp, "without-" + names.join("-"));
+  mkdirSync(bin);
+  spawnSync("/bin/sh", ["-c", 'ln -s /bin/* /usr/bin/* "$1/" 2>/dev/null; ln -sf "$(command -v git)" "$1/git"; ln -sf "$2" "$1/node"; cd "$1" && shift 2 && for n; do rm -f "$n"*; done', "sh", bin, process.execPath, ...names], { env: fx.env });
+  for (const n of names) assert.equal(existsSync(join(bin, n)), false);
+  fx.env.PATH = bin;
+}
+
 test("with no perl, apply still runs on its own and state leaves a running step alone", async () => {
   const fx = fixture();
   commit(fx, "app.txt", "two\n", "code");
   fetched(fx);
-  const bin = join(fx.tmp, "noperl");
-  mkdirSync(bin);
-  spawnSync("/bin/sh", ["-c", 'ln -s /bin/* /usr/bin/* "$1/" 2>/dev/null; rm -f "$1"/perl*; ln -sf "$(command -v git)" "$1/git"', "sh", bin], { env: fx.env });
-  fx.env.PATH = bin;
+  pathWithout(fx, "perl");
   const release = holdInstall(fx);
   apply(fx);
   await reach(fx, "install");
@@ -1165,7 +1172,7 @@ for (const deaf of [false, true]) {
       apply(fx);
       await reach(fx, "failed");
       await lockFree(fx);
-      assert.equal(stateNow(fx).reason, "Update failed: the download took too long.");
+      assert.equal(stateNow(fx).reason, "Update failed: the download took too long. To update with no limit, run this in a terminal: bash " + fx.script + " run");
     }
     const pid = Number(readFileSync(started, "utf8"));
     assert.ok(pid > 0);
@@ -1173,6 +1180,158 @@ for (const deaf of [false, true]) {
     assert.equal(installs(fx), 0);
   });
 }
+
+// The command a reason ends on, run by a shell as a person would paste it.
+test("the command a failed apply names is the checkout's own, and runs as it is, with a space and a quote in the path", async () => {
+  const fx = fixture();
+  const moved = join(fx.tmp, "my kit's clone");
+  spawnSync("mv", [fx.clone, moved]);
+  fx.clone = moved;
+  fx.script = join(moved, "scripts", "update.sh");
+  script(fx, ["record", moved, "main"], "");
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const whole = fx.env.PATH;
+  pathWithout(fx, "node", "perl");
+  apply(fx);
+  await reach(fx, "failed");
+  const { reason } = stateNow(fx);
+  fx.env.PATH = whole;
+  const r = spawnSync("/bin/sh", ["-c", reason.slice(reason.indexOf("terminal: ") + 10)], { env: fx.env, input: "\n", encoding: "utf8", cwd: fx.tmp });
+  assert.equal(r.status, 0, reason + "\n" + r.stdout + r.stderr);
+  assert.equal(head(fx), originHead(fx));
+  assert.equal(installs(fx), 1);
+});
+
+// --- no node on the PATH Herdr gives: install would skip the layout and still end well ---
+
+const NO_NODE = (fx) => "Update failed: node isn't on the PATH Herdr gives its programs. To update, run this in a terminal: bash " + fx.script + " run";
+
+// An update ready to apply on a PATH with no node, and a login shell that runs `body`. nodeBin holds a node.
+function nodeless(body) {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  pathWithout(fx, "node");
+  const nodeBin = join(fx.tmp, "node bin");
+  mkdirSync(nodeBin);
+  writeFileSync(join(nodeBin, "node"), "#!/bin/sh\n");
+  chmodSync(join(nodeBin, "node"), 0o755);
+  const asked = join(fx.tmp, "shell-asked");
+  const hold = join(fx.tmp, "shell-hold");
+  fx.env.SHELL = join(fx.tmp, "login shell");
+  writeFileSync(fx.env.SHELL, `#!/bin/sh\necho $$ "$1" >> "${asked}"\nNODE_BIN="${nodeBin}"\nHOLD="${hold}"\n${body}\n`);
+  chmodSync(fx.env.SHELL, 0o755);
+  return { fx, nodeBin, asked, hold, before: head(fx) };
+}
+
+const shellAsked = (fx, asked) => until(() => {
+  if (stateNow(fx).step !== "download") throw new Error("went on without asking the shell: " + JSON.stringify(stateNow(fx)));
+  return existsSync(asked);
+}, () => "the shell");
+
+test("with no node on PATH, apply returns at once and takes PATH from the login shell, whatever its startup files print or leave running", { skip: !HAS_PERL }, async () => {
+  const { fx, nodeBin, asked, hold } = nodeless([
+    'echo "Welcome back"; echo "PATH=/not/this"; echo "a warning" >&2; printf "no newline"',
+    '(while [ -e "$HOLD.left" ]; do sleep 0.1; done) &', // holds the shell's output open after it has gone
+    'while [ -e "$HOLD" ]; do sleep 0.1; done',
+    'PATH="$NODE_BIN:/usr/bin:/bin"; export PATH',
+    '/bin/sh -c "$2"; echo "bye"',
+  ].join("\n"));
+  fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+  writeFileSync(hold, "");
+  writeFileSync(hold + ".left", "");
+  const before = head(fx);
+  try {
+    apply(fx); // back while the shell still waits
+    assert.equal(stateNow(fx).step, "download");
+    await shellAsked(fx, asked);
+    assert.equal(head(fx), before);
+    rmSync(hold);
+    await reach(fx, "done");
+  } finally {
+    rmSync(hold, { force: true });
+    rmSync(hold + ".left");
+  }
+  assert.equal(readFileSync(join(fx.home, "node-at"), "utf8"), join(nodeBin, "node") + "\n");
+  assert.equal(head(fx), originHead(fx));
+  assert.match(readFileSync(asked, "utf8"), /^\d+ -lic\n$/, "asked once");
+  assert.doesNotMatch(logText(fx), /Welcome|warning|bye/);
+});
+
+test("with no node on PATH, a real zsh with a noisy .zshrc supplies it", { skip: !HAS_PERL || !existsSync("/bin/zsh") }, async () => {
+  const { fx, nodeBin } = nodeless("");
+  fx.env.SHELL = "/bin/zsh";
+  fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+  delete fx.env.ZDOTDIR;
+  writeFileSync(join(fx.home, ".zshrc"), `echo hello\npath=("${nodeBin}" $path)\n`);
+  apply(fx);
+  await reach(fx, "done");
+  assert.equal(readFileSync(join(fx.home, "node-at"), "utf8"), join(nodeBin, "node") + "\n");
+});
+
+test("with no node in the login shell either, apply fails with a reason and moves nothing", { skip: !HAS_PERL }, async () => {
+  for (const [why, body] of Object.entries({
+    "a shell without it": 'echo hi; exec /bin/sh -c "$2"',
+    "a shell that takes no -lic": 'echo "unknown option: $1" >&2; exit 1',
+    "a shell that prints only noise": "echo hi",
+    "no such shell": null,
+  })) {
+    const { fx, before } = nodeless(body ?? "");
+    if (body === null) rmSync(fx.env.SHELL);
+    fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+    apply(fx);
+    await reach(fx, "failed");
+    assert.equal(stateNow(fx).reason, NO_NODE(fx), why);
+    assert.equal(head(fx), before, why);
+    assert.equal(installs(fx), 0, why);
+  }
+});
+
+test("with no node on PATH, a login shell that hangs is ended at its limit, and apply fails with a reason", { skip: !HAS_PERL }, async () => {
+  const { fx, asked, hold, before } = nodeless("trap '' TERM\nwhile [ -e \"$HOLD\" ]; do sleep 1; done"); // an interactive shell ignores SIGTERM
+  writeFileSync(hold, "");
+  // A longer limit while a loaded Mac hasn't let the shell start before it ran out.
+  for (let limit = 2; limit <= 256 && !existsSync(asked); limit *= 2) {
+    fx.env.HERDR_KIT_SHELL_LIMIT = String(limit);
+    apply(fx);
+    await reach(fx, "failed");
+    await lockFree(fx);
+  }
+  assert.equal(stateNow(fx).reason, NO_NODE(fx));
+  const pid = parseInt(readFileSync(asked, "utf8"), 10);
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the shell is gone");
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+});
+
+test("a branch switched while apply asks the login shell stops the update", { skip: !HAS_PERL }, async () => {
+  const { fx, asked, hold, before } = nodeless('while [ -e "$HOLD" ]; do sleep 0.1; done\nPATH="$NODE_BIN:$PATH"; export PATH\nexec /bin/sh -c "$2"');
+  fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+  writeFileSync(hold, "");
+  apply(fx);
+  try {
+    await shellAsked(fx, asked);
+    git(fx.env, fx.clone, "checkout", "-q", "-b", "side");
+  } finally { rmSync(hold); }
+  await reach(fx, "failed");
+  assert.match(stateNow(fx).reason, /^Not on main \(on side\)/);
+  assert.equal(head(fx), before);
+});
+
+test("with node on PATH apply asks no shell, and run never does", async () => {
+  for (const mode of ["apply", "run"]) {
+    const { fx, asked } = nodeless("");
+    if (mode === "run") assert.equal(run(fx).status, 0);
+    else {
+      fx.env.PATH = dirname(process.execPath) + ":" + fx.env.PATH;
+      apply(fx);
+      await reach(fx, "done");
+    }
+    assert.equal(installs(fx), 1);
+    assert.equal(existsSync(asked), false, mode);
+  }
+});
 
 test("a state that can't be written at the install step is a line in the log, and the update goes on", async () => {
   const fx = fixture();

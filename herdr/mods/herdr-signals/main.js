@@ -417,7 +417,7 @@ export default class Signals extends View {
       try { closeOverlay(this.updateOverlay); } catch { /* already closed */ }
       this.updateOverlay = null;
     }
-    const msg = "update: restart Herdr to load kit-update";
+    const msg = "update: run ./install.sh, then restart Herdr";
     const { root, script } = this.updates.source;
     try {
       this.updateOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: { root, script } });
