@@ -209,7 +209,7 @@ if [ "$MODE" = "--uninstall" ]; then
     herdr-app do layout.switch --name main >/dev/null 2>&1 || true
   fi
   for name in $KIT_LAYOUTS $LEGACY_LAYOUTS; do rm -f "$APP_HOME/layouts/$name.json"; done
-  rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen"
+  rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock"
   echo "removed the Claude name and card hooks, the kit keys and the kit layout (links and config stay; delete them by hand if you want)"
   exit 0
 fi
@@ -771,4 +771,10 @@ fi
 glyphs_note || true
 mods_note || true
 if [ -n "$OPEN_HINT" ]; then echo "to open the layout: cmd-shift-s, or Settings > Look > scruffy"; fi
+# The update button reads this record to find the checkout and the commit that is installed, so it
+# is written last, only by a run that got here. A core that is a submodule writes none: its overlay
+# records its own checkout (docs/addons.md, Overlays). update.sh record skips a copy with no .git.
+if [ -f "$REPO/scripts/update.sh" ] && [ -z "$(git -C "$REPO" rev-parse --show-superproject-working-tree 2>/dev/null)" ]; then
+  bash "$REPO/scripts/update.sh" record "$REPO" release || echo "couldn't write the update record ($KIT_HOME/update-source)"
+fi
 exit 0

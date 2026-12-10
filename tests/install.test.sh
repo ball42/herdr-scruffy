@@ -1817,5 +1817,76 @@ else
   fail "a disabled scruffyherdr plugin: install adds its own name hook"
 fi
 
+# The install record (update.sh record): a finished install writes update-source for the update button
+# to read; a copy with no .git, a core that is a submodule, a failed run and --check write none, --uninstall removes it.
+UPD_CP() { # UPD_CP <dest> [git]: a copy of the checkout, a git repo with one commit when asked
+  mkdir -p "$1"
+  tar -C "$REPO" --exclude=.git --exclude=node_modules -cf - . | tar -C "$1" -xf -
+  if [ "${2-}" = git ]; then
+    git -C "$1" init -q -b main
+    git -C "$1" add -A
+    git -C "$1" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q -m one
+  fi
+}
+UREC() { echo "$HOME/.config/herdr-kit/update-source"; }
+fresh
+UC="$(tmpd)/kit"
+UPD_CP "$UC" git
+HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" </dev/null >/dev/null 2>&1; URC=$?
+UHEAD="$(git -C "$UC" rev-parse HEAD)"
+if [ $URC -eq 0 ] && grep -qxF "follow=release" "$(UREC)" && grep -qxF "commit=$UHEAD" "$(UREC)" && grep -qxF "root=$(cd "$UC" && pwd)" "$(UREC)"; then
+  pass "update record: install writes update-source with follow=release and the checkout's HEAD"
+else
+  fail "update record: install writes update-source with follow=release and the checkout's HEAD (rc $URC)"
+fi
+# --check writes none
+rm -f "$(UREC)"
+HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" --check </dev/null >/dev/null 2>&1
+if [ ! -e "$(UREC)" ]; then pass "update record: --check writes none"; else fail "update record: --check writes none"; fi
+# --uninstall removes it, and the lock file with it
+HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" </dev/null >/dev/null 2>&1
+: > "$HOME/.config/herdr-kit/update.lock"
+HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" --uninstall </dev/null >/dev/null 2>&1
+if [ ! -e "$(UREC)" ] && [ ! -e "$HOME/.config/herdr-kit/update.lock" ]; then
+  pass "update record: --uninstall removes update-source and update.lock"
+else
+  fail "update record: --uninstall removes update-source and update.lock"
+fi
+# no .git: none, exit 0
+fresh
+UN="$(tmpd)/kit"
+UPD_CP "$UN"
+HERDR_KIT_PRIVATE=/nonexistent "$UN/install.sh" </dev/null >/dev/null 2>&1; URC=$?
+if [ $URC -eq 0 ] && [ ! -e "$(UREC)" ]; then pass "update record: a copy with no .git writes none and exits 0"; else fail "update record: a copy with no .git writes none and exits 0 (rc $URC)"; fi
+# a core that is a submodule of another repo: none
+fresh
+USP="$(tmpd)/over"
+UPD_CP "$(tmpd)/src" git
+USRC="$(ls -d "$TEST_TMP"/tmp.*/src | tail -n 1)"
+git init -q -b main "$USP"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always \
+  git -C "$USP" -c user.name=test -c user.email=test@example.invalid submodule add -q "$USRC" core >/dev/null 2>&1
+HERDR_KIT_PRIVATE=/nonexistent "$USP/core/install.sh" </dev/null >/dev/null 2>&1; URC=$?
+if [ -f "$USP/core/install.sh" ] && [ $URC -eq 0 ] && [ ! -e "$(UREC)" ]; then
+  pass "update record: a core that is a submodule of another repo writes none"
+else
+  fail "update record: a core that is a submodule of another repo writes none (rc $URC)"
+fi
+# a failing overlay script leaves an older record unchanged
+fresh
+UF="$(tmpd)/kit"
+UPD_CP "$UF" git
+HERDR_KIT_PRIVATE=/nonexistent "$UF/install.sh" </dev/null >/dev/null 2>&1
+UOLD="$(cat "$(UREC)")"
+git -C "$UF" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m two
+UBAD="$(tmpd)/bad.sh"
+printf '#!/bin/bash\nexit 1\n' > "$UBAD"
+HERDR_KIT_PRIVATE="$UBAD" "$UF/install.sh" </dev/null >/dev/null 2>&1; URC=$?
+if [ $URC -eq 1 ] && [ "$(cat "$(UREC)")" = "$UOLD" ]; then
+  pass "update record: a failing overlay script leaves an older record unchanged"
+else
+  fail "update record: a failing overlay script leaves an older record unchanged (rc $URC)"
+fi
+
 echo
 if [ $FAILS -eq 0 ]; then echo "all passed"; exit 0; else echo "$FAILS failed"; exit 1; fi
