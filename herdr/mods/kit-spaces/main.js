@@ -212,27 +212,30 @@ export default class KitSpaces extends View {
     if (!tops.length) return;
     this.findingIcons = true;
     cx.spawn(async (cx) => {
-      const text = mapPath ? await readTextFile(mapPath).catch(() => null) : null;
-      const mapped = text ? parseIconMap(text, mapPath, home()) : {};
-      for (const top of tops) {
-        const was = this.icons[top]?.file ?? null;
-        this.icons[top] = { at: Date.now(), file: was };
-        try {
-          const own = mappedIcon(mapped, top, repos.get(top));
-          const hit = await this.findIcon([...(own ? [own] : []), ...faviconCandidates(top)]) ?? await this.findDeep(top);
-          if (!hit) { this.icons[top].file = null; continue; }
-          const { path, mtime } = hit;
-          const file = faviconFile(path, mtime);
-          // Run even when the name is unchanged: the copy is a no-op while it's there, and remade if it went.
-          const home = appHome();
-          const copy = await exec("/bin/sh", ["-c", COPY_ICON, "sh", path, `${home}/${file}`, `${home}/favicons/${fnv(path)}-`]);
-          this.icons[top].file = copy.code === 0 && copy.stdout.trim() === "ok" ? file : null;
-        } catch {
-          this.icons[top].file = null;
+      try {
+        const text = mapPath ? await readTextFile(mapPath).catch(() => null) : null;
+        const mapped = text ? parseIconMap(text, mapPath, home()) : {};
+        for (const top of tops) {
+          const was = this.icons[top]?.file ?? null;
+          this.icons[top] = { at: Date.now(), file: was };
+          try {
+            const own = mappedIcon(mapped, top, repos.get(top));
+            const hit = await this.findIcon([...(own ? [own] : []), ...faviconCandidates(top)]) ?? await this.findDeep(top);
+            if (!hit) { this.icons[top].file = null; continue; }
+            const { path, mtime } = hit;
+            const file = faviconFile(path, mtime);
+            // Run even when the name is unchanged: the copy is a no-op while it's there, and remade if it went.
+            const home = appHome();
+            const copy = await exec("/bin/sh", ["-c", COPY_ICON, "sh", path, `${home}/${file}`, `${home}/favicons/${fnv(path)}-`]);
+            this.icons[top].file = copy.code === 0 && copy.stdout.trim() === "ok" ? file : null;
+          } catch {
+            this.icons[top].file = null;
+          }
         }
+      } finally {
+        this.findingIcons = false;
+        cx.notify();
       }
-      this.findingIcons = false;
-      cx.notify();
     });
   }
 
@@ -245,7 +248,7 @@ export default class KitSpaces extends View {
 
   // The best icon anywhere in the repo, from git's index alone: no walk of the worktree.
   async findDeep(top) {
-    const r = await exec("git", ["ls-files", "-z", "--", ...ICON_PATHSPECS], { cwd: top });
+    const r = await exec("git", ["ls-files", "-z", "--", ...ICON_PATHSPECS], { cwd: top, timeout: 10000 });
     const files = r.code === 0 ? deepIcons(r.stdout.split("\0")).slice(0, 20) : [];
     return files.length ? this.findIcon(files.map((f) => `${top}/${f}`)) : null;
   }
