@@ -315,6 +315,7 @@ SUN = (-0.70, 0.60, -0.38)
 ROCK, ROCK_DARK, ASH, AIR = hexrgb("#9e908a"), hexrgb("#262124"), hexrgb("#cbbfb5"), hexrgb("#d6c5b4")
 HOT, WARM, CRUST = hexrgb("#f27a2c"), hexrgb("#c9431a"), hexrgb("#453a3a")
 CONE_X, CONE_Z, CONE_H = 108.0, 420.0, 136.0
+LIP = 0.003 ** 0.53  # eases the cone's slope where it meets its lip
 
 
 def smooth(a, b, v):
@@ -398,20 +399,20 @@ def height(x, z):
         gully = ridged(a * 5.5 + 20 + noise(r * 0.03, 4) * 0.6, r * 0.006, 3)
         t = max(0.0, (r - 13) / 225)
         if t < 1:
-            c = CONE_H * (1 - t ** 0.53) - (7 * gully + 2.5 * noise(x * 0.12, z * 0.12)) * smooth(0, 0.12, t) * smooth(1, 0.6, t)
+            c = CONE_H * (1 - ((t + 0.003) ** 0.53 - LIP) / (1.003 ** 0.53 - LIP)) - (7 * gully + 2.5 * noise(x * 0.12, z * 0.12)) * smooth(0, 0.12, t) * smooth(1, 0.6, t)
+            # the mouth is tipped this way, so its far wall shows over the near lip
+            c += 8 * dz / max(r, 13) * smooth(0.22, 0, t) + 2.5 * (noise(a * 2.2 + 9, 5) - 0.5) * smooth(0.1, 0, t)
             if r < 13:
-                c -= 9 * (1 - (r / 13) ** 2)
+                c -= 26 * (1 - (r / 13) ** 2)
             h = max(h * smooth(0.6, 1, t), c)
     return h
 
 
 def ash_sky():
-    """Torn ash cloud, thin over the sun at the left, and the cone's plume leaning across it."""
+    """Torn ash cloud, thin over the sun at the left."""
     w, h = 756, round(756 * H / W)
     im = Image.new("RGB", (w, h))
     dark, mid, pale, gap = hexrgb("#77706f"), hexrgb("#a39b97"), hexrgb("#d8cbbd"), hexrgb("#f5e6cd")
-    ph_dark, ph_lit = hexrgb("#5f5758"), hexrgb("#a99f99")
-    lip = (CX + F * CONE_X / CONE_Z) / W, (HZ - F * (CONE_H - EYE) / CONE_Z) / H
     px = im.load()
     for j in range(h):
         v = j / h
@@ -428,19 +429,33 @@ def ash_sky():
             col = lerp(dark, mid, t * 2) if t < 0.5 else lerp(mid, pale, t * 2 - 1)
             col = lerp(col, gap, sun * smooth(0.50, 0.78, n + 0.20 * sun))
             col = lerp(col, AIR, 0.92 * smooth(0.22, 0.60, v))
-            # the plume: out from the crater, leaning left and widening
-            t = (lip[1] + 0.03 - v) / (lip[1] + 0.03)
-            if t > 0:
-                axis = lip[0] - 0.03 * t - 0.30 * t ** 1.7
-                half = 0.018 + 0.11 * t ** 0.9
-                p, q = u * 24 + 1.6 * noise(u * 30, v * 22 + 9) + v * 9, v * 17 + 1.6 * noise(u * 30 + 40, v * 22) - u * 7
-                b = noise(p, q) * 0.5 + noise(p * 2.3, q * 2.3) * 0.32 + noise(p * 5, q * 5) * 0.18
-                d = (u - axis) / half
-                puff = smooth(1.15, 0.45, abs(d) + (b - 0.5) * 1.3) * (1 - 0.55 * smooth(0.35, 1.0, t))
-                lit = max(0.0, min(1.0, 0.45 - 0.45 * d + (b - 0.5) * 1.5))
-                col = lerp(col, lerp(ph_dark, ph_lit, lit), 0.9 * puff)
             px[i, j] = col
     return im.resize((W, H), Image.BICUBIC)
+
+
+def plume(img):
+    """The cone's smoke: up out of its mouth, leaning left and widening. Drawn over the far wall, under the near lip."""
+    w, h = 1512, round(1512 * H / W)
+    dark, lit = hexrgb("#5f5758"), hexrgb("#a99f99")
+    mouth, root = (CX + F * CONE_X / CONE_Z) / W, (HZ - F * (CONE_H - 14 - EYE) / (CONE_Z - 13)) / H
+    im, mask = Image.new("RGB", (w, h), dark), Image.new("L", (w, h))
+    px, mx = im.load(), mask.load()
+    for j in range(min(h, int(root * h) + 1)):
+        v = j / h
+        t = 1 - v / root
+        axis = mouth - 0.33 * t ** 1.8
+        half = 0.0125 + 0.13 * t ** 1.35
+        torn = 0.10 + 1.20 * smooth(0.06, 0.34, t)  # a tight column at the mouth, ragged higher up
+        for i in range(max(0, int((axis - 2 * half) * w)), min(w, int((axis + 2 * half) * w) + 1)):
+            u = i / w
+            p, q = u * 24 + 1.6 * noise(u * 30, v * 22 + 9) + v * 9, v * 17 + 1.6 * noise(u * 30 + 40, v * 22) - u * 7
+            b = noise(p, q) * 0.5 + noise(p * 2.3, q * 2.3) * 0.32 + noise(p * 5, q * 5) * 0.18
+            d = (u - axis) / half
+            puff = smooth(1.15, 0.45, abs(d) + (b - 0.5) * torn) * (1 - 0.55 * smooth(0.35, 1.0, t))
+            col = lerp(dark, lit, max(0.0, min(1.0, 0.45 - 0.45 * d + (b - 0.5) * 1.5)))
+            px[i, j] = lerp(col, HOT, 0.36 * smooth(0.13, 0.0, t) * smooth(1.2, 0.2, abs(d)))  # lit from below by the vent
+            mx[i, j] = round(255 * 0.92 * puff)
+    img.paste(im.resize((W, H), Image.BICUBIC), (0, 0), mask.resize((W, H), Image.BICUBIC))
 
 
 def molten(x, z, off, wide):
@@ -480,7 +495,7 @@ def land(img, z0, z1, steps, cols):
             n = math.sqrt(1 + sx * sx + sz * sz)
             sun = max(0.0, (-sx * SUN[0] + SUN[1] - sz * SUN[2]) / n)
             up = 1 / n
-            h = (a + b) / 2
+            h, haze = (a + b) / 2, air
             steep = smooth(0.92, 0.60, up)
             # steep rock is ribbed like cooled columns; level rock is pitted, with ash lying on it
             rib = noise(x * 5.5 + noise(x, h) * 2, h * 0.8) * 0.6 + noise(x * 13, h * 2.5 + z) * 0.4 - 0.5
@@ -499,18 +514,26 @@ def land(img, z0, z1, steps, cols):
                     col = lerp(col, molten(x, z, off, half), smooth(1.0, 0.93, off / half))
             if z > 200:
                 drop = CONE_H - h
+                inner = math.hypot(x - CONE_X, z - CONE_Z)
+                if inner < 13:  # inside the mouth: burnt rock, with the vent's glow on it
+                    col = lerp(col, lerp(WARM, ROCK_DARK, smooth(5, 12.5, inner)), smooth(13, 12.6, inner))
+                    haze *= 0.55
                 for k, flow in enumerate(FLOWS):
                     if z < CONE_Z - 8 and 4 < drop < flow[-1][0]:
                         off = abs(x - (CONE_X + along(flow, drop)) * z / CONE_Z) / (1.5 - 1.0 * drop / flow[-1][0])
                         col = lerp(col, WARM, 0.35 * smooth(4, 1, off))
                         col = lerp(col, lerp(HOT, WARM, 0.35), smooth(1.15, 0.7, off))
-            d.polygon([(ax, ay), (bx + 1, by), (bx + 1, ey + 1), (ax, cy + 1)], fill=lerp(col, AIR, air))
+            d.polygon([(ax, ay), (bx + 1, by), (bx + 1, ey + 1), (ax, cy + 1)], fill=lerp(col, AIR, haze))
         z, back = zn, front
 
 
 def day():
     img = ash_sky()
-    land(img, 190, 660, 1400, 3400)
+    land(img, CONE_Z + 16, 660, 480, 3400)
+    land(img, CONE_Z, CONE_Z + 16, 140, 3400)
+    plume(img)
+    land(img, CONE_Z - 24, CONE_Z, 220, 3400)
+    land(img, 190, CONE_Z - 24, 830, 3400)
     land(img, 60, 190, 2000, 3400)
     near = 11 * min(1, W / H * 1964 / 3024)  # a tall picture sees the ground closer in
     land(img, near, 60, 2400, 3000)
