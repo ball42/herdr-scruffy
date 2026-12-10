@@ -26,6 +26,7 @@
 # apply hands fd 9, lock held, to the worker it starts. With no perl there is no lock.
 #
 # HERDR_KIT_FETCH_LIMIT: seconds the check gives each fetch (default 20).
+# HERDR_KIT_DOWNLOAD_LIMIT: seconds apply gives the submodule update (default 120).
 # run and apply set HERDR_KIT_UPDATE=1 for install.sh, which then never asks about the Claude hooks.
 
 CONF_DIR="$HOME/.config/herdr-kit"
@@ -81,28 +82,38 @@ never_ask() {
   export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false
 }
 
+# limited <seconds> <command...>: runs the command in a process group of its own. Past the limit the
+# whole group, a fetch's ssh too, gets SIGTERM, on which git removes its lock files, and SIGKILL
+# 2 s later; the exit code is then 124. With no perl there is no limit. It closes fd 9 itself: a 9>&-
+# on a call to a function leaves Bash's saved copy of the lock open in what the function starts.
+limited() {
+  command -v perl >/dev/null 2>&1 || { shift; "$@" 9>&-; return; }
+  perl -e '
+    my $limit = shift;
+    $SIG{CHLD} = "DEFAULT";
+    defined(my $pid = fork) or exit 127;
+    unless ($pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    setpgrp($pid, $pid);
+    my $late;
+    $SIG{ALRM} = sub { kill($late++ ? "KILL" : "TERM", -$pid); alarm 2 };
+    alarm $limit;
+    waitpid $pid, 0;
+    my $status = $?;
+    alarm 0;
+    exit($status & 127 ? 128 + ($status & 127) : $status >> 8) unless $late;
+    for (1 .. 20) { kill(0, -$pid) or exit 124; select(undef, undef, undef, 0.1) }
+    kill("KILL", -$pid);
+    exit 124;
+  ' "$@" 9>&-
+}
+
 # The check never prompts and says nothing; a run may ask the person at the
 # terminal for a password and shows git's own errors. On a network that drops
 # packets a fetch hangs past the caller's 60 s, so the check gives each one 20 s
-# and answers from the last fetch. Its output goes to /dev/null because an ssh
-# that outlives git would otherwise hold the check's stdout open.
-# Past the limit git gets SIGTERM, on which it removes its lock files, and SIGKILL 2 s later.
-# With no perl there is no limit.
+# and answers from the last fetch.
 fetch_in() {
   if [ "$MODE" = check ]; then
-    set -- git -C "$1" fetch --quiet --tags --no-recurse-submodules origin
-    command -v perl >/dev/null 2>&1 && set -- perl -e '
-      my $limit = shift;
-      $SIG{CHLD} = "DEFAULT";
-      my $pid = fork;
-      exec @ARGV or exit 127 unless $pid;
-      my $asked;
-      $SIG{ALRM} = sub { kill($asked++ ? "KILL" : "TERM", $pid); alarm 2 };
-      alarm $limit;
-      waitpid $pid, 0;
-      exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
-    ' "${HERDR_KIT_FETCH_LIMIT:-20}" "$@"
-    "$@" </dev/null >/dev/null 2>&1
+    limited "${HERDR_KIT_FETCH_LIMIT:-20}" git -C "$1" fetch --quiet --tags --no-recurse-submodules origin </dev/null >/dev/null 2>&1
   else
     git --no-pager -C "$1" fetch --tags --no-recurse-submodules origin 9>&-
   fi
@@ -138,21 +149,27 @@ name_target() {
   return 0
 }
 
-# Sets BASE, TARGET, VERSION, COUNT, PIN_OLD. Fails when there is nothing to install.
+# Sets BASE, TARGET, VERSION, COUNT, PIN_OLD. Returns 1 when there is nothing newer, and 2, with
+# REASON, when there is no telling.
 find_target() {
-  local tag
+  local tags tag
   TARGET="" VERSION="" COUNT=0 PIN_OLD=""
-  cd "$ROOT" || return 1
-  find_base || return 1
-  git rev-parse --verify -q origin/main >/dev/null || return 1
+  REASON="git could not compare this checkout with origin/main."
+  cd "$ROOT" || return 2
+  git rev-parse --verify -q origin/main >/dev/null || {
+    REASON="This checkout has no origin/main to compare with. Check its origin remote, then fetch."
+    return 2
+  }
+  find_base || return 2
   if [ "$FOLLOW" = release ]; then
-    tag=$(git tag -l 'v[0-9]*' --merged origin/main --no-merged "$BASE" --sort=-v:refname | first_version)
+    tags=$(git tag -l 'v[0-9]*' --merged origin/main --no-merged "$BASE" --sort=-v:refname) || return 2
+    tag=$(printf '%s\n' "$tags" | first_version)
     [ -n "$tag" ] || return 1
-    TARGET=$(git rev-parse "refs/tags/$tag^{commit}") || return 1
+    TARGET=$(git rev-parse "refs/tags/$tag^{commit}") || return 2
   else
-    COUNT=$(git rev-list --count "$BASE..origin/main" -- . ':(exclude)docs' ':(exclude)*.md') || return 1
+    COUNT=$(git rev-list --count "$BASE..origin/main" -- . ':(exclude)docs' ':(exclude)*.md') || return 2
     [ "$COUNT" -gt 0 ] || return 1
-    TARGET=$(git rev-parse origin/main) || return 1
+    TARGET=$(git rev-parse origin/main) || return 2
   fi
   name_target
 }
@@ -234,20 +251,47 @@ $edits"; return 1; }
   return 0
 }
 
+# Needs TO (describe_change). HEAD already at TARGET is fine: a failed install left it there. Past
+# it, install would put in something other than what was shown.
 can_forward() {
-  git merge-base --is-ancestor HEAD "$TARGET" || git merge-base --is-ancestor "$TARGET" HEAD || {
+  [ "$(git rev-parse HEAD)" = "$TARGET" ] && return 0
+  git merge-base --is-ancestor HEAD "$TARGET" && return 0
+  if git merge-base --is-ancestor "$TARGET" HEAD; then
+    REASON="This checkout is already past $TO. Run ./install.sh in it to install what is there."
+  else
     REASON="History has diverged from origin/main, so this can't fast-forward. Rebase or reset the local commits first."
-    return 1
-  }
+  fi
+  return 1
+}
+
+# Nobody can press Ctrl-C on an apply, so it has a limit; a run has none.
+update_submodules() {
+  if [ "$MODE" = apply ]; then
+    limited "${HERDR_KIT_DOWNLOAD_LIMIT:-120}" git submodule update --init
+  else
+    git submodule update --init 9>&-
+  fi
+  case $? in
+    0) return 0;;
+    124) REASON="Update failed: the download took too long.";;
+    *) REASON="Update failed: submodule update.";;
+  esac
+  return 1
 }
 
 # Moves the checkout to TARGET and runs its install. Sets REASON when a step fails.
 install_target() {
   git merge --ff-only "$TARGET" 9>&- || { REASON="Update failed: fast-forward."; return 1; }
   if [ -f .gitmodules ]; then
-    git submodule update --init 9>&- || { REASON="Update failed: submodule update."; return 1; }
+    update_submodules || return 1
   fi
-  [ "$MODE" = apply ] && write_state install
+  [ "$(git rev-parse HEAD)" = "$TARGET" ] || {
+    REASON="Update failed: something else moved the checkout. Look for updates again."
+    return 1
+  }
+  if [ "$MODE" = apply ]; then
+    write_state install || echo "Could not write the install step to $STATE. The update goes on."
+  fi
   HERDR_KIT_UPDATE=1 ./install.sh 9>&- || { REASON="Update failed: install."; return 1; }
 }
 
@@ -256,10 +300,15 @@ do_run() {
   take_lock || refuse "An update is already running." || return 1
   { open_checkout && preflight; } || refuse "$REASON" || return 1
   fetch_in "$ROOT" || refuse "Could not fetch from origin." || return 1
-  find_target || { printf 'Already up to date.\n'; return 0; }
+  find_target
+  case $? in
+    0) ;;
+    1) printf 'Already up to date.\n'; return 0;;
+    *) refuse "$REASON"; return 1;;
+  esac
+  describe_change
   can_forward || refuse "$REASON" || return 1
 
-  describe_change
   printf '%s\n%s → %s\n\n' "$ROOT" "$FROM" "$TO"
   git --no-pager log --format='  · %s' -n 20 "$BASE..$TARGET"
   [ "$TOTAL" -le 20 ] || printf '  and %s more\n' $((TOTAL - 20))
@@ -269,7 +318,7 @@ do_run() {
   fi
   printf '\nPress Enter to update, or Ctrl-C to leave things as they are.\n'
   read -r _ || return 130
-  { preflight && install_target; } || refuse "$REASON" || return 1
+  { preflight && can_forward && install_target; } || refuse "$REASON" || return 1
   printf 'Updated to %s.\n' "$TO"
 }
 
@@ -282,11 +331,14 @@ do_show() {
     { open_checkout && preflight; } || ready=""
     printf 'root=%s\n' "$ROOT"
     if [ -n "$ready" ]; then
-      find_target || { printf 'none=1\n'; return 0; }
-      can_forward || ready=""
+      find_target
+      case $? in
+        0) describe_change; can_forward || ready="";;
+        1) printf 'none=1\n'; return 0;;
+        *) ready="";;
+      esac
     fi
     [ -n "$ready" ] || { printf 'refuse=%s\n' "$(one_line "$REASON")"; return 0; }
-    describe_change
     printf 'from=%s\nto=%s\ntarget=%s\ntotal=%s\n' "$FROM" "$TO" "$TARGET" "$TOTAL"
     git --no-pager log --format='change=%s' -n 20 "$BASE..$TARGET"
   } 2>/dev/null

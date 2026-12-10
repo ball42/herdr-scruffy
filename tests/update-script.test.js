@@ -1013,3 +1013,194 @@ test("an apply that rewrites update.sh itself still finishes", async () => {
   await reach(fx, "done");
   assert.equal(installs(fx), 1);
 });
+
+// --- HEAD past the target, the download limit, and failures said as what they are ---
+
+const PAST = (to) => "This checkout is already past " + to + ". Run ./install.sh in it to install what is there.";
+
+// Installed at v0.1.0 with v0.2.0 out and one untagged commit after it, all fetched.
+function releasedWithMore() {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  git(fx.env, fx.origin, "tag", "v0.2.0");
+  const target = originHead(fx);
+  commit(fx, "app.txt", "three\n", "untagged third");
+  fetched(fx);
+  return { fx, target };
+}
+
+test("show, apply and run refuse a HEAD past the target: pulled by hand, or with local commits on top", () => {
+  for (const how of ["pulled", "local"]) {
+    const { fx, target } = releasedWithMore();
+    if (how === "pulled") git(fx.env, fx.clone, "merge", "-q", "--ff-only", "origin/main");
+    else {
+      git(fx.env, fx.clone, "merge", "-q", "--ff-only", target);
+      commit(fx, "local.txt", "local\n", "local commit", fx.clone);
+    }
+    const before = head(fx);
+    assert.deepEqual(pairs(show(fx).out), { root: fx.clone, refuse: PAST("v0.2.0"), changes: [] }, how);
+    apply(fx, target);
+    assert.deepEqual([stateNow(fx).step, stateNow(fx).reason], ["failed", PAST("v0.2.0")], how);
+    const r = run(fx);
+    assert.deepEqual([r.status, r.out.endsWith(PAST("v0.2.0") + "\n")], [1, true], how + ": " + r.out);
+    assert.equal(head(fx), before);
+    assert.equal(installs(fx), 0);
+  }
+});
+
+test("a HEAD already at the target installs", async () => {
+  const { fx, target } = releasedWithMore();
+  git(fx.env, fx.clone, "merge", "-q", "--ff-only", target);
+  assert.equal(pairs(show(fx).out).target, target);
+  apply(fx, target);
+  await reach(fx, "done");
+  assert.equal(head(fx), target);
+  assert.equal(installs(fx), 1);
+});
+
+test("a pull between show and apply stops the apply", () => {
+  const { fx, target } = releasedWithMore();
+  assert.equal(pairs(show(fx).out).target, target);
+  git(fx.env, fx.clone, "pull", "-q", "--ff-only");
+  const before = head(fx);
+  apply(fx, target);
+  assert.deepEqual([stateNow(fx).step, stateNow(fx).reason], ["failed", PAST("v0.2.0")]);
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+});
+
+test("a pull while run's prompt is open stops the update", async () => {
+  const { fx } = releasedWithMore();
+  const a = start(fx, ["run"]);
+  await a.waitFor(PROMPT);
+  git(fx.env, fx.clone, "pull", "-q", "--ff-only");
+  a.send("\n");
+  assert.equal((await a.exited).status, 1);
+  assert.ok(a.out().includes(PAST("v0.2.0")), a.out());
+  assert.equal(installs(fx), 0);
+});
+
+// Puts a command in front of the real one; `body` runs first and sees its arguments.
+function wrap(fx, name, body) {
+  const bin = join(fx.tmp, "wrap");
+  mkdirSync(bin, { recursive: true });
+  const real = spawnSync("/bin/sh", ["-c", 'command -v "$1"', "sh", name], { env: fx.env, encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, name), `#!/bin/sh\nREAL="${real}"\n${body}\nexec "$REAL" "$@"\n`);
+  chmodSync(join(bin, name), 0o755);
+  fx.env.PATH = bin + ":" + fx.env.PATH;
+}
+
+test("a checkout that moves just before the merge is not installed", async () => {
+  const { fx, target } = releasedWithMore();
+  wrap(fx, "git", 'case " $* " in *" merge --ff-only "*) "$REAL" merge -q --ff-only origin/main;; esac');
+  apply(fx, target);
+  await reach(fx, "failed");
+  assert.match(stateNow(fx).reason, /something else moved the checkout/);
+  assert.equal(installs(fx), 0);
+});
+
+test("a failed fast-forward or submodule update is named in the reason, and nothing is installed", async () => {
+  let fx = fixture();
+  commit(fx, "new.txt", "theirs\n", "new file");
+  fetched(fx);
+  writeFileSync(join(fx.clone, "new.txt"), "mine\n");
+  const before = head(fx);
+  apply(fx);
+  await reach(fx, "failed");
+  assert.equal(stateNow(fx).reason, "Update failed: fast-forward.");
+  assert.match(logText(fx), /new\.txt/);
+  assert.equal(head(fx), before);
+  assert.equal(installs(fx), 0);
+
+  fx = fixture({ core: true });
+  movePin(fx);
+  fetched(fx);
+  rmSync(fx.corerepo, { recursive: true });
+  apply(fx);
+  await reach(fx, "failed");
+  assert.equal(stateNow(fx).reason, "Update failed: submodule update.");
+  assert.equal(installs(fx), 0);
+});
+
+// A core pin whose fetch never ends: its ssh writes its pid to `started` and waits for as long as the hold file is there.
+function stuckDownload(deaf = false) {
+  const fx = fixture({ core: true });
+  movePin(fx);
+  fetched(fx);
+  const started = join(fx.tmp, "ssh-pid");
+  const hold = join(fx.tmp, "ssh-hold");
+  writeFileSync(hold, "");
+  const ssh = join(fx.tmp, "slow-ssh");
+  writeFileSync(ssh, `#!/bin/sh\n${deaf ? "trap '' TERM\n" : ""}echo $$ > "${started}"\nwhile [ -e "${hold}" ]; do sleep 1; done\n`);
+  chmodSync(ssh, 0o755);
+  git(fx.env, join(fx.clone, "core"), "remote", "set-url", "origin", "ssh://example.invalid/kit");
+  fx.env.GIT_SSH_COMMAND = ssh;
+  return { fx, started, hold };
+}
+
+test("an update killed during the download frees the lock, though its ssh goes on", { skip: !HAS_PERL }, async () => {
+  const { fx, started, hold } = stuckDownload();
+  fx.env.HERDR_KIT_DOWNLOAD_LIMIT = "3600";
+  apply(fx);
+  await until(() => existsSync(started) && readFileSync(started, "utf8").trim() !== "", () => "the ssh");
+  const worker = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes("/bin/bash " + fx.script + " worker "));
+  assert.equal(worker.length, 1);
+  const pid = String(parseInt(worker[0], 10));
+  process.kill(Number(pid), "SIGKILL");
+  try {
+    await until(() => spawnSync("/bin/kill", ["-0", pid]).status !== 0, () => "the worker's end");
+    assert.equal(pairs(script(fx, ["state"], "").out).step, "failed");
+    process.kill(Number(readFileSync(started, "utf8")), 0);
+  } finally {
+    rmSync(hold);
+  }
+});
+
+for (const deaf of [false, true]) {
+  test("apply gives up on a download past its limit and ends its ssh" + (deaf ? ", one that ignores SIGTERM too" : ""), { skip: !HAS_PERL }, async () => {
+    const { fx, started } = stuckDownload(deaf);
+    // A longer limit while a loaded Mac hasn't let the ssh start before it ran out.
+    for (let limit = 2; limit <= 256 && !existsSync(started); limit *= 2) {
+      fx.env.HERDR_KIT_DOWNLOAD_LIMIT = String(limit);
+      apply(fx);
+      await reach(fx, "failed");
+      await lockFree(fx);
+      assert.equal(stateNow(fx).reason, "Update failed: the download took too long.");
+    }
+    const pid = Number(readFileSync(started, "utf8"));
+    assert.ok(pid > 0);
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the ssh is gone once the update has failed");
+    assert.equal(installs(fx), 0);
+  });
+}
+
+test("a state that can't be written at the install step is a line in the log, and the update goes on", async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const n = join(fx.tmp, "states");
+  wrap(fx, "mktemp", `case "$*" in *.update-state.*) echo x >> "${n}"; [ "$(grep -c x "${n}")" -eq 2 ] && exit 1;; esac`);
+  apply(fx);
+  await reach(fx, "done");
+  assert.equal(installs(fx), 1);
+  assert.match(logText(fx), /^Could not write the install step to .*update-state\. The update goes on\.$/m);
+});
+
+test("only nothing newer is none=1: no origin/main, or a git that fails, is a refusal in show and run", () => {
+  for (const follow of ["main", "release"]) {
+    const fx = fixture({ follow });
+    assert.equal(pairs(show(fx).out).none, "1");
+    const normal = fx.env.PATH;
+    wrap(fx, "git", 'case " $* " in *" rev-list "*|*" tag -l "*) exit 128;; esac');
+    assert.match(pairs(show(fx).out).refuse, /^git could not compare/);
+    const r = run(fx);
+    assert.deepEqual([r.status, /git could not compare/.test(r.out), /up to date/.test(r.out)], [1, true, false], r.out);
+    fx.env.PATH = normal;
+    // A refspec for another branch, so run's fetch doesn't bring origin/main back.
+    git(fx.env, fx.clone, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/other");
+    git(fx.env, fx.clone, "update-ref", "-d", "refs/remotes/origin/main");
+    assert.match(pairs(show(fx).out).refuse, /no origin\/main/);
+    const r2 = run(fx);
+    assert.deepEqual([r2.status, /no origin\/main/.test(r2.out)], [1, true], r2.out);
+  }
+});
