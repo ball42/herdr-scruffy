@@ -47,7 +47,7 @@ import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
-import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, readGrouped, withBadges, withGroups } from "./addons.js";
+import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, readGrouped, readRunOpen, withBadges, withGroups } from "./addons.js";
 import { parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
 const DEFAULTS = {
@@ -73,6 +73,7 @@ const DEFAULTS = {
   run_cards: false,
   pr_status: false,
   run_log_pipe: "",
+  run_popout: true, // the rail's button that opens a Claude's Run cards in another mod, while one offers to
   focus_max_minutes: 120,
   share_mode: false, // start with share mode (names hidden) on; it is always off after a restart otherwise
   rotate_minutes: 0, // a rotation interval of your own, beside the picker's presets (rotate.js); 0 is none
@@ -447,6 +448,13 @@ export default class Signals extends View {
   groupedData() {
     if (!Array.isArray(this.cfg?.addons) || !this.cfg.addons.length) return {};
     return readGrouped(shared(ADDON_KEYS.grouped), this.started);
+  }
+
+  // Another mod's offer to open Run cards (kit.addon.runOpen). Any running mod may
+  // make it: one in a window of its own has no block in the layout to list.
+  runOpenData(now) {
+    if (this.cfg?.run_popout === false) return null;
+    return readRunOpen(shared(ADDON_KEYS.runOpen), this.started, now);
   }
 
   // Key commands from keys.json ("herdr-signals.<command>").
@@ -1447,6 +1455,7 @@ export default class Signals extends View {
         ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus"), settle), this.groupedData()),
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
+        runOpen: this.runOpenData(now),
       };
       const json = JSON.stringify(model);
       if (json !== this.lastModel) {

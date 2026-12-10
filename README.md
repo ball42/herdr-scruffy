@@ -247,6 +247,7 @@ with multiple pages, open the pane and answer there.
 | `pr_status` | `false` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Look up each Claude's PR with `gh` and show its state in the hint line. |
 | `run_cards` | `false` | Show Codex Run cards on the rail after configuring the hooks below. Read when Herdr starts. |
 | `run_log_pipe` | `""` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). A command a finished run's record is piped through, given the log's name; it prints the path it filed the log at. Empty writes `~/.config/herdr-kit/runlogs/`. |
+| `run_popout` | `true` | When another mod offers to open Run cards (`docs/addons.md`, Opening Run cards in another mod), show its button on the rail's `▶ RUNS` line. `false` hides it. Edits apply within 10 s. |
 | `addons` | `[]` | Add-on mods to run (folder names under Herdr's `mods/`), each in a 0-px block beside the strip. Rerun `./install.sh` after changing it. See [docs/addons.md](docs/addons.md). |
 | `jira_url` | `""` | kit-jira: your Jira site, such as `https://acme.atlassian.net`. Empty leaves the badges and rows without a link. |
 | `acli` | `""` | kit-jira: the path to Atlassian's `acli`. Empty tries `/opt/homebrew/bin/acli`, `/usr/local/bin/acli`, then `acli` on Herdr's PATH. |

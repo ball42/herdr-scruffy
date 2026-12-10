@@ -92,3 +92,9 @@ test("run_cards off: no runstate folder is made or watched", () => {
   assert.equal((MAIN.match(/watchFolder\(this\.runDir\)/g) ?? []).length, 1);
   assert.equal((MAIN.match(/"-p", this\.runDir/g) ?? []).length, 1);
 });
+
+test("run_popout is on by default, and false stops the offer whatever addons lists", () => {
+  assert.strictEqual(defaults().run_popout, true);
+  assert.match(method("runOpenData"), /run_popout === false/);
+  assert.doesNotMatch(method("runOpenData"), /cfg\??\.addons/);
+});

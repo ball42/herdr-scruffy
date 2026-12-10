@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, pressCommand, readAddon, readGrouped, withAddons, withBadges, withGroups } from "../herdr/mods/herdr-signals/addons.js";
+import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, pressCommand, readAddon, readGrouped, readRunOpen, withAddons, withBadges, withGroups } from "../herdr/mods/herdr-signals/addons.js";
 import { deckAsks, dockCount, readyNext, summary } from "../herdr/mods/herdr-signals/policy.js";
 
 /** Each key's value as an add-on publishes it: {at, items}. */
@@ -14,7 +14,7 @@ const R = (o, since = 0) => readAddon(fresh(o), since);
 const EMPTY = { badges: {}, rows: [], buttons: [] };
 
 test("the add-on keys", () => {
-  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", grouped: "kit.addon.grouped", press: "kit.addon.press" });
+  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", grouped: "kit.addon.grouped", press: "kit.addon.press", runOpen: "kit.addon.runOpen" });
 });
 
 test("readAddon of nothing gives empty values", () => {
@@ -406,4 +406,22 @@ test("grouped Claudes leave the strip's and the deck's counts, but the Dock stil
   assert.equal(readyNext(list, null).count, 0);
   assert.equal(dockCount(list), 2);
   assert.equal(dockCount([row("g1", "blocked", { group: "b", snoozed: true })]), 0);
+});
+
+test("readRunOpen: a fresh offer gives its label only", () => {
+  assert.deepEqual(readRunOpen({ at: 1000, label: "demo", mod: "x" }, 500, 2000), { label: "demo" });
+});
+
+test("readRunOpen: from before the start, over 60 s old, or over 60 s ahead is no offer", () => {
+  assert.equal(readRunOpen({ at: 499, label: "demo" }, 500, 2000), null);
+  assert.deepEqual(readRunOpen({ at: 1000, label: "demo" }, 0, 61000), { label: "demo" });
+  assert.equal(readRunOpen({ at: 1000, label: "demo" }, 0, 61001), null);
+  assert.equal(readRunOpen({ at: 999999, label: "demo" }, 0, 1000), null);
+});
+
+test("readRunOpen: malformed is no offer, and it never throws", () => {
+  for (const v of [null, undefined, "demo", [], {}, { at: 1000 }, { at: "1000", label: "demo" }, { at: 1000, label: "" }, { at: 1000, label: "x".repeat(41) }]) {
+    assert.equal(readRunOpen(v, 0, 1000), null);
+  }
+  assert.equal(readRunOpen({ at: 1000, get label() { throw new Error("boom"); } }, 0, 1000), null);
 });

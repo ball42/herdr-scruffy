@@ -124,6 +124,11 @@ function clearRuns(address, list) {
   setShared("kit.runsDismissed", dismissRuns(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, address, list));
 }
 
+/** Asks the mod that offered (the model's runOpen) to open these Run cards: ids only, it reads the cards from the model. */
+function popOut(address, ids) {
+  setShared("kit.run.open", { at: Date.now(), address, ids });
+}
+
 /** Shows the Run cards of the Claude at `address` that were dismissed. */
 function showHidden(address) {
   setShared("kit.runsDismissed", showRuns(shared("kit.runsDismissed"), address));
@@ -298,7 +303,8 @@ export default class Rail extends View {
   /**
    * The Claude's Run cards that aren't dismissed: open cards and numbered sets
    * first, the ones that ran clean last. With two or more, a line above them
-   * counts them and offers Clear.
+   * counts them and offers Clear, and, while another mod offers to open Run
+   * cards (docs/addons.md), a button that asks it to.
    */
   runRows(a, t) {
     const plan = planRuns(a, shared("kit.runsDismissed"));
@@ -312,8 +318,11 @@ export default class Rail extends View {
     if (open + done < 2) return [...rows, ...more];
     const shown = visibleRuns(a, shared("kit.runsDismissed"));
     const words = [open ? `${open} open` : null, done ? `${done} done` : null].filter(Boolean).join(" · ");
+    const offer = this.runOpen;
+    const ids = offer ? plan.flatMap((g) => g.seq ?? g.done ?? [g.card]).map((r) => r.id).filter(Boolean) : [];
     const head = h_flex().id(`runs-head-${a.address}`).gap(5).items_center().mt(4)
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.muted).child(`▶ RUNS · ${words}`))
+      .when(ids.length > 0, (el) => el.child(pill(t, `runs-open-${a.address}`, `⤢ ${offer.label}`, () => popOut(a.address, ids), t.dim).max_w(120).truncate().tooltip(`Open these in ${offer.label}`)))
       .child(pill(t, `runs-clear-${a.address}`, "Clear", () => clearRuns(a.address, shown), t.dim));
     return [head, ...rows, ...more];
   }
@@ -526,6 +535,7 @@ export default class Rail extends View {
     this.share = shared("kit.share") === true;
     const model = maskModel(shared("herdr-kit"), this.share);
     const agents = model?.agents ?? [];
+    this.runOpen = this.share ? null : model?.runOpen ?? null; // the other mod would show the real commands
     if (this.share && this.answer.open) {
       this.answer.close(null);
       cx.timer.after(0, () => this.answer.release()); // a shared key isn't written while drawing
