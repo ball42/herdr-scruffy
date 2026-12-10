@@ -63,6 +63,7 @@ const DEFAULTS = {
   auto_spotlight: false,
   away_toast: true,
   favicons: true, // kit-spaces draws a repo's own favicon as its space's avatar (kit.favicons)
+  space_icons: "", // a JSON file mapping repo folders to icon files, ahead of their own (kit.spaceIcons)
   activity_command: [], // kit-spaces' 24-hour line: argv printing a day's turns as JSON (kit.activity); empty is off
   // The extras are opt-in: each is a switch, off until the config turns it on.
   deck: false,
@@ -782,6 +783,8 @@ export default class Signals extends View {
     if (shared("kit.alertArrow") !== mode) setShared("kit.alertArrow", mode);
     const icons = this.cfg.favicons !== false;
     if (shared("kit.favicons") !== icons) setShared("kit.favicons", icons);
+    const map = typeof this.cfg.space_icons === "string" ? this.cfg.space_icons.trim() : "";
+    if ((shared("kit.spaceIcons") ?? "") !== map) setShared("kit.spaceIcons", map);
     const cmd = this.cfg.activity_command;
     const activity = Array.isArray(cmd) && cmd.length > 0 && cmd.every((a) => typeof a === "string" && a !== "") ? cmd : [];
     if (JSON.stringify(shared("kit.activity") ?? []) !== JSON.stringify(activity)) setShared("kit.activity", activity);

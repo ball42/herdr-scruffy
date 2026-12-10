@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import {
-  MARK, NAME_SIZE, RAIL_BELOW, SIDE_MIN, SPARK_BELOW, SPARK_W, TILE_BLEND, barHeight, barHour, barLabel, bestInk, contrast, faviconCandidates,
+  MARK, NAME_SIZE, RAIL_BELOW, SIDE_MIN, SPARK_BELOW, SPARK_W, TILE_BLEND, barHeight, barHour, barLabel, bestInk, contrast, deepIcons, faviconCandidates, iconMapPath, mappedIcon, parseIconMap,
   activityCommand, faviconFile, glyph, hourBars, isRail, mix, mostUrgent, nameRoom, quietInk, railCell, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar,
   sparkFits, spacing, tailText, textWidth, tileFill, turnsBySlug, turnsToday,
 } from "../herdr/mods/kit-spaces/fit.js";
@@ -573,9 +573,56 @@ test("the cached icon's name keys on its path and mtime; an SVG stays one, the r
   assert.match(faviconFile("/r/favicon.svg", "7"), /\.svg$/);
 });
 
-/** An exec fake for favicons: `found` is what the lookup prints, `copied` whether the copy succeeds. */
-function icons({ found, copied = true }) {
+test("deepIcons: a tracked favicon at any depth, best name first, then the shallowest", () => {
+  assert.deepEqual(deepIcons(["README.md", "frontend/public/favicon.ico", "a/b/c/favicon.svg", "frontend/public/favicon.svg"]),
+    ["frontend/public/favicon.svg", "a/b/c/favicon.svg", "frontend/public/favicon.ico"]);
+  assert.deepEqual(deepIcons(["web/static/icon-192.png", "web/static/icon.png", "web/img/apple-touch-icon-120x120.png"]),
+    ["web/static/icon.png", "web/img/apple-touch-icon-120x120.png", "web/static/icon-192.png"]);
+});
+
+test("deepIcons: an Xcode app icon comes last, its dark and tinted variants after the plain one", () => {
+  const set = "App/Assets.xcassets/AppIcon.appiconset";
+  assert.deepEqual(deepIcons([`${set}/a-dark.png`, `${set}/b.png`, `${set}/Contents.json`, "site/favicon.svg"]),
+    ["site/favicon.svg", `${set}/b.png`, `${set}/a-dark.png`]);
+});
+
+test("deepIcons: a dependency's, a test's, a template's or a build's icon isn't the project's", () => {
+  for (const dir of ["node_modules/x", "static/vendor", "tests/fixtures", "templates/app", "docs", "dist", "examples/a"]) {
+    assert.deepEqual(deepIcons([`${dir}/favicon.svg`]), [], dir);
+  }
+  assert.deepEqual(deepIcons(["static/icons.svg", "img/icon@2x.png", "my-icon.svg", ""]), [], "other files named like one");
+});
+
+test("parseIconMap: ~ is home, an icon may sit beside the map, and anything malformed is skipped", () => {
+  const text = JSON.stringify({ "~/code/site/": "site.svg", "/w/api": "~/pics/api.png", "/w/web": "/i/web.ico", "/w/bad": 3, "/w/none": "" });
+  assert.deepEqual(parseIconMap(text, "/maps/map.json", "/h"), { "/h/code/site": "/maps/site.svg", "/w/api": "/h/pics/api.png", "/w/web": "/i/web.ico" });
+  for (const bad of ["", "{", "[]", "null", "3"]) assert.deepEqual(parseIconMap(bad, "/maps/map.json", "/h"), {}, bad);
+});
+
+test("iconMapPath: an absolute path or one from ~, else none", () => {
+  assert.equal(iconMapPath(" ~/m/map.json ", "/h"), "/h/m/map.json");
+  assert.equal(iconMapPath("/m/map.json", "/h"), "/m/map.json");
+  for (const bad of ["", "map.json", undefined, null, ["/m"]]) assert.equal(iconMapPath(bad, "/h"), null);
+});
+
+test("mappedIcon: a worktree takes its main checkout's icon, unless it has its own", () => {
+  const icons = { "/w/site": "/i/site.svg", "/w/site-fix": "/i/fix.svg", "/w/bare": "/i/bare.svg" };
+  assert.equal(mappedIcon(icons, "/w/site", "/w/site/.git"), "/i/site.svg");
+  assert.equal(mappedIcon(icons, "/w/site-two", "/w/site/.git"), "/i/site.svg");
+  assert.equal(mappedIcon(icons, "/w/site-fix", "/w/site/.git"), "/i/fix.svg");
+  assert.equal(mappedIcon(icons, "/w/bare-main", "/w/bare/.bare"), "/i/bare.svg");
+  assert.equal(mappedIcon(icons, "/w/other", "/w/other/.git"), null);
+  assert.equal(mappedIcon(icons, "/w/constructor", undefined), null);
+});
+
+/**
+ * An exec fake for favicons: `found` is what the lookup prints, `copied` whether the copy succeeds.
+ * With `have` (the files that exist) the lookup prints the first of them it was given, and `tracked` is git's list.
+ */
+function icons({ found, copied = true, have = null, tracked = [] }) {
   return async (cmd, args) => {
+    if (cmd === "git" && args[0] === "ls-files") return { code: 0, stdout: tracked.map((f) => `${f}\0`).join(""), stderr: "" };
+    if (have && cmd === "/bin/sh" && args[1].includes("stat")) found = args.slice(3).find((p) => have.includes(p));
     if (cmd === "/bin/sh" && args[1].includes("stat")) return found ? { code: 0, stdout: `${found}\n1700000000\n`, stderr: "" } : { code: 0, stdout: "", stderr: "" };
     if (cmd === "/bin/sh") return copied ? { code: 0, stdout: "ok\n", stderr: "" } : { code: 1, stdout: "", stderr: "sips: bad" };
     return { code: 1, stdout: "", stderr: "" };
@@ -604,6 +651,43 @@ test("main.js: a repo's favicon becomes its avatar, copied under Herdr's home, t
   assert.ok(texts(out).includes("S"), "the letter stays as the fallback");
   const lookup = host.execs.find(([c, a]) => c === "/bin/sh" && a[1].includes("stat"));
   assert.deepEqual(lookup[1].slice(3), faviconCandidates("/w/site"));
+});
+
+/** The icon main.js draws for /w/site, or null: `map` is config space_icons' file, `common` the checkout's .git folder. */
+async function drawn(opts, { map = null, common = "/w/site/.git" } = {}) {
+  resetHost();
+  const sp = [{ id: "a", name: "site", status: "idle", active: true, tabs: [], folder: "/w/site", machine: null }];
+  const { view, cx } = await start({ width: 240, spaces: sp, exec: icons(opts), shared: { "kit.favicons": true, "kit.spaceIcons": map ? "~/map.json" : "" } });
+  if (map) host.files["/home/test/map.json"] = JSON.stringify(map);
+  view.git[JSON.stringify([null, "/w/site"])] = { name: "site", branch: "main", ahead: 0, behind: 0, repo: "R", linked: false, top: "/w/site", common };
+  view.refreshIcons(cx);
+  await cx.settle();
+  return { view, cx, file: view.icons["/w/site"]?.file ?? null };
+}
+
+test("main.js: a favicon outside the usual folders is found in git's index, asked only when they hold none", async () => {
+  const deep = "/w/site/frontend/public/favicon.svg";
+  const { file } = await drawn({ have: [deep], tracked: ["frontend/public/favicon.svg"] });
+  assert.equal(file, faviconFile(deep, "1700000000"));
+  await drawn({ have: ["/w/site/favicon.svg", deep], tracked: ["frontend/public/favicon.svg"] });
+  assert.equal(host.execs.filter(([c, a]) => c === "git" && a[0] === "ls-files").length, 0);
+});
+
+test("main.js: the mapped icon beats the repo's own, and a mapped file that's gone falls back to it", async () => {
+  const own = "/w/site/favicon.svg", map = { "/w/site": "site.svg" };
+  assert.equal((await drawn({ have: [own, "/home/test/site.svg"] }, { map })).file, faviconFile("/home/test/site.svg", "1700000000"));
+  assert.equal((await drawn({ have: [own] }, { map })).file, faviconFile(own, "1700000000"));
+});
+
+test("main.js: setting space_icons looks again at once, not at the next five minutes", async () => {
+  const own = "/w/site/favicon.svg";
+  const { view, cx } = await drawn({ have: [own, "/home/test/site.svg"] });
+  assert.equal(view.icons["/w/site"].file, faviconFile(own, "1700000000"));
+  host.files["/home/test/map.json"] = JSON.stringify({ "/w/site": "site.svg" });
+  host.shared["kit.spaceIcons"] = "~/map.json";
+  view.refreshIcons(cx);
+  await cx.settle();
+  assert.equal(view.icons["/w/site"].file, faviconFile("/home/test/site.svg", "1700000000"));
 });
 
 test("main.js: no icon, a failed copy, favicons off or another machine: the letter tile", async () => {
