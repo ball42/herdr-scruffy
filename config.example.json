@@ -25,6 +25,7 @@
   "run_cards": false,
   "pr_status": false,
   "run_log_pipe": "",
+  "run_popout": true,
   "gh": "",
   "jira_url": "",
   "acli": "",

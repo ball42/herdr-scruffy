@@ -10,6 +10,7 @@ export const ADDON_KEYS = {
   buttons: "kit.addon.buttons",
   grouped: "kit.addon.grouped",
   press: "kit.addon.press",
+  runOpen: "kit.addon.runOpen",
 };
 
 const PRESS = "press-";
@@ -134,6 +135,26 @@ export function readGrouped(raw, since = 0) {
     return {};
   }
   return out;
+}
+
+/** How long an offer to open Run cards stands without being published again. */
+export const RUN_OPEN_TTL_MS = 60000;
+
+/**
+ * Another mod's offer to open a Claude's Run cards (kit.addon.runOpen, {at,
+ * label}), checked: {label}, or null when it's malformed, from before `since`,
+ * or stamped over RUN_OPEN_TTL_MS from `now` either way. A mod that quits
+ * leaves its key behind, and a clock set back would keep one fresh for good.
+ */
+export function readRunOpen(raw, since, now) {
+  try {
+    if (!isObj(raw)) return null;
+    const { at, label } = raw;
+    if (typeof at !== "number" || !Number.isFinite(at) || at < since || Math.abs(now - at) > RUN_OPEN_TTL_MS) return null;
+    return shortText(label) ? { label } : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The model with `group` on each grouped Claude's row; the rail and the counts leave those out. */

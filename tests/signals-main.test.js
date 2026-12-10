@@ -1527,3 +1527,14 @@ test("update: a redraw that never came is asked for again by the next poll, unti
   assert.equal(cx.notifies, n, "then quiet");
   setActiveScenes(null);
 });
+
+test("another mod's offer to open Run cards reaches the model with no add-on listed, and goes a minute after it stops", async () => {
+  const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), stale: { "kit.addon.runOpen": { at: 1, label: "old" } } });
+  assert.equal(host.shared["herdr-kit"].runOpen, null, "a past session's offer is none");
+  host.shared["kit.addon.runOpen"] = { at: host.now, label: "demo" };
+  await cx.advance(2_000);
+  assert.deepEqual(host.shared["herdr-kit"].runOpen, { label: "demo" });
+  await cx.advance(62_000);
+  assert.equal(host.shared["herdr-kit"].runOpen, null);
+  setActiveScenes(null);
+});
