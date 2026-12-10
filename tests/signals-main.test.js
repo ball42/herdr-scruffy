@@ -967,6 +967,47 @@ test("a write that keeps failing is said on the strip and doesn't repeat", async
   assert.ok(strings(view.render(cx)).includes("herdr-signals: appearance not saved"));
 });
 
+test("the not-saved message stays through later reads, until another choice is saved", async () => {
+  const NOT_SAVED = "herdr-signals: appearance not saved";
+  const { cx, view } = await withSettings('{"n":0}');
+  const shown = () => strings(view.render(cx)).includes(NOT_SAVED);
+  let n = 0;
+  host.beforeWrite = (p) => { if (p === SETTINGS) host.files[SETTINGS] = JSON.stringify({ n: ++n }); };
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  await quiet(cx, 25_000);
+  assert.ok(shown(), "two rereads later");
+  host.beforeWrite = null;
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  assert.equal(host.shared["kit.appearance"], "light");
+  assert.ok(!shown());
+});
+
+test("the not-saved message goes when the setting is changed in Herdr's own Settings", async () => {
+  const { cx, view } = await withSettings('{"n":0}');
+  let n = 0;
+  host.beforeWrite = (p) => { if (p === SETTINGS) host.files[SETTINGS] = JSON.stringify({ n: ++n }); };
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  host.files[SETTINGS] = '{"appearance":"light"}';
+  await quiet(cx, 11_000);
+  assert.ok(!strings(view.render(cx)).includes("herdr-signals: appearance not saved"));
+});
+
+test("a read that began before a choice was saved, and ends after, doesn't bring the old one back", async () => {
+  const { cx, view } = await withSettings('{"appearance":"dark"}');
+  let end;
+  host.holdRead = (p) => { if (p !== SETTINGS) return null; host.holdRead = null; return new Promise((r) => { end = r; }); };
+  const slow = view.loadAppearance();
+  host.shared["kit.appearanceWant"] = "light";
+  await quiet(cx, 400);
+  assert.equal(host.shared["kit.appearance"], "light");
+  end();
+  assert.equal(await slow, false);
+  assert.equal(host.shared["kit.appearance"], "light");
+});
+
 test("a broken settings.json is left alone, and the strip says so", async () => {
   const { cx, view } = await withSettings("{nope");
   host.shared["kit.appearanceWant"] = "light";
