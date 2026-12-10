@@ -1,7 +1,7 @@
 {
   "asteroid-belt-day.jpg": {
-    "luma": 152.8,
-    "sha256": "893c5d439fe320f68b9d678ebf321aa18e435a1fb90e70b2c410b9224480ecc9"
+    "luma": 159.0,
+    "sha256": "f8ae4888ce343affbf71c3f9f4db7d772fccfbc15c8af308891342849ae4b3b3"
   },
   "asteroid-belt.jpg": {
     "luma": 41.3,
@@ -32,12 +32,12 @@
     "sha256": "af5010db3eec9e6e4d80de2f18c402005e1c98fbdf3c2fd43e42a4bde23bbb23"
   },
   "dagobah-day.jpg": {
-    "luma": 152.7,
-    "sha256": "0b9b3546389f99f6bf6b91d9dae7bf6dd5e718f5003d7f51ff49591cb6b89682"
+    "luma": 144.9,
+    "sha256": "47b19b1ef1a320655cbe08321f36de62b9cf7bb6e7c2b9a7b63fd52459dc50b8"
   },
   "dagobah.jpg": {
-    "luma": 41.9,
-    "sha256": "f49d4d5009ba452e6b1104826022d9fd50dc72e6bea4247c1516ed9cef672f9e"
+    "luma": 41.3,
+    "sha256": "e0fcbe3b5e615038195691b240b0493ba94976f919355b002e475a82811aa43b"
   },
   "forest-moon-day.jpg": {
     "luma": 169.2,
@@ -80,12 +80,12 @@
     "sha256": "fb21593e322ed76bf44cb0fee4d3cb816adae016745ca7e2577ef6dc60e6526c"
   },
   "lothal-day.jpg": {
-    "luma": 165.1,
-    "sha256": "8cd77a96feabf0017785b326c8e342eef2e9185489e84ab68fc315d9135371f9"
+    "luma": 167.6,
+    "sha256": "52ced911e46369edd3b2a69971095aacc3aec7110f5e6dce841d5fee3f1343ca"
   },
   "lothal.jpg": {
-    "luma": 47.1,
-    "sha256": "f091bb4bc5470ba3058b047fb4e1a228dddd7a589de74f837d07ca74a47640d9"
+    "luma": 52.2,
+    "sha256": "9e06dac2d32ce7470b80ef0b8d2ecddba087ee0308aaa16ed17f3a7724f14e1c"
   },
   "mustafar-day.jpg": {
     "luma": 137.6,
@@ -112,12 +112,12 @@
     "sha256": "ba992f394e560059ef47bc233284d7f989d7ae2e0a172d05c2cb96ce80b3407a"
   },
   "small-moon-day.jpg": {
-    "luma": 170.4,
-    "sha256": "dec6687495e0287f246ffd907a73e950c5ab13e97dad5e77210e06996013c652"
+    "luma": 144.2,
+    "sha256": "cc06113531180842b5e4a15bbd4bcfabd1b4ae879142ee982870e181b8e8d3a6"
   },
   "small-moon.jpg": {
-    "luma": 19.4,
-    "sha256": "2359c82a59db452788e2730627da694438124997884879800c2a8bb1be496784"
+    "luma": 19.9,
+    "sha256": "7a4a3eb4747cca8f78ebe1d2b738fd01327037df497e9f49294bfdd515733832"
   },
   "twin-suns-day.jpg": {
     "luma": 165.5,

@@ -1,438 +1,475 @@
-"""Render an original swamp-world wallpaper. The night picture is a misty
-night of twisted trees, hanging moss and drifting bog lights over still water;
-each tree layer fades into fog for depth, and the water mirrors what stands
-above it. With --day it is a pale foggy noon from a root bank beside one giant
-gnarled trunk, looking along a still channel that winds away between ranks of
-trees into the fog, mid-toned so it still shows through the terminals.
+#!/usr/bin/env python3
+"""Dagobah: the edge of a black pool among giant root-legged trees, by night or by day.
 
-Usage: python3 scripts/dagobah.py [--day] OUT.jpg [WIDTH HEIGHT]
-Needs Pillow.
+    python3 scripts/dagobah.py [--day] OUT.jpg [W H]
+
+Every tree is tubes in one space (x right, h up from the water, z away), lit
+from one side and faded into the air by depth, with mist laid between the ranks.
+The water is the same trees drawn upside down, then rippled. Night and day share
+the layout. Drawn at double size and scaled down. Seeded, Pillow only.
 """
 import math
 import random
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
+args = [a for a in sys.argv[1:] if a != "--day"]
 DAY = "--day" in sys.argv
-ARGS = [a for a in sys.argv[1:] if a != "--day"]
-W, H = (int(ARGS[1]), int(ARGS[2])) if len(ARGS) > 2 else (3024, 1964)
-OUT = ARGS[0]
-S = W / 3024  # scale for sizes drawn in 3024-wide pixels
-
-# ---- Day: by a giant trunk on a still swamp channel. Runs and exits before the night code below.
-DAY_SKY = [(0.0, "#9fb39f"), (0.40, "#b8c6b0"), (0.70, "#c7d0bb"), (1.0, "#b5c1a9")]
-DAY_FOG = "#d2d9c6"
-DAY_LAYERS = ["#a3b29a", "#8e9f86", "#798c72", "#64785f", "#50644c"]
-DAY_WATER = "#8b9a84"
+OUT = args[0] if args else "dagobah.jpg"
+OW, OH = (int(args[1]), int(args[2])) if len(args) > 2 else (3024, 1964)
+W, H = OW * 2, OH * 2
+S = W / 6048                      # one unit of line width
+F, CX, HZ = 0.62 * W, 0.50 * W, 0.60 * H
+EYE = 1.5                         # the viewer's height over the water
 
 
-def rgb_of(h):
-    if isinstance(h, tuple):
-        return h[:3]
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
-
-
-def mix(a, b, t):
-    a, b = rgb_of(a), rgb_of(b)
-    t = max(0.0, min(1.0, t))
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
-def new_layer(col=(0, 0, 0)):
-    lay = Image.new("RGBA", (W, H), rgb_of(col) + (0,))
-    return lay, ImageDraw.Draw(lay)
-
-
-def sky_gradient(stops, horizontal=False):
-    """Vertical gradient from (pos, colour) stops, pos as a frame fraction."""
-    img = Image.new("RGBA", (W, H))
-    st = [(p, rgb_of(c)) for p, c in stops]
-    d = ImageDraw.Draw(img)
-    n = W if horizontal else H
-    for i in range(n):
-        f = i / n
-        col = st[-1][1]
-        for (p0, c0), (p1, c1) in zip(st, st[1:]):
-            if p0 <= f <= p1:
-                col = mix(c0, c1, (f - p0) / max(p1 - p0, 1e-6))
-                break
-        if f < st[0][0]:
-            col = st[0][1]
-        if horizontal:
-            d.line([(i, 0), (i, H)], fill=col + (255,))
-        else:
-            d.line([(0, i), (W, i)], fill=col + (255,))
-    return img
-
-
-def poly_mask(pts, blur=0):
-    m = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(m).polygon(pts, fill=255)
-    if blur:
-        m = m.filter(ImageFilter.GaussianBlur(blur))
-    return m
-
-
-def soft_glow(img, x, y, r, c, a):
-    c = rgb_of(c)
-    for rr, aa, blur in ((r * 7, a // 6, 0.6), (r * 2.6, a // 2, 0.5), (r, a, 0.1)):
-        g = Image.new("RGBA", (W, H), c + (0,))
-        ImageDraw.Draw(g).ellipse([x - rr, y - rr, x + rr, y + rr], fill=c + (aa,))
-        img.alpha_composite(g.filter(ImageFilter.GaussianBlur(max(1, rr * blur))))
-
-
-def blur(im, r):
-    """Gaussian blur on premultiplied alpha, so transparent pixels don't bleed a dark fringe."""
-    if im.mode != "RGBA":
-        return im.filter(ImageFilter.GaussianBlur(r))
-    return im.convert("RGBa").filter(ImageFilter.GaussianBlur(r)).convert("RGBA")
-
-
-def day_tree(d, x, ground, top, w, col, sway, r, roots=5, crown=14):
-    n = 80
-    left, right = [], []
-    for s in range(n):
-        t = s / (n - 1)
-        cx = x + sway * math.sin(t * math.pi * 1.25) + sway * 0.25 * math.sin(t * 7)
-        cy = ground - (ground - top) * t
-        ww = w * (1.7 - t * 0.95) * (1 + 0.6 * max(0, 0.12 - t) / 0.12)
-        left.append((cx - ww / 2, cy))
-        right.append((cx + ww / 2, cy))
-    d.polygon(left + right[::-1], fill=col)
-    for _ in range(roots):
-        rx = x + r.uniform(-1, 1) * w * 2.6
-        d.line([(x, ground - 30 * S), ((x + rx) / 2, ground - r.uniform(10, 40) * S), (rx, ground + r.uniform(10, 30) * S)],
-               fill=col, width=max(2, int(w * 0.18)), joint="curve")
-    crown_x = x + sway * math.sin(math.pi * 1.25)
-    for _ in range(crown):
-        bx = crown_x + r.uniform(-1, 1) * w * 5
-        by = top + r.uniform(-0.6, 1.2) * w * 1.6
-        br = r.uniform(0.9, 2.0) * w * 1.3
-        d.ellipse([bx - br, by - br * 0.55, bx + br, by + br * 0.55], fill=col)
-        for _ in range(4):
-            mx = bx + r.uniform(-br, br) * 0.8
-            length = r.uniform(0.6, 2.4) * w * 1.6
-            d.line([(mx, by), (mx + r.uniform(-4, 4) * S, by + length)], fill=col, width=max(1, int(3 * S)))
-
-
-def root(d, p0, p1, p2, w0, col, n=30, taper=0.8):
-    """A tapered curving root: quadratic bezier p0->p2 via p1, width w0 -> w0*0.2."""
-    left, right = [], []
-    for k in range(n + 1):
-        t = k / n
-        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
-        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
-        dx = 2 * (1 - t) * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0])
-        dy = 2 * (1 - t) * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1])
-        L = math.hypot(dx, dy) or 1
-        nx, ny = -dy / L, dx / L
-        w = w0 * (1 - taper * t) / 2
-        left.append((x + nx * w, y + ny * w)); right.append((x - nx * w, y - ny * w))
-    d.polygon(left + right[::-1], fill=col)
-    return right
-
-
-def fogband(img, y0, y1, a, rad=60):
-    lay, d = new_layer(DAY_FOG)
-    d.rectangle([0, y0, W, y1], fill=rgb_of(DAY_FOG) + (a,))
-    img.alpha_composite(blur(lay, rad * S))
-
-
-def day_shafts(img, n, a, r, x0=0.1, x1=0.9, lean=300):
-    lay, d = new_layer((255, 252, 230))
-    for _ in range(n):
-        x = r.uniform(x0, x1) * W
-        w = r.uniform(60, 180) * S
-        d.polygon([(x, 0), (x + w, 0), (x + w + lean * S, H * 0.85), (x + lean * S, H * 0.85)], fill=(255, 252, 230, a))
-    img.alpha_composite(blur(lay, 40 * S))
-
-
-def day():
-    img = sky_gradient(DAY_SKY)
-    day_shafts(img, 5, 40, random.Random(2), 0.35, 0.9)
-    water_y = H * 0.66
-    # ranks of trees along a channel that bends away to the right of centre
-    for i, c in enumerate(DAY_LAYERS[:4]):
-        r = random.Random(30 + i)
-        lay, d = new_layer(c)
-        col = rgb_of(c) + (255,)
-        gy = water_y - (3 - i) * 12 * S
-        for _ in range(5 + i * 2):
-            f = r.uniform(-0.05, 1.05)
-            if i <= 1 and 0.53 < f < 0.62:  # keep the channel's far end open
-                continue
-            w = (14 + i * 10) * S * r.uniform(0.8, 1.25)
-            day_tree(d, f * W, gy, H * r.uniform(0.02, 0.2) + i * 8 * S, w, col, r.uniform(-50, 50) * S, r)
-        for _ in range(60 + 40 * i):
-            rx = r.random() * W
-            if 0.52 * W < rx < 0.64 * W:
-                continue
-            d.line([(rx, gy), (rx + r.uniform(-6, 6) * S, gy - r.uniform(10, 40 + i * 18) * S)], fill=col, width=max(1, int(2 * S)))
-        img.alpha_composite(lay)
-        fogband(img, H * 0.12, H, [150, 115, 80, 45][i])
-    # still water, mirroring the trees
-    line = int(water_y)
-    above = img.crop((0, line - (H - line), W, line)).transpose(Image.FLIP_TOP_BOTTOM)
-    above.alpha_composite(Image.new("RGBA", above.size, rgb_of(DAY_WATER) + (120,)))
-    above = blur(above, 3 * S)
-    img.paste(above, (0, line))
-    # the channel's open water: brighter where it catches the fog light
-    lay, d = new_layer(DAY_FOG)
-    d.polygon([(W * 0.53, water_y), (W * 0.63, water_y), (W * 0.95, H), (W * 0.30, H)], fill=rgb_of("#dfe4d4") + (90,))
-    img.alpha_composite(blur(lay, 30 * S))
-    r = random.Random(5)
-    lay, d = new_layer()
-    for _ in range(260):
-        y = water_y + (H - water_y) * r.random() ** 1.4
-        x = r.random() * W
-        L = r.uniform(30, 160) * S * (0.4 + (y - water_y) / (H - water_y))
-        d.line([(x, y), (x + L, y)], fill=rgb_of(DAY_FOG) + (r.randint(30, 80),), width=max(1, int(2 * S)))
-    img.alpha_composite(blur(lay, 1 * S))
-    # mud banks with reeds edging the channel
-    for side in (-1, 1):
-        lay, d = new_layer()
-        if side < 0:
-            bank = [(0, water_y + 8 * S), (W * 0.52, water_y + 4 * S), (W * 0.40, water_y + 60 * S), (W * 0.22, H * 0.82), (0, H * 0.86)]
-        else:
-            bank = [(W * 0.64, water_y + 4 * S), (W, water_y + 6 * S), (W, H * 0.76), (W * 0.86, H * 0.74), (W * 0.72, water_y + 40 * S)]
-        d.polygon(bank, fill=(108, 124, 96, 230))
-        for _ in range(160):
-            r.random()
-            bx = bank[0][0] + (bank[1][0] - bank[0][0]) * r.random() if side > 0 else r.uniform(0, W * 0.5)
-            by = max(water_y, min(H * 0.84, water_y + r.uniform(0, 1) ** 2 * (H * 0.2))) if side < 0 else water_y + r.uniform(0, 1) ** 2 * H * 0.08
-            if side > 0:
-                bx = r.uniform(W * 0.68, W)
-            hgt = (20 + 140 * (by - water_y) / (H * 0.2)) * S
-            d.line([(bx, by), (bx + r.uniform(-10, 10) * S, by - hgt)], fill=(96, 114, 84, 220), width=max(1, int(3 * S)))
-        img.alpha_composite(blur(lay, 1 * S))
-    # lily pads drifting on the channel
-    lay, d = new_layer()
-    for _ in range(40):
-        y = water_y + (H - water_y) * (0.15 + 0.85 * r.random() ** 0.8)
-        f = (y - water_y) / (H - water_y)
-        x = r.uniform(0.3, 0.95) * W
-        rr = (8 + 40 * f) * S
-        d.pieslice([x - rr, y - rr * 0.32, x + rr, y + rr * 0.32], r.uniform(0, 360), r.uniform(0, 360) + 320, fill=(96, 122, 84, 230))
-    img.alpha_composite(lay)
-    # the near giant: a gnarled trunk up the left, roots plunging into the water
-    lay, d = new_layer()
-    near = (70, 90, 66, 255)
-    tx = W * 0.10
-    pts_l, pts_r = [], []
-    for k in range(90):
-        t = k / 89
-        y = H * 1.02 - H * 1.1 * t
-        cx = tx + 70 * S * math.sin(t * 4.2) + 30 * S * math.sin(t * 11)
-        ww = W * (0.17 - 0.05 * t) * (1 + 0.9 * max(0, 0.22 - t) / 0.22)
-        pts_l.append((cx - ww / 2, y)); pts_r.append((cx + ww / 2, y))
-    d.polygon(pts_l + pts_r[::-1], fill=near)
-    for k in range(6):
-        y0 = H * r.uniform(0.62, 0.80)
-        x1 = tx + r.uniform(0.10, 0.30) * W
-        y1 = H * r.uniform(0.80, 1.04)
-        root(d, (tx + W * 0.04, y0), (x1 - W * 0.04, y0 - r.uniform(20, 80) * S), (x1, y1), r.uniform(50, 110) * S, near)
-    img.alpha_composite(lay)
-    # bark: long furrows, a lit edge on the side facing the channel, moss
-    lay, d = new_layer()
-    for _ in range(40):
-        x = tx + r.uniform(-0.12, 0.12) * W
-        pts = []
-        y = H
-        while y > 0:
-            pts.append((x, y))
-            y -= r.uniform(40, 90) * S
-            x += r.uniform(-12, 12) * S
-        d.line(pts, fill=(52, 68, 50, r.randint(80, 160)), width=int(r.uniform(3, 9) * S))
-    d.line([(x + 6 * S, y) for x, y in pts_r], fill=(176, 192, 160, 160), width=int(14 * S))
-    for _ in range(50):  # moss runs: short soft vertical streaks
-        x = r.uniform(-0.02, 0.22) * W
-        y = r.uniform(0.0, 0.85) * H
-        d.line([(x, y), (x + r.uniform(-8, 8) * S, y + r.uniform(60, 220) * S)], fill=(124, 148, 100, r.randint(50, 110)),
-               width=int(r.uniform(5, 12) * S))
-    a = Image.new("L", (W, H), 0)
-    tm = poly_mask(pts_l + pts_r[::-1])
-    a.paste(lay.getchannel("A"), (0, 0), tm)
-    lay.putalpha(a)
-    img.alpha_composite(blur(lay, 5 * S))
-    # moss curtains hanging into the top of the frame from unseen limbs
-    lay, d = new_layer()
-    for _ in range(140):
-        x = r.uniform(0, W * 0.75)
-        L = r.uniform(80, 520) * S * (1.2 - x / W)
-        d.line([(x, -10), (x + r.uniform(-10, 10) * S, L)], fill=(92, 112, 84, r.randint(120, 220)), width=int(r.uniform(2, 6) * S))
-    d.ellipse([-W * 0.1, -H * 0.12, W * 0.40, H * 0.06], fill=(80, 100, 74, 255))
-    img.alpha_composite(blur(lay, 1.2 * S))
-    # firefly-gold wisps, a few, over the water
-    for x, y in ((0.58, 0.74), (0.71, 0.82), (0.47, 0.88)):
-        soft_glow(img, x * W, y * H, 5 * S, (243, 225, 160), 200)
-    return img
-
-
-if DAY:
-    final = day().convert("RGB")
-    # Fine grain: a light blend of noise into the picture.
-    noise = Image.effect_noise((W, H), 40).convert("L")
-    noise = noise.point(lambda v: 128 + (v - 128) * 3 / 20)
-    grained = Image.merge("RGB", [Image.blend(c, noise, 0.06) for c in final.split()])
-    final = Image.blend(final, grained, 0.5)
-    final.save(OUT, quality=90)
-    print(OUT)
-    sys.exit(0)
-
-# ---- Night.
-# Each palette: sky stops, a few stars, the fog the far layers sink into,
-# five tree layers far to near, the water, bog lights (colour, count), light
-# shafts, and grain.
-NIGHT = dict(
-    sky=[(0.0, "#04080a"), (0.35, "#0b1614"), (0.62, "#16271f"), (1.0, "#101c17")],
-    stars=60,
-    fog="#2e4a3c",
-    fog_alpha=[120, 90, 60, 35, 0],
-    layers=["#22362d", "#1a2c24", "#13221c", "#0c1712", "#060c09"],
-    water="#0b1612",
-    wisps=("#e9cf78", 22),
-    shafts=0,
-    grain=5,
-)
-P = NIGHT
-WATER = 0.80  # where the water starts, as a frame fraction
-rng = random.Random(11)
+def rgb(v):
+    return tuple(int(v[i:i + 2], 16) for i in (1, 3, 5))
 
 
 def lerp(a, b, t):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+    t = max(0.0, min(1.0, t))
+    return tuple(int(p + (q - p) * t) for p, q in zip(a, b))
 
 
-def hexrgb(h):
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+def smooth(a, b, v):
+    """0 at a to 1 at b, eased; a may be the larger."""
+    t = max(0.0, min(1.0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
-def sky():
-    img = Image.new("RGB", (W, H))
+def ramp(stops, t):
+    for (a, ca), (b, cb) in zip(stops, stops[1:]):
+        if t <= b:
+            return lerp(ca, cb, (t - a) / (b - a))
+    return stops[-1][1]
+
+
+GRID = random.Random(41).randbytes(65536)
+
+
+def noise(x, y):
+    """Smooth value noise, 0 to 1."""
+    i, j = math.floor(x), math.floor(y)
+    u, v = x - i, y - j
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    a, b = (i & 255) + ((j & 255) << 8), (i & 255) + (((j + 1) & 255) << 8)
+    c, d = ((i + 1) & 255) + ((j & 255) << 8), ((i + 1) & 255) + (((j + 1) & 255) << 8)
+    top = GRID[a] + (GRID[c] - GRID[a]) * u
+    return (top + (GRID[b] + (GRID[d] - GRID[b]) * u - top) * v) / 255
+
+
+def cloudy(x, y):
+    return noise(x, y) * 0.55 + noise(x * 2.1 + 7, y * 2.1) * 0.29 + noise(x * 4.3, y * 4.3 + 3) * 0.16
+
+
+# ---- Light and colour.
+if DAY:
+    GLOW = (0.30, 0.10)           # where the light comes from, as parts of the picture
+    SKY = [(0.0, rgb("#8d9f8b")), (0.35, rgb("#b4c0aa")), (0.60, rgb("#ced4c0")), (1.0, rgb("#ced4c0"))]
+    SHINE, REACH = rgb("#f1f0d8"), 0.62
+    BARK, BARK_DARK = rgb("#8b8c74"), rgb("#2e3a30")
+    MOSS, LEAF, LEAF_DARK = rgb("#7f9656"), rgb("#7d9166"), rgb("#324537")
+    WATER, DEEP = 0.30, rgb("#5d6f60")
+    THICK = 0.034
+else:
+    GLOW = (0.300, 0.25)
+    SKY = [(0.0, rgb("#08110f")), (0.30, rgb("#10201c")), (0.60, rgb("#264339")), (1.0, rgb("#264339"))]
+    SHINE, REACH = rgb("#8fae94"), 0.46
+    BARK, BARK_DARK = rgb("#5a7566"), rgb("#050c0a")
+    MOSS, LEAF, LEAF_DARK = rgb("#4c6b45"), rgb("#33523f"), rgb("#050d0a")
+    WATER, DEEP = 0.46, rgb("#040b0a")
+    THICK = 0.030
+AW, AH = 378, max(2, round(378 * H / W))
+
+
+def air_at(u, v):
+    """The lit air behind everything: a gradient, and the glow of the light in it."""
+    col = ramp(SKY, v)
+    r = math.hypot(u - GLOW[0], (v - GLOW[1]) * H / W * 1.15)
+    g = math.exp(-(r / REACH * 2.1) ** 2) * (0.75 + 0.5 * (cloudy(u * 5 + 3, v * 7) - 0.5))
+    return lerp(col, SHINE, (0.80 if DAY else 0.62) * g)
+
+
+AIR = [[air_at(i / (AW - 1), j / (AH - 1)) for i in range(AW)] for j in range(AH)]
+
+
+def air(x, y, sign):
+    """The air's colour at a place on the picture; a reflection sees the air above."""
+    if sign < 0:
+        y = 2 * HZ - y
+    return AIR[max(0, min(AH - 1, int(y / H * AH)))][max(0, min(AW - 1, int(x / W * AW)))]
+
+
+def backdrop(sign):
+    im = Image.new("RGB", (AW, AH))
+    px = im.load()
+    for j in range(AH):
+        for i in range(AW):
+            px[i, j] = air((i + 0.5) / AW * W, (j + 0.5) / AH * H, sign)
+    return im.resize((W, H), Image.BICUBIC)
+
+
+def project(x, h, z, sign):
+    return CX + F * x / z, HZ - F * (h * sign - EYE) / z
+
+
+def haze(z):
+    return 1 - math.exp(-max(0, z - 4) * THICK)
+
+
+LX, LY, LZ = (-0.45, 0.80, 0.42) if DAY else (-0.62, 0.62, 0.20)
+
+
+def tube(d, pts, sign, seed, merge=None, dark=None):
+    """A limb of bark along (x, h, z, radius) points, lit across its width, mossy on top.
+
+    merge is where on a trunk the limb grows from (-1 left to 1 right): its start takes
+    the trunk's light. dark is (high, low) heights between which the limb falls into shade."""
+    run = 0.0
+    n = len(pts)
+    rows = []
+    for k, (x, h, z, r) in enumerate(pts):
+        a, b = pts[max(0, k - 1)], pts[min(n - 1, k + 1)]
+        tx, th = b[0] - a[0], b[1] - a[1]
+        m = math.hypot(tx, th) or 1
+        nx, nh = -th / m, tx / m
+        if k:
+            run += math.hypot(x - pts[k - 1][0], h - pts[k - 1][1])
+        rows.append((x, h, z, r, nx, nh, run))
+    big = max(p[3] * F / p[2] for p in pts)
+    cols = max(4, min(110, int(big * 2 / (7 * S))))
+    vs = [math.sin((c / cols - 0.5) * math.pi) for c in range(cols + 1)]
+    prev = None
+    for x, h, z, r, nx, nh, s in rows:
+        line = []
+        for v in vs:
+            arc = math.asin(v) * r
+            rr = r * (1 + 0.16 * (noise(arc * 2.6 + seed, s * 0.8) - 0.5) + 0.10 * (noise(arc * 7 + seed, s * 2.2) - 0.5))
+            line.append(project(x + nx * rr * v, max(0, h + nh * rr * v), z, sign))
+        if prev and h > -0.4:
+            f = haze(z)
+            own = 1 if merge is None else smooth(0.0, 0.42, s / rows[-1][6])
+            deep = smooth(dark[0], dark[1], h) if dark else 0
+            for c in range(cols):
+                v = (vs[c] + vs[c + 1]) / 2
+                arc = math.asin(v) * r
+                ax, ah = nx * v, nh * v
+                lam = max(0.0, ax * LX + ah * LY + math.sqrt(1 - v * v) * LZ)
+                if own < 1:
+                    lam = max(0.0, merge * LX + math.sqrt(1 - merge * merge) * LZ) * (1 - own) + lam * own
+                groove = noise(arc * 9 + seed, s * 1.1 + noise(arc * 3, s) * 1.5) * 0.6 + noise(arc * 23 + seed, s * 3.5) * 0.4
+                t = 0.06 + 0.95 * lam * (0.45 + 0.9 * groove) + 0.22 * (groove - 0.5)
+                col = lerp(BARK_DARK, BARK, t)
+                furry = smooth(0.50, 0.72, noise(arc * 2.2 + seed, s * 0.9 + 20) * 0.7 + noise(arc * 11, s * 7) * 0.22 + 0.28 * ah)
+                col = lerp(col, lerp(BARK_DARK, MOSS, 0.25 + 0.95 * lam), 0.75 * furry * (0.25 + 0.75 * own))
+                col = lerp(col, BARK_DARK, 0.9 * deep)
+                p0, p1, q0, q1 = prev[c], prev[c + 1], line[c], line[c + 1]
+                if max(p0[0], p1[0], q0[0], q1[0]) < 0 or min(p0[0], p1[0], q0[0], q1[0]) > W or max(p0[1], q0[1]) < -20 or min(p0[1], q0[1]) > H + 20:
+                    continue
+                col = lerp(col, air((p0[0] + q1[0]) / 2, (p0[1] + q1[1]) / 2, sign), f)
+                d.polygon([p0, p1, q1, q0], fill=col, outline=col)
+        prev = line
+
+
+def bend(pts, steps):
+    """A smooth run through (x, h, z, r) points."""
+    out = []
+    for k in range(len(pts) - 1):
+        a, b, c, e = pts[max(0, k - 1)], pts[k], pts[k + 1], pts[min(len(pts) - 1, k + 2)]
+        for i in range(steps):
+            t = i / steps
+            out.append(tuple(0.5 * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - e[j]) * t * t
+                                    + (3 * b[j] - a[j] - 3 * c[j] + e[j]) * t ** 3) for j in range(4)))
+    return out + [pts[-1]]
+
+
+def moonward(x, y):
+    """How far a place on the picture is from the light, in picture widths."""
+    return math.hypot(x / W - GLOW[0], (y / H - GLOW[1]) * H / W)
+
+
+def clump(d, x, h, z, wide, tall, n, sign, r):
+    """A mass of drooping leaves, lit along its top; those far off leave the light showing."""
+    f = haze(z)
+    open_to = 0.040 if z > 16 else 0
+    leaves = []
+    for _ in range(n):
+        a, q = r.uniform(0, 2 * math.pi), math.sqrt(r.random())
+        leaves.append((math.cos(a) * q, math.sin(a) * q, r.random(), r.uniform(0.6, 1.5), r.uniform(-0.5, 0.5)))
+    leaves.sort(key=lambda p: p[1] * 0.6 + p[2] * 0.4)
+    for a, b, k, size, lean in leaves:
+        cx, cy = project(x + a * wide, h + b * tall * (1 if b > 0 else 0.7), z, sign)
+        if not -60 * S < cx < W + 60 * S or not -60 * S < cy < H + 60 * S:
+            continue
+        if moonward(cx, cy if sign > 0 else 2 * HZ - cy) < open_to * (0.75 + 0.5 * k):
+            continue
+        u = F / z * (0.105 if z < 30 else 0.14) * size
+        lit = 0.12 + 0.62 * smooth(-0.3, 1.0, b - 0.35 * a) * k + 0.20 * k
+        col = lerp(lerp(LEAF_DARK, LEAF, lit), air(cx, cy, sign), f)
+        dy = u * 1.15 * sign
+        d.polygon([(cx - u * 0.22, cy - dy * 0.1), (cx + lean * u * 0.3, cy - dy * 0.5), (cx + u * 0.24, cy), (cx + lean * u * 1.2, cy + dy)], fill=col)
+
+
+def strand(d, x, h, z, long, sign, r):
+    """Hanging moss: a few threads falling from one point, fraying as they go."""
+    f = haze(z)
+    for _ in range(r.randint(3, 6)):
+        dx, l = r.uniform(-0.10, 0.10), long * r.uniform(0.45, 1.0)
+        sway, tone = r.uniform(-0.06, 0.06), r.uniform(0.2, 0.75)
+        pts = [project(x + dx + sway * math.sin(k * 0.9), h - l * k / 7, z, sign) for k in range(8)]
+        if pts[0][0] < -40 or pts[0][0] > W + 40:
+            continue
+        col = lerp(lerp(LEAF_DARK, MOSS, tone), air(pts[4][0], pts[4][1], sign), f)
+        u = F / z * 0.034
+        for k in range(7):
+            d.line([pts[k], pts[k + 1]], fill=col, width=max(1, round(u * (1 - k / 8))))
+
+
+def tree(d, x, z, girth, seed, sign):
+    """A giant standing on its roots, with its boughs and what hangs from them."""
+    r = random.Random(seed)
+    g = girth
+    lift = r.uniform(1.7, 2.5) * g          # where the trunk leaves the roots
+    top = r.uniform(17.0, 21.0)
+    lean, sway = r.uniform(-0.9, 0.9), r.uniform(-0.5, 0.5)
+    trunk = bend([(x, lift * 0.80, z, 0.20 * g), (x, lift * 0.94, z, 0.52 * g), (x + 0.1 * sway, lift * 1.25, z, 0.70 * g), (x + 0.5 * sway, lift + 1.8, z, 0.56 * g),
+                  (x + 0.3 * sway + 0.3 * lean, lift + 4.2, z, 0.48 * g), (x + lean, top * 0.8, z, 0.46 * g), (x + 1.3 * lean, top, z, 0.28 * g), (x + 1.4 * lean, top + 0.9, z, 0.02)],
+                 max(10, min(130, int(1900 / z))))
+    roots = []
+    count = r.randint(8, 11)
+    for k in range(count):
+        a = 2 * math.pi * (k + r.uniform(-0.3, 0.3)) / count
+        out, high = g * r.uniform(1.9, 3.5), lift * r.uniform(0.85, 1.35)
+        ca, sa = math.cos(a), math.sin(a) * 0.8
+        knee = r.uniform(0.40, 0.60)
+        th = g * r.uniform(0.15, 0.27)
+        roots.append((sa, bend([(x + ca * 0.40 * g, high * 1.75, z + sa * 0.40 * g, 0.01), (x + ca * 0.50 * g, high * 1.35, z + sa * 0.50 * g, th * 0.95),
+                                (x + ca * 0.72 * g, high * 1.04, z + sa * 0.72 * g, th * 1.45), (x + ca * out * knee, high * 0.78, z + sa * out * knee, th * 1.15),
+                                (x + ca * out * 0.86, high * 0.36, z + sa * out * 0.86, th * 0.85), (x + ca * out, -0.1, z + sa * out, th * 0.75), (x + ca * out * 1.03, -0.5, z + sa * out, th * 0.75)],
+                               max(6, min(30, int(260 / z)))), seed + k * 3.7, ca * 0.7))
+    roots.sort(key=lambda q: -q[0])
+    for sa, pts, s, side in roots:
+        if sa > 0:                 # the far side's roots, behind the trunk and in its shade
+            tube(d, pts, sign, s, side, (lift * 0.5, lift * 1.5))
+    tube(d, trunk, sign, seed, None, (lift * 1.4, lift * 0.95))
+    for sa, pts, s, side in roots:
+        if sa <= 0:
+            tube(d, pts, sign, s, side)
+    q = random.Random(seed + 9000)
+    for _ in range(9):
+        clump(d, x + 1.3 * lean + q.uniform(-1.3, 1.3), top + q.uniform(-0.3, 1.3), z, q.uniform(0.6, 1.2), q.uniform(0.35, 0.7), 210 if z < 30 else 110, sign, q)
+    for k in range(r.randint(5, 7)):
+        way = -1 if k % 2 else 1
+        h0, reach = top * r.uniform(0.66, 0.95), r.uniform(2.2, 5.2)
+        tx = min(trunk, key=lambda p: abs(p[1] - h0))[0]
+        bough = bend([(tx, h0 - 0.5, z, 0.05 * g), (tx + way * 0.35 * g, h0 - 0.1, z, 0.19 * g), (tx + way * reach * 0.5, h0 + r.uniform(0.3, 0.9), z, 0.11 * g),
+                      (tx + way * reach, h0 + r.uniform(-0.3, 0.7), z, 0.01)], 7)
+        tube(d, bough, sign, seed + 50 + k)
+        for _ in range(r.randint(4, 7)):
+            p = bough[r.randrange(3, len(bough))]
+            strand(d, p[0], p[1] - 0.05, z, r.uniform(0.8, 3.2), sign, r)
+        for _ in range(8):
+            p = bough[r.randrange(9, len(bough))]
+            clump(d, p[0] + r.uniform(-0.8, 0.8), p[1] + r.uniform(-0.2, 1.0), z, r.uniform(0.5, 1.25), r.uniform(0.3, 0.65), 210 if z < 30 else 110, sign, r)
+
+
+def far_trees():
+    """The ranks: nearest last. (x, z, girth, seed), the middle kept open for the terminal."""
+    r = random.Random(12)
+    out = []
+    for z0, z1, n in ((62, 90, 15), (42, 60, 11), (29, 40, 7)):
+        for k in range(n):
+            z = r.uniform(z0, z1)
+            out.append(((((k + r.uniform(0.15, 0.85)) / n) * 1.24 - 0.62) * z / 0.62, z, r.uniform(0.8, 1.25), r.randrange(1000)))
+    out += [(-8.8, 22.0, 1.10, 301), (6.9, 21.0, 1.05, 318), (12.2, 19.0, 1.15, 327), (-4.1, 15.5, 1.00, 344)]
+    out += [(5.3, 10.0, 0.92, 352), (-3.15, 5.9, 0.78, 367)]
+    return sorted(out, key=lambda t: -t[1])
+
+
+def roof(d, z, sign):
+    """The canopy at one depth, a dense ceiling over the whole swamp, open only round the light."""
+    r = random.Random(int(z) * 7)
+    n = int(z * 4.2)
+    for k in range(n):
+        x = ((k + r.uniform(-0.5, 1.5)) / n - 0.5) * 2.0 * z
+        sag = 2.4 * (noise(x * 0.16 + z, z) - 0.5)
+        h = 15.5 + sag + 5.5 * r.random() ** 1.3
+        sx, sy = project(x, h, z, 1)
+        if moonward(sx, sy) < 0.062 + 0.03 * r.random():
+            continue
+        clump(d, x, h, z, r.uniform(1.0, 2.0), r.uniform(0.5, 1.0), 240 if z < 36 else 150, sign, r)
+        if h < 17 and r.random() < 0.55:
+            strand(d, x + r.uniform(-0.8, 0.8), h - 0.4, z, r.uniform(1.0, 4.2), sign, r)
+
+
+def mist(img, z, depth, strength, seed, sign):
+    """A bank of mist lying on the water at one depth."""
+    base = project(0, 0, z, sign)[1]
+    up = F * depth / z
+    w, h = 504, max(2, round(504 * H / W))
+    m = Image.new("L", (w, h))
+    px = m.load()
+    for j in range(h):
+        y = j / h * H
+        a = (base - y) * sign / up
+        if not -0.5 < a < 1.5:
+            continue
+        bell = smooth(-0.5, 0.08, a) * smooth(1.5, 0.1, a)
+        for i in range(w):
+            u = i / w
+            px[i, j] = int(255 * strength * bell * (0.35 + 0.65 * smooth(0.25, 0.75, cloudy(u * 60 / math.sqrt(z) * 0.5 + seed, a * 1.6 + seed))))
+    glow = ImageChops.add(BACK[sign], Image.new("RGB", (W, H), (22, 24, 18) if DAY else (13, 17, 13)))
+    return Image.composite(glow, img, m.resize((W, H), Image.BICUBIC))
+
+
+def world(img, sign):
+    """Everything that stands in the water, upright (1) or as its mirror image (-1), drawn over img."""
+    if not DAY:                    # the moon, drowned in mist
+        mx, my = GLOW[0] * W, GLOW[1] * H if sign > 0 else 2 * HZ - GLOW[1] * H
+        disc = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(disc).ellipse([mx - 150 * S, my - 150 * S, mx + 150 * S, my + 150 * S], fill=120)
+        img = Image.composite(Image.new("RGB", (W, H), rgb("#c3d3b4")), img, disc.filter(ImageFilter.GaussianBlur(9 * S)))
     d = ImageDraw.Draw(img)
-    stops = [(p, hexrgb(c)) for p, c in P["sky"]]
-    for y in range(H):
-        f = y / H
-        for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
-            if p0 <= f <= p1:
-                d.line([(0, y), (W, y)], fill=lerp(c0, c1, (f - p0) / max(p1 - p0, 1e-6)))
-                break
-    img = img.convert("RGBA")
-    d = ImageDraw.Draw(img)
-    for _ in range(P["stars"]):
-        x, y = rng.random() * W, rng.random() ** 2 * H * 0.3
-        r = rng.choice([0.8, 1.1, 1.5]) * S * 1.4
-        b = int(rng.uniform(90, 170))
-        d.ellipse([x - r, y - r, x + r, y + r], fill=(b, b + 8, b, 255))
+    banks = [(95, 11.0, 1.0, 0), (58, 5.0, 0.75, 1), (41, 4.0, 0.70, 2), (28, 2.8, 0.62, 3), (17.5, 1.7, 0.50, 4), (11.5, 0.9, 0.36, 5)]
+    hut = [(6.0, 34.0)]
+    roofs = [84, 68, 55, 45, 37, 30, 24, 18.5]
+    for x, z, girth, seed in far_trees():
+        while banks and z < banks[0][0]:
+            b = banks.pop(0)
+            img = mist(img, *b, sign)
+            d = ImageDraw.Draw(img)
+        while roofs and z < roofs[0]:
+            roof(d, roofs.pop(0), sign)
+        if hut and z < hut[0][1]:
+            img = home(img, *hut.pop(), sign)
+            d = ImageDraw.Draw(img)
+        tree(d, x, z, girth, seed, sign)
+    r = random.Random(77)          # the canopy overhead, close and dark, moss hanging from it
+    for k in range(110):
+        x, z = (k + r.random()) / 110 * 17 - 8.5, r.uniform(8.5, 11)
+        edge = 1.6 + 0.628 * z
+        mid = math.exp(-((x / z * 0.62 + 0.03) / 0.22) ** 2)
+        h = edge - 0.45 + 0.55 * mid + 1.1 * (noise(x * 0.9 + 2, 7) - 0.5) + r.uniform(-0.3, 0.5)
+        clump(d, x, h, z, r.uniform(0.5, 1.0), r.uniform(0.3, 0.6), 260, sign, r)
+        strand(d, x + r.uniform(-0.4, 0.4), h - 0.1, z, r.uniform(0.5, 2.1), sign, r)
     return img
 
 
-def tree(d, x, ground, top, w, col, sway):
-    """A twisted trunk that splits into roots, under a crown of moss-hung blobs."""
-    n = 80
-    left, right = [], []
-    for s in range(n):
-        t = s / (n - 1)
-        cx = x + sway * math.sin(t * math.pi * 1.25) + sway * 0.25 * math.sin(t * 7)
-        cy = ground - (ground - top) * t
-        ww = w * (1.7 - t * 0.95) * (1 + 0.6 * max(0, 0.12 - t) / 0.12)  # flared base
-        left.append((cx - ww / 2, cy))
-        right.append((cx + ww / 2, cy))
-    d.polygon(left + right[::-1], fill=col)
-    # roots arching into the water
-    for r in range(5):
-        rx = x + rng.uniform(-1, 1) * w * 2.6
-        d.line([(x, ground - 30 * S), ((x + rx) / 2, ground - rng.uniform(10, 40) * S), (rx, ground + rng.uniform(10, 30) * S)],
-               fill=col, width=max(2, int(w * 0.18)), joint="curve")
-    # crown: low wide blobs, with moss hanging off them
-    crown_x = x + sway * math.sin(math.pi * 1.25)
-    for b in range(14):
-        bx = crown_x + rng.uniform(-1, 1) * w * 5
-        by = top + rng.uniform(-0.6, 1.2) * w * 1.6
-        br = rng.uniform(0.9, 2.0) * w * 1.3
-        d.ellipse([bx - br, by - br * 0.55, bx + br, by + br * 0.55], fill=col)
-        for m in range(4):
-            mx = bx + rng.uniform(-br, br) * 0.8
-            length = rng.uniform(0.6, 2.4) * w * 1.6
-            d.line([(mx, by), (mx + rng.uniform(-4, 4) * S, by + length)], fill=col, width=max(1, int(3 * S)))
+def home(img, x, z, sign):
+    """A mud mound someone lives in, far back among the roots, its round window lit at night."""
+    d = ImageDraw.Draw(img)
+    tube(d, bend([(x, -0.1, z, 1.9), (x, 0.8, z, 1.75), (x + 0.1, 1.6, z, 1.25), (x + 0.15, 2.1, z, 0.6), (x + 0.15, 2.3, z, 0.02)], 8), sign, 9.5)
+    tube(d, bend([(x + 1.0, 1.0, z, 0.2), (x + 1.05, 2.1, z, 0.17), (x + 1.2, 2.7, z, 0.15)], 5), sign, 12.5)
+    cx, cy = project(x - 0.35, 1.0, z, sign)
+    u = F / z
+    if DAY:
+        d.ellipse([cx - 0.30 * u, cy - 0.30 * u, cx + 0.30 * u, cy + 0.30 * u], fill=lerp(BARK_DARK, air(cx, cy, sign), haze(z) * 0.8))
+        return img
+    for rad, a in ((260, 60), (90, 90)):
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).ellipse([cx - rad * S, cy - rad * S, cx + rad * S, cy + rad * S], fill=a)
+        img = Image.composite(Image.new("RGB", (W, H), rgb("#e0a04c")), img, m.filter(ImageFilter.GaussianBlur(rad * 0.45 * S)))
+    ImageDraw.Draw(img).ellipse([cx - 0.30 * u, cy - 0.30 * u, cx + 0.30 * u, cy + 0.30 * u], fill=rgb("#f0b860"))
+    return img
 
 
-def layers(img):
-    fog = hexrgb(P["fog"])
-    ground = H * WATER
-    for i, c in enumerate(P["layers"]):
-        col = hexrgb(c) + (255,)
-        lay = Image.new("RGBA", (W, H), hexrgb(c) + (0,))
-        d = ImageDraw.Draw(lay)
-        count = 3 + i
-        slots = sorted(rng.uniform(-0.05, 1.05) for _ in range(count))
-        for k, f in enumerate(slots):
-            # keep the middle of the frame clear for the nearest trees
-            if i >= 3 and 0.28 < f < 0.72:
-                f = 0.12 if f < 0.5 else 0.9
-            w = (16 + i * 11) * S * rng.uniform(0.8, 1.25)
-            top = H * rng.uniform(0.04, 0.24) + i * 10 * S
-            tree(d, f * W, ground + i * 6 * S, top, w, col, rng.uniform(-50, 50) * S)
-        # a bank of reeds and mud along the waterline
-        for _ in range(int(60 * (1 + i))):
-            rx = rng.random() * W
-            d.line([(rx, ground + i * 6 * S), (rx + rng.uniform(-6, 6) * S, ground - rng.uniform(10, 50 + i * 20) * S)],
-                   fill=col, width=max(1, int(2 * S)))
-        img.alpha_composite(lay)
-        a = P["fog_alpha"][i]
-        if a:
-            fl = Image.new("RGBA", (W, H), fog + (0,))
-            ImageDraw.Draw(fl).rectangle([0, H * 0.18, W, H], fill=fog + (a,))
-            img.alpha_composite(fl.filter(ImageFilter.GaussianBlur(60 * S)))
+def pool(img, low):
+    """The water: the mirrored world, rippled, sinking to its own dark close in."""
+    gx, gy = 150, 190
+    top = int(HZ)
 
-
-def water(img):
-    """Mirror everything above the waterline, darken and blur it, then ripple."""
-    line = int(H * WATER)
-    above = img.crop((0, line - (H - line), W, line)).transpose(Image.FLIP_TOP_BOTTOM)
-    tint = Image.new("RGBA", above.size, hexrgb(P["water"]) + (150,))
-    above.alpha_composite(tint)
-    above = above.filter(ImageFilter.GaussianBlur(3 * S))
-    d = ImageDraw.Draw(above)
-    fog = hexrgb(P["fog"])
-    for _ in range(int(220 * S * S * 4)):
-        y = rng.random() * above.height
-        x = rng.random() * W
-        d.line([(x, y), (x + rng.uniform(30, 140) * S, y)], fill=fog + (int(rng.uniform(20, 60)),), width=max(1, int(1.5 * S)))
-    img.paste(above, (0, line))
-
-
-def wisps(img):
-    col, n = P["wisps"]
-    col = hexrgb(col)
-    for _ in range(n):
-        x, y = rng.uniform(0.04, 0.96) * W, rng.uniform(0.5, 0.9) * H
-        r = rng.uniform(3, 6) * S
-        g = Image.new("RGBA", (W, H), col + (0,))
-        ImageDraw.Draw(g).ellipse([x - r * 5, y - r * 5, x + r * 5, y + r * 5], fill=col + (60,))
-        g = g.filter(ImageFilter.GaussianBlur(r * 2.5))
-        ImageDraw.Draw(g).ellipse([x - r, y - r, x + r, y + r], fill=col + (235,))
-        img.alpha_composite(g)
+    def at(i, j):
+        x, y = i / gx * W, top + (j / gy) ** 1.5 * (H - top)
+        z = F * EYE / max(1.0, y - HZ)
+        wx = (x - CX) * z / F
+        near = min(1.0, 6 / z)
+        rip = noise(wx * 1.1 + 5, z * 5.5) - 0.5 + 0.6 * (noise(wx * 3.2, z * 13) - 0.5)
+        return min(W - 1, max(0, x + 46 * S * rip * near)), min(H - 1, max(top, y + 60 * S * rip * near))
+    mesh = []
+    for j in range(gy):
+        y0, y1 = (int(top + (k / gy) ** 1.5 * (H - top)) for k in (j, j + 1))
+        if y1 <= y0:
+            continue
+        for i in range(gx):
+            box = (int(i / gx * W), y0, int((i + 1) / gx * W), y1)
+            if box[0] == box[2]:
+                continue
+            a, b, c, e = at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)
+            mesh.append((box, (*a, *b, *c, *e)))
+    wet = low.transform((W, H), Image.MESH, mesh, Image.BILINEAR).filter(ImageFilter.GaussianBlur(2.5 * S))
+    w, h = 756, max(2, round(756 * H / W))
+    sink, glint = Image.new("L", (w, h)), Image.new("L", (w, h))
+    sp, gp = sink.load(), glint.load()
+    for j in range(h):
+        y = (j + 0.5) / h * H
+        if y <= HZ + 2:
+            continue
+        z = F * EYE / (y - HZ)
+        for i in range(w):
+            wx = ((i + 0.5) / w * W - CX) * z / F
+            sp[i, j] = int(255 * WATER * smooth(40, 3.2, z) * (0.75 + 0.5 * noise(wx * 0.5, z * 0.8)))
+            sheen = smooth(0.64, 0.80, noise(wx * 0.8 + 30, z * 5) * 0.6 + noise(wx * 2.6, z * 14) * 0.4)
+            gp[i, j] = int((62 if DAY else 40) * sheen * smooth(2.0, 5, z) * smooth(60, 12, z))
+    wet = Image.composite(Image.new("RGB", (W, H), DEEP), wet, sink.resize((W, H), Image.BICUBIC))
+    wet = Image.composite(Image.new("RGB", (W, H), SHINE), wet, glint.resize((W, H), Image.BICUBIC))
+    img.paste(wet.crop((0, top, W, H)), (0, top))
+    d = ImageDraw.Draw(img)
+    r = random.Random(5)
+    for _ in range(900):           # lily pads, in rafts, thin in the middle
+        z = 3.0 + 13 * r.random() ** 1.5
+        wx = r.uniform(-0.84, 0.84) * z
+        u = CX + F * wx / z
+        tone, size, gap = r.random(), r.uniform(0.07, 0.17), r.uniform(0, 360)
+        if noise(wx * 0.75 + 11, z * 0.9 + 4) < 0.60 + 0.12 * math.exp(-((u / W - 0.47) / 0.17) ** 2):
+            continue
+        y = HZ + F * EYE / z
+        a, b = F * size / z, F * size / z * EYE / z * 1.15
+        col = lerp(lerp(LEAF_DARK, LEAF, 0.35 + 0.6 * tone), air(u, HZ, 1), haze(z) * 0.8)
+        d.ellipse([u - a, y - b + 5 * S, u + a, y + b + 5 * S], fill=lerp(col, DEEP, 0.6))
+        d.pieslice([u - a, y - b, u + a, y + b], gap + 22, gap + 360, fill=col)
+    return img
 
 
 def shafts(img):
-    if not P["shafts"]:
-        return
-    lay = Image.new("RGBA", (W, H), (255, 252, 230, 0))
-    d = ImageDraw.Draw(lay)
-    for _ in range(6):
-        x = rng.uniform(0.1, 0.9) * W
-        w = rng.uniform(60, 160) * S
-        d.polygon([(x, 0), (x + w, 0), (x + w + 300 * S, H * 0.8), (x + 300 * S, H * 0.8)], fill=(255, 252, 230, P["shafts"]))
-    img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(40 * S)))
+    """Daylight falling through the gaps in the canopy."""
+    m = Image.new("L", (W, H), 0)
+    r = random.Random(8)
+    for k in range(13):
+        lay = Image.new("L", (W, H), 0)
+        x, wide = W * (-0.02 + 0.075 * k + r.uniform(-0.02, 0.02)), W * r.uniform(0.008, 0.030)
+        fall, run = H * r.uniform(0.50, 0.72), W * r.uniform(0.10, 0.16)
+        ImageDraw.Draw(lay).polygon([(x, -40), (x + wide, -40), (x + wide * 2.3 + run, fall), (x + run, fall)], fill=int(r.uniform(24, 54) * (1 - 0.5 * smooth(0.6, 0.9, x / W))))
+        m = ImageChops.add(m, lay.filter(ImageFilter.GaussianBlur(26 * S)))
+    fade = Image.new("L", (1, 64))
+    for y in range(64):
+        fade.putpixel((0, y), int(255 * smooth(0.74, 0.22, y / 63)))
+    m = ImageChops.multiply(m, fade.resize((W, H), Image.BICUBIC))
+    return Image.composite(Image.new("RGB", (W, H), SHINE), img, m)
 
 
-img = sky()
-shafts(img)
-layers(img)
-water(img)
-wisps(img)
-noise = Image.effect_noise((W, H), 40).convert("RGB")
-Image.blend(img.convert("RGB"), noise, P["grain"] / 100).save(OUT, quality=90)
+def fireflies(img):
+    r = random.Random(19)
+    halo, core = Image.new("L", (W, H), 0), Image.new("L", (W, H), 0)
+    hd, cd = ImageDraw.Draw(halo), ImageDraw.Draw(core)
+    for _ in range(64):
+        u, v = r.random(), r.uniform(0.46, 0.80)
+        big, dim = r.uniform(0.6, 1.4), 1 - 0.65 * math.exp(-((u - 0.47) / 0.20) ** 2)
+        x, y, a = u * W, v * H, 26 * S * big
+        hd.ellipse([x - a, y - a, x + a, y + a], fill=int(105 * dim))
+        cd.ellipse([x - a * 0.17, y - a * 0.17, x + a * 0.17, y + a * 0.17], fill=int(235 * dim))
+    glow = Image.new("RGB", (W, H), rgb("#c8cf62"))
+    img = Image.composite(glow, img, halo.filter(ImageFilter.GaussianBlur(13 * S)))
+    return Image.composite(Image.new("RGB", (W, H), rgb("#eef0b0")), img, core.filter(ImageFilter.GaussianBlur(1.5 * S)))
+
+
+BACK = {1: backdrop(1), -1: backdrop(-1)}
+img = world(pool(BACK[1].copy(), world(BACK[-1].copy(), -1)), 1)
+img = shafts(img) if DAY else fireflies(img)
+img = img.resize((OW, OH), Image.LANCZOS)
+g = Image.frombytes("L", (OW, OH), random.Random(11).randbytes(OW * OH)).filter(ImageFilter.GaussianBlur(0.8))
+img = ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // (30 if DAY else 42)), 1, -4 if DAY else -3)
+img.save(OUT, quality=90)
 print(OUT)
+
