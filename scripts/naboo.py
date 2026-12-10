@@ -70,7 +70,8 @@ def fbm(x, y, octaves):
     return total / norm
 
 
-# ---- Light and colour. The sun and the moon both stand to the left, a little behind the viewer.
+# ---- Light and colour. Both scenes are lit from the left, a little behind the viewer: the moon in
+# the picture is further round than its light, so the city's face isn't in shadow.
 LX, LY, LZ = -0.74, 0.50, -0.45
 if DAY:
     SKY = [(0.0, rgb("#4f8cc0")), (0.5, rgb("#94bfd8")), (0.85, rgb("#d3e2e0")), (1.0, rgb("#e6e8d8"))]
@@ -84,7 +85,7 @@ if DAY:
     FALL, FALL_DARK, MIST = rgb("#fbfdfb"), rgb("#a4c2c8"), rgb("#eef4f1")
     DEEP, SHALLOW, GLINT = rgb("#2f6f86"), rgb("#8fbfc4"), rgb("#e6f1ee")
     HILL = [rgb("#a9c3cf"), rgb("#8fb0b8"), rgb("#6f9a94")]
-    HOLE, THICK = rgb("#5f5a52"), 0.00085
+    HOLE = rgb("#5f5a52")
 else:
     SKY = [(0.0, rgb("#050917")), (0.5, rgb("#0d1834")), (0.85, rgb("#1b2d54")), (1.0, rgb("#27406a"))]
     AIR = rgb("#1c2f55")
@@ -97,8 +98,9 @@ else:
     FALL, FALL_DARK, MIST = rgb("#a9bedd"), rgb("#2a3c5e"), rgb("#5a7098")
     DEEP, SHALLOW, GLINT = rgb("#081227"), rgb("#1a2e52"), rgb("#8ea6cc")
     HILL = [rgb("#182a4c"), rgb("#122140"), rgb("#0c1830")]
-    HOLE, THICK = rgb("#0b1122"), 0.00085
+    HOLE = rgb("#0b1122")
 LAMP = rgb("#f0b865")
+THICK = 0.00085                          # how fast distance fades into the air
 MX, MY, MR = 0.085 * W, 0.16 * H, 78 * S                 # the moon
 HEAD = (18.0, 418.0, 222.0, 122.0)                      # the headland: its middle, half width and depth
 GLOW = []                                                # lit windows, for the light round them
@@ -229,7 +231,6 @@ def solid(d, x, z, rings, ribs=0, seed=0):
                 t = 0.08 + 1.12 * light(nr * v, ny, -nr * math.cos(a)) + 0.10 * (noise(h * 0.9 + seed, a * 3 + seed) - 0.5)
                 if ribs:                                    # patina running down the copper
                     t += 0.20 * (noise(a * 9 + seed * 7, h * 0.12) - 0.5)
-                if ribs:
                     t -= 0.20 * max(0.0, math.cos(a * ribs)) ** 8
                 col = lerp(lerp(dark, lit, t), AIR, f)
                 d.polygon([prev[c], prev[c + 1], line[c + 1], line[c]], fill=col, outline=col)
@@ -248,25 +249,25 @@ def arch(x, w, h0, h1, z):
     return [project(x - w, h0, z), project(x - w, top, z)] + [project(x - w * math.cos(t * math.pi / 6), top + (h1 - top) * math.sin(t * math.pi / 6), z) for t in range(1, 6)] + [project(x + w, top, z), project(x + w, h0, z)]
 
 
-def rounds(d, x, z, r, h0, h1, n, w, r0, lamps):
-    """Windows round a drum."""
+def rounds(d, x, z, r, h0, h1, n, w, r0, lit):
+    """Windows round a drum, a share of them lit."""
     for k in range(-n // 2, n // 2 + 1):
         a = (k + 0.5) * 2 * math.pi / n
         if abs(a) < 1.35:
             zz = z - r * math.cos(a)
-            window(d, arch(x + r * math.sin(a) * zz / z, w * math.cos(a), h0, h1, zz), z, not DAY and r0.random() < lamps, F / z * (h1 - h0) * 1.5)
+            window(d, arch(x + r * math.sin(a) * zz / z, w * math.cos(a), h0, h1, zz), z, not DAY and r0.random() < lit, F / z * (h1 - h0) * 1.5)
 
 
-def rotunda(d, x, z, base, r, wall, seed, lamps=0.4):
+def rotunda(d, x, z, base, r, wall, seed):
     """A domed hall: plinth, windowed drum, cornice, ribbed copper dome, lantern and spire."""
     r0 = random.Random(seed)
     st, cu, au = (STONE, STONE_DARK), (COPPER, COPPER_DARK), (GOLD, GOLD_DARK)
     top = base + wall
-    solid(d, x, z, [(base - 14, r * 1.12, *st), (base + wall * 0.16, r * 1.12, *st), (base + wall * 0.17, r, *st), (top * 1.0 - wall * 0.10, r, *st), (top - wall * 0.08, r * 1.07, *st), (top, r * 1.07, *st), (top, r * 0.94, *st)], seed=seed)
+    solid(d, x, z, [(base - 14, r * 1.12, *st), (base + wall * 0.16, r * 1.12, *st), (base + wall * 0.17, r, *st), (top - wall * 0.10, r, *st), (top - wall * 0.08, r * 1.07, *st), (top, r * 1.07, *st), (top, r * 0.94, *st)], seed=seed)
     rows = max(1, int(wall * 0.72 / 7.5))
     for q in range(rows):
         y0 = base + wall * 0.20 + q * wall * 0.68 / rows
-        rounds(d, x, z, r, y0, y0 + wall * 0.68 / rows * 0.70, max(10, int(r * 1.5)), 1.15 + r * 0.02, r0, lamps)
+        rounds(d, x, z, r, y0, y0 + wall * 0.68 / rows * 0.70, max(10, int(r * 1.5)), 1.15 + r * 0.02, r0, 0.4)
     high = r * 0.96
     drum = [(top + high * 0.05, r * 0.94, *cu)]
     drum += [(top + high * 0.05 + high * math.sin(t * math.pi / 36), r * 0.94 * math.cos(t * math.pi / 36), *cu) for t in range(17)]
@@ -283,7 +284,8 @@ def spire(d, x, z, base, r, tall, seed):
     solid(d, x, z, [(base - 14, r * 1.1, *st), (base + tall * 0.6, r, *st), (base + tall * 0.61, r * 1.18, *st), (base + tall * 0.64, r * 1.18, *st), (base + tall * 0.65, r * 0.86, *st), (top, r * 0.84, *st), (top + 0.3, r * 1.12, *st), (top + 1.2, r * 1.12, *st)]
           + [(top + 1.2 + r * 1.5 * math.sin(t * math.pi / 20), r * math.cos(t * math.pi / 20), *cu) for t in range(9)] + [(top + 1.2 + r * 1.7, r * 0.12, *au), (top + 1.2 + r * 3.0, 0.02, *au)], seed=seed)
     for q in range(int(tall / 9)):
-        rounds(d, x, z, r * 0.98, base + 4 + q * 9, base + 7.6 + q * 9, 7, 0.7, r0, 0.30)
+        shaft = r if 7.6 + q * 9 < tall * 0.62 else r * 0.84         # it narrows above the collar
+        rounds(d, x, z, shaft * 0.96, base + 4 + q * 9, base + 7.6 + q * 9, 8, 0.7, r0, 0.30)
 
 
 def hall(d, x, z, base, w, dep, tall, seed, roof=True):
@@ -386,7 +388,7 @@ def falls(img):
     cloud = Image.new("L", (W // 8, H // 8), 0)
     cd = ImageDraw.Draw(cloud)
     for fa, w, start in FALLS:
-        x, z, top = rim(fa)
+        x, z = rim(fa)[:2]
         body = []                                         # the sheet behind the strands, worn at its sides
         for s in range(25):
             ph = rock(fa, (1 - start) * (0.97 - 0.97 * s / 24))[1]

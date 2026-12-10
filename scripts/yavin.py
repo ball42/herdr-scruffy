@@ -82,7 +82,7 @@ if DAY:
     STONE_DARK, STONE, MOSS = rgb("#55584f"), rgb("#f0dcae"), rgb("#7d8f4c")
     BANDS = [rgb(c) for c in ("#b9825a", "#d9ab7c", "#efd3a8", "#c99566", "#f3e0c0", "#d3a27a")]
     HOLE = rgb("#2c2a26")
-    THICK, SHADE = 0.0046, 0.62
+    SHADE = 0.62
 else:
     SKY = [(0.0, rgb("#05070f")), (0.45, rgb("#0d1122")), (0.82, rgb("#221c30")), (1.0, rgb("#3a2732"))]
     AIR, WARM = rgb("#222a3c"), rgb("#6a3f2e")
@@ -91,7 +91,8 @@ else:
     STONE_DARK, STONE, MOSS = rgb("#0d1018"), rgb("#9a6c4c"), rgb("#33452f")
     BANDS = [rgb(c) for c in ("#7a3818", "#b85e28", "#e08c48", "#9a4a20", "#f0aa66", "#c46a30")]
     HOLE = rgb("#07080c")
-    THICK, SHADE = 0.0046, 0.5
+    SHADE = 0.5
+THICK = 0.0046                           # how fast distance fades into the air
 
 # (x, z, turn in degrees, half width, height over the canopy, tiers, seed)
 TEMPLES = [(22.0, 138.0, 38, 23.0, 46.0, 7, 5), (-78.0, 300.0, 41, 30.0, 62.0, 8, 17), (236.0, 430.0, 34, 34.0, 66.0, 7, 29), (-8.0, 640.0, 44, 36.0, 72.0, 7, 41)]

@@ -209,7 +209,10 @@ def day():
                 m = math.sqrt(nx * nx + ny * ny + nz * nz) or 1
                 if ny < 0:
                     nx, ny, nz = -nx, -ny, -nz
-                items.append((z, 0, (p, q, r, t, (nx / m, ny / m, nz / m), rings[k] if k < len(outer) else (rings[k] + a1 / (2 * math.pi)) * bench, (a0 + a1) / 2, walls[k] and rings[k] % 1 < 0.99)))
+                wall, lean = walls[k] and rings[k] % 1 < 0.99, (nx / m, ny / m, nz / m)
+                if wall and 0.378 * (p[1] - eye) - 0.926 * (math.cos(a0) * p[0] + math.sin(a0) * p[2]) > 0:
+                    wall, lean = False, (0, 1, 0)           # faces away from the viewer: where it peeks past the ground, it passes for ground
+                items.append((z, 0, (p, q, r, t, lean, rings[k] if k < len(outer) else (rings[k] + a1 / (2 * math.pi)) * bench, (a0 + a1) / 2, wall)))
             prev = line
         items.append((pz0 + 60, 0, None))       # the pit's floor
 
@@ -276,7 +279,7 @@ def day():
         for k, (a, b) in enumerate(zip(points, points[1:])):
             items.append(((a[2] + b[2]) / 2 - 1.5, 1, ("pipe", a, b, thick, col, False)))
             if k % 4 == 0:
-                items.append((a[2] - 1.6 - abs(a[2] - b[2]), 1, ("pipe", a, b, thick, col, True)))
+                items.append((a[2] - 3.0 - 2 * abs(a[2] - b[2]), 1, ("pipe", a, b, thick, col, True)))
 
     def length(d, a, b, thick, col, flange):
         z = (a[2] + b[2]) / 2
@@ -289,7 +292,7 @@ def day():
         if ny > 0:
             nx, ny = -nx, -ny
         bands = 24 if g > 14 * u1 else 5
-        if not flange:                           # lengths overlap a little, so a bend has no gap
+        if not flange:                          # lengths overlap a little, so a bend has no gap
             ox, oy = (x1 - x0) / n * g * 0.35, (y1 - y0) / n * g * 0.35
             x0, y0, x1, y1 = x0 - ox, y0 - oy, x1 + ox, y1 + oy
         for q in range(bands):
@@ -380,7 +383,7 @@ def day():
         """Steam from the stacks, leaning with the wind."""
         r0 = random.Random(12)
         m = Image.new("L", (w // 8, h // 8), 0)
-        for x0, tall, r in stacks:
+        for x0, tall, _ in stacks:
             top, base = project(x0, tall, 560.0), f / 560.0
             for k in range(90):
                 t = k / 89
@@ -425,15 +428,15 @@ def day():
             if k % 5 == 2:
                 foot = level(s, a)[0]
                 for lean in (-1.6, 1.6):
-                    items.append((z - 1.2, 1, ("strut", (x + off, y, z), (x + off + lean, foot, z), 0.5, steel_dark, z, y)))
+                    items.append((z + 1.5, 1, ("strut", (x + off, y + thick, z), (x + off + lean, foot, z), 0.5, steel_dark, z, y)))
         pipe(run, thick, col)
     for turn, col in ((1.18, rgb("#c9b59a")), (3.18, rgb("#b4643c")), (5.18, rgb("#c9b59a"))):
         run = []
-        for k in range(260):
-            a = -0.55 + (math.pi + 1.1) * k / 259
+        for k in range(300):                    # from out of the picture on the right to behind the rim on the left
+            a = -1.20 + 0.0164 * k
             x, y, z, _ = spot((turn + (a / (2 * math.pi)) % 1.0) * bench - (bench if a < 0 else 0), a, 0)
             run.append((x, y + 1.5, z))
-        pipe([run[k] for k in range(0, 260, 2)], 0.8, col)
+        pipe([run[k] for k in range(0, 300, 2)], 0.8, col)
     for a, turn, tall in ((0.25, 0.30, 24), (0.95, 2.30, 26), (1.50, 0.32, 27), (2.05, 3.30, 24), (2.62, 1.30, 25), (2.95, 4.30, 20), (0.60, 5.30, 20)):
         x, y, z, _ = spot((turn + (a / (2 * math.pi)) % 1.0) * bench, a, 0)
         items.append((z - 4, 1, ("derrick", x, y - 0.5, z, tall, 4.6)))
