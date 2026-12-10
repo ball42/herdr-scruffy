@@ -28,7 +28,6 @@ NIGHT = dict(
     dust_alpha=34,
     rock=[("#14130f", "#545046"), ("#110f0d", "#78705e"), ("#0c0b09", "#a09078"), ("#090807", "#bcaa8a")],
     haze=(26, 24, 22),
-    stars=True,
     grain=4,
 )
 P = NIGHT
@@ -326,7 +325,7 @@ def ground():
             hump = humps.get((j, i))
             if hump:
                 sh = max(sh, h + hump)
-            hx = (line[min(cols - 1, i + 1)] - line[max(0, i - 1)]) / (2 * dx)
+            hx = (line[min(cols - 1, i + 1)] - line[max(0, i - 1)]) / ((2 if 0 < i < cols - 1 else 1) * dx)
             hz = (nxt[i] - h) / step - us[i] * hx
             lam = (SUN[1] - hx * SUN[0] - hz * SUN[2]) / math.sqrt(1 + hx * hx + hz * hz)
             y = int((HZ + F * (EYE - h) / z) * 2)
@@ -430,7 +429,6 @@ def day():
         d.line([(0, y), (W, y)], fill=lerp((112, 115, 124), (204, 195, 180), (y / (0.56 * H)) ** 0.85) + (255,))
     small = (378, max(2, round(378 * H / W)))
     glow, band = Image.new("L", small), Image.new("L", small)
-    line = [belt(k / 120) for k in range(121)]
     for j in range(small[1]):
         for i in range(small[0]):
             x, y = (i + 0.5) / 378 * W, (j + 0.5) / 378 * W
@@ -484,8 +482,7 @@ if DAY:
     sys.exit()
 
 img = space()
-if P["stars"]:
-    starfield(img)
+starfield(img)
 star(img)
 dust(img)
 gravel(img, 240, (2, 6), 0)
@@ -510,6 +507,6 @@ for k, rank in enumerate(FIELD):
     if k == 1:
         gravel(img, 160, (3, 10), 1)
 gravel(img, 30, (14, 36), 3)
-noise = Image.effect_noise((W, H), 40).convert("RGB")
-Image.blend(img.convert("RGB"), noise, P["grain"] / 100).save(OUT, quality=90)
+grain = Image.effect_noise((W, H), 40).convert("RGB")
+Image.blend(img.convert("RGB"), grain, P["grain"] / 100).save(OUT, quality=90)
 print(OUT)

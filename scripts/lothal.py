@@ -186,7 +186,7 @@ def sky():
     for _ in range(26):
         a, q, b = r.uniform(0, 6.3), r.random() ** 0.5 * mr, r.uniform(0.06, 0.26) * mr
         fd.ellipse([mx + math.cos(a) * q - b, my + math.sin(a) * q - b, mx + math.cos(a) * q + b, my + math.sin(a) * q + b], fill=rgb("#dbe3f0"))
-    return Image.composite(face.crop((0, 0, W, H)), im, disc.filter(ImageFilter.GaussianBlur(2 * S)))
+    return Image.composite(face, im, disc.filter(ImageFilter.GaussianBlur(2 * S)))
 
 
 def turned(d, x, z, rings, light, dark, seed, strata=0.0, crack=0.0):

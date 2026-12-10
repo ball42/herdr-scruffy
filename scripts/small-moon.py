@@ -236,6 +236,17 @@ def split(x, z, w, d, deep, key):
 CELL = 1.6
 
 
+def beside(p):
+    """The plate if it clears the trench; far off, where plates are wide, the parts of it that do."""
+    x, z, w, dep, h, key = p
+    lip = CUT[-1][0]
+    if x > lip or x + w < -lip:
+        return [p]
+    if z < 18:
+        return []
+    return [(a, z, b - a, dep, h, key) for a, b in ((x, min(x + w, -lip)), (max(x, lip), x + w)) if b > a]
+
+
 def plating():
     """Every plate in view, as {(column, row): [(x, z, w, d, height, key)]}."""
     cells = {}
@@ -243,8 +254,7 @@ def plating():
         z = 0.9 + j * CELL
         side = int(0.95 * (z + CELL) / CELL) + 1
         for i in range(-side - 1, side + 1):
-            cells[i, j] = [p for p in split(i * CELL, z, CELL, CELL, 7, (i + 500) * 1009 + j * 7919)
-                           if all(abs(x) > CUT[-1][0] for x in (p[0], p[0] + p[2])) and not p[0] < 0 < p[0] + p[2]]
+            cells[i, j] = [q for p in split(i * CELL, z, CELL, CELL, 7, (i + 500) * 1009 + j * 7919) for q in beside(p)]
     return cells
 
 
@@ -277,7 +287,7 @@ def box(d, x, z, w, dep, base, h, tone, cells=None):
 
 
 def front(d, p, tone):
-    """Panels, slots and a lit window or two on the face a taller block turns to the viewer."""
+    """Panels and slots on the face a taller block turns to the viewer."""
     x, z, w, dep, h, key = p
     rows = max(2, int(h / 0.045))
     for r in range(rows):
@@ -327,7 +337,7 @@ def sunlit(o, h):
 
 
 def cut(d, z0, z1):
-    """The trench between two distances: each wall, ledge and floor of its cross-section."""
+    """The trench between two distances: its floor and both walls, in strips."""
     row = int(z1 * 2.4)
     for k, ((a, ha), (b, hb)) in enumerate(zip(CUT, CUT[1:])):
         wall = a == b
@@ -343,7 +353,7 @@ def cut(d, z0, z1):
 
 
 def works(d, j, foot):
-    """Boxes on the floors and ledges of the cut, and ribs and ducts along its walls."""
+    """Boxes on the trench's floor, and ribs and ducts along its walls."""
     z0 = 0.9 + j * CELL
     r = random.Random(j * 31 + 5)
     out = []
@@ -357,9 +367,8 @@ def works(d, j, foot):
                 lit = hb > ha and sunlit(a - w, y + h)
                 out.append((x if hb < ha else x - w, z, w, dep, y, h, 206 if lit else 98))
         else:
-            ledge = b - a < 0.5
-            for _ in range(7 if ledge else int(26 * (b - a) + 4)):
-                z, w, dep, h = z0 + r.random() * CELL, r.uniform(0.05, 0.12 if ledge else 0.26), r.uniform(0.05, 0.16 if ledge else 0.36), r.uniform(0.010, 0.03 if ledge else 0.07)
+            for _ in range(int(26 * (b - a) + 4)):
+                z, w, dep, h = z0 + r.random() * CELL, r.uniform(0.05, 0.26), r.uniform(0.05, 0.36), r.uniform(0.010, 0.07)
                 o = a + 0.02 + r.random() * max(0.0, b - a - w - 0.04)
                 if z > foot and o + w < b - 0.01:
                     out.append((o, z, w, dep, ha, h, 186 if sunlit(o, ha + h) and sunlit(o + w, ha + h) else 92))
@@ -403,6 +412,7 @@ def day():
     edge = CUT[-1][0]
     foot = F / (H - HZ) * 0.72     # how near the bottom edge of the picture looks
     d.polygon([project(-FAR, 0, FAR), *[project(u * FAR / 20, 0, FAR) for u in range(-20, 21)], project(FAR, 0, FAR), (W, H), (0, H)], fill=grey(190, FAR))
+    d.polygon([project(a, y, FAR) for a, y in CUT], fill=grey(84, FAR))       # the trench running on past the last of it
     for j in range(int(FAR / CELL) - 1, -2, -1):
         z1 = 0.9 + (j + 1) * CELL
         steps = 5 if z1 > 25 else 12 if z1 > 9 else 26

@@ -394,6 +394,8 @@ def pool(img, low):
             continue
         for i in range(gx):
             box = (int(i / gx * W), y0, int((i + 1) / gx * W), y1)
+            if box[0] == box[2]:
+                continue
             a, b, c, e = at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)
             mesh.append((box, (*a, *b, *c, *e)))
     wet = low.transform((W, H), Image.MESH, mesh, Image.BILINEAR).filter(ImageFilter.GaussianBlur(2.5 * S))

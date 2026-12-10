@@ -1,7 +1,7 @@
 {
   "asteroid-belt-day.jpg": {
     "luma": 159.0,
-    "sha256": "d075a7eb489968002265f4aca6fe3be0f2cedc8976329c76b90a8fce7df7be42"
+    "sha256": "f8ae4888ce343affbf71c3f9f4db7d772fccfbc15c8af308891342849ae4b3b3"
   },
   "asteroid-belt.jpg": {
     "luma": 41.3,
@@ -113,7 +113,7 @@
   },
   "small-moon-day.jpg": {
     "luma": 144.2,
-    "sha256": "ff8acddca71ebede40e719f8f4f6a81329b161b28ef080745ca81d932f831f02"
+    "sha256": "cc06113531180842b5e4a15bbd4bcfabd1b4ae879142ee982870e181b8e8d3a6"
   },
   "small-moon.jpg": {
     "luma": 19.9,
