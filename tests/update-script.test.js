@@ -39,6 +39,9 @@ function git(env, cwd, ...args) {
   return r.stdout.trim();
 }
 
+// Only stops a test that hangs: no check here depends on how long anything takes.
+const HUNG_MS = 600_000;
+
 // An origin with scripts/update.sh and an install.sh that logs, plus a clone
 // that has been installed once. opts.core adds a submodule pinned at v0.1.0.
 function fixture({ follow = "main", core = false } = {}) {
@@ -58,6 +61,7 @@ function fixture({ follow = "main", core = false } = {}) {
     "#!/bin/bash",
     'ROOT=$(cd "$(dirname "$0")" && pwd)',
     'echo installed >> "$HOME/installed"',
+    'echo "${HERDR_KIT_UPDATE-unset}" > "$HOME/update-env"',
     '[ -e "$HOME/fail-install" ] && exit 1',
     '[ -e "$ROOT/core/.git" ] && git -C "$ROOT/core" rev-parse HEAD > "$HOME/core-head"',
     '/bin/bash "$ROOT/scripts/update.sh" record "$ROOT" ' + follow + " || true",
@@ -93,8 +97,15 @@ function commit(fx, file, text, msg, repo = fx.origin) {
 }
 
 function script(fx, args, input) {
-  const r = spawnSync("/bin/bash", [fx.script, ...args], { env: fx.env, input, encoding: "utf8", timeout: 60000 });
+  const r = spawnSync("/bin/bash", [fx.script, ...args], { env: fx.env, input, encoding: "utf8", timeout: HUNG_MS });
   return { status: r.status, out: r.stdout, err: r.stderr };
+}
+async function until(done, what) {
+  const t = Date.now();
+  while (!done()) {
+    if (Date.now() - t > HUNG_MS) throw new Error("hung waiting for " + what());
+    await new Promise((r) => setTimeout(r, 25));
+  }
 }
 // A run kept open: send input when it asks, read what it printed.
 function start(fx, args, { pty = false, env = {} } = {}) {
@@ -105,13 +116,13 @@ function start(fx, args, { pty = false, env = {} } = {}) {
   child.stdout.on("data", (d) => { out += d; });
   child.stderr.on("data", (d) => { out += d; });
   const exited = new Promise((res) => child.on("exit", (status, signal) => res({ status, signal })));
-  const waitFor = async (re, ms = 30000) => {
-    const t = Date.now();
-    while (!re.test(out)) {
-      if (Date.now() - t > ms) throw new Error("timed out waiting for " + re + "\n" + out);
-      await new Promise((r) => setTimeout(r, 25));
-    }
-  };
+  let closed = false;
+  child.on("close", () => { closed = true; });
+  const waitFor = (re) => until(() => {
+    if (re.test(out)) return true;
+    if (closed) throw new Error("ended without printing " + re + "\n" + out);
+    return false;
+  }, () => re + "\n" + out);
   return { child, exited, waitFor, send: (s) => child.stdin.write(s), end: () => child.stdin.end(), out: () => out };
 }
 const PROMPT = /Press Enter to update/;
@@ -142,12 +153,16 @@ test("record without a git checkout writes nothing and exits 0", () => {
   assert.equal(existsSync(join(fx.home, ".config", "herdr-kit", "update-source")), false);
 });
 
-test("record that can't write exits 1 with no output; nothing to record still exits 0", () => {
+test("record that can't write exits 1 with no output; nothing to record there still exits 0", () => {
   const fx = fixture();
   rmSync(join(fx.home, ".config"), { recursive: true });
   writeFileSync(join(fx.home, ".config"), "a file where the config folder goes\n");
   const r = script(fx, ["record", fx.clone, "main"], "");
   assert.deepEqual([r.status, r.out, r.err], [1, "", ""]);
+  const none = join(fx.tmp, "plain");
+  mkdirSync(none);
+  const r2 = script(fx, ["record", none, "main"], "");
+  assert.deepEqual([r2.status, r2.out, r2.err], [0, "", ""]);
 });
 
 test("check, release: nothing at the newest tag; version=v0.1.10 with v0.1.9 and v0.1.10 both ahead", () => {
@@ -159,6 +174,15 @@ test("check, release: nothing at the newest tag; version=v0.1.10 with v0.1.9 and
   git(fx.env, fx.origin, "tag", "v0.1.10");
   const r = check(fx);
   assert.deepEqual([r.status, r.out], [0, "version=v0.1.10\n"]);
+});
+
+test("check, release: a tag that isn't a plain version is passed over for the newest one that is", () => {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  git(fx.env, fx.origin, "tag", "v0.1.2-rc1");
+  assert.deepEqual([check(fx).status, check(fx).out], [0, ""]);
+  git(fx.env, fx.origin, "tag", "v0.1.1");
+  assert.deepEqual([check(fx).status, check(fx).out], [0, "version=v0.1.1\n"]);
 });
 
 test("check, release: commits past the last tag print nothing", () => {
@@ -193,6 +217,16 @@ test("check, main: a moved core pin prints its tag as version", () => {
   assert.deepEqual([r.status, r.out], [0, "version=v0.1.1\ncount=1\n"]);
 });
 
+test("check, main: a core pin's tag that isn't a plain version is passed over", () => {
+  const fx = fixture({ core: true });
+  movePin(fx);
+  git(fx.env, fx.corerepo, "tag", "-a", "-m", "rc", "v0.1.1-rc1"); // git describe prefers an annotated tag
+  assert.equal(check(fx).out, "version=v0.1.1\ncount=1\n");
+  git(fx.env, fx.corerepo, "tag", "-d", "v0.1.1");
+  git(fx.env, join(fx.clone, "core"), "tag", "-d", "v0.1.1");
+  assert.equal(check(fx).out, "count=1\n");
+});
+
 test("check with the origin folder gone: exit 0, and the last fetch's answer", () => {
   const fx = fixture();
   commit(fx, "app.txt", "two\n", "code");
@@ -202,8 +236,19 @@ test("check with the origin folder gone: exit 0, and the last fetch's answer", (
   assert.deepEqual([r.status, r.out], [0, "count=1\n"]);
 });
 
-// The remote never answers. check must end while ssh is still alive, and spawnSync returns only
-// once nothing holds check's output open, so a live ssh afterwards proves both.
+// Runs check with a short fetch limit, and a longer one while a loaded Mac hasn't let the stub
+// get as far as writing `started` before the limit ran out.
+function checkStuck(fx, started) {
+  for (let limit = 2; limit <= 256; limit *= 2) {
+    fx.env.HERDR_KIT_FETCH_LIMIT = String(limit);
+    const r = check(fx);
+    if (existsSync(started)) return r;
+  }
+  throw new Error("the stub never started");
+}
+
+// The remote never answers: this ssh waits for as long as its hold file is there. spawnSync returns
+// only once check has ended and nothing holds its output open, so a return at all proves both.
 for (const core of [false, true]) {
   test(`check on a ${core ? "core" : "kit"} remote that never answers gives up and uses the last fetch`, { skip: !HAS_PERL }, () => {
     const fx = fixture({ core });
@@ -217,21 +262,53 @@ for (const core of [false, true]) {
     commit(fx, "app.txt", "two\n", "two");
     git(fx.env, fx.clone, "fetch", "-q", "--no-recurse-submodules");
     const repo = core ? join(fx.clone, "core") : fx.clone;
-    const pidFile = join(fx.tmp, "ssh-pid");
+    const started = join(fx.tmp, "ssh-started");
+    const hold = join(fx.tmp, "ssh-hold");
+    writeFileSync(hold, "");
     const ssh = join(fx.tmp, "slow-ssh");
-    writeFileSync(ssh, `#!/bin/sh\necho $$ > "${pidFile}"\nexec sleep 300\n`);
+    writeFileSync(ssh, `#!/bin/sh\n: > "${started}"\nwhile [ -e "${hold}" ]; do sleep 1; done\n`);
     chmodSync(ssh, 0o755);
     git(fx.env, repo, "remote", "set-url", "origin", "ssh://example.invalid/kit");
     fx.env.GIT_SSH_COMMAND = ssh;
-    fx.env.HERDR_KIT_FETCH_LIMIT = "2";
-    const r = check(fx);
-    const pid = Number(readFileSync(pidFile, "utf8"));
-    let alive = true;
-    try { process.kill(pid, "SIGKILL"); } catch { alive = false; }
+    const r = checkStuck(fx, started);
+    rmSync(hold);
     assert.deepEqual(r, { status: 0, out: core ? "version=v0.0.6\ncount=1\n" : "count=1\n", err: "" });
-    assert.ok(alive, "ssh was still waiting when check ended");
   });
 }
+
+// A git whose fetch never ends. On SIGTERM it leaves a "term" file and exits, as git removes its
+// lock files on one; with `deaf` it ignores SIGTERM.
+function stuckGit(fx, deaf) {
+  const dir = join(fx.tmp, "stuck");
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  const real = spawnSync("/bin/sh", ["-c", "command -v git"], { env: fx.env, encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(dir, "fetch.pl"), [
+    "my ($dir, $deaf) = @ARGV;",
+    'sub mark { open(my $f, ">", "$dir/$_[0]") or die; print $f $$; close $f }',
+    '$SIG{TERM} = $deaf ? "IGNORE" : sub { mark("term"); exit 0 };',
+    'mark("started");',
+    "sleep 1 while -e $dir;",
+  ].join("\n"));
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" fetch "*) exec perl "${dir}/fetch.pl" "${dir}" ${deaf ? 1 : 0};; esac\nexec "${real}" "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  fx.env.PATH = bin + ":" + fx.env.PATH;
+  return dir;
+}
+
+test("check ends a fetch past its limit with SIGTERM, which git cleans up after, and SIGKILL when that does nothing", { skip: !HAS_PERL }, () => {
+  for (const deaf of [false, true]) {
+    const fx = fixture();
+    commit(fx, "app.txt", "two\n", "code");
+    git(fx.env, fx.clone, "fetch", "-q");
+    const dir = stuckGit(fx, deaf);
+    const r = checkStuck(fx, join(dir, "started"));
+    assert.deepEqual(r, { status: 0, out: "count=1\n", err: "" });
+    assert.equal(existsSync(join(dir, "term")), !deaf);
+    const pid = Number(readFileSync(join(dir, "started"), "utf8"));
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the fetch is gone when check ends");
+  }
+});
 
 test("check with no record, or a missing root: exit 0, no output", () => {
   const fx = fixture();
@@ -241,6 +318,38 @@ test("check with no record, or a missing root: exit 0, no output", () => {
   assert.deepEqual([check(fx).status, check(fx).out], [0, ""]);
   rmSync(rec);
   assert.deepEqual([check(fx).status, check(fx).out], [0, ""]);
+});
+
+test("run says which checkout is gone, and that there is no record when there is none", () => {
+  const fx = fixture();
+  const rec = join(fx.home, ".config", "herdr-kit", "update-source");
+  const gone = join(fx.tmp, "gone");
+  writeFileSync(rec, readFileSync(rec, "utf8").replace(/^root=.*$/m, "root=" + gone));
+  const r = run(fx);
+  assert.equal(r.status, 1);
+  assert.ok(r.out.includes("The checkout at " + gone + " is gone. Run ./install.sh in the one you use now.\n"), r.out);
+  rmSync(rec);
+  const r2 = run(fx);
+  assert.equal(r2.status, 1);
+  assert.match(r2.out, /No install record yet/);
+});
+
+test("run names the checkout above the versions", () => {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  git(fx.env, fx.origin, "tag", "v0.2.0");
+  const r = run(fx, "");
+  assert.ok(r.out.includes(fx.clone + "\nv0.1.0 → v0.2.0\n"), r.out);
+});
+
+test("run sets HERDR_KIT_UPDATE=1 for install.sh", () => {
+  const fx = fixture();
+  const seen = () => readFileSync(join(fx.home, "update-env"), "utf8").trim();
+  assert.equal(seen(), "unset");
+  commit(fx, "app.txt", "two\n", "code");
+  const r = run(fx);
+  assert.equal(r.status, 0, r.out + r.err);
+  assert.equal(seen(), "1");
 });
 
 test("run lists the commit subjects, and closed stdin exits 130 with HEAD unchanged", () => {
@@ -376,7 +485,7 @@ test("a plain-file lock held by another process refuses a run; a holder killed w
     await new Promise((res) => holder.stdout.once("data", res));
     const r = run(fx, "\n");
     assert.equal(r.status, 1);
-    assert.match(r.out, /an update is already running/);
+    assert.match(r.out, /An update is already running\./);
     holder.kill("SIGKILL");
     await new Promise((res) => holder.on("exit", res));
     const r2 = run(fx);
@@ -394,25 +503,12 @@ test("two runs at once: the second refuses, and after the first is killed with S
   await a.waitFor(PROMPT);
   const b = run(fx, "\n");
   assert.equal(b.status, 1);
-  assert.match(b.out, /an update is already running/);
+  assert.match(b.out, /An update is already running\./);
   a.child.kill("SIGKILL");
   await a.exited;
   const c = run(fx);
   assert.equal(c.status, 0, c.out + c.err);
   assert.equal(installs(fx), 1);
-});
-
-test("an older update.lock folder, empty or with a pid, doesn't block a run", () => {
-  for (const withPid of [false, true]) {
-    const fx = fixture();
-    commit(fx, "app.txt", "two\n", "code");
-    const lock = join(fx.home, ".config", "herdr-kit", "update.lock");
-    mkdirSync(lock, { recursive: true });
-    if (withPid) writeFileSync(join(lock, "pid"), "999999\n");
-    const r = run(fx);
-    assert.equal(r.status, 0, r.out + r.err);
-    assert.equal(installs(fx), 1);
-  }
 });
 
 test("the lock is released before the final wait", { skip: !HAS_PERL }, async () => {
@@ -518,19 +614,31 @@ test("run never opens a pager under a terminal", { skip: !HAS_SCRIPT }, async ()
   assert.equal(existsSync(marker), false);
 });
 
+// The early Enter is at the terminal before the fetch ends: the fetch waits on a hold file, and the
+// terminal echoes what it has taken in. Ctrl-D then ends the read at the prompt, so "Updated to"
+// prints only when the early Enter answered it.
 test("an Enter typed before the prompt appears is discarded", { skip: !HAS_SCRIPT || !HAS_PERL }, async () => {
   const fx = fixture();
   const old = head(fx);
   commit(fx, "app.txt", "two\n", "code");
-  const a = start(fx, ["run"], { pty: true });
-  a.send("\n");
+  const bin = join(fx.tmp, "slowgit");
+  const hold = join(fx.tmp, "fetch-hold");
+  const fetching = join(fx.tmp, "fetching");
+  mkdirSync(bin);
+  writeFileSync(hold, "");
+  const real = spawnSync("/bin/sh", ["-c", "command -v git"], { env: fx.env, encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" fetch "*) : > "${fetching}"; while [ -e "${hold}" ]; do sleep 0.1; done;; esac\nexec "${real}" "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  const a = start(fx, ["run"], { pty: true, env: { PATH: bin + ":" + fx.env.PATH } });
+  await until(() => existsSync(fetching), () => "the fetch\n" + a.out());
+  a.send("early\n");
+  await a.waitFor(/early\r?\n/);
+  rmSync(hold);
   await a.waitFor(PROMPT);
-  await new Promise((r) => setTimeout(r, 1000));
-  assert.doesNotMatch(a.out(), /Updated to/);
-  assert.equal(head(fx), old);
-  a.send("\n");
-  await a.waitFor(/Updated to/);
-  a.send("\n");
+  a.send("\x04");
   a.end();
   await a.exited;
+  assert.doesNotMatch(a.out(), /Updated to/);
+  assert.equal(head(fx), old);
+  assert.equal(installs(fx), 0);
 });

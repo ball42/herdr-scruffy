@@ -16,6 +16,7 @@
 # With no perl there is no lock.
 #
 # HERDR_KIT_FETCH_LIMIT: seconds the check gives each fetch (default 20).
+# A run sets HERDR_KIT_UPDATE=1 for install.sh, which then never asks about the Claude hooks.
 
 CONF_DIR="$HOME/.config/herdr-kit"
 RECORD="$CONF_DIR/update-source"
@@ -38,6 +39,7 @@ do_record() {
   return 0
 }
 
+# Returns 1 with no usable record, 2 when the checkout it names (ROOT) is gone.
 load_record() {
   local line
   ROOT="" FOLLOW="" COMMIT=""
@@ -49,7 +51,8 @@ load_record() {
       commit=*) COMMIT=${line#commit=};;
     esac
   done <"$RECORD"
-  [ -n "$ROOT" ] && [ -e "$ROOT/.git" ] || return 1
+  [ -n "$ROOT" ] || return 1
+  [ -e "$ROOT/.git" ] || return 2
   case $FOLLOW in release|main) ;; *) return 1;; esac
 }
 
@@ -58,15 +61,31 @@ load_record() {
 # packets a fetch hangs past the caller's 60 s, so the check gives each one 20 s
 # and answers from the last fetch. Its output goes to /dev/null because an ssh
 # that outlives git would otherwise hold the check's stdout open.
+# Past the limit git gets SIGTERM, on which it removes its lock files, and SIGKILL 2 s later.
 # With no perl there is no limit.
 fetch_in() {
   if [ "$MODE" = check ]; then
     set -- git -C "$1" fetch --quiet --tags --no-recurse-submodules origin
-    command -v perl >/dev/null 2>&1 && set -- perl -e 'alarm shift; exec @ARGV' "${HERDR_KIT_FETCH_LIMIT:-20}" "$@"
+    command -v perl >/dev/null 2>&1 && set -- perl -e '
+      my $limit = shift;
+      $SIG{CHLD} = "DEFAULT";
+      my $pid = fork;
+      exec @ARGV or exit 127 unless $pid;
+      my $asked;
+      $SIG{ALRM} = sub { kill($asked++ ? "KILL" : "TERM", $pid); alarm 2 };
+      alarm $limit;
+      waitpid $pid, 0;
+      exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+    ' "${HERDR_KIT_FETCH_LIMIT:-20}" "$@"
     GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false "$@" </dev/null >/dev/null 2>&1
   else
     git --no-pager -C "$1" fetch --tags --no-recurse-submodules origin 9>&-
   fi
+}
+
+# The first plain version (v1.2.3) among the tags on stdin: the only kind the button shows.
+first_version() {
+  grep -E '^v[0-9]+(\.[0-9]+)*$' | head -n 1
 }
 
 # Sets BASE, TARGET, VERSION, COUNT, PIN_OLD. Fails when there is nothing to install.
@@ -78,7 +97,7 @@ find_target() {
   git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=$(git rev-parse HEAD 2>/dev/null) || return 1
   git rev-parse --verify -q origin/main >/dev/null || return 1
   if [ "$FOLLOW" = release ]; then
-    VERSION=$(git tag -l 'v[0-9]*' --merged origin/main --no-merged "$BASE" --sort=-v:refname | head -n 1)
+    VERSION=$(git tag -l 'v[0-9]*' --merged origin/main --no-merged "$BASE" --sort=-v:refname | first_version)
     [ -n "$VERSION" ] || return 1
     TARGET=$(git rev-parse "refs/tags/$VERSION^{commit}") || return 1
   else
@@ -89,7 +108,7 @@ find_target() {
     new=$(git rev-parse "origin/main:core" 2>/dev/null)
     if [ -n "$new" ] && [ "$old" != "$new" ] && [ -e core/.git ]; then
       fetch_in core 2>/dev/null
-      VERSION=$(git -C core describe --tags --exact-match "$new" 2>/dev/null)
+      VERSION=$(git -C core tag --points-at "$new" --sort=-v:refname 2>/dev/null | first_version)
       [ -n "$VERSION" ] && PIN_OLD=$old
     fi
   fi
@@ -119,7 +138,6 @@ release_lock() {
 take_lock() {
   local rc
   mkdir -p "$CONF_DIR" || return 0
-  [ -d "$LOCK" ] && rm -rf "$LOCK"
   { exec 9>>"$LOCK"; } 2>/dev/null || return 0
   command -v perl >/dev/null 2>&1 || return 0
   perl -e 'use Fcntl ":flock"; open(my $f, ">&=", 9) or exit 2; flock($f, LOCK_EX | LOCK_NB) or exit 1; exit 0'
@@ -166,8 +184,13 @@ $cedits"; return 1; }
 do_run() {
   local from to total
   MODE=run
-  take_lock || { refuse "an update is already running"; return 1; }
-  load_record || { refuse "No install record yet. Run ./install.sh in the checkout first."; return 1; }
+  take_lock || { refuse "An update is already running."; return 1; }
+  load_record
+  case $? in
+    0) ;;
+    2) refuse "The checkout at $ROOT is gone. Run ./install.sh in the one you use now."; return 1;;
+    *) refuse "No install record yet. Run ./install.sh in the checkout first."; return 1;;
+  esac
   cd "$ROOT" || { refuse "Cannot enter $ROOT."; return 1; }
   preflight || return 1
 
@@ -188,7 +211,7 @@ do_run() {
     from=$(git describe --tags --always "$BASE")
   fi
   to=${VERSION:-$(git rev-parse --short "$TARGET")}
-  printf '%s → %s\n\n' "$from" "$to"
+  printf '%s\n%s → %s\n\n' "$ROOT" "$from" "$to"
   git --no-pager log --format='  · %s' -n 20 "$BASE..$TARGET"
   total=$(git rev-list --count "$BASE..$TARGET")
   [ "$total" -le 20 ] || printf '  and %s more\n' $((total - 20))
@@ -204,7 +227,7 @@ do_run() {
   if [ -f .gitmodules ]; then
     git submodule update --init 9>&- || { fail "submodule update"; return 1; }
   fi
-  ./install.sh 9>&- || { fail "install"; return 1; }
+  HERDR_KIT_UPDATE=1 ./install.sh 9>&- || { fail "install"; return 1; }
   printf 'Updated to %s. Press Enter to close.\n' "$to"
   wait_close
   return 0

@@ -960,6 +960,65 @@ if command -v python3 >/dev/null 2>&1; then
   OUT="$(HERDR_KIT_PRIVATE=$NOPRIV ttyrun "^D" "$REPO/install.sh" 2>&1)"
   if echo "$OUT" | grep -q "Add them? \[Y/n\]" && echo "$OUT" | grep -q "hooks skipped" && [ ! -f "$HOME/.claude/settings.json" ]; then pass "prompt: EOF skips"; else fail "prompt: EOF skips"; fi
 fi
+# HERDR_KIT_UPDATE (scripts/update.sh run sets it): install never asks, and the hooks stay as they are
+if command -v python3 >/dev/null 2>&1; then
+  fresh
+  S="$HOME/.claude/settings.json"
+  HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+  BEFORE="$(cat "$S")"
+  OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun n "$REPO/install.sh" 2>&1)"
+  if ! echo "$OUT" | grep -q "Add them?\|hooks skipped" && echo "$OUT" | grep -q "Claude name hook is in" && [ "$(hookcount "$S")" = "8" ] && [ "$(cat "$S")" = "$BEFORE" ]; then
+    pass "update: hooks in, no question, hooks still in"
+  else
+    fail "update: hooks in, no question, hooks still in"
+  fi
+  # the person went back to a status line of their own: an update doesn't wrap it again
+  node -e 'const f=process.argv[1],s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.statusLine={type:"command",command:"my-own-line.sh"};require("fs").writeFileSync(f,JSON.stringify(s))' "$S"
+  OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun "" "$REPO/install.sh" 2>&1)"
+  if [ "$(jget "$S" statusLine.command)" = "my-own-line.sh" ] && [ "$(hookcount "$S")" = "8" ]; then pass "update: a status line that isn't wrapped stays so"; else fail "update: a status line that isn't wrapped stays so"; fi
+  # no hooks: none added, though Enter would have said yes
+  fresh
+  S="$HOME/.claude/settings.json"
+  mkdir -p "$HOME/.claude"
+  echo '{"model":"x"}' > "$S"
+  OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun "" "$REPO/install.sh" 2>&1)"
+  if ! echo "$OUT" | grep -q "Add them?" && echo "$OUT" | grep -q "hooks skipped: rerun ./install.sh --hooks to add them" && [ "$(cat "$S")" = '{"model":"x"}' ]; then
+    pass "update: no hooks, no question, none added"
+  else
+    fail "update: no hooks, no question, none added"
+  fi
+  # the plugin alone: nothing the person didn't have goes in, not the status line, nor a card hook for run_cards
+  fresh
+  S="$HOME/.claude/settings.json"
+  mkdir -p "$HOME/.claude" "$HOME/.config/herdr-kit"
+  echo '{"enabledPlugins":{"scruffyherdr@scruffyherdr":true},"statusLine":{"type":"command","command":"my-own-line.sh"}}' > "$S"
+  echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
+  BEFORE="$(cat "$S")"
+  PLUGCP="$(tmpd)/kit"
+  mkdir -p "$PLUGCP"
+  tar -C "$REPO" --exclude=.git --exclude=node_modules -cf - . | tar -C "$PLUGCP" -xf -
+  echo "process.exit(0);" > "$PLUGCP/claude/card-hook.mjs"
+  OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun "" "$PLUGCP/install.sh" 2>&1)"
+  if ! echo "$OUT" | grep -q "Add them?" && echo "$OUT" | grep -q "the scruffyherdr plugin carries the name hook" && [ "$(cat "$S")" = "$BEFORE" ] \
+    && [ ! -e "$HOME/.config/herdr-kit/statusline-prev.json" ]; then
+    pass "update: the plugin alone, no question and the settings untouched"
+  else
+    fail "update: the plugin alone, no question and the settings untouched"
+  fi
+  # an overlay and the flags decide as on any install
+  fresh
+  OKPRIV="$(tmpd)/install.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$OKPRIV"
+  OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$OKPRIV ttyrun n "$REPO/install.sh" 2>&1)"
+  if ! echo "$OUT" | grep -q "Add them?" && [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ]; then pass "update: an overlay still means the hooks"; else fail "update: an overlay still means the hooks"; fi
+  fresh
+  HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun n "$REPO/install.sh" --hooks >/dev/null 2>&1
+  if [ "$(hookcount "$HOME/.claude/settings.json")" = "8" ] && [ "$(jget "$HOME/.claude/settings.json" statusLine.command)" != "" ]; then pass "update: --hooks still adds them"; else fail "update: --hooks still adds them"; fi
+  # without the variable, a terminal still gets the question
+  fresh
+  OUT="$(HERDR_KIT_PRIVATE=$NOPRIV ttyrun n "$REPO/install.sh" 2>&1)"
+  if echo "$OUT" | grep -q "Add them? \[Y/n\]"; then pass "a plain install on a terminal still asks"; else fail "a plain install on a terminal still asks"; fi
+fi
 # --no-hooks wins over --hooks in either order
 for order in "--hooks --no-hooks" "--no-hooks --hooks"; do
   fresh
@@ -1878,11 +1937,13 @@ mkdir -p "$UMB"
 REALMKTEMP="$(command -v mktemp)"
 printf '#!/bin/bash\ncase "$*" in *.update-source.*) exit 1;; esac\nexec "%s" "$@"\n' "$REALMKTEMP" > "$UMB/mktemp"
 chmod +x "$UMB/mktemp"
+mkdir -p "$HOME/.config/herdr-kit"
+echo "root=/some/older/kit" > "$(UREC)"
 OUT="$(PATH="$UMB:$PATH" HERDR_KIT_PRIVATE=/nonexistent "$UW/install.sh" </dev/null 2>&1)"; URC=$?
 if [ $URC -eq 0 ] && [ ! -e "$(UREC)" ] && echo "$OUT" | grep -qF "couldn't write the update record"; then
-  pass "update record: a record that can't be written prints one line and install exits 0"
+  pass "update record: a record that can't be written prints one line, an older one goes, and install exits 0"
 else
-  fail "update record: a record that can't be written prints one line and install exits 0 (rc $URC)"
+  fail "update record: a record that can't be written prints one line, an older one goes, and install exits 0 (rc $URC)"
 fi
 # a core that is a submodule of another repo: none
 fresh
@@ -1898,6 +1959,42 @@ if [ -f "$USP/core/install.sh" ] && [ $URC -eq 0 ] && [ ! -e "$(UREC)" ]; then
 else
   fail "update record: a core that is a submodule of another repo writes none (rc $URC)"
 fi
+# ...and an older record stays: the overlay looks after it
+echo "root=/some/older/kit" > "$(UREC)"
+HERDR_KIT_PRIVATE=/nonexistent "$USP/core/install.sh" </dev/null >/dev/null 2>&1; URC=$?
+if [ $URC -eq 0 ] && [ "$(cat "$(UREC)")" = "root=/some/older/kit" ]; then
+  pass "update record: a submodule core leaves an older record alone"
+else
+  fail "update record: a submodule core leaves an older record alone (rc $URC)"
+fi
+# a git install, then one that can record nothing (no .git, or no git to run): the first one's record
+# goes, so the button never offers a checkout that is no longer the installed one
+UNG="$(tmpd)/nogit"
+mkdir -p "$UNG"
+ln -s /usr/bin/* /bin/* "$UNG/" 2>/dev/null
+rm -f "$UNG/git" "$UNG/node"
+ln -s "$(command -v node)" "$UNG/node"
+for how in "no .git" "no git"; do
+  fresh
+  UG="$(tmpd)/kit"
+  UPD_CP "$UG" git
+  HERDR_KIT_PRIVATE=/nonexistent "$UG/install.sh" </dev/null >/dev/null 2>&1
+  UHAD=""
+  grep -qxF "root=$(cd "$UG" && pwd)" "$(UREC)" && UHAD=1
+  UN="$(tmpd)/kit"
+  if [ "$how" = "no .git" ]; then
+    UPD_CP "$UN"
+    HERDR_KIT_PRIVATE=/nonexistent "$UN/install.sh" </dev/null >/dev/null 2>&1; URC=$?
+  else
+    UPD_CP "$UN" git
+    PATH="$UNG" HERDR_KIT_PRIVATE=/nonexistent "$UN/install.sh" </dev/null >/dev/null 2>&1; URC=$?
+  fi
+  if [ -n "$UHAD" ] && [ $URC -eq 0 ] && [ ! -e "$(UREC)" ]; then
+    pass "update record: a git install, then one with $how, leaves no record"
+  else
+    fail "update record: a git install, then one with $how, leaves no record (rc $URC)"
+  fi
+done
 # a failing overlay script leaves an older record unchanged
 fresh
 UF="$(tmpd)/kit"

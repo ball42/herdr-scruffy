@@ -127,9 +127,9 @@ Uninstall removes the hooks and the kit's key bindings, and puts your old status
 
 ## Updating
 
-When a newer release is ready, the strip shows `↑ update v0.1.59` (`↑` alone when the strip is narrow). Click it and a terminal tab lists what changed, then waits: Enter updates, Ctrl-C leaves things as they are. An update fast-forwards your clone and runs `./install.sh`. Nothing is installed without that Enter. From the grid, the click goes to the focus view first, since the grid shows only Claudes.
+When a newer release is ready, the strip shows `↑ update v0.1.59` (`↑` alone when the strip is narrow). Click it and a terminal tab lists what changed, then waits: Enter updates, Ctrl-C leaves things as they are. An update fast-forwards your clone and runs `./install.sh`, which leaves the Claude Code hooks as they are and doesn't ask about them. Nothing is installed without that Enter. From the grid, the click goes to the focus view first, since the grid shows only Claudes.
 
-The update stops and says why, changing nothing, when the clone isn't on `main`, has edits to tracked files, or has commits of its own. The button stays until the new version is installed.
+The update stops and says why, changing nothing, when the clone isn't on `main`, has edits to tracked files, or has history that has diverged from the remote. A clone checked out at a tag must switch to `main` first (`git switch main`). The button stays until the new version is installed.
 
 To know about a release, the kit runs `git fetch` against your clone's remote when Herdr starts and every 3 hours. Offline, it answers from the last fetch. Set `update_check` to `false` (see Config) to stop the fetches and hide the button. The button needs an install from a git clone: a gallery install has none to update. To open the update tab with a key, bind `herdr-signals.update` in Herdr's `keys.json`.
 
