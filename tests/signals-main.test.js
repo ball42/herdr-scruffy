@@ -1430,6 +1430,32 @@ test("update: an answer about a commit that is no longer the installed one is dr
   setActiveScenes(null);
 });
 
+// Install removes the record for a moment before it writes it again, and a read can fail.
+test("update: one empty read of the record keeps the button; two in a row clear it", async () => {
+  const { cx, checks, draw } = await updateStart();
+  const shown = () => draw().includes("↑ update v0.1.59");
+  for (let i = 0; i < 2; i++) {
+    delete host.files[UPDATE_RECORD];
+    await cx.advance(5_000);
+    assert.ok(shown(), "one empty read");
+    host.files[UPDATE_RECORD] = record();
+    await cx.advance(5_000);
+    assert.ok(shown(), "the same record again");
+  }
+  delete host.files[UPDATE_RECORD];
+  await cx.advance(5_000);
+  host.files[UPDATE_RECORD] = record("def");
+  await cx.advance(5_000);
+  assert.ok(!shown(), "a record that changed clears at once, after an empty read too");
+  assert.equal(checks.length, 1);
+
+  const gone = await updateStart();
+  delete host.files[UPDATE_RECORD];
+  await gone.cx.advance(10_000);
+  assert.ok(!gone.draw().some((x) => x.startsWith("↑")));
+  setActiveScenes(null);
+});
+
 test("update: the command opens the dialog in either view, one at a time; with no update it does nothing", async () => {
   const { cx, view } = await updateStart();
   view.command("update", cx);

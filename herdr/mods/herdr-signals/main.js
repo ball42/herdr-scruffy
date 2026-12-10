@@ -225,7 +225,7 @@ export default class Signals extends View {
     this.programsAt = 0;
     // The update button (update.js): install's record, what the latest check found and which record it answered for.
     this.updatePath = `${home()}/.config/herdr-kit/update-source`;
-    this.updates = { found: null, source: null, record: null, last: null, run: null, failed: false };
+    this.updates = { found: null, source: null, record: null, blank: false, last: null, run: null, failed: false };
     this.updateDrawn = undefined; // the update button's label at the last render (poll)
     this.runDir = `${home()}/.config/herdr-kit/runstate`;
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
@@ -1631,6 +1631,7 @@ export default class Signals extends View {
   // Asks update.sh whether a newer version can be installed: at start, then every UPDATE_EVERY_MS, one check at a
   // time. An answer holds only while the record it was about does: install reloads this mod before it writes the
   // record, so the check at that start still sees the old commit, and its answer goes once the record changes.
+  // One empty read keeps the button: install removes the record for a moment, and a read can fail. Two in a row clear it.
   // A host promise may never settle, so a run has a deadline: past it the next tick takes over, and what the
   // old run says later is ignored.
   async checkUpdate(cx) {
@@ -1640,8 +1641,11 @@ export default class Signals extends View {
     const run = { expires: began + UPDATE_LIMIT_MS };
     st.run = run;
     try {
-      const text = await readTextFile(this.updatePath).catch(() => null);
+      const text = (await readTextFile(this.updatePath).catch(() => null)) || null;
       if (st.run !== run) return;
+      const first = text === null && st.record !== null && !st.blank;
+      st.blank = text === null;
+      if (first) return;
       if (text !== st.record) { st.record = text; this.setUpdateFound(null, cx); }
       const source = parseSource(text);
       const now = Date.now();

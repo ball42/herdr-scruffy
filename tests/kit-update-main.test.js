@@ -216,6 +216,16 @@ test("kit-update: busy with nothing running says so, after one apply: update.sh 
   assert.equal(ran("apply").length, 1);
 });
 
+test("kit-update: busy with an update that has just ended shows it done, if it was for the same version", async () => {
+  for (const [text, title] of [[st("done"), "You're up to date"], [st("done").replace(SHA, "b".repeat(40)), "The update didn't finish"], [st("failed"), "The update didn't finish"]]) {
+    const { sh, press, words } = await open({ apply: () => { host.files[STATE] = text; return out("busy\n"); } });
+    sh.show = NONE;
+    await press("update-update");
+    assert.ok(words().includes(title), words().join(" | "));
+    assert.equal(words().includes("Another update is running, or waiting in a terminal tab."), title !== "You're up to date");
+  }
+});
+
 test("kit-update: an apply that can't start says why instead of staying on Updating", async () => {
   const cases = {
     "exit 1": [() => out("", 1, "mkdir: no\nupdate.sh: Permission denied\n"), "The update could not start: update.sh: Permission denied"],

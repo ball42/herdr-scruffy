@@ -179,6 +179,8 @@ export default class KitUpdate extends View {
     const busy = r.code === 0 && r.stdout.trim() === "busy";
     // An ended state is a refusal, or a very quick update. After an apply that failed it is an earlier one's.
     if (r.code === 0 && !busy && state) return state;
+    // The update that held the lock can end before its state is read here.
+    if (busy && state?.step === "done" && state.target === target) return state;
     const why = r.stderr.trim().split("\n").at(-1);
     const reason = busy ? "Another update is running, or waiting in a terminal tab." : `The update could not start${why ? `: ${why}` : "."}`;
     return { step: "failed", target, from, to, total, log: null, restart: null, reason };

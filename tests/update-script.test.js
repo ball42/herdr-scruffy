@@ -990,6 +990,45 @@ test("apply gives up on a held lock at its limit with busy, and writes nothing; 
   free();
 });
 
+test("apply takes a wait that isn't whole seconds as 3, and reads 08 as 8", { skip: !HAS_PERL }, async () => {
+  for (const wait of ["0.5", "soon", "08"]) {
+    const fx = fixture();
+    commit(fx, "app.txt", "two\n", "code");
+    fetched(fx);
+    fx.env.HERDR_KIT_LOCK_WAIT = wait;
+    const free = await holdLock(fx);
+    const naps = countNaps(fx);
+    assert.deepEqual(script(fx, ["apply", originHead(fx)], ""), { status: 0, out: "busy\n", err: "" }, wait);
+    assert.equal(naps(), wait === "08" ? 40 : 15, wait);
+    free();
+    await lockFree(fx);
+    apply(fx);
+    await reach(fx, "done");
+  }
+});
+
+test("run turns a dead update's state into failed once it has the lock, and leaves an ended one alone", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  const f = kitFile(fx, "update-state");
+  for (const [was, now] of [
+    ["step=install\ntarget=abc\n", "step=failed\ntarget=abc\nreason=The update stopped before it finished.\n"],
+    ["step=done\ntarget=abc\n", "step=done\ntarget=abc\n"],
+  ]) {
+    writeFileSync(f, was);
+    const a = start(fx, ["run"]);
+    await a.waitFor(PROMPT);
+    assert.equal(readFileSync(f, "utf8"), now);
+    a.end();
+    await a.exited;
+  }
+  writeFileSync(f, "step=install\n");
+  const free = await holdLock(fx);
+  assert.equal(run(fx).status, 1);
+  assert.equal(readFileSync(f, "utf8"), "step=install\n", "without the lock it is another update's");
+  free();
+});
+
 // A failed update to the newest version, which is what Try again starts from.
 async function failedOnce() {
   const fx = fixture({ follow: "release" });

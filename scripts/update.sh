@@ -221,7 +221,9 @@ take_lock() {
 # take_lock for apply: a person has pressed Update, so a lock held for a moment (by state, or a run about to
 # end) is waited for. Fails at once when an update is running.
 wait_lock() {
-  local looks=$((${HERDR_KIT_LOCK_WAIT:-3} * 5))
+  local looks=${HERDR_KIT_LOCK_WAIT-}
+  case $looks in ''|*[!0123456789]*) looks=3;; esac
+  looks=$((10#$looks * 5))
   until take_lock; do
     if unfinished || [ "$looks" -le 0 ]; then return 1; fi
     looks=$((looks - 1))
@@ -340,6 +342,7 @@ install_target() {
 do_run() {
   MODE=run
   take_lock || refuse "An update is already running." || return 1
+  fail_dead # or the dialog would show that update as running for as long as the prompt waits
   { open_checkout && preflight; } || refuse "$REASON" || return 1
   fetch_in "$ROOT" || refuse "Could not fetch from origin." || return 1
   find_target
@@ -467,13 +470,16 @@ unfinished() {
   grep -qE '^step=(download|install)$' "$STATE" 2>/dev/null
 }
 
-# A running step with the lock free is an update that died. The file is read again once the lock
-# is held: the update can end in between.
+# Once this shell has the lock (LOCKED), an unfinished state is an update that died: says so in the state file.
+fail_dead() {
+  { [ -n "$LOCKED" ] && unfinished; } || return 0
+  { sed 's/^step=.*/step=failed/' "$STATE"; printf 'reason=The update stopped before it finished.\n'; } | put_state
+}
+
+# fail_dead reads the file again once the lock is held: the update can end in between.
 do_state() {
   [ -f "$STATE" ] || return 0
-  if unfinished && take_lock && [ -n "$LOCKED" ] && unfinished; then
-    { sed 's/^step=.*/step=failed/' "$STATE"; printf 'reason=The update stopped before it finished.\n'; } | put_state
-  fi
+  if unfinished && take_lock; then fail_dead; fi
   cat "$STATE"
 }
 
