@@ -16,20 +16,20 @@
     "sha256": "5b8f9d6fc9274923b6fe9b72acaa6ac6dfdabbef2fe8bc9b200fd9f7535dd3c8"
   },
   "coruscant-day.jpg": {
-    "luma": 168.5,
-    "sha256": "a4bea819f93bfccc255d44be6ad3a05a124500f74b51ad27d8009ac384f9b588"
+    "luma": 167.1,
+    "sha256": "f457050efc8b0eadd153a537355f994d0fefe4efbc3114977998fb59ea5e6400"
   },
   "coruscant.jpg": {
-    "luma": 37.7,
-    "sha256": "9b39f9474d806fd86133307bb1681f85a0cb990d358a8287be5e283e1efe12ba"
+    "luma": 54.5,
+    "sha256": "edc86ccf56c52cbfa49856c1e2d0d92c0a8dbb4e0870652a89b8f32c4032956c"
   },
   "crait-day.jpg": {
-    "luma": 167.8,
-    "sha256": "87fb603192896d3b518db76bfd58648104c11220b143b21e11bcfeee7a0fb614"
+    "luma": 169.4,
+    "sha256": "8654ebe57a311f49110d00f5f49fe43a0aba9492476973ffff1c9f2b49b0dfcd"
   },
   "crait.jpg": {
-    "luma": 85.8,
-    "sha256": "f59a80095f1fe447896224754f58415014f5a5e5c04acf2ccd6e8162d2b5739e"
+    "luma": 58.9,
+    "sha256": "af5010db3eec9e6e4d80de2f18c402005e1c98fbdf3c2fd43e42a4bde23bbb23"
   },
   "dagobah-day.jpg": {
     "luma": 152.7,
@@ -48,12 +48,12 @@
     "sha256": "b5638044c33655c5fe908b525c3be01b1ddc4287264cfdbfae837c2a2e88f501"
   },
   "hoth-day.jpg": {
-    "luma": 162.2,
-    "sha256": "3a17bfa459fd5fe2a9f2ced89d3fe76c97c6710a008686a0a736d8cd9b99464a"
+    "luma": 170.2,
+    "sha256": "590329443fcb8da17051c79a312507ea2fa1de86b331deaf436b626b9437854a"
   },
   "hoth.jpg": {
-    "luma": 47.2,
-    "sha256": "81b782c07f8f61fc5e3efb906d7af7029241a220755364dc70464be92c22b352"
+    "luma": 58.6,
+    "sha256": "3f4e61ff4f955163028667c0af54320a4dc0aa2693b0a8e38d9efa9fbd2f83cf"
   },
   "hyperspace-day.jpg": {
     "luma": 140.6,
@@ -88,8 +88,8 @@
     "sha256": "f091bb4bc5470ba3058b047fb4e1a228dddd7a589de74f837d07ca74a47640d9"
   },
   "mustafar-day.jpg": {
-    "luma": 130.1,
-    "sha256": "ab1c2721630a588716a82c80136bd191a5a464cd9265c98cd37e846b00c79f81"
+    "luma": 137.6,
+    "sha256": "7e886fe3703392cfed2607bc1c484eeef12a8f72cbf2cd4d32a9f6f66bf09265"
   },
   "mustafar.jpg": {
     "luma": 28.1,
