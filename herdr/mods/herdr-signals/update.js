@@ -1,0 +1,45 @@
+// The strip's update button. Pure: no herdr globals, no I/O. main.js reads the install
+// record (~/.config/herdr-kit/update-source), runs `scripts/update.sh check` and draws the button.
+
+export const UPDATE_EVERY_MS = 10_800_000; // 3 hours between checks
+
+/** The value of the first `key=` line in `text`, or null. */
+function lineValue(text, key) {
+  const line = String(text ?? "").split("\n").find((l) => l.startsWith(`${key}=`));
+  return line === undefined ? null : line.slice(key.length + 1);
+}
+
+/** The install record as `{root, script}` (the checkout and its update.sh), or null unless both are absolute paths. */
+export function parseSource(text) {
+  const root = lineValue(text, "root");
+  const script = lineValue(text, "script");
+  return root?.startsWith("/") && script?.startsWith("/") ? { root, script } : null;
+}
+
+/** What `update.sh check` printed as `{version, count}`, or null when it names no update. */
+export function parseCheck(stdout) {
+  const v = lineValue(stdout, "version");
+  const n = lineValue(stdout, "count");
+  const version = v !== null && /^v\d+(\.\d+)*$/.test(v) ? v : null;
+  const count = n !== null && /^\d+$/.test(n) ? Number(n) : 0;
+  return version || count > 0 ? { version, count } : null;
+}
+
+/**
+ * Whether to check now: `last` is when the latest check began (ms, null for none), `on` is config update_check.
+ * A `last` still to come means the clock was set back, and counts as due.
+ */
+export function updateDue(now, last, on) {
+  return on && (last === null || now < last || now - last >= UPDATE_EVERY_MS);
+}
+
+/** The strip button for parseCheck's answer, in the add-on buttons' shape (addons.js), or null for no update. */
+export function updateButton(found) {
+  if (!found) return null;
+  return {
+    id: "update",
+    glyph: "↑",
+    label: found.version ? `update ${found.version}` : `update (${found.count})`,
+    tip: "A newer version is ready. Click to see what changed.",
+  };
+}

@@ -1209,3 +1209,266 @@ test("it listens for commands from the start: Herdr never delivers to a loop beg
   await new Promise((r) => setImmediate(r));
   assert.equal(host.commandWaits, 1, "listening while the first read is still out");
 });
+
+// The update button (update.js): update.sh check at start and every 3 hours, a button while it names a version.
+const UPDATE_RECORD = "/home/test/.config/herdr-kit/update-source";
+const KIT_CONFIG = "/home/test/.config/herdr-kit/config.json";
+const UPDATE_SH = "/kit dir/scripts/update.sh";
+const record = (commit = "abc") => `root=/kit dir\nfollow=release\ncommit=${commit}\nscript=${UPDATE_SH}\n`;
+const THREE_HOURS = 10_800_000;
+const FOUND = { code: 0, stdout: "version=v0.1.59\n", stderr: "" };
+const OPEN_TAB = ["terminal.open", { argv: ["zsh", "-lic", 'exec bash "$0" run', UPDATE_SH], folder: "/kit dir", place: "tab", name: "update" }];
+const opened = () => host.runs.filter(([a]) => a === "terminal.open");
+
+/** Starts the mod with a record and `answer()` behind update.sh; `checks` collects [command, args, options]. */
+async function updateStart({ answer = async () => FOUND, files = { [UPDATE_RECORD]: record() }, props = {}, checking = false } = {}) {
+  resetHost();
+  host.checking = checking;
+  const checks = [];
+  host.exec = async (...call) => {
+    if (call[0] !== "bash") return { code: 0, stdout: "", stderr: "" };
+    checks.push(call);
+    return answer();
+  };
+  const { cx, view } = await start(props, { tree: coreTree(), files });
+  const draw = (px = 1400) => { view.stripPx = px; return strings(view.render(cx)); };
+  return { cx, view, checks, draw };
+}
+
+test("update: a newer version puts a button before the scene button, the glyph alone at icons", async () => {
+  const { cx, view, draw } = await updateStart();
+  const full = draw();
+  const at = full.indexOf("↑ update v0.1.59");
+  assert.ok(at > 0, full.join(" | "));
+  assert.equal(full[at + 1], "◐ Naboo");
+  assert.ok(draw(200).includes("↑"), "icons");
+  view.stripPx = 200;
+  assert.ok(calls(view.render(cx)).some(([op, a]) => op === "id" && a === "strip-update"));
+  setActiveScenes(null);
+});
+
+test("update: the button sits beside add-on buttons without taking their words or presses", async () => {
+  const { cx, view } = await updateStart();
+  view.cfg.addons = ["kit-x"];
+  host.shared["kit.addon.buttons"] = { at: host.now, items: [{ id: "day", glyph: "◷", label: "day", tip: "Today" }] };
+  view.stripPx = 1400;
+  const buttons = [];
+  const walk = (el) => {
+    const own = el?.calls ?? [];
+    const id = own.find(([op]) => op === "id")?.[1];
+    if (/^(strip-update|addon-|scene-open)/.test(id ?? "")) buttons.push({ id, text: own.find(([op]) => op === "child")[1], click: own.find(([op]) => op === "on_click")[1] });
+    for (const [op, arg] of own) if (op === "child" || op === "children") for (const c of Array.isArray(arg) ? arg : [arg]) walk(c);
+  };
+  walk(view.render(cx));
+  assert.deepEqual(buttons.map((b) => [b.id, b.text]), [["strip-update", "↑ update v0.1.59"], ["addon-day", "◷ day"], ["scene-open", "◐ Naboo"]]);
+  buttons[0].click(null, cx);
+  assert.deepEqual(opened(), [OPEN_TAB]);
+  assert.equal(host.shared["kit.addon.press"] ?? null, null, "no add-on hears of it");
+  buttons[1].click(null, cx);
+  assert.equal(host.shared["kit.addon.press"].id, "day");
+  setActiveScenes(null);
+});
+
+// cx.sleep skips the hours: the 150 ms and 2 s timers make three played hours take minutes.
+test("update: checks once at start, then within a minute of 3 hours by the wall clock, never two at once", async () => {
+  const { cx, checks } = await updateStart();
+  assert.deepEqual(checks, [["bash", [UPDATE_SH, "check"], { timeout: 60_000 }]]);
+  cx.sleep(THREE_HOURS - 120_000);
+  await cx.advance(60_000);
+  assert.equal(checks.length, 1, "not yet");
+  await cx.advance(60_000);
+  assert.equal(checks.length, 2);
+  setActiveScenes(null);
+});
+
+/** Counts reads of the install record: each tick that isn't waiting on a run makes one. */
+const countReads = (hold = () => null) => {
+  const reads = { n: 0 };
+  host.holdRead = (p) => { if (p === UPDATE_RECORD) { reads.n++; return hold(); } return null; };
+  return reads;
+};
+
+for (const [how, settle] of [["answer", (p) => p.resolve(FOUND)], ["error", (p) => p.reject(new Error("late"))]]) {
+  test(`update: a check that never settles gives way after its deadline, and its late ${how} changes nothing`, async () => {
+    const stuck = [];
+    const hang = () => new Promise((resolve, reject) => stuck.push({ resolve, reject }));
+    let answer = async () => FOUND;
+    const { cx, checks, draw } = await updateStart({ answer: () => answer() });
+    answer = hang;
+    cx.sleep(THREE_HOURS);
+    await cx.advance(60_000);
+    assert.equal(checks.length, 2, "this one hangs");
+    const reads = countReads();
+    host.files[UPDATE_RECORD] = record("def");
+    await cx.advance(60_000);
+    assert.equal(reads.n, 0, "still within its deadline: no tick starts another");
+    assert.ok(draw().includes("↑ update v0.1.59"));
+    await cx.advance(60_000);
+    assert.equal(reads.n, 1, "past it, a tick takes over");
+    assert.ok(!draw().some((x) => x.startsWith("↑")), "and can clear a stale button");
+
+    cx.sleep(THREE_HOURS);
+    await cx.advance(60_000);
+    assert.equal(checks.length, 3, "the next check runs when due; it hangs too");
+    const lines = [];
+    const log = console.log;
+    console.log = (x) => lines.push(String(x));
+    try {
+      settle(stuck[0]);
+      await cx.settle();
+      assert.ok(!draw().some((x) => x.startsWith("↑")), "the old run's result is ignored");
+      const before = reads.n;
+      await cx.advance(60_000);
+      assert.equal(reads.n, before, "and it doesn't end the newer run");
+    } finally { console.log = log; }
+    assert.deepEqual(lines.filter((x) => x.includes("update check")), []);
+    stuck[1].resolve({ code: 0, stdout: "version=v0.1.60\n", stderr: "" });
+    await cx.settle();
+    assert.ok(draw().includes("↑ update v0.1.60"), "the newer run's answer counts");
+    setActiveScenes(null);
+  });
+}
+
+test("update: a record read that never settles gives way too, and its late text is ignored", async () => {
+  const { cx, checks, draw } = await updateStart();
+  let release;
+  const reads = countReads(() => new Promise((r) => { release = r; }));
+  cx.sleep(THREE_HOURS);
+  await cx.advance(120_000);
+  assert.equal(reads.n, 1, "one read, still waiting");
+  assert.equal(checks.length, 1);
+  host.holdRead = null;
+  host.files[UPDATE_RECORD] = record("def");
+  await cx.advance(60_000);
+  assert.equal(checks.length, 2, "the overdue check runs");
+  assert.ok(draw().includes("↑ update v0.1.59"));
+  release(); // the old record's text: acted on, it would clear the button
+  await cx.settle();
+  assert.ok(draw().includes("↑ update v0.1.59"));
+  assert.equal(checks.length, 2);
+  setActiveScenes(null);
+});
+
+test("update: a look that changes nothing on the strip asks for no redraw", async () => {
+  const { cx, view } = await updateStart();
+  const redraws = async () => { const n = cx.notifies; await view.checkUpdate(cx); return cx.notifies - n; };
+  assert.equal(await redraws(), 0, "not due");
+  cx.sleep(THREE_HOURS);
+  assert.equal(await redraws(), 0, "the same version again");
+  host.files[UPDATE_RECORD] = record("def");
+  assert.equal(await redraws(), 1, "the button goes");
+  cx.sleep(THREE_HOURS);
+  assert.equal(await redraws(), 1, "the button comes");
+  setActiveScenes(null);
+});
+
+test("update: switched off, checking, retired or without a record, nothing runs and no button shows", async () => {
+  const cases = {
+    off: { files: { [UPDATE_RECORD]: record(), [KIT_CONFIG]: JSON.stringify({ update_check: false }) } },
+    checking: { checking: true },
+    retired: { props: { layout: "lab" } },
+    "no record": { files: {} },
+  };
+  for (const [why, opts] of Object.entries(cases)) {
+    const { cx, view, checks, draw } = await updateStart(opts);
+    cx.sleep(THREE_HOURS);
+    await quiet(cx, 60_000);
+    assert.equal(checks.length, 0, why);
+    assert.ok(!draw().some((x) => x.startsWith("↑")), why);
+    view.command("update", cx);
+    assert.deepEqual(opened(), [], why);
+  }
+  setActiveScenes(null);
+});
+
+test("update: turning update_check off hides the button and stops the checks", async () => {
+  const { cx, view, checks, draw } = await updateStart();
+  assert.ok(draw().includes("↑ update v0.1.59"));
+  host.files[KIT_CONFIG] = JSON.stringify({ update_check: false });
+  await cx.advance(11_000);
+  assert.ok(!draw().some((x) => x.startsWith("↑")));
+  view.command("update", cx);
+  assert.deepEqual(opened(), []);
+  cx.sleep(THREE_HOURS);
+  await cx.advance(60_000);
+  assert.equal(checks.length, 1);
+  setActiveScenes(null);
+});
+
+test("update: a check that can't run clears the button and is logged once", async () => {
+  for (const fail of [async () => { throw new Error("no such file"); }, async () => ({ code: 127, stdout: "version=v9\n", stderr: "" })]) {
+    let answer = async () => FOUND;
+    const { cx, checks, draw } = await updateStart({ answer: () => answer() });
+    assert.ok(draw().includes("↑ update v0.1.59"));
+    answer = fail;
+    const lines = [];
+    const log = console.log;
+    console.log = (x) => lines.push(String(x));
+    try {
+      for (let i = 0; i < 2; i++) { cx.sleep(THREE_HOURS); await cx.advance(60_000); }
+    } finally { console.log = log; }
+    assert.equal(checks.length, 3);
+    assert.equal(lines.filter((x) => x.includes("update check")).length, 1, lines.join("\n"));
+    assert.ok(!draw().some((x) => x.startsWith("↑")));
+  }
+  setActiveScenes(null);
+});
+
+// Install reloads this mod before it writes the record, so the check at that start still answers for the old commit.
+test("update: an answer about a commit that is no longer the installed one is dropped, without another check", async () => {
+  const { cx, checks, draw } = await updateStart();
+  assert.ok(draw().includes("↑ update v0.1.59"));
+  host.files[UPDATE_RECORD] = record("def");
+  await cx.advance(60_000);
+  assert.ok(!draw().some((x) => x.startsWith("↑")));
+  assert.equal(checks.length, 1);
+  setActiveScenes(null);
+});
+
+test("update: the command opens the update tab; with no update it does nothing", async () => {
+  const { cx, view } = await updateStart();
+  view.command("update", cx);
+  assert.deepEqual(opened(), [OPEN_TAB]);
+
+  const none = await updateStart({ answer: async () => ({ code: 0, stdout: "", stderr: "" }) });
+  none.view.command("update", none.cx);
+  assert.deepEqual(opened(), []);
+  assert.equal(host.shared["kit.viewWant"] ?? null, null);
+  setActiveScenes(null);
+});
+
+test("update: in the grid it goes to focus first, and the tab opens once focus is shown", async () => {
+  // The saved focus shape the grid gives way to, as install leaves it.
+  const files = { [UPDATE_RECORD]: record(), "/home/test/.config/herdr-kit/layout-focus-scruffy.json": JSON.stringify(BASE_TREE()) };
+  const { cx, view } = await updateStart({ files });
+  host.agents = [{ address: "t1", pane: "p1", tab: "tab", tab_name: "dev", space: "sp", space_name: "Dev", status: "idle", focused: true }];
+  host.focused = { space: "sp", terminal: "t1" };
+  host.spaces = [{ id: "sp", name: "Dev", tabs: [{ id: "tab", name: "dev", named: true }] }];
+  view.command("view-grid", cx);
+  await cx.advance(2_000);
+  assert.equal(host.shared["kit.view"], "grid");
+  view.command("update", cx);
+  assert.equal(host.shared["kit.viewWant"], "focus");
+  assert.deepEqual(opened(), [], "not while the grid is up");
+  await cx.settle();
+  assert.equal(host.shared["kit.view"], "focus");
+  assert.deepEqual(opened(), [OPEN_TAB]);
+  const at = (name) => host.runs.findLastIndex(([a]) => a === name);
+  assert.ok(at("layout.set") < at("terminal.open"), "focus was written first");
+  await cx.advance(4_000);
+  assert.equal(opened().length, 1, "once");
+
+  // A switch Herdr refuses leaves the grid up: no tab there, nor later on its own.
+  view.command("view-grid", cx);
+  await cx.advance(2_000);
+  assert.equal(host.shared["kit.view"], "grid");
+  host.onRun = (a) => { if (a === "layout.set") throw new Error("no"); };
+  view.command("update", cx);
+  await quiet(cx, 2_000);
+  host.onRun = null;
+  view.command("view-focus", cx);
+  await quiet(cx, 4_000);
+  assert.equal(host.shared["kit.view"], "focus");
+  assert.equal(opened().length, 1);
+  setActiveScenes(null);
+});

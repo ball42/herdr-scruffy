@@ -47,7 +47,7 @@ export const shared = (k) => h.shared[k];
 export const setShared = (k, v) => { h.shared[k] = v; h.sets.push([k, v]); return null; };
 export const agents = () => h.agents;
 export const panes = () => h.panes;
-export const exec = (cmd, args) => { h.execs.push([cmd, args]); return h.exec(cmd, args); };
+export const exec = (cmd, args, options) => { h.execs.push([cmd, args]); return h.exec(cmd, args, options); };
 export const readTextFile = async (p) => {
   const text = p in h.files ? h.files[p] : null;
   if (h.holdRead) await h.holdRead(p);
@@ -151,6 +151,11 @@ export function fakeCx() {
         await new Promise((r) => setImmediate(r));
         if (!tasks.length) return;
       }
+    },
+    /** The Mac sleeps for `ms`: the clock moves on and no timer fires, each due as long after waking as it was before. */
+    sleep(ms) {
+      host.now += ms;
+      for (const t of timers) t.due += ms;
     },
     async advance(ms) {
       const end = host.now + ms;

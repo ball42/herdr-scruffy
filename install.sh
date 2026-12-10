@@ -10,6 +10,10 @@
 #                         exists and neither is given, install behaves as --hooks.
 #                         With the hooks, install also wraps Claude Code's status line so ctx-tap
 #                         gets fed (claude/statusline.mjs), unless something already feeds it.
+# HERDR_KIT_UPDATE=1 (scripts/update.sh run sets it) means an update: with neither hook flag, install
+# never asks. It behaves as --hooks when the kit's name hook is in the Claude settings, the scruffyherdr
+# plugin is enabled or an overlay script exists, and else skips the hooks. Without an overlay it
+# doesn't wrap a status line that isn't wrapped, nor add a card hook beside the plugin.
 # Any other argument, or two modes, prints the usage and exits 2 before anything is touched.
 # When an overlay script exists (HERDR_KIT_PRIVATE, else private/install.sh: its add-ons, settings,
 # keys, config keys and the pictures and glyph layers in herdr/ beside it that replace the kit's),
@@ -111,6 +115,12 @@ name_plugin_on() {
   node -e 'try{const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).enabledPlugins??{};console.log(Object.entries(p).some(([k,v])=>v===true&&k.split("@")[0]==="scruffyherdr")?"yes":"no")}catch{console.log("no")}' "$CLAUDE_SETTINGS" 2>/dev/null || true
 }
 
+# "yes" when ~/.claude/settings.json runs this checkout's name hook (quoted, or unquoted as older installs wrote it).
+name_hook_on() {
+  command -v node >/dev/null 2>&1 || return 0
+  node -e 'try{const [f,...own]=process.argv.slice(1);const s=JSON.parse(require("fs").readFileSync(f,"utf8"));console.log(Object.values(s.hooks??{}).flat().some((e)=>(e?.hooks??[]).some((h)=>own.includes(h?.command)))?"yes":"no")}catch{console.log("no")}' "$CLAUDE_SETTINGS" "$HOOK_CMD" "node $REPO/claude/name-hook.mjs" 2>/dev/null || true
+}
+
 # The card hook ships only where Run cards do (not yet in the public cut).
 CARD_HOOK_FILE="$REPO/claude/card-hook.mjs"
 
@@ -209,7 +219,7 @@ if [ "$MODE" = "--uninstall" ]; then
     herdr-app do layout.switch --name main >/dev/null 2>&1 || true
   fi
   for name in $KIT_LAYOUTS $LEGACY_LAYOUTS; do rm -f "$APP_HOME/layouts/$name.json"; done
-  rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen"
+  rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock"
   echo "removed the Claude name and card hooks, the kit keys and the kit layout (links and config stay; delete them by hand if you want)"
   exit 0
 fi
@@ -448,12 +458,19 @@ fi
 
 # Whether to add the Claude Code hooks (the name hook, and the card hook when run_cards is on):
 # HOOKS=yes|no, decided once here. A flag wins (--no-hooks over everything); an
-# overlay's private/install.sh means yes; else ask on a terminal and skip without one.
+# overlay's private/install.sh means yes; an update keeps what is there (KEEP: add nothing new);
+# else ask on a terminal and skip without one.
 HOOKS=no
+KEEP=""
 if [ "$HOOKS_FLAG" = "no" ]; then
   HOOKS=no
 elif [ "$HOOKS_FLAG" = "yes" ] || [ -f "$PRIVATE" ]; then
   HOOKS=yes
+elif [ -n "${HERDR_KIT_UPDATE:-}" ]; then
+  if [ "$(name_hook_on)" = "yes" ] || [ "$(name_plugin_on)" = "yes" ]; then
+    HOOKS=yes
+    KEEP=1
+  fi
 elif [ -t 0 ]; then
   printf "The rail shows each Claude's name and question through a hook in ~/.claude/settings.json, and wraps your status line so the rail can show context use (your line still runs; both backed up first). Add them? [Y/n] "
   answer=""
@@ -716,9 +733,9 @@ if [ "$HOOKS" = "yes" ]; then
   fi
   if [ "$(name_plugin_on)" = "yes" ]; then
     # The plugin runs the name hook, so install adds no second copy and takes out one it
-    # added before. The card hook still rides on run_cards.
+    # added before. The card hook still rides on run_cards, but an update adds none.
     if node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" \
-      && if [ "$(cards_hook_on)" = "yes" ]; then
+      && if [ "$(cards_hook_on)" = "yes" ] && { [ -z "$KEEP" ] || grep -qF "$CARD_HOOK_FILE" "$CLAUDE_SETTINGS"; }; then
         node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS"
       else
         node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$CARD_CMD"
@@ -747,7 +764,9 @@ if [ "$HOOKS" = "yes" ]; then
   # ctx-tap's write, then the old line unchanged), unless something already feeds
   # it: a line that names ctx-tap or a statusline.mjs (or Herdr Chat's line chained to
   # one), or a ctx file written in the last day. A status line that is not a command one is left alone too.
-  if HERDR_KIT_NO_BACKUP="$settings_new" node "$REPO/scripts/merge-config.js" wrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" "$(ctx_fresh)"; then
+  if [ -n "$KEEP" ] && [ "$(node "$REPO/scripts/merge-config.js" statusstate "$CLAUDE_SETTINGS" node "$REPO" "$(ctx_fresh)" "$STATUS_PREV" 2>/dev/null || true)" = "unwrapped" ]; then
+    echo "status line not wrapped: an update leaves it alone (./install.sh --hooks wraps it)"
+  elif HERDR_KIT_NO_BACKUP="$settings_new" node "$REPO/scripts/merge-config.js" wrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" "$(ctx_fresh)"; then
     :
   else
     echo "skipped the status line: fix $CLAUDE_SETTINGS and run install.sh again"
@@ -771,4 +790,22 @@ fi
 glyphs_note || true
 mods_note || true
 if [ -n "$OPEN_HINT" ]; then echo "to open the layout: cmd-shift-s, or Settings > Look > scruffy"; fi
+# The update button reads this record to find the checkout and the commit that is installed, so it
+# is written last, only by a run that got here. A core that is a submodule leaves it alone: its overlay
+# records its own checkout (docs/addons.md, Overlays). Any other install first removes the older record,
+# so one that can write none (no .git, no git) never leaves the button offering another checkout.
+submodule=""
+if [ -e "$REPO/.git" ]; then
+  if command -v git >/dev/null 2>&1; then
+    submodule="$(git -C "$REPO" rev-parse --show-superproject-working-tree 2>/dev/null || true)"
+  elif [ -f "$REPO/.git" ] && grep -q '/modules/' "$REPO/.git"; then
+    submodule=1
+  fi
+fi
+if [ -z "$submodule" ]; then
+  rm -f "$KIT_HOME/update-source" || true
+  if [ -f "$REPO/scripts/update.sh" ] && [ -e "$REPO/.git" ]; then
+    bash "$REPO/scripts/update.sh" record "$REPO" release || echo "couldn't write the update record ($KIT_HOME/update-source)"
+  fi
+fi
 exit 0

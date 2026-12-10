@@ -45,7 +45,7 @@ Unofficial fan project, not affiliated with Lucasfilm or Disney. The pictures ar
 
 ## What you get
 
-- **A strip** along the bottom: how many Claudes need you, how many are done, and buttons for focus mode, the scene picker and the grid. A Claude that finished with its PR approved and every check passing counts as `✓✓ N READY` (blue, after DONE) instead of DONE, and its card says "ready" where it said "approved". A click on READY goes to the next such Claude after the one you're in, and wraps. A draft, closed or merged PR, one with failing or pending checks, or one still waiting on review is not ready. When a Claude has run for over 2 minutes and none has a names file, a muted note, "no hooks: names, asks and context are off", says the Claude Code hooks aren't installed (its tooltip names `./install.sh --hooks`). It goes as soon as a Claude has a names file, and never shows with no Claudes.
+- **A strip** along the bottom: how many Claudes need you, how many are done, and buttons for focus mode, the scene picker and the grid. When a newer version can be installed, an `↑ update v0.1.59` button joins them (see Updating). A Claude that finished with its PR approved and every check passing counts as `✓✓ N READY` (blue, after DONE) instead of DONE, and its card says "ready" where it said "approved". A click on READY goes to the next such Claude after the one you're in, and wraps. A draft, closed or merged PR, one with failing or pending checks, or one still waiting on review is not ready. When a Claude has run for over 2 minutes and none has a names file, a muted note, "no hooks: names, asks and context are off", says the Claude Code hooks aren't installed (its tooltip names `./install.sh --hooks`). It goes as soon as a Claude has a names file, and never shows with no Claudes.
 - **An urgency rail** on the right: every Claude by name, grouped by space, in Herdr's own order so cards stay put, each space's heading and Claudes in one rounded tray whose edge, fill and heading take the scene's accent (the day theme's own accent by day), the current space's tray drawn stronger and marked ●; the one you're in is marked with a bar on its left edge and, unless it's waiting on you (it then keeps its needs-you outline), a thicker border in the scene's "you are here" colour. A card shows the question or permission prompt a blocked Claude is asking, how long it has waited (by Herdr's own clock on 0.1.19 and later, so a reload or a restart doesn't start the wait over), and how much context it has left. Click a card to answer from the rail. Each answer the rail sends is written to a day's decisions log, `~/.config/herdr-kit/decisions/<date>.jsonl`: one JSON line with the time, the Claude's name, the question and the answer. Local Codex command and file-edit prompts offer their choices on the expanded card. Select a choice, then confirm it on the rail. Herdr rereads the prompt before sending the choice.
 - **Settle** (`cmd-shift-e`): a finished Claude you have read stays a "✓ N DONE" count on the strip and pulses until you visit it. Settle says "I've seen this, put it away": the card dims where it is (the rail keeps Herdr's order), the Claude leaves the DONE count and never pulses or flares. Hover a done or idle card and press `✓ settle` (`unsettle` puts it back), or press `cmd-shift-e` on the Claude you're in (again to undo). A Claude that is blocked is never settled or hidden, and the Claude's next turn (working or blocked) unsettles it on its own. Settles are kept across a Herdr restart in the shared key `kit.settle`, and go when the Claude's terminal does.
 - **Jump to a Claude by name** (`cmd-shift-k`): a picker listing every Claude in every space with its space and state (a glyph and a word: ✋ waiting, ✓ done, ● working, · idle, ✓ settled). Type to filter (a name's start, then a word's start, then any run of letters, then letters in order; a space name matches too, and several words must all match), up and down move, Enter goes to that Claude (a spotlight in the grid, Herdr's focus otherwise) and Esc closes.
@@ -124,6 +124,21 @@ Check the install, or undo it:
 `--hooks` and `--no-hooks` go with either. Any other argument prints the usage and exits 2 without changing anything.
 
 Uninstall removes the hooks and the kit's key bindings, and puts your old status line back exactly as it was if it's still the kit's wrapper. It leaves the links in `~/.config/herdr-app/` (`mods/`, `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`) and your config in place: remove the links by hand, or delete them before you delete the clone, or Herdr is left with links to nothing.
+
+## Updating
+
+When a newer release is ready, the strip shows `↑ update v0.1.59` (`↑` alone when the strip is narrow). Click it and a terminal tab lists what changed, then waits: Enter updates, Ctrl-C leaves things as they are. An update fast-forwards your clone and runs `./install.sh`, which leaves the Claude Code hooks as they are and doesn't ask about them. Nothing is installed without that Enter. From the grid, the click goes to the focus view first, since the grid shows only Claudes.
+
+The update stops and says why, changing nothing, when the clone isn't on `main`, has edits to tracked files, or has history that has diverged from the remote. A clone checked out at a tag must switch to `main` first (`git switch main`). The button stays until the new version is installed.
+
+To know about a release, the kit runs `git fetch` against your clone's remote when Herdr starts and every 3 hours. Offline, it answers from the last fetch. Set `update_check` to `false` (see Config) to stop the fetches and hide the button. The button needs an install from a git clone: a gallery install has none to update. To open the update tab with a key, bind `herdr-signals.update` in Herdr's `keys.json`.
+
+To update by hand, run this in the clone:
+
+```sh
+git pull --ff-only
+./install.sh
+```
 
 ## Keys
 
@@ -221,6 +236,7 @@ with multiple pages, open the pane and answer there.
 | `focus_max_minutes` | `120` | Minutes after which focus mode turns itself off. |
 | `share_mode` | `false` | `true` starts Herdr with share mode on (names hidden). Otherwise it is off after every restart. |
 | `rotate_minutes` | `0` | A scene rotation interval of your own, in whole minutes from 5. The scene picker's Rotate row then offers it beside Hourly, Every 4 hours and Daily. Changing it turns it on; a later choice in the picker wins. `0` is none. |
+| `update_check` | `true` | Look for a newer version when Herdr starts and every 3 hours, by fetching from the clone's git remote, and show the strip's update button when there is one (see Updating). `false` stops the fetches and hides the button. Edits apply within 10 s. |
 | `cache_cold_minutes` | `5` | Minutes after a Claude's turn ends before its card shows the "cold" mark (its prompt cache has expired). `0` turns the mark off. |
 | `readme_tabs` | `false` | Keep a README tab first in every space whose repo has a README. |
 | `dock_badge` | `false` | Put the number of blocked Claudes (snoozed ones aside) on Herdr's Dock icon badge, cleared when none is blocked. Turning it off clears the badge. macOS only; edits apply within 10 s. |

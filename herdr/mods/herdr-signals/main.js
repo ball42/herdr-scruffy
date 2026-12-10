@@ -48,6 +48,7 @@ import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
+import { parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
 const DEFAULTS = {
   discord_webhook: "",
@@ -74,6 +75,7 @@ const DEFAULTS = {
   focus_max_minutes: 120,
   share_mode: false, // start with share mode (names hidden) on; it is always off after a restart otherwise
   rotate_minutes: 0, // a rotation interval of your own, beside the picker's presets (rotate.js); 0 is none
+  update_check: true, // ask the checkout's git remote for a newer version, at start and every 3 hours (update.js)
   cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
   addons: [],
 };
@@ -136,6 +138,9 @@ const CODEX_ICON = "mods/herdr-signals/codex.svg";
 // How exec words a program that isn't there (or can't be started): the next place to look is worth trying.
 const NOT_STARTED = /ENOENT|no such file|not found|not installed|cannot find|can't start|failed to (spawn|start)/i;
 const PROGRAMS_RETRY_MS = 3_600_000; // the program table is asked again this often while an icon is missing
+const UPDATE_TICK_MS = 60_000; // how often checkUpdate looks whether a check is due, so a Mac waking from sleep checks soon
+const UPDATE_TIMEOUT_MS = 60_000; // exec's limit on one check: it fetches
+const UPDATE_LIMIT_MS = UPDATE_TIMEOUT_MS + 10_000; // past this a check that never settled is given up on
 
 export default class Signals extends View {
   init(initProps, cx) {
@@ -218,6 +223,10 @@ export default class Signals extends View {
     this.agy = { reading: null, failed: false, busy: false, last: 0, was: false, present: false, path: null };
     this.programs = {}; // Herdr's program table by key (knownAgents), for the footer's icons
     this.programsAt = 0;
+    // The update button (update.js): install's record, what the latest check found and which record it answered for.
+    this.updatePath = `${home()}/.config/herdr-kit/update-source`;
+    this.updates = { found: null, source: null, record: null, last: null, run: null, failed: false };
+    this.updateOpening = null; // the checkout whose update tab opens once the grid has given way to focus
     this.runDir = `${home()}/.config/herdr-kit/runstate`;
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
     this.dismissedPath = `${home()}/.config/herdr-kit/runs-dismissed.json`;
@@ -250,6 +259,8 @@ export default class Signals extends View {
       await this.loadConfig();
       await this.loadAppearance();
       this.loadPrograms(cx);
+      cx.spawn((cx) => this.checkUpdate(cx));
+      cx.timer.every(UPDATE_TICK_MS, (cx) => cx.spawn((cx) => this.checkUpdate(cx)));
       // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
@@ -388,6 +399,33 @@ export default class Signals extends View {
     }
   }
 
+  /** What the latest check found, or null: no newer version, or config update_check is off. */
+  updateFound() {
+    return this.cfg?.update_check === false ? null : this.updates.found;
+  }
+
+  // Opens a tab where update.sh says what changed and waits for Enter. The grid shows only Claude terminals,
+  // so from there it asks for focus first, and openWaitingUpdate opens the tab when that pass is done.
+  openUpdate(cx) {
+    if (!this.updateFound()) return;
+    if (shared("kit.view") !== "grid") { this.openUpdateTab(this.updates.source); return; }
+    this.updateOpening = this.updates.source;
+    setShared("kit.viewWant", "focus");
+    this.kick(cx);
+  }
+
+  // After a layout pass: the tab a click in the grid asked for, or nothing when the grid is still up (its write failed).
+  openWaitingUpdate(view) {
+    const source = this.updateOpening;
+    this.updateOpening = null;
+    if (source && view !== "grid") this.openUpdateTab(source);
+  }
+
+  // An interactive login shell, so install gets the PATH the person has in a terminal.
+  openUpdateTab({ root, script }) {
+    run("terminal.open", { argv: ["zsh", "-lic", 'exec bash "$0" run', script], folder: root, place: "tab", name: "update" });
+  }
+
   // Tells add-ons a button of theirs was pressed: they watch kit.addon.press.
   press(id) {
     if (!this.owns()) return;
@@ -431,6 +469,7 @@ export default class Signals extends View {
     }
     if (c === "jump") { this.openJump(); return; }
     if (c === "keys") { this.openKeys(); return; }
+    if (c === "update") { this.openUpdate(cx); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
     if (c === "settle") {
       const here = focused()?.terminal;
@@ -1056,6 +1095,7 @@ export default class Signals extends View {
       this.leaveGrid();
       this.runAfter(null);
       this.publish(null, null);
+      this.openWaitingUpdate(null);
       return;
     }
     this.switchTried = null;
@@ -1104,6 +1144,7 @@ export default class Signals extends View {
     if (nowView === "grid") { if (plan) this.gridDone(plan, retiled); } else this.leaveGrid();
     this.runAfter(nowView);
     this.publish(sceneOfTree({ theme: this.writtenTheme ?? shownNow.theme }), nowView);
+    this.openWaitingUpdate(nowView);
   }
 
   /** kit.scene and kit.view for the drawing mods, set only when they change. */
@@ -1586,6 +1627,50 @@ export default class Signals extends View {
     return null;
   }
 
+  // Asks update.sh whether a newer version can be installed: at start, then every UPDATE_EVERY_MS, one check at a
+  // time. An answer holds only while the record it was about does: install reloads this mod before it writes the
+  // record, so the check at that start still sees the old commit, and its answer goes once the record changes.
+  // A host promise may never settle, so a run has a deadline: past it the next tick takes over, and what the
+  // old run says later is ignored.
+  async checkUpdate(cx) {
+    const st = this.updates;
+    const began = Date.now();
+    if (!this.owns() || checking() || (st.run && began < st.run.expires)) return;
+    const run = { expires: began + UPDATE_LIMIT_MS };
+    st.run = run;
+    try {
+      const text = await readTextFile(this.updatePath).catch(() => null);
+      if (st.run !== run) return;
+      if (text !== st.record) { st.record = text; this.setUpdateFound(null, cx); }
+      const source = parseSource(text);
+      const now = Date.now();
+      if (!source || !updateDue(now, st.last, this.cfg.update_check !== false)) return;
+      st.last = now;
+      run.expires = now + UPDATE_LIMIT_MS;
+      const r = await exec("bash", [source.script, "check"], { timeout: UPDATE_TIMEOUT_MS });
+      if (st.run !== run) return;
+      if (r.code !== 0) throw new Error(`exit ${r.code}`);
+      st.source = source;
+      st.failed = false;
+      this.setUpdateFound(parseCheck(r.stdout), cx);
+    } catch (e) {
+      if (st.run !== run) return;
+      if (!st.failed) console.log(`herdr-signals: update check failed: ${e}`);
+      st.failed = true;
+      this.setUpdateFound(null, cx);
+    } finally {
+      if (st.run === run) st.run = null;
+    }
+  }
+
+  /** Takes a check's answer, and asks for a redraw only when the button changes. */
+  setUpdateFound(found, cx) {
+    const label = () => updateButton(this.updateFound())?.label;
+    const was = label();
+    this.updates.found = found;
+    if (label() !== was) cx.notify();
+  }
+
   // The gh to run: config `gh`, else the first of GH_PATHS that is there. A found
   // path is kept until config `gh` changes; none found is asked again next refresh.
   async ghPath() {
@@ -1740,7 +1825,9 @@ export default class Signals extends View {
     const icons = { claude: this.programIcon("claude"), codex: this.programIcon("codex"), agy: this.programIcon("antigravity") };
     const meterArgs = { usage: this.usage, quota, codex, usageMeter: Boolean(this.cfg?.usage_meter), agy, agyPresent, icons: Object.fromEntries(Object.entries(icons).map(([k, v]) => [k, Boolean(v)])) };
     const left = (lvl, o) => leftPx(textsAt(lvl), metersPx(lvl, { ...meterArgs, drop: o?.drop ?? [] })) + (focusOn(focus) ? 60 : 0);
-    const buttons = this.addonData("buttons").buttons;
+    const addonButtons = this.addonData("buttons").buttons;
+    const update = updateButton(this.updateFound());
+    const buttons = update ? [update, ...addonButtons] : addonButtons; // what strip-fit.js makes room for
     const sharing = shareOn();
     // At the icons level a strip that still doesn't fit loses the share and grid buttons, then its quietest meters (strip-fit.js stripPlan).
     const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs), s.blocked > 0);
@@ -1785,8 +1872,10 @@ export default class Signals extends View {
     const right = [];
     right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
+    const extraTexts = [...b.addons]; // in the order of `buttons`
+    if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx)));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
-    buttons.forEach((ab, i) => right.push(btn(`addon-${ab.id}`, b.addons[i], ab.tip, () => this.press(ab.id))));
+    addonButtons.forEach((ab, i) => right.push(btn(`addon-${ab.id}`, extraTexts[i], ab.tip, () => this.press(ab.id))));
     right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes")));
     if (b.view !== null) right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
 
