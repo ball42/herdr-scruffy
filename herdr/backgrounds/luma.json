@@ -49,11 +49,11 @@
   },
   "hoth-day.jpg": {
     "luma": 170.3,
-    "sha256": "42d8a5e7c5bad4f46373a7ad511d363d188abd98aafcc15837e7bae234487650"
+    "sha256": "d351296ef3905c599cdf68acd56b7a3d4dc190872f071469ac57a461a4436e05"
   },
   "hoth.jpg": {
     "luma": 58.6,
-    "sha256": "b4a908c834b7888af0b9f8a8a02c3d54df335a328c62fe1e665686a407a7267d"
+    "sha256": "3f4e61ff4f955163028667c0af54320a4dc0aa2693b0a8e38d9efa9fbd2f83cf"
   },
   "hyperspace-day.jpg": {
     "luma": 140.6,
@@ -88,8 +88,8 @@
     "sha256": "f091bb4bc5470ba3058b047fb4e1a228dddd7a589de74f837d07ca74a47640d9"
   },
   "mustafar-day.jpg": {
-    "luma": 137.7,
-    "sha256": "4765e234df727d9094ef596b6d59f41488cc4e94f0ef702b7cf8f5ede6f7c2ff"
+    "luma": 137.6,
+    "sha256": "da8f7164164e55a762c80361139888f4352e6ff0eaa84327dce85e8131ea6afd"
   },
   "mustafar.jpg": {
     "luma": 28.1,

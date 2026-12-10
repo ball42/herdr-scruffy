@@ -252,10 +252,6 @@ def build():
     return sorted(out, key=lambda t: -t[0])
 
 
-def glow(lamps, r, k):
-    return lamps.filter(ImageFilter.GaussianBlur(r * S)).point(lambda v: min(255, int(v * k)))
-
-
 def dome(img):
     """The great dome that closes the canyon: a shallow cap on a flared drum."""
     z, r = 60, 13
@@ -300,16 +296,16 @@ def dome(img):
                     d.rectangle([px, py, px + 7 * S, py + 12 * S], fill=mul(rng.choice(WINDOWS), rng.uniform(0.6, 1)))
 
 
-# ---- Traffic: (side offset, height, way, craft per unit, colours)
+# ---- Traffic: (side offset, height, craft per unit, colours)
 WHITE, AMBER = ("#fff1d6", "#ffffff", "#ffe2b0"), ("#ffb04a", "#ff9c38", "#ffc56e")
-LANES = [(-0.45, 0.42, 1, 46, WHITE), (0.40, 0.66, -1, 46, AMBER), (0.46, -0.72, 1, 50, WHITE), (-0.36, -0.62, -1, 50, AMBER), (0.05, -1.25, 1, 50, WHITE)]
+LANES = [(-0.45, 0.42, 46, WHITE), (0.40, 0.66, 46, AMBER), (0.46, -0.72, 50, WHITE), (-0.36, -0.62, 50, AMBER), (0.05, -1.25, 50, WHITE)]
 
 
 def traffic(img, z0, z1):
     """The craft on every lane between two depths: ordered files of lights, each with a trail along its path."""
     pic = Image.new("RGB", (W, H))
     d, day = ImageDraw.Draw(pic), ImageDraw.Draw(img)
-    for n, (off, h, way, rate, tones) in enumerate(LANES):
+    for n, (off, h, rate, tones) in enumerate(LANES):
 
         def at(q, dx, dh):
             return project(middle(q) + off * half(q) * 0.8 + dx * (1 + q * 0.05), h * (1 + q * 0.03) + dh * (1 + q * 0.03), q)

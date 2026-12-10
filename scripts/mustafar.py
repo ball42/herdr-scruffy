@@ -36,7 +36,6 @@ P = dict(
     ridges=[("#220c08", "#3a150b"), ("#1a0b08", "#34130b"), ("#120807", "#28100a"), ("#0a0505", "#1c0b07"), ("#050303", "#100605")],
     glow=(255, 92, 30),
     lava=((200, 44, 12), (255, 96, 24), (255, 170, 70)),
-    lava_alpha=1.0,
     crust=(22, 10, 8),
     ash=(170, 150, 144),
     embers=(255, 132, 44),
@@ -155,13 +154,12 @@ def cone(img):
         right.append((cx + spread * 1.15 + prof[64 + i] * 14 * S * f, y))
     d.polygon(left[::-1] + [(cx - 40 * S, top + 10 * S), (cx, top + 22 * S), (cx + 40 * S, top + 8 * S)] + right, fill=col + (255,))
     img.alpha_composite(lay)
-    a = P["lava_alpha"]
     halo, body, core = P["lava"]
     g, gd = layer(body)
-    gd.ellipse([cx - 200 * S, top - 110 * S, cx + 200 * S, top + 70 * S], fill=body + (int(120 * a),))
+    gd.ellipse([cx - 200 * S, top - 110 * S, cx + 200 * S, top + 70 * S], fill=body + (120,))
     img.alpha_composite(g.filter(ImageFilter.GaussianBlur(60 * S)))
     g, gd = layer(body)
-    gd.ellipse([cx - 60 * S, top - 2 * S, cx + 60 * S, top + 22 * S], fill=body + (int(200 * a),))
+    gd.ellipse([cx - 60 * S, top - 2 * S, cx + 60 * S, top + 22 * S], fill=body + (200,))
     img.alpha_composite(g.filter(ImageFilter.GaussianBlur(14 * S)))
     # two flows down the flanks, curving with the slope and cooling as they go
     for flow in ([(-30, 14), (-40, 90), (-62, 170), (-70, 250), (-120, 360), (-150, 440), (-240, 540)],
@@ -201,7 +199,7 @@ def lava_line(img, pts, width, alpha=1.0, taper=True):
     """A lava flow along pts: a wide halo on the rock, the flow, and a thin hot
     thread. `width` is one width, tapered at both ends, or a width per point."""
     halo, body, core = P["lava"]
-    a = P["lava_alpha"] * alpha
+    a = alpha
     n = len(pts)
     if isinstance(width, list):
         ws = width
@@ -274,9 +272,8 @@ def ridge(img, k, line):
     fill.alpha_composite(face.filter(ImageFilter.GaussianBlur(1.5 * S)))
     fill.putalpha(mask)
     img.alpha_composite(fill)
-    a = P["lava_alpha"]
     rim, rd = layer(P["glow"])
-    rd.line(line, fill=P["glow"] + (int((16 + 10 * k) * a),), width=max(1, int((2 + k) * S)))
+    rd.line(line, fill=P["glow"] + (16 + 10 * k,), width=max(1, int((2 + k) * S)))
     img.alpha_composite(rim.filter(ImageFilter.GaussianBlur((2 + k * 0.8) * S)))
 
 
@@ -347,10 +344,6 @@ def ridged(x, y, octaves):
         norm += k
         x, y, k = x * 2.07 + 13.7, y * 2.07 + 5.1, k * 0.5
     return total / norm
-
-
-def project(x, h, z):
-    return CX + F * x / z, HZ - F * (h - EYE) / z
 
 
 def cracked(x, y):
@@ -508,7 +501,7 @@ def land(img, z0, z1, steps, cols):
                 drop = CONE_H - h
                 for k, flow in enumerate(FLOWS):
                     if z < CONE_Z - 8 and 4 < drop < flow[-1][0]:
-                        off = abs(x - CONE_X - along(flow, drop) * z / CONE_Z) / (1.5 - 1.0 * drop / flow[-1][0])
+                        off = abs(x - (CONE_X + along(flow, drop)) * z / CONE_Z) / (1.5 - 1.0 * drop / flow[-1][0])
                         col = lerp(col, WARM, 0.35 * smooth(4, 1, off))
                         col = lerp(col, lerp(HOT, WARM, 0.35), smooth(1.15, 0.7, off))
             d.polygon([(ax, ay), (bx + 1, by), (bx + 1, ey + 1), (ax, cy + 1)], fill=lerp(col, AIR, air))
@@ -517,10 +510,10 @@ def land(img, z0, z1, steps, cols):
 
 def day():
     img = ash_sky()
-    land(img, 190, 660, 600, 2600)
-    land(img, 60, 190, 900, 2600)
+    land(img, 190, 660, 1400, 3400)
+    land(img, 60, 190, 2000, 3400)
     near = 11 * min(1, W / H * 1964 / 3024)  # a tall picture sees the ground closer in
-    land(img, near, 60, 1100, 2400)
+    land(img, near, 60, 2400, 3000)
     img = img.resize((OW, OH), Image.LANCZOS)
     g = Image.frombytes("L", (OW, OH), random.Random(11).randbytes(OW * OH)).filter(ImageFilter.GaussianBlur(0.8))
     img = ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // 26), 1, -5)

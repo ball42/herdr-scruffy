@@ -148,7 +148,7 @@ def land(img, z0, z1, steps, cols=1100):
     xs = [(i / cols - 0.5) * 1.04 for i in range(cols + 1)]
 
     def row(z):
-        return [height((s * W + W / 2 - CX) * z / F, z) for s in xs]
+        return [height(s * W * z / F, z) for s in xs]
     z, q = z1, (z0 / z1) ** (1 / steps)
     back = row(z)
     for _ in range(steps):
@@ -162,7 +162,7 @@ def land(img, z0, z1, steps, cols=1100):
             n = math.sqrt(1 + sx * sx + sz * sz)
             sun = max(0.0, (-sx * SUN[0] + SUN[1] - sz * SUN[2]) / n)
             up = 1 / n
-            x = (xs[i] * W + W / 2 - CX) * z / F
+            x = xs[i] * W * z / F
             (ax, ay), (bx, by) = project(xs[i] * W * z / F, a, z), project(xs[i + 1] * W * z / F, b, z)
             (cx, cy), (ex, ey) = project(xs[i] * W * zn / F, c, zn), project(xs[i + 1] * W * zn / F, e, zn)
             if max(cy, ey) < 0 or min(ay, by) > H or max(cy, ey) < min(ay, by) - 1:
@@ -260,23 +260,33 @@ def hangar(img):
 
 
 def walkers(img):
-    """A file of tall four-legged machines far off on the plain, faint in the cold air."""
-    pic = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(pic)
-    for x, z, step in ((9.0, 92, 0), (21.5, 100, 1), (37.0, 110, 2)):
+    """Survey rigs crossing the far plain on braced stilts: a deck with a hut, a mast and a slung sled."""
+    d = ImageDraw.Draw(img)
+    for x, z, step in ((9.0, 92, 0.0), (21.5, 100, 0.35), (37.0, 110, 0.2)):
         u = F * 1.0 / z
         ox, oy = project(x, -0.2, z)
+        body, pale = lerp(rgb("#5f738e"), AIR, 0.40 + (z - 92) * 0.008), lerp(rgb("#dfe7ef"), AIR, 0.2)
 
         def p(a, b):
             return ox + a * u, oy - b * u
-        for i, a in enumerate((-1.6, -1.0, 1.0, 1.7)):  # legs, mid-stride
-            lean = (0.5, -0.4, -0.5, 0.4)[(i + step) % 4]
-            d.line([p(a, 5.0), p(a + lean, 2.6), p(a + lean * 0.6, 0)], fill=255, width=max(1, round(0.50 * u)))
-            d.polygon([p(a + lean * 0.6 - 0.55, 0), p(a + lean * 0.6 + 0.55, 0), p(a + lean * 0.6 + 0.35, 0.45), p(a + lean * 0.6 - 0.35, 0.45)], fill=255)
-        d.polygon([p(-2.3, 4.7), p(2.2, 4.7), p(2.5, 5.6), p(2.1, 7.0), p(-2.0, 7.0), p(-2.5, 5.8)], fill=255)
-        d.polygon([p(-2.4, 6.1), p(-3.3, 5.9), p(-3.3, 5.5), p(-2.4, 5.4)], fill=255)
-        d.polygon([p(-3.2, 6.4), p(-4.5, 6.1), p(-4.7, 5.4), p(-3.3, 5.0)], fill=255)
-    return Image.composite(Image.new("RGB", (W, H), rgb("#7f93ab")), img, pic.filter(ImageFilter.GaussianBlur(2 * S)).point(lambda v: int(v * 0.55)))
+
+        def rod(a, b, w, col=body):
+            d.line([p(*a), p(*b)], fill=col, width=max(1, round(w * u)))
+        for a, way in ((-2.0, -1), (1.8, 1)):  # a pair of stilts at each end, splayed, one foot ahead
+            for foot in (a + way * 0.9 + step, a - way * 0.5 - step * 0.6):
+                rod((a, 5.0), (foot, 0), 0.20)
+                rod((foot - 0.45, 0.05), (foot + 0.45, 0.05), 0.22)
+            rod((a + (way * 0.9 + step) * 0.55, 2.25), (a - (way * 0.5 + step * 0.6) * 0.55, 2.25), 0.12)
+        rod((-2.9, 5.1), (2.9, 5.1), 0.42)  # the deck, snow along its edge
+        rod((-2.9, 5.36), (2.9, 5.36), 0.12, pale)
+        d.polygon([p(-2.4, 5.3), p(-2.4, 6.3), p(-1.5, 6.9), p(-0.6, 6.3), p(-0.6, 5.3)], fill=body)
+        d.line([p(-2.5, 6.3), p(-1.5, 7.0), p(-0.5, 6.3)], fill=pale, width=max(1, round(0.12 * u)))
+        rod((1.5, 5.3), (1.5, 9.0), 0.13)
+        rod((1.5, 8.6), (-0.2, 5.4), 0.06)
+        rod((1.5, 8.6), (2.8, 5.4), 0.06)
+        rod((0.2, 5.0), (0.2, 3.5), 0.06)
+        rod((-0.7, 3.35), (1.1, 3.35), 0.42)
+    return img
 
 
 def clouds(img):
@@ -306,8 +316,8 @@ if not DAY:
 land(img, 60, 150, 300)
 if DAY:
     img = walkers(img)
-land(img, 30, 60, 130)
-land(img, DOOR_Z - 0.2, 30, 330, 2400)
+land(img, 30, 60, 300, 2600)
+land(img, DOOR_Z - 0.2, 30, 420, 3400)
 img = hangar(img)
 near = 3.2 * min(1, W / H * 1964 / 3024)  # a tall picture sees the ground closer in
 land(img, near, DOOR_Z - 0.2, 420)

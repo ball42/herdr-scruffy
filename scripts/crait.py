@@ -219,7 +219,7 @@ def land(img, z0, z1, steps, cols=1100):
 
 
 def mine(img):
-    """The mine door: a tall armoured leaf deep in a cut frame, with a line of light at its foot by night."""
+    """The mine door: a tall armoured leaf deep in a cut frame, with a lamp on each post by night."""
     base = height(DOOR_X, DOOR_Z - 1) - 0.3
 
     def at(u, h, z=DOOR_Z):
