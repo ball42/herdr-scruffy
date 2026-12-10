@@ -1,0 +1,42 @@
+// The update button's pure half: reading the install record and update.sh's answer, when to ask, and the button's words.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { UPDATE_EVERY_MS, parseCheck, parseSource, updateButton, updateDue } from "../herdr/mods/herdr-signals/update.js";
+
+test("parseCheck: a version, a count or both; anything else is no update", () => {
+  assert.deepEqual(parseCheck("version=v0.1.59\n"), { version: "v0.1.59", count: 0 });
+  assert.deepEqual(parseCheck("count=3\n"), { version: null, count: 3 });
+  assert.deepEqual(parseCheck("version=v0.1.59\ncount=2\n"), { version: "v0.1.59", count: 2 });
+  assert.equal(parseCheck(""), null);
+  assert.equal(parseCheck(undefined), null);
+  assert.equal(parseCheck("count=0\n"), null, "nothing to install");
+  assert.equal(parseCheck("version=$(x)\ncount=-1\n"), null);
+  assert.equal(parseCheck("version=v1.2-rc1\n"), null);
+});
+
+test("parseSource: the checkout and its script, only as absolute paths", () => {
+  assert.equal(parseSource(null), null);
+  assert.equal(parseSource(""), null);
+  assert.equal(parseSource("root=here\nscript=/a/update.sh\n"), null);
+  assert.equal(parseSource("root=/a\nscript=update.sh\n"), null);
+  assert.equal(parseSource("root=/a\n"), null);
+  assert.deepEqual(parseSource("root=/a b\nfollow=main\ncommit=1\nscript=/a b/update.sh\n"), { root: "/a b", script: "/a b/update.sh" });
+  assert.deepEqual(parseSource("root=/a=b\nscript=/a=b/update.sh\n"), { root: "/a=b", script: "/a=b/update.sh" });
+});
+
+test("updateDue: at once, then every 3 hours, and never while switched off", () => {
+  assert.equal(UPDATE_EVERY_MS, 10_800_000);
+  assert.equal(updateDue(0, null, true), true);
+  assert.equal(updateDue(UPDATE_EVERY_MS - 1, 0, true), false);
+  assert.equal(updateDue(UPDATE_EVERY_MS, 0, true), true);
+  assert.equal(updateDue(UPDATE_EVERY_MS, 0, false), false);
+  assert.equal(updateDue(0, null, false), false);
+});
+
+test("updateButton: names the version, else counts the changes", () => {
+  assert.equal(updateButton(null), null);
+  assert.deepEqual(updateButton({ version: "v0.1.59", count: 2 }), {
+    id: "update", glyph: "↑", label: "update v0.1.59", tip: "A newer version is ready. Click to see what changed.",
+  });
+  assert.equal(updateButton({ version: null, count: 3 }).label, "update (3)");
+});
