@@ -9,9 +9,9 @@ The wall is drawn flat, unrolled (angle across, height down), then wrapped on
 to the inside of a cylinder; ledges and platforms are projected over it in the
 same perspective.
 
-With --day the viewpoint changes: up on the plateau at noon, looking over
-wind-carved sandstone to more sinkhole mouths cut into the plain, rock
-pinnacles and a pale sky.
+With --day the viewpoint changes: on a bluff at noon, looking down into the
+same city in one great sinkhole, and out over the cracked plain to more of
+them, weathered rock pinnacles and layered mesas.
 
 Usage: python3 scripts/utapau.py [--day] OUT.jpg [WIDTH HEIGHT]
 Needs Pillow.
@@ -81,83 +81,320 @@ def noise(rng, size, cells):
     return ImageOps.autocontrast(acc, 1)
 
 
-# ---- Day: the plateau at noon, sinkhole mouths in the plain. Runs and
-# exits before the night code below.
+def bedded(rng, size):
+    """Beds of rock: uneven layers, each with a broken lower lip, a lit upper edge and a shadow under it."""
+    tw, th = size
+    im = Image.new("L", size, 128)
+    b = ImageDraw.Draw(im)
+    y = -20 * S
+    while y < th:
+        step = rng.choice([7, 11, 16, 24, 40, 60]) * rng.uniform(0.7, 1.3) * S
+        v = rng.randint(96, 158)
+        ph = [rng.uniform(0, 6) for _ in range(3)]
+        pts = []
+        off = 0
+        x = 0
+        while x <= tw + 12 * S:
+            if rng.random() < 0.10: off = rng.uniform(-0.35, 0.35) * step
+            pts.append((x, y + off + 9 * S * math.sin(x / (430 * S) + ph[0]) + 4 * S * math.sin(x / (120 * S) + ph[1]) + rng.uniform(-1.2, 1.2) * S))
+            x += rng.uniform(6, 22) * S
+        b.polygon(pts + [(tw, th), (0, th)], fill=v)
+        b.line([(a, c - 2 * S) for a, c in pts], fill=max(0, v - 62), width=max(1, int(rng.uniform(2, 5) * S)))
+        b.line([(a, c + 2 * S) for a, c in pts], fill=min(255, v + 34), width=max(1, int(2.2 * S)))
+        y += step
+    for _ in range(170):  # cracks down through the beds
+        x, y0 = rng.uniform(0, tw), rng.uniform(0, th)
+        L = rng.uniform(40, 260) * S
+        p = []
+        for i in range(12):
+            p.append((x, y0 + L * i / 11))
+            x += rng.uniform(-7, 7) * S
+        b.line(p, fill=rng.randint(40, 85), width=max(1, int(rng.uniform(1.5, 4) * S)))
+    return im.filter(ImageFilter.GaussianBlur(0.9 * S))
+
+
+# ---- Day: the plateau at noon, seen from a bluff. Runs and exits before the
+# night code below.
 def day():
     rng = random.Random(7)
+    hz, f = H * 0.315, 0.60 * W  # horizon and focal length; the eye is 1 unit above the plain
+    sun = math.radians(-138)     # where the sun stands, off straight ahead: behind the left shoulder
+    climb = math.tan(math.radians(43))
+
+    def ground(x, z):
+        return W / 2 + f * x / z, hz + f / z
+
+    def shadow(img, pts, k, blur):
+        return Image.composite(solid(rgb("#4a3a3c")), img, mask_poly(pts, blur).point(lambda v: int(v * k)))
+
+    # Sky: deep at the top, dusty at the horizon, thin high cloud.
     img = Image.new("RGB", (W, H))
     d = ImageDraw.Draw(img)
-    HZ = H * 0.36
-    for y in range(int(HZ) + 2):
-        d.line([(0, y), (W, y)], fill=ramp(["#8fb0c8", "#bcccd2", "#e2dccb"], (y / HZ) ** 1.3))
-    # Far mesas on the horizon, hazed toward the sky.
-    for col, base, amp in [("#c9bfa8", HZ, 26), ("#bba98a", HZ + 8 * S, 16)]:
-        pts = rough_line(rng, 0, W, base - amp * S * 2, [(amp * S, 0.05), (amp * 0.5 * S, 0.013)])
-        for _ in range(3):  # flat-topped mesas: lift a few spans
-            c0 = rng.uniform(0.05, 0.85) * W
-            c1 = c0 + rng.uniform(0.06, 0.16) * W
-            pts = [(x, y - 40 * S if c0 < x < c1 else y) for x, y in pts]
-        img.paste(rgb(col), mask=mask_poly(pts + [(W, base + 4 * S), (0, base + 4 * S)], 1.5 * S))
-    d = ImageDraw.Draw(img)
-    # The plain: warm sandstone with long wind-scoured streaks.
-    for y in range(int(HZ), H):
-        d.line([(0, y), (W, y)], fill=ramp(["#b8a27c", "#c6b08a", "#bea67e"], (y - HZ) / (H - HZ)))
-    streak = Image.new("L", (W, H), 0)
-    sd = ImageDraw.Draw(streak)
-    for _ in range(int(500 * S) + 200):
-        y = HZ + (rng.random() ** 1.6) * (H - HZ)
-        t = (y - HZ) / (H - HZ)
-        x = rng.uniform(-0.1, 1.0) * W
-        sd.line([(x, y), (x + rng.uniform(0.05, 0.3) * W * (0.3 + t), y + rng.uniform(-2, 2) * S)], fill=rng.randint(30, 90), width=max(1, int((1 + 5 * t) * S)))
-    img = Image.composite(solid(rgb("#a8906a")), img, streak.filter(ImageFilter.GaussianBlur(2.5 * S)))
+    for y in range(int(hz) + 4):
+        d.line([(0, y), (W, y)], fill=ramp(["#6f9dc0", "#9dbdd0", "#cfd8d4", "#ecdfc4"], (y / hz) ** 1.15))
+    cloud = noise(rng, (W, H), [(5, 34, 4), (11, 70, 3), (30, 160, 1.5)]).point(lambda v: max(0, int((v - 138) * 1.5)))
+    img = Image.composite(solid((250, 244, 232)), img, cloud)
 
-    def mouth(img, cx, cy, rx, ry):
-        """A sinkhole mouth at a low angle: a pale lip, the far wall lit and
-        banded down into the dark, the near rim overhanging in shadow, and a
-        few landing platforms catching the sun."""
-        lip = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(lip).ellipse([cx - rx * 1.12, cy - ry * 1.25, cx + rx * 1.12, cy + ry * 1.15], fill=255)
-        img = Image.composite(solid(rgb("#e6d6b4")), img, lip.filter(ImageFilter.GaussianBlur(ry * 0.12)).point(lambda v: int(v * 0.8)))
-        hole = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(hole).ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=255)
-        wall = Image.new("RGB", (W, H))
-        wd = ImageDraw.Draw(wall)
-        for i in range(int(ry * 2)):
-            t = i / (ry * 2)
-            band = 0.5 + 0.5 * math.sin(i / max(1.0, ry * 0.09))
-            wd.line([(cx - rx, cy - ry + i), (cx + rx, cy - ry + i)], fill=lerp(lerp(rgb("#c49a68"), rgb("#9a7650"), band * 0.4), rgb("#2c2016"), t ** 0.9))
-        img = Image.composite(wall, img, hole.filter(ImageFilter.GaussianBlur(1.2 * S)))
-        near = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(near).ellipse([cx - rx * 1.02, cy - ry * 0.15, cx + rx * 1.02, cy + ry * 1.5], fill=255)
-        near = ImageChops.multiply(near, hole)
-        img = Image.composite(solid(rgb("#1c140e")), img, near.filter(ImageFilter.GaussianBlur(ry * 0.08)).point(lambda v: int(v * 0.85)))
-        dd = ImageDraw.Draw(img)
-        for _ in range(int(3 + rx / (120 * S))):
-            px = cx + rng.uniform(-0.65, 0.65) * rx
-            py = cy - ry * rng.uniform(0.25, 0.85)
-            pw = rx * rng.uniform(0.05, 0.11)
-            dd.polygon([(px - pw * 0.5, py), (px + pw * 0.5, py), (px + pw * 0.15, py + pw * 0.35), (px - pw * 0.15, py + pw * 0.35)], fill=rgb("#6e5a44"))
-            dd.ellipse([px - pw, py - pw * 0.16, px + pw, py + pw * 0.16], fill=rgb("#d8ccb2"))
-            dd.ellipse([px - pw * 0.8, py - pw * 0.16, px + pw * 0.6, py + pw * 0.06], fill=rgb("#f0e8d6"))
-        return img
+    # Far mesas: bedded rock, hazed toward the sky.
+    beds = bedded(rng, (W, H))
+    for base, tall, lit, dim, haze, n in [(hz + 3 * S, 0.075, "#d8bf9a", "#94796a", 0.50, 5), (hz + 9 * S, 0.038, "#d9b586", "#7f5f4a", 0.26, 4)]:
+        pts = [(-10, base)]
+        x = rng.uniform(-0.05, 0.05) * W
+        while x < W:
+            w, h = rng.uniform(0.07, 0.20) * W, H * tall * rng.uniform(0.35, 1.0)
+            x1 = x + w
+            pts += [(x, base), (x + 0.010 * W, base - h * 0.45), (x + 0.015 * W, base - h * 0.95)]
+            for i in range(1, 9):
+                pts.append((x + 0.015 * W + (w - 0.03 * W) * i / 9, base - h * rng.uniform(0.93, 1.0)))
+            pts += [(x1 - 0.014 * W, base - h * 0.93), (x1 - 0.009 * W, base - h * 0.4), (x1, base)]
+            x = x1 + rng.uniform(0.02, 0.16) * W
+        rock = ImageOps.colorize(beds.resize((W, H // 3)).resize((W, H)), dim, lit)
+        rock = Image.blend(rock, solid((226, 218, 200)), haze)
+        img.paste(rock, mask=mask_poly(pts + [(W + 10, base), (W + 10, base + 6 * S), (-10, base + 6 * S)], 0.8 * S))
 
-    # Mouths far to near; each nearer one draws over the plain in front.
-    for cx, cy, rx in [(0.80, 0.42, 0.06), (0.22, 0.45, 0.09), (0.56, 0.55, 0.16), (0.12, 0.8, 0.22)]:
-        img = mouth(img, W * cx, H * cy, W * rx, W * rx * (0.17 + 0.2 * (cy - 0.36)))
-    # Rock pinnacles: wind-cut columns, lit on the left, a shadow to the right.
-    for px, base, ph, pw in [(0.40, 0.47, 0.17, 0.018), (0.43, 0.46, 0.11, 0.012), (0.93, 0.66, 0.32, 0.03), (0.86, 0.6, 0.18, 0.016)]:
-        x, b, h, w = W * px, H * base, H * ph, W * pw
-        sh = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(sh).ellipse([x - w * 0.6, b - h * 0.02, x + w * 4, b + h * 0.06], fill=110)
-        img = Image.composite(solid(rgb("#7a6244")), img, sh.filter(ImageFilter.GaussianBlur(6 * S)))
-        pts = [(x - w, b), (x - w * 0.7, b - h * 0.55), (x - w * 1.05, b - h * 0.8), (x - w * 0.55, b - h), (x + w * 0.6, b - h * 0.97), (x + w * 0.9, b - h * 0.7), (x + w * 0.65, b - h * 0.4), (x + w, b)]
-        img.paste(rgb("#9a7c58"), mask=mask_poly(pts, 1 * S))
-        lit = [(x - w, b), (x - w * 0.7, b - h * 0.55), (x - w * 1.05, b - h * 0.8), (x - w * 0.55, b - h), (x - w * 0.05, b - h * 0.98), (x - w * 0.15, b)]
-        img.paste(rgb("#dcc49a"), mask=mask_poly(lit, 1 * S))
+    # The plain, laid flat and seen in perspective: bedrock, drifted sand and wind streaks.
+    n = 2048
+    sand = noise(rng, (n, n), [(6, 5, 5), (16, 12, 4), (50, 34, 2.5), (30, 120, 1.2), (190, 150, 1.6), (700, 700, 1.2)])
+    pd = ImageDraw.Draw(sand)
+    for _ in range(420):  # cracks between slabs
+        x, y = rng.uniform(0, n), rng.uniform(0, n)
+        a, p = rng.uniform(0, 6.3), []
+        for _ in range(rng.randint(4, 12)):
+            p.append((x, y))
+            a += rng.uniform(-0.7, 0.7)
+            x += 16 * math.cos(a)
+            y += 11 * math.sin(a)
+        pd.line(p, fill=rng.randint(40, 95), width=rng.choice([1, 1, 2]))
+    plain = ImageOps.colorize(sand.filter(ImageFilter.GaussianBlur(0.7)), "#93734f", "#dcc498", "#bb9d72")
+    zn, zf = f / (H - hz), 70.0
+    u_of = lambda x: n / 2 + x * n / 13
+    v_of = lambda z: n * (1 - math.log(z / zn) / math.log(zf / zn))
+    quads = []
+    rows = [int(hz + f / zf) + 1]
+    while rows[-1] < H:
+        rows.append(min(H, rows[-1] + max(2, int((rows[-1] - hz) * 0.03))))
+    for y0, y1 in zip(rows, rows[1:]):
+        z0, z1 = f / (y0 - hz), f / (y1 - hz)
+        a, b = W / 2 / f * z0, W / 2 / f * z1
+        ka, kb = min(a, 6.4), min(b, 6.4)
+        quads.append(((0, y0, W, y1), (u_of(-ka), v_of(z0), u_of(-kb), v_of(z1), u_of(kb), v_of(z1), u_of(ka), v_of(z0))))
+    flat = plain.transform((W, H), Image.MESH, quads, Image.BICUBIC)
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).rectangle([0, rows[0], W, H], fill=255)
+    far = Image.new("RGB", (W, H), rgb("#d9c7a2"))
+    ImageDraw.Draw(m).rectangle([0, 0, W, int(hz + 2 * S)], fill=0)
+    fade = Image.new("L", (1, H), 0)
+    for y in range(H):
+        fade.putpixel((0, y), int(255 * (1 - min(1.0, max(0.0, (y - hz) / H - 0.018) / 0.12)) ** 2) if y > hz else 0)
+    land = Image.composite(far, Image.composite(flat, far, m), fade.resize((W, H)))
+    under = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(under).rectangle([0, int(hz + 4 * S), W, H], fill=255)
+    img = Image.composite(land, img, under)
+
+    def sinkhole(img, cx, cz, r, deep, seed, city, decks=()):
+        """A round shaft in the plain (the wall stands a hair outside the broken rim, so rock shows in every notch). Its wall is drawn unrolled, lit by the sun
+        with the rim's own shadow curving across it, then wrapped into place."""
+        g = random.Random(seed)
+        t = 1.15 * f / cz
+        top = 0.16 * r
+        span = 2.25  # past a half turn: from outside, the eye sees round behind the near corners
+        size = (int(2 * span * r * t), int((deep + top) * t))
+        tx = lambda a: (a + span) * r * t
+        ty = lambda h: (h + top) * t  # h is depth below the plain
+        tone = Image.blend(bedded(g, size), noise(g, size, [(26, 4, 5), (60, 10, 3), (300, 160, 2)]), 0.42)
+        tone = tone.point(lambda v: max(0, min(255, int((v - 128) * 1.3 + 130))))
+        bright = ImageOps.colorize(tone, "#8d5f3a", "#f7dfb0", "#d6a874")
+        dim = ImageOps.colorize(tone, "#33262c", "#947765", "#654d48")
+        cave = Image.new("L", size, 0)
+        cd = ImageDraw.Draw(cave)
+        ledge = Image.new("L", size, 0)
+        ld = ImageDraw.Draw(ledge)
+        cast = Image.new("L", size, 0)
+        sd = ImageDraw.Draw(cast)
+        if city:
+            tall = r * 0.075
+            h = r * 0.20
+            while h < deep:
+                a = -span + g.uniform(0, 0.15)
+                while a < span:
+                    run = g.uniform(0.16, 0.55)
+                    if g.random() < 0.78:
+                        x0, x1, y1, gp = tx(a), tx(a + run), ty(h), tall * t
+                        roof = [(x0 + (x1 - x0) * i / 14, y1 - gp * (abs(math.sin(math.pi * i / 14)) ** 0.3 * 0.9 + g.uniform(-0.05, 0.05))) for i in range(15)]
+                        cd.polygon([(x0, y1)] + roof + [(x1, y1)], fill=150)
+                        x = x0 + gp * 0.4  # doorways, darker than the cave's own shade
+                        while x < x1 - gp * 0.5:
+                            w = gp * g.uniform(0.16, 0.34)
+                            if g.random() < 0.8:
+                                cd.pieslice([x, y1 - gp * 0.66, x + w, y1 - gp * 0.66 + w], 180, 360, fill=250)
+                                cd.rectangle([x, y1 - gp * 0.66 + w / 2, x + w, y1], fill=250)
+                            x += w * g.uniform(1.5, 2.2)
+                        lip = gp * g.uniform(0.20, 0.34)
+                        sd.polygon([(x0, y1 + lip), (x1, y1 + lip), (x1 + gp * 0.5, y1 + gp * 0.85), (x0 + gp * 0.5, y1 + gp * 0.85)], fill=190)
+                        edge = [(x0 - gp * 0.2 + (x1 - x0 + gp * 0.4) * i / 20, y1 + lip * g.uniform(0.85, 1.1)) for i in range(21)]
+                        ld.polygon([(x0 - gp * 0.1, y1)] + edge + [(x1 + gp * 0.1, y1)], fill=255)
+                    a += run + g.uniform(0.03, 0.08)
+                h += tall * g.uniform(1.9, 2.5)
+        for a, h, q in decks:  # the shadow each landing platform throws on the wall
+            sd.ellipse([tx(a - q * 0.5), ty((h + 0.04) * r), tx(a + q * 2.0), ty((h + q * 2.1) * r)], fill=225)
+        halls = Image.new("L", size, 0)
+        hm = Image.new("L", size, 0)
+        if city:
+            hd, hk = ImageDraw.Draw(halls), ImageDraw.Draw(hm)
+            for a, h0, h1, hw in city:
+                c, y0, y1 = tx(a), ty(h0 * r), ty(h1 * r)
+                prof = []
+                for i in range(41):
+                    q = i / 40
+                    w = hw * r * t * (0.8 + 0.75 * (1 - min(1, q / 0.13)) ** 2 + 0.18 * math.sin(min(1, q / 0.7) * math.pi)) * (1 + 0.04 * math.sin(q * 17 + c)) * max(0.02, 1 - q ** 2.6) ** 0.9
+                    prof.append((y0 + (y1 - y0) * q, w))
+                poly = [(c - w, y) for y, w in prof] + [(c + w, y) for y, w in reversed(prof)]
+                sd.polygon([(x + hw * r * t * 0.9, y + hw * r * t * 0.7) for x, y in poly], fill=220)
+                cd.polygon(poly, fill=0)
+                ld.polygon(poly, fill=0)
+                hk.polygon(poly, fill=255)
+                for (ya, wa), (yb, wb) in zip(prof, prof[1:]):
+                    for j in range(30):
+                        s = -1 + j / 15
+                        v = int(255 * max(0.12, math.cos((s + 0.45) * 1.15)) * (0.86 if j % 5 == 0 else 1))
+                        hd.polygon([(c + wa * s, ya), (c + wa * (s + 0.07), ya), (c + wb * (s + 0.07), yb + 1), (c + wb * s, yb + 1)], fill=v)
+                y = y0 + (y1 - y0) * 0.14
+                while y < y0 + (y1 - y0) * 0.85:
+                    w = prof[int((y - y0) / (y1 - y0) * 40)][1]
+                    k = max(2, int(w / (11 * S)))
+                    busy = g.choice([0, 0.35, 0.6, 0.8])
+                    for j in range(k):
+                        if g.random() < busy:
+                            q = c + w * (-0.78 + 1.56 * (j + 0.5) / k)
+                            hd.rectangle([q - 2 * S, y, q + 2 * S, y + 11 * S], fill=10)
+                    y += 11 * S * g.uniform(2.6, 4.6)
+        lit = Image.new("L", size, 0)
+        pts = []
+        for i in range(160):
+            a = -span + 2 * span * i / 159
+            pts.append((tx(a), ty(max(-top, 2 * r * math.cos(a - sun - math.pi) * climb) + 0.02 * r * math.sin(a * 19))))
+        ImageDraw.Draw(lit).polygon(pts + [(size[0], 0), (0, 0)], fill=255)
+        lit = ImageChops.multiply(lit.filter(ImageFilter.GaussianBlur(5 * S)), ImageChops.invert(ImageChops.subtract(cast.filter(ImageFilter.GaussianBlur(4 * S)), hm)))
+        face = Image.new("L", (64, 1))
+        for i in range(64):
+            a = -span + 2 * span * i / 63
+            face.putpixel((i, 0), int(255 * max(0.0, min(1.0, 0.35 + 0.75 * math.cos(a - sun - math.pi)))))
+        lit = ImageChops.multiply(lit, face.resize(size, Image.BICUBIC))
+        wall = Image.composite(bright, dim, lit)
+        wall = Image.composite(Image.composite(Image.new("RGB", size, rgb("#f1d7a8")), Image.new("RGB", size, rgb("#80695d")), lit), wall, ledge.filter(ImageFilter.GaussianBlur(0.8 * S)))
+        wall = Image.composite(Image.new("RGB", size, rgb("#2a1c1c")), wall, cave.filter(ImageFilter.GaussianBlur(0.8 * S)))
+        halls = Image.blend(halls, ImageChops.multiply(halls, tone.point(lambda v: min(255, 70 + v))), 0.8)
+        hall = Image.composite(ImageOps.colorize(halls, "#3d2820", "#f0d2a0", "#b98d62"), ImageOps.colorize(halls, "#1b1418", "#8d7466", "#564440"), lit)
+        wall.paste(hall, mask=hm.filter(ImageFilter.GaussianBlur(0.8 * S)))
+        sink = Image.new("L", (1, 64))  # the light gives out on the way down
+        for i in range(64):
+            sink.putpixel((0, i), int(255 * min(1, max(0, (i / 63 - 0.20) / 0.62)) ** 1.15 * 0.86))
+        wall = Image.composite(Image.new("RGB", size, rgb("#2b2733")), wall, sink.resize(size, Image.BICUBIC))
+
+        # The rim: a broken circle on the plain.
+        ph = [g.uniform(0, 6) for _ in range(4)]
+        rim = []
+        for i in range(360):
+            a = math.radians(i)
+            q = r * (1 + 0.018 * math.sin(a * 5 + ph[0]) + 0.012 * math.sin(a * 13 + ph[1]) + 0.006 * math.sin(a * 31 + ph[2]) + g.uniform(-0.004, 0.004))
+            rim.append((cx + q * math.sin(a), cz + q * math.cos(a)))
+        mouth = [ground(x, z) for x, z in rim]
+        lip = [ground(cx + (x - cx) * 1.07, cz + (z - cz) * 1.07) for x, z in rim]
+        img = Image.composite(solid(rgb("#e8d3a8")), img, mask_poly(lip, 9 * S * 3 / cz).point(lambda v: int(v * 0.62)))
+        x0, x1 = min(p[0] for p in mouth), max(p[0] for p in mouth)
+        quads, k = [], 260
+
+        def src(x):
+            s = (x - W / 2) / f  # the sight line x = s z meets the circle at its far side
+            A, B, Q = 1 + s * s, -2 * (cx * s + cz), cx * cx + cz * cz - (r * 1.05) ** 2
+            z = (-B + math.sqrt(max(0.0, B * B - 4 * A * Q))) / (2 * A)
+            a = math.atan2(s * z - cx, z - cz)
+            return tx(a), ty((0 - hz) * z / f - 1), ty((H - hz) * z / f - 1)
+        for i in range(k):
+            a, b = round(x0 + (x1 - x0) * i / k), round(x0 + (x1 - x0) * (i + 1) / k)
+            a, b = max(0, a), min(W, b)
+            if b <= a:
+                continue
+            (ua, ta, ba), (ub, tb, bb) = src(a), src(b)
+            quads.append(((a, 0, b, H), (ua, ta, ua, ba, ub, bb, ub, tb)))
+        shaft = wall.transform((W, H), Image.MESH, quads, Image.BICUBIC)
+        big = shaft.resize((W * 2, H * 2)) if decks else shaft  # drawn double size, for clean edges
+        dd = ImageDraw.Draw(big)
+
+        def spot(a, q, h):
+            x, z = cx + q * r * math.sin(a), cz + q * r * math.cos(a)
+            return W + 2 * f * x / z, 2 * hz + 2 * f * (1 + h * r) / z
+        for a, h, q in decks:  # landing platforms, each on a bracket of rock
+            sunny = 2 * math.cos(a - sun - math.pi) * climb > h
+            top, side, dk = (rgb("#f2dcb0"), rgb("#a87e56"), rgb("#4b342b")) if sunny else (rgb("#a08a7a"), rgb("#5c4a44"), rgb("#2c2023"))
+            c = 1 - q - 0.02
+
+            def ring(k, h1):
+                ox, oz = cx + c * r * math.sin(a), cz + c * r * math.cos(a)
+                pts = []
+                for i in range(64):
+                    b = 2 * math.pi * i / 64
+                    x, z = ox + k * r * math.cos(b), oz + k * r * math.sin(b)
+                    pts.append((W + 2 * f * x / z, 2 * hz + 2 * f * (1 + h1 * r) / z))
+                return pts
+            for u0, u1, col in ((-0.75, 0.1, lerp(dk, side, 0.8)), (0.1, 0.75, dk)):
+                p = [spot(a + u0 * q * (1 - i / 8) ** 1.4, c + (1 - c) * (i / 8) ** 0.6, h + q * (0.1 + 1.5 * i / 8)) for i in range(9)]
+                p += [spot(a + u1 * q * (1 - i / 8) ** 1.4, c + (1 - c) * (i / 8) ** 0.6, h + q * (0.1 + 1.5 * i / 8)) for i in range(8, -1, -1)]
+                dd.polygon(p, fill=col)
+            for i in range(9):
+                dd.polygon(ring(q * (0.80 + 0.025 * i), h + q * 0.24 * (1 - i / 8)), fill=lerp(dk, side, i / 8))
+            dd.polygon(ring(q, h), fill=top)
+            dd.polygon(ring(q * 0.84, h), fill=lerp(top, side, 0.22))
+            dd.polygon(ring(q * 0.50, h), fill=lerp(top, side, 0.45))
+            dd.polygon(ring(q * 0.43, h), fill=lerp(top, side, 0.22))
+        if decks:
+            shaft = big.resize((W, H), Image.LANCZOS)
+        return Image.composite(shaft, img, mask_poly(mouth, 0.9 * S))
+
+    holes = [(-5.2, 11.5, 1.5, 3.2, 3, []), (5.6, 13.5, 1.7, 3.2, 4, []), (0.2, 15.0, 1.3, 3, 5, []), (-4.3, 6.4, 1.25, 3.2, 8, [(0.1, 0.1, 0.9, 0.07), (0.9, 0.3, 1.1, 0.06)]),
+             (0.50, 3.55, 1.76, 3.6, 12, [(-0.98, 0.10, 0.80, 0.085), (-0.52, 0.34, 0.92, 0.05), (0.16, 0.14, 0.74, 0.075), (0.46, 0.52, 1.15, 0.045), (0.98, 0.12, 0.98, 0.09)], [(0.72, 0.42, 0.13), (-0.16, 0.50, 0.10), (-0.76, 0.46, 0.11)])]
+    for h in holes:
+        img = sinkhole(img, *h)
+
+    def pinnacle(img, px, base, h, w, seed):
+        """Wind-cut rock: hard beds stand proud, soft ones are worn back, one face in the sun."""
+        g = random.Random(seed)
+        x, b, h, w = W * px, H * base, H * h, W * w
+        img = shadow(img, [(x - w * 0.9, b), (x + w * 0.9, b + h * 0.015), (x + w * 1.2 + h * 0.75, b - h * 0.085), (x + w * 0.4 + h * 0.72, b - h * 0.105)], 0.62, 4 * S)
+        L, R, y, lean = [], [], 0.0, g.uniform(-0.25, 0.25)
+        wl = wr = 1.0
+        while y < 1:  # bed by bed: a hard one juts a little, the next is cut back
+            step = g.uniform(0.012, 0.03) if y < 0.18 else g.uniform(0.02, 0.10)
+            wl, wr = wl * 0.5 + 0.5 * g.uniform(0.80, 1.18), wr * 0.5 + 0.5 * g.uniform(0.80, 1.18)
+            for i in range(4):
+                yy = min(1, y + step * i / 3.4)
+                q = (1 - 0.50 * yy) * (1 + 1.5 * max(0.0, 1 - yy / 0.20) ** 2.4) * (1.22 if 0.84 < yy < 0.95 else 1)
+                c = x + lean * w * yy
+                L.append((c - w * q * wl + g.uniform(-0.035, 0.035) * w, b - h * yy))
+                R.append((c + w * q * wr + g.uniform(-0.035, 0.035) * w, b - h * yy))
+            y += step
+        top = [(L[-1][0] + w * 0.18, b - h * 1.018), (x + lean * w, b - h * 1.03), (R[-1][0] - w * 0.12, b - h * 1.012)]
+        m = mask_poly(L + top + R[::-1], 0.8 * S)
+        tone = Image.blend(ImageChops.offset(beds, int(g.uniform(0, W)), int(g.uniform(0, H))), noise(g, (W, H), [(200, 14, 3), (340, 60, 2), (600, 400, 1.4)]), 0.35)
+        tone = tone.point(lambda v: max(0, min(255, int((v - 128) * 1.5 + 128))))
+        rock = ImageOps.colorize(tone, "#4c3630", "#a88a72", "#775a4b")
+        seam = [(x + w * (0.05 + (lean + 0.1) * i / 24 + g.uniform(-0.13, 0.13)), b - h * 1.05 * i / 24) for i in range(25)]
+        face = ImageChops.multiply(mask_poly([(x - 3 * w, b + 5)] + seam + [(x - 3 * w, b - h * 1.1)], 1.4 * S), m)
+        rock = Image.composite(ImageOps.colorize(tone, "#94663f", "#fbe6bd", "#dcb381"), rock, face)
+        return Image.composite(rock, img, m)
+
+    for p in [(0.345, 0.385, 0.075, 0.0075, 2), (0.362, 0.382, 0.045, 0.006, 5), (0.895, 0.455, 0.17, 0.014, 9), (0.945, 0.50, 0.27, 0.021, 4), (0.075, 0.66, 0.31, 0.023, 6), (0.128, 0.635, 0.16, 0.015, 13)]:
+        img = pinnacle(img, *p)
+    haze = Image.new("L", (1, H), 0)
+    for y in range(H):
+        haze.putpixel((0, y), int(90 * math.exp(-((y - hz) / (H * 0.05)) ** 2)))
+    img = Image.composite(solid((238, 226, 202)), img, haze.resize((W, H)))
     vig = Image.new("L", (W, H), 255)
     ImageDraw.Draw(vig).ellipse([-W * 0.12, -H * 0.2, W * 1.12, H * 1.15], fill=0)
-    img = Image.composite(solid((60, 46, 30)), img, vig.filter(ImageFilter.GaussianBlur(260 * S)).point(lambda v: int(v * 0.3)))
-    grain(img, 3).save(OUT, quality=90)
+    img = Image.composite(solid((60, 46, 30)), img, vig.filter(ImageFilter.GaussianBlur(260 * S)).point(lambda v: int(v * 0.25)))
+    grit = ImageOps.autocontrast(Image.frombytes("L", (W, H), rng.randbytes(W * H)).filter(ImageFilter.GaussianBlur(0.8)))
+    img = ImageChops.add(img, Image.merge("RGB", [grit] * 3).point(lambda v: v // 22), 1, -6)
+    img.save(OUT, quality=90)
     print(OUT)
 
 
@@ -184,32 +421,11 @@ def scale(th, r=1.0): return F / (C + r * math.cos(th))
 
 # ---- The wall, unrolled.
 size = (TW_, TH_)
-def bedded():
-    """Beds of rock: uneven layers, each with a broken lower lip, a lit upper edge and a shadow under it."""
-    im = Image.new("L", size, 128); b = ImageDraw.Draw(im)
-    y = -20 * S
-    while y < TH_:
-        step = rng.choice([7, 11, 16, 24, 40, 60]) * rng.uniform(0.7, 1.3) * S
-        v = rng.randint(96, 158); ph = [rng.uniform(0, 6) for _ in range(3)]; pts = []; off = 0; x = 0
-        while x <= TW_ + 12 * S:
-            if rng.random() < 0.10: off = rng.uniform(-0.35, 0.35) * step
-            pts.append((x, y + off + 9 * S * math.sin(x / (430 * S) + ph[0]) + 4 * S * math.sin(x / (120 * S) + ph[1]) + rng.uniform(-1.2, 1.2) * S))
-            x += rng.uniform(6, 22) * S
-        b.polygon(pts + [(TW_, TH_), (0, TH_)], fill=v)
-        b.line([(a, c - 2 * S) for a, c in pts], fill=max(0, v - 62), width=max(1, int(rng.uniform(2, 5) * S)))
-        b.line([(a, c + 2 * S) for a, c in pts], fill=min(255, v + 34), width=max(1, int(2.2 * S)))
-        y += step
-    for _ in range(170):  # cracks down through the beds
-        x, y0 = rng.uniform(0, TW_), rng.uniform(0, TH_); L = rng.uniform(40, 260) * S; p = []
-        for i in range(12):
-            p.append((x, y0 + L * i / 11)); x += rng.uniform(-7, 7) * S
-        b.line(p, fill=rng.randint(40, 85), width=max(1, int(rng.uniform(1.5, 4) * S)))
-    return im.filter(ImageFilter.GaussianBlur(0.9 * S))
 height = noise(rng, size, [(22, 4, 6), (48, 12, 3), (26, 26, 2)])
 k = int(26 * S)
 bulk = ImageChops.subtract(height, ImageChops.offset(height, -k, -k // 2), 0.5, 128).filter(ImageFilter.GaussianBlur(5 * S))
 grit = noise(rng, size, [(900, 700, 1), (420, 260, 1)])
-tone = Image.blend(Image.blend(bedded(), bulk, 0.48), grit, 0.13)
+tone = Image.blend(Image.blend(bedded(rng, size), bulk, 0.48), grit, 0.13)
 tone = tone.point(lambda v: max(0, min(255, int((v - 128) * 1.25 + 124))))
 dark = ImageOps.colorize(tone, "#05070c", "#3b465e", "#161c2a")
 moonlit = ImageOps.colorize(tone, "#1a2334", "#d4deec", "#6d7c96")
@@ -218,7 +434,8 @@ warm = ImageOps.colorize(tone, "#1c0e06", "#e7a45a", "#844f22")
 def rim(th):
     return 0.70 + 0.035 * math.sin(th * 3.1 + 1) + 0.016 * math.sin(th * 11 + 2) + 0.008 * math.sin(th * 37)
 rim_pts = []
-jit = random.Random(5); step = 0
+jit = random.Random(5)
+step = 0
 for i in range(900):
     th = -TH + 2 * TH * i / 899
     if jit.random() < 0.05: step = jit.uniform(-0.03, 0.012)
@@ -244,11 +461,16 @@ for i in range(64):
 lit = ImageChops.multiply(lit, face.resize(size, Image.BICUBIC))
 
 # ---- The city, carved in: galleries on tiers, with rock left between runs.
-recess = Image.new("L", size, 0); rd = ImageDraw.Draw(recess)     # cut into the rock
-shade = Image.new("L", size, 0); sd = ImageDraw.Draw(shade)       # shadow cast on it
-paint = Image.new("RGB", size, (0, 0, 0)); pd = ImageDraw.Draw(paint)
-pmask = Image.new("L", size, 0); pm = ImageDraw.Draw(pmask)       # lit windows
-glow = Image.new("L", size, 0); gd = ImageDraw.Draw(glow)
+recess = Image.new("L", size, 0)
+rd = ImageDraw.Draw(recess)     # cut into the rock
+shade = Image.new("L", size, 0)
+sd = ImageDraw.Draw(shade)       # shadow cast on it
+paint = Image.new("RGB", size, (0, 0, 0))
+pd = ImageDraw.Draw(paint)
+pmask = Image.new("L", size, 0)
+pm = ImageDraw.Draw(pmask)       # lit windows
+glow = Image.new("L", size, 0)
+gd = ImageDraw.Draw(glow)
 shelves = []
 AMBER = ["#7a3d12", "#c8741f", "#ffb347", "#ffd38a", "#ffe9c0"]
 
@@ -264,7 +486,10 @@ def opening(x0, y0, x1, y1, arch, v):
     if w > 9 * S:
         pd.rectangle([x0 - 1, y0, x0 + w * 0.13, y1], fill=ramp(AMBER, v * 0.18))
         if rng.random() < 0.16:  # someone standing in the light
-            c = x0 + w * rng.uniform(0.35, 0.75); q = min(w * 0.055, hh * 0.05); t = hh * rng.uniform(0.30, 0.38); ink = ramp(AMBER, v * 0.10)
+            c = x0 + w * rng.uniform(0.35, 0.75)
+            q = min(w * 0.055, hh * 0.05)
+            t = hh * rng.uniform(0.30, 0.38)
+            ink = ramp(AMBER, v * 0.10)
             pd.polygon([(c - q * 0.7, y1 - t * 0.8), (c + q * 0.7, y1 - t * 0.8), (c + q * 1.3, y1), (c - q * 1.3, y1)], fill=ink)
             pd.ellipse([c - q * 0.75, y1 - t, c + q * 0.75, y1 - t * 0.74], fill=ink)
     gd.rectangle([x0 - 2 * S, y0 + hh * 0.3, x1 + 2 * S, y1 + 6 * S], fill=int(50 + 190 * v))
@@ -275,31 +500,53 @@ def density(th, h):
 
 def gallery(th0, th1, floor, gh, style):
     """A cave cut back into the rock: a level floor, a rough roof that comes down at both ends."""
-    x0, x1, y1 = tx(th0), tx(th1), ty(floor); L = x1 - x0; gp = gh * T
-    roof = []; n = max(8, int(L / (16 * S))); bump = 0
+    x0, x1, y1 = tx(th0), tx(th1), ty(floor)
+    L = x1 - x0
+    gp = gh * T
+    roof = []
+    n = max(8, int(L / (16 * S)))
+    bump = 0
     for i in range(n + 1):
-        t = i / n; bump = bump * 0.7 + rng.uniform(-0.05, 0.05)
+        t = i / n
+        bump = bump * 0.7 + rng.uniform(-0.05, 0.05)
         roof.append((x0 + L * t, y1 - gp * (math.sin(math.pi * min(1, max(0, t))) ** 0.30 * 0.93 + bump)))
     rd.polygon([(x0, y1)] + roof + [(x1, y1)], fill=245)
     sd.polygon([(x0, y1), (x1, y1), (x1 - 0.1 * gp, y1 + gp * 0.6), (x0 + 0.25 * gp, y1 + gp * 0.7)], fill=200)
-    x = x0 + gp * 0.45; end = x1 - gp * 0.4
-    mood = rng.choice([0.28, 0.42, 0.55, 0.7, 0.9]); left = rng.randint(3, 9)
+    x = x0 + gp * 0.45
+    end = x1 - gp * 0.4
+    mood = rng.choice([0.28, 0.42, 0.55, 0.7, 0.9])
+    left = rng.randint(3, 9)
     while x < end:
         left -= 1
         if left < 0:  # a pier of rock, then another hall with its own light
-            left = rng.randint(2, 9); mood = rng.choice([0.2, 0.42, 0.55, 0.75, 0.95]); style = rng.choice(["arcade", "slits", "slits", "ribbon"])
-            p = gp * rng.uniform(0.25, 0.9); a = x + gp * 0.1; L2, R2 = [], []
+            left = rng.randint(2, 9)
+            mood = rng.choice([0.2, 0.42, 0.55, 0.75, 0.95])
+            style = rng.choice(["arcade", "slits", "slits", "ribbon"])
+            p = gp * rng.uniform(0.25, 0.9)
+            a = x + gp * 0.1
+            L2, R2 = [], []
             for i in range(9):
                 f = 0.24 * abs(i / 8 - 0.42) ** 1.6 * gp
-                L2.append((a - f + rng.uniform(-2.5, 2.5) * S, y1 - gp * 1.08 * i / 8)); R2.append((a + p + f + rng.uniform(-2.5, 2.5) * S, y1 - gp * 1.08 * i / 8))
-            rd.polygon(L2 + R2[::-1], fill=0); x += p + gp * 0.35
+                L2.append((a - f + rng.uniform(-2.5, 2.5) * S, y1 - gp * 1.08 * i / 8))
+                R2.append((a + p + f + rng.uniform(-2.5, 2.5) * S, y1 - gp * 1.08 * i / 8))
+            rd.polygon(L2 + R2[::-1], fill=0)
+            x += p + gp * 0.35
         if style == "arcade":
-            w = gp * rng.uniform(0.24, 0.40); gap = w * rng.uniform(0.35, 0.6); top = rng.uniform(0.30, 0.38); low = 0
+            w = gp * rng.uniform(0.24, 0.40)
+            gap = w * rng.uniform(0.35, 0.6)
+            top = rng.uniform(0.30, 0.38)
+            low = 0
         elif style == "slits":
-            w = gp * rng.uniform(0.07, 0.12); gap = w * rng.uniform(0.9, 1.6); top = rng.uniform(0.30, 0.38); low = 0.16
+            w = gp * rng.uniform(0.07, 0.12)
+            gap = w * rng.uniform(0.9, 1.6)
+            top = rng.uniform(0.30, 0.38)
+            low = 0.16
             if rng.random() < 0.16: gap += gp * 0.5
         else:
-            w = gp * rng.uniform(0.35, 0.9); gap = gp * 0.06; top = 0.48; low = 0.2
+            w = gp * rng.uniform(0.35, 0.9)
+            gap = gp * 0.06
+            top = 0.48
+            low = 0.2
         if x + w > end: break
         if rng.random() < 0.80:
             v = max(0.10, min(1, mood * rng.uniform(0.5, 1.25)))
@@ -309,7 +556,8 @@ def gallery(th0, th1, floor, gh, style):
 
 floor = 0.50
 while floor > -1.85:
-    th = -TH + rng.uniform(0, 0.1); gh = rng.uniform(0.070, 0.112)
+    th = -TH + rng.uniform(0, 0.1)
+    gh = rng.uniform(0.070, 0.112)
     while th < TH:
         run = rng.uniform(0.16, 0.62)
         if density(th + run / 2, floor) > 0.33 or rng.random() < 0.08:
@@ -321,11 +569,14 @@ while floor > -1.85:
 
 # Hanging halls: rock left standing as the tiers were cut, flared where it
 # leaves a ledge and tapering to a point several tiers down.
-towers = Image.new("RGB", size, (0, 0, 0)); tmask = Image.new("L", size, 0)
+towers = Image.new("RGB", size, (0, 0, 0))
+tmask = Image.new("L", size, 0)
 halls = []
 def tower(th, h0, h1, hw):
-    cx = tx(th); y0, y1 = ty(h0), ty(h1)
-    n = 60; prof = []
+    cx = tx(th)
+    y0, y1 = ty(h0), ty(h1)
+    n = 60
+    prof = []
     ph = rng.uniform(0, 6)
     for i in range(n + 1):
         t = i / n
@@ -340,18 +591,23 @@ def tower(th, h0, h1, hw):
     td = ImageDraw.Draw(towers)
     for (ya, wa), (yb, wb) in zip(prof, prof[1:]):
         for j in range(56):
-            u = -1 + 2 * j / 56; l = max(0, math.cos((u + 0.38) * 1.25)) ** 1.3 * 0.95 + 0.04
+            u = -1 + 2 * j / 56
+            l = max(0, math.cos((u + 0.38) * 1.25)) ** 1.3 * 0.95 + 0.04
             rib = 0.80 if j % 7 == 0 else 1.06 if j % 7 == 1 else 1
             v = int(225 * l * rib * (0.8 + 0.2 * (ya - y0) / (y1 - y0)))
             td.polygon([(cx + wa * u, ya), (cx + wa * (u + 0.037), ya), (cx + wb * (u + 0.037), yb + 1), (cx + wb * u, yb + 1)], fill=(v, v, v))
     shelves.append((th - hw * 1.75, th + hw * 1.75, h0, 0.045))
     y = y0 + (y1 - y0) * 0.13
     while y < y0 + (y1 - y0) * 0.86:
-        t = (y - y0) / (y1 - y0); w = prof[int(t * n)][1]
+        t = (y - y0) / (y1 - y0)
+        w = prof[int(t * n)][1]
         wh = 0.020 * T * rng.uniform(0.8, 1.3)
         td.line([(cx - w, y + wh * 1.5), (cx + w, y + wh * 1.5)], fill=(50, 50, 50), width=max(1, int(3 * S)))
-        c = max(2, int(w / (11 * S))); mood = rng.choice([0, 0.3, 0.5, 0.75, 1])
-        if not mood: y += wh * 3; continue
+        c = max(2, int(w / (11 * S)))
+        mood = rng.choice([0, 0.3, 0.5, 0.75, 1])
+        if not mood:
+            y += wh * 3
+            continue
         for j in range(c):
             u = -0.8 + 1.6 * (j + 0.5) / c
             if rng.random() < 0.66:
@@ -375,7 +631,8 @@ tow = Image.composite(ImageOps.colorize(tl, "#0e1420", "#dbe4f0", "#5c6b85"), Im
 sh = ImageChops.subtract(spread(shade, 12), tmask)
 wall = Image.composite(Image.new("RGB", size, (6, 8, 13)), wall, sh.point(lambda v: int(v * 0.72)))
 wall.paste(tow, mask=tmask.filter(ImageFilter.GaussianBlur(0.8 * S)))
-near_glow = spread(glow, 16); wide = spread(glow, 70)
+near_glow = spread(glow, 16)
+wide = spread(glow, 70)
 wall = Image.composite(warm, wall, ImageChops.add(near_glow.point(lambda v: int(v * 0.80)), wide.point(lambda v: int(v * 0.62))))
 inner = ImageChops.multiply(recess.filter(ImageFilter.GaussianBlur(1.5 * S)), ImageChops.invert(tmask))
 rec = Image.composite(Image.new("RGB", size, rgb("#6b3d18")), Image.new("RGB", size, rgb("#090b11")), near_glow.point(lambda v: int(v * 0.55)))
@@ -385,9 +642,11 @@ wall = Image.composite(paint, wall, pmask.filter(ImageFilter.GaussianBlur(0.7 * 
 # ---- Wrap it: within one screen column the wall is linear in height, so each
 # strip is one exact quad.
 def mesh(im, k):
-    out = []; n = 378
+    out = []
+    n = 378
     def src(x):
-        a = math.atan((x - W / 2) / F); th = a + math.asin(C * math.sin(a))
+        a = math.atan((x - W / 2) / F)
+        th = a + math.asin(C * math.sin(a))
         z = C + math.cos(th)
         return tx(th) * k, (TOP - HZ * z / F) * T * k, (TOP - (HZ - H) * z / F) * T * k
     for i in range(n):
@@ -402,10 +661,13 @@ def wrap(im):
     for i in range(64): m.putpixel((i, 0), int(255 * max(0, min(1, (abs(i - 31.5) / 31.5 - 0.45) / 0.3))))
     return Image.composite(mesh(im, 1), mesh(half, 0.5), m.resize((W, H), Image.BICUBIC))
 
-img = Image.new("RGB", (W, H)); d = ImageDraw.Draw(img)
+img = Image.new("RGB", (W, H))
+d = ImageDraw.Draw(img)
 for y in range(H): d.line([(0, y), (W, y)], fill=ramp(["#060915", "#101a33", "#2b3a5c"], y / (H * 0.24)))
 for _ in range(900):
-    x, y = rng.random() * W, rng.random() * H * 0.3; v = rng.random() ** 3; r = (0.6 + 1.5 * v) * S
+    x, y = rng.random() * W, rng.random() * H * 0.3
+    v = rng.random() ** 3
+    r = (0.6 + 1.5 * v) * S
     d.ellipse([x - r, y - r, x + r, y + r], fill=lerp((70, 80, 110), (235, 240, 255), v))
 img = Image.composite(wrap(wall), img, wrap(alpha))
 
@@ -418,15 +680,20 @@ def arc(a, b, h, r, n=None):
     return [project(a + (b - a) * i / n, h, r) for i in range(n + 1)]
 def shelf(a, b, h, dp, cl=False, cr=False):
     li = is_lit((a + b) / 2, h)
-    top = rgb("#9aa8c0") if li else rgb("#3a4256"); front = rgb("#5c6a84") if li else rgb("#1b2130"); under = rgb("#07090e")
-    n = max(6, int((b - a) * 90)); r = random.Random(int(a * 1e4) ^ int(h * 1e4))
+    top = rgb("#9aa8c0") if li else rgb("#3a4256")
+    front = rgb("#5c6a84") if li else rgb("#1b2130")
+    under = rgb("#07090e")
+    n = max(6, int((b - a) * 90))
+    r = random.Random(int(a * 1e4) ^ int(h * 1e4))
     A = [a + (b - a) * i / n for i in range(n + 1)]
     def taper(t):  # thin out at a free end, stay full where a hall covers it
-        lo = 1 if cl else min(1, t / 0.12); hi = 1 if cr else min(1, (1 - t) / 0.12)
+        lo = 1 if cl else min(1, t / 0.12)
+        hi = 1 if cr else min(1, (1 - t) / 0.12)
         return max(0.0, min(lo, hi)) ** 0.6
     D = [1 - dp * taper(i / n) * r.uniform(0.88, 1.06) for i in range(n + 1)]
     K = [0.014 + r.uniform(-0.003, 0.004) for _ in A]
-    back = [project(t, h, 1) for t in A]; frnt = [project(t, h, q) for t, q in zip(A, D)]
+    back = [project(t, h, 1) for t in A]
+    frnt = [project(t, h, q) for t, q in zip(A, D)]
     low = [project(t, h - c * (1 if 0 < i < n else 0), q) for i, (t, q, c) in enumerate(zip(A, D, K))]
     if h < 0: d.polygon(back + frnt[::-1], fill=top)
     else: d.polygon(back + low[::-1], fill=under)
@@ -437,9 +704,12 @@ def cut(a, b, h):
     spans = [(a, b)]
     for th, h0, h1, ws in halls:
         if h1 < h < h0 - 0.012:
-            w = ws[int((h0 - h) / (h0 - h1) * 60)]; nxt = []
+            w = ws[int((h0 - h) / (h0 - h1) * 60)]
+            nxt = []
             for p, q in spans:
-                if q <= th - w or p >= th + w: nxt.append((p, q)); continue
+                if q <= th - w or p >= th + w:
+                    nxt.append((p, q))
+                    continue
                 if p < th - w: nxt.append((p, th - w))
                 if q > th + w: nxt.append((th + w, q))
             spans = nxt
@@ -466,18 +736,25 @@ def hull(points):
             o.append(a)
         return o
     return half(p)[:-1] + half(p[::-1])[:-1]
-glows = Image.new("L", (W, H), 0); ggd = ImageDraw.Draw(glows)
+glows = Image.new("L", (W, H), 0)
+ggd = ImageDraw.Draw(glows)
 def platform(th, h, rad, out):
     """A landing platform reaching out from the wall on a bracket of rock."""
-    r0 = 1 - rad - out; li = is_lit(th, h); s = scale(th, r0)
-    top = rgb("#a9b6ca") if li else rgb("#8d8078"); side = rgb("#5b6880") if li else rgb("#4a4048"); dk = rgb("#07090e")
+    r0 = 1 - rad - out
+    li = is_lit(th, h)
+    s = scale(th, r0)
+    top = rgb("#a9b6ca") if li else rgb("#8d8078")
+    side = rgb("#5b6880") if li else rgb("#4a4048")
+    dk = rgb("#07090e")
     # A bracket of rock left standing under it, narrowing down into the wall.
     for u0, u1, c in ((-0.46, 0.0, 0.75), (0.0, 0.46, 0.25)):
         pts = [project(th + u0 * rad, h - rad * 0.2, r0), project(th + u1 * rad, h - rad * 0.2, r0)]
         for i in range(9):
-            t = i / 8; pts.insert(len(pts), project(th + u1 * rad * (1 - t) ** 1.5, h - rad * (0.2 + 1.5 * t), r0 + (1 - r0) * t ** 0.55))
+            t = i / 8
+            pts.insert(len(pts), project(th + u1 * rad * (1 - t) ** 1.5, h - rad * (0.2 + 1.5 * t), r0 + (1 - r0) * t ** 0.55))
         for i in range(8, -1, -1):
-            t = i / 8; pts.append(project(th + u0 * rad * (1 - t) ** 1.5, h - rad * (0.2 + 1.5 * t), r0 + (1 - r0) * t ** 0.55))
+            t = i / 8
+            pts.append(project(th + u0 * rad * (1 - t) ** 1.5, h - rad * (0.2 + 1.5 * t), r0 + (1 - r0) * t ** 0.55))
         d.polygon(pts, fill=lerp(dk, side, c))
     d.polygon(hull(disc(th, r0, h - 0.016, rad) + disc(th, r0, h - 0.016 - rad * 0.28, rad * 0.5)), fill=dk)
     # The walkway back to the wall.
@@ -490,12 +767,18 @@ def platform(th, h, rad, out):
         d.polygon(disc(th, r0, h, rad * 0.5), fill=lerp(top, side, 0.42))
         d.polygon(disc(th, r0, h, rad * 0.44), fill=lerp(top, side, 0.22))
         # A watch hut on the walkway side, its window lit.
-        q = rad * 0.17; a = project(th - q, h, r0 + rad * 0.62); b = project(th + q, h, r0 + rad * 0.62); t = s * rad * 0.34
-        d.rectangle([a[0], a[1] - t, b[0], b[1]], fill=lerp(side, dk, 0.35)); d.rectangle([a[0] - t * 0.12, a[1] - t * 1.12, b[0] + t * 0.12, a[1] - t * 0.92], fill=top)
-        d.rectangle([a[0] + t * 0.2, a[1] - t * 0.7, b[0] - t * 0.2, a[1] - t * 0.3], fill=rgb("#ffc670")); ggd.ellipse([a[0] - t, a[1] - t * 1.3, b[0] + t, a[1] + t * 0.8], fill=130)
+        q = rad * 0.17
+        a = project(th - q, h, r0 + rad * 0.62)
+        b = project(th + q, h, r0 + rad * 0.62)
+        t = s * rad * 0.34
+        d.rectangle([a[0], a[1] - t, b[0], b[1]], fill=lerp(side, dk, 0.35))
+        d.rectangle([a[0] - t * 0.12, a[1] - t * 1.12, b[0] + t * 0.12, a[1] - t * 0.92], fill=top)
+        d.rectangle([a[0] + t * 0.2, a[1] - t * 0.7, b[0] - t * 0.2, a[1] - t * 0.3], fill=rgb("#ffc670"))
+        ggd.ellipse([a[0] - t, a[1] - t * 1.3, b[0] + t, a[1] + t * 0.8], fill=130)
     for i, (x, y) in enumerate(disc(th, r0, h - 0.004, rad * 0.97, 14)):
         q = s * 0.0042
-        d.ellipse([x - q, y - q * 0.8, x + q, y + q * 0.8], fill=rgb("#ffdca0")); ggd.ellipse([x - q * 3, y - q * 3, x + q * 3, y + q * 3], fill=150)
+        d.ellipse([x - q, y - q * 0.8, x + q, y + q * 0.8], fill=rgb("#ffdca0"))
+        ggd.ellipse([x - q * 3, y - q * 3, x + q * 3, y + q * 3], fill=150)
 
 bloom = wrap(wide)
 img = Image.composite(Image.new("RGB", (W, H), rgb("#e8923a")), img, bloom.point(lambda v: int(v * 0.20)))
@@ -503,7 +786,9 @@ img = Image.composite(Image.new("RGB", (W, H), rgb("#e8923a")), img, bloom.point
 # Distance: the far wall sinks into blue air, and mist lies in the bottom.
 hz = Image.new("L", (96, 1))
 for i in range(96):
-    a = math.atan((i / 95 - 0.5) * W / F); th = a + math.asin(C * math.sin(a)); z = C + math.cos(th)
+    a = math.atan((i / 95 - 0.5) * W / F)
+    th = a + math.asin(C * math.sin(a))
+    z = C + math.cos(th)
     hz.putpixel((i, 0), int(255 * 0.44 * max(0, min(1, (z - 1.0) / 0.75)) ** 1.1))
 hz = ImageChops.multiply(hz.resize((W, H), Image.BICUBIC), spread(wrap(alpha), 2))
 img = Image.composite(Image.new("RGB", (W, H), rgb("#1d2840")), img, hz)
@@ -516,7 +801,8 @@ d = ImageDraw.Draw(img)
 for p in PLATFORMS:
     platform(*p)
 img = Image.composite(Image.new("RGB", (W, H), rgb("#ffb347")), img, spread(glows, 9).point(lambda v: int(v * 0.5)))
-vig = Image.new("L", (W, H), 255); ImageDraw.Draw(vig).ellipse([-W * 0.14, -H * 0.2, W * 1.14, H * 1.2], fill=0)
+vig = Image.new("L", (W, H), 255)
+ImageDraw.Draw(vig).ellipse([-W * 0.14, -H * 0.2, W * 1.14, H * 1.2], fill=0)
 img = Image.composite(Image.new("RGB", (W, H)), img, spread(vig, 240).point(lambda v: int(v * 0.45)))
 g = Image.frombytes("L", (W, H), rng.randbytes(W * H)).filter(ImageFilter.GaussianBlur(0.8))
 img = ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // 26), 1, -5)
