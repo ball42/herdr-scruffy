@@ -139,7 +139,8 @@ const CODEX_ICON = "mods/herdr-signals/codex.svg";
 const NOT_STARTED = /ENOENT|no such file|not found|not installed|cannot find|can't start|failed to (spawn|start)/i;
 const PROGRAMS_RETRY_MS = 3_600_000; // the program table is asked again this often while an icon is missing
 const UPDATE_TICK_MS = 60_000; // how often checkUpdate looks whether a check is due, so a Mac waking from sleep checks soon
-const UPDATE_TIMEOUT_MS = 60_000; // one check's deadline: it fetches
+const UPDATE_TIMEOUT_MS = 60_000; // exec's limit on one check: it fetches
+const UPDATE_LIMIT_MS = UPDATE_TIMEOUT_MS + 10_000; // past this a check that never settled is given up on
 
 export default class Signals extends View {
   init(initProps, cx) {
@@ -224,7 +225,7 @@ export default class Signals extends View {
     this.programsAt = 0;
     // The update button (update.js): install's record, what the latest check found and which record it answered for.
     this.updatePath = `${home()}/.config/herdr-kit/update-source`;
-    this.updates = { found: null, source: null, record: null, last: null, busy: false, failed: false };
+    this.updates = { found: null, source: null, record: null, last: null, run: null, failed: false };
     this.updateOpening = null; // the checkout whose update tab opens once the grid has given way to focus
     this.runDir = `${home()}/.config/herdr-kit/runstate`;
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
@@ -1629,30 +1630,45 @@ export default class Signals extends View {
   // Asks update.sh whether a newer version can be installed: at start, then every UPDATE_EVERY_MS, one check at a
   // time. An answer holds only while the record it was about does: install reloads this mod before it writes the
   // record, so the check at that start still sees the old commit, and its answer goes once the record changes.
+  // A host promise may never settle, so a run has a deadline: past it the next tick takes over, and what the
+  // old run says later is ignored.
   async checkUpdate(cx) {
     const st = this.updates;
-    if (!this.owns() || checking() || st.busy) return;
-    st.busy = true;
+    const began = Date.now();
+    if (!this.owns() || checking() || (st.run && began < st.run.expires)) return;
+    const run = { expires: began + UPDATE_LIMIT_MS };
+    st.run = run;
     try {
       const text = await readTextFile(this.updatePath).catch(() => null);
-      if (text !== st.record) { st.record = text; st.found = null; }
+      if (st.run !== run) return;
+      if (text !== st.record) { st.record = text; this.setUpdateFound(null, cx); }
       const source = parseSource(text);
       const now = Date.now();
       if (!source || !updateDue(now, st.last, this.cfg.update_check !== false)) return;
       st.last = now;
+      run.expires = now + UPDATE_LIMIT_MS;
       const r = await exec("bash", [source.script, "check"], { timeout: UPDATE_TIMEOUT_MS });
+      if (st.run !== run) return;
       if (r.code !== 0) throw new Error(`exit ${r.code}`);
       st.source = source;
-      st.found = parseCheck(r.stdout);
       st.failed = false;
+      this.setUpdateFound(parseCheck(r.stdout), cx);
     } catch (e) {
-      st.found = null;
+      if (st.run !== run) return;
       if (!st.failed) console.log(`herdr-signals: update check failed: ${e}`);
       st.failed = true;
+      this.setUpdateFound(null, cx);
     } finally {
-      st.busy = false;
-      cx.notify();
+      if (st.run === run) st.run = null;
     }
+  }
+
+  /** Takes a check's answer, and asks for a redraw only when the button changes. */
+  setUpdateFound(found, cx) {
+    const label = () => updateButton(this.updateFound())?.label;
+    const was = label();
+    this.updates.found = found;
+    if (label() !== was) cx.notify();
   }
 
   // The gh to run: config `gh`, else the first of GH_PATHS that is there. A found

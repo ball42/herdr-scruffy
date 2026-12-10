@@ -202,6 +202,37 @@ test("check with the origin folder gone: exit 0, and the last fetch's answer", (
   assert.deepEqual([r.status, r.out], [0, "count=1\n"]);
 });
 
+// The remote never answers. check must end while ssh is still alive, and spawnSync returns only
+// once nothing holds check's output open, so a live ssh afterwards proves both.
+for (const core of [false, true]) {
+  test(`check on a ${core ? "core" : "kit"} remote that never answers gives up and uses the last fetch`, { skip: !HAS_PERL }, () => {
+    const fx = fixture({ core });
+    if (core) {
+      commit(fx, "core.txt", "c2\n", "core two", fx.corerepo);
+      git(fx.env, fx.corerepo, "tag", "v0.0.6");
+      git(fx.env, join(fx.origin, "core"), "fetch", "-q", "--tags");
+      git(fx.env, join(fx.origin, "core"), "checkout", "-q", "v0.0.6");
+      git(fx.env, join(fx.clone, "core"), "fetch", "-q", "--tags");
+    }
+    commit(fx, "app.txt", "two\n", "two");
+    git(fx.env, fx.clone, "fetch", "-q", "--no-recurse-submodules");
+    const repo = core ? join(fx.clone, "core") : fx.clone;
+    const pidFile = join(fx.tmp, "ssh-pid");
+    const ssh = join(fx.tmp, "slow-ssh");
+    writeFileSync(ssh, `#!/bin/sh\necho $$ > "${pidFile}"\nexec sleep 300\n`);
+    chmodSync(ssh, 0o755);
+    git(fx.env, repo, "remote", "set-url", "origin", "ssh://example.invalid/kit");
+    fx.env.GIT_SSH_COMMAND = ssh;
+    fx.env.HERDR_KIT_FETCH_LIMIT = "2";
+    const r = check(fx);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    let alive = true;
+    try { process.kill(pid, "SIGKILL"); } catch { alive = false; }
+    assert.deepEqual(r, { status: 0, out: core ? "version=v0.0.6\ncount=1\n" : "count=1\n", err: "" });
+    assert.ok(alive, "ssh was still waiting when check ended");
+  });
+}
+
 test("check with no record, or a missing root: exit 0, no output", () => {
   const fx = fixture();
   const rec = join(fx.home, ".config", "herdr-kit", "update-source");

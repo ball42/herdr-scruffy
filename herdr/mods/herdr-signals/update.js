@@ -25,9 +25,12 @@ export function parseCheck(stdout) {
   return version || count > 0 ? { version, count } : null;
 }
 
-/** Whether to check now: `last` is when the latest check began (ms, null for none), `on` is config update_check. */
+/**
+ * Whether to check now: `last` is when the latest check began (ms, null for none), `on` is config update_check.
+ * A `last` still to come means the clock was set back, and counts as due.
+ */
 export function updateDue(now, last, on) {
-  return on && (last === null || now - last >= UPDATE_EVERY_MS);
+  return on && (last === null || now < last || now - last >= UPDATE_EVERY_MS);
 }
 
 /** The strip button for parseCheck's answer, in the add-on buttons' shape (addons.js), or null for no update. */

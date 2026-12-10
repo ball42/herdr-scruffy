@@ -31,6 +31,8 @@ test("updateDue: at once, then every 3 hours, and never while switched off", () 
   assert.equal(updateDue(UPDATE_EVERY_MS, 0, true), true);
   assert.equal(updateDue(UPDATE_EVERY_MS, 0, false), false);
   assert.equal(updateDue(0, null, false), false);
+  assert.equal(updateDue(999, 1000, true), true, "a clock set back would otherwise put the next check off by as much");
+  assert.equal(updateDue(999, 1000, false), false);
 });
 
 test("updateButton: names the version, else counts the changes", () => {

@@ -1278,11 +1278,87 @@ test("update: checks once at start, then within a minute of 3 hours by the wall 
   assert.equal(checks.length, 1, "not yet");
   await cx.advance(60_000);
   assert.equal(checks.length, 2);
+  setActiveScenes(null);
+});
 
-  const stuck = await updateStart({ answer: () => new Promise(() => {}) });
-  stuck.cx.sleep(2 * THREE_HOURS);
-  await stuck.cx.advance(60_000);
-  assert.equal(stuck.checks.length, 1, "the first is still running");
+/** Counts reads of the install record: each tick that isn't waiting on a run makes one. */
+const countReads = (hold = () => null) => {
+  const reads = { n: 0 };
+  host.holdRead = (p) => { if (p === UPDATE_RECORD) { reads.n++; return hold(); } return null; };
+  return reads;
+};
+
+for (const [how, settle] of [["answer", (p) => p.resolve(FOUND)], ["error", (p) => p.reject(new Error("late"))]]) {
+  test(`update: a check that never settles gives way after its deadline, and its late ${how} changes nothing`, async () => {
+    const stuck = [];
+    const hang = () => new Promise((resolve, reject) => stuck.push({ resolve, reject }));
+    let answer = async () => FOUND;
+    const { cx, checks, draw } = await updateStart({ answer: () => answer() });
+    answer = hang;
+    cx.sleep(THREE_HOURS);
+    await cx.advance(60_000);
+    assert.equal(checks.length, 2, "this one hangs");
+    const reads = countReads();
+    host.files[UPDATE_RECORD] = record("def");
+    await cx.advance(60_000);
+    assert.equal(reads.n, 0, "still within its deadline: no tick starts another");
+    assert.ok(draw().includes("↑ update v0.1.59"));
+    await cx.advance(60_000);
+    assert.equal(reads.n, 1, "past it, a tick takes over");
+    assert.ok(!draw().some((x) => x.startsWith("↑")), "and can clear a stale button");
+
+    cx.sleep(THREE_HOURS);
+    await cx.advance(60_000);
+    assert.equal(checks.length, 3, "the next check runs when due; it hangs too");
+    const lines = [];
+    const log = console.log;
+    console.log = (x) => lines.push(String(x));
+    try {
+      settle(stuck[0]);
+      await cx.settle();
+      assert.ok(!draw().some((x) => x.startsWith("↑")), "the old run's result is ignored");
+      const before = reads.n;
+      await cx.advance(60_000);
+      assert.equal(reads.n, before, "and it doesn't end the newer run");
+    } finally { console.log = log; }
+    assert.deepEqual(lines.filter((x) => x.includes("update check")), []);
+    stuck[1].resolve({ code: 0, stdout: "version=v0.1.60\n", stderr: "" });
+    await cx.settle();
+    assert.ok(draw().includes("↑ update v0.1.60"), "the newer run's answer counts");
+    setActiveScenes(null);
+  });
+}
+
+test("update: a record read that never settles gives way too, and its late text is ignored", async () => {
+  const { cx, checks, draw } = await updateStart();
+  let release;
+  const reads = countReads(() => new Promise((r) => { release = r; }));
+  cx.sleep(THREE_HOURS);
+  await cx.advance(120_000);
+  assert.equal(reads.n, 1, "one read, still waiting");
+  assert.equal(checks.length, 1);
+  host.holdRead = null;
+  host.files[UPDATE_RECORD] = record("def");
+  await cx.advance(60_000);
+  assert.equal(checks.length, 2, "the overdue check runs");
+  assert.ok(draw().includes("↑ update v0.1.59"));
+  release(); // the old record's text: acted on, it would clear the button
+  await cx.settle();
+  assert.ok(draw().includes("↑ update v0.1.59"));
+  assert.equal(checks.length, 2);
+  setActiveScenes(null);
+});
+
+test("update: a look that changes nothing on the strip asks for no redraw", async () => {
+  const { cx, view } = await updateStart();
+  const redraws = async () => { const n = cx.notifies; await view.checkUpdate(cx); return cx.notifies - n; };
+  assert.equal(await redraws(), 0, "not due");
+  cx.sleep(THREE_HOURS);
+  assert.equal(await redraws(), 0, "the same version again");
+  host.files[UPDATE_RECORD] = record("def");
+  assert.equal(await redraws(), 1, "the button goes");
+  cx.sleep(THREE_HOURS);
+  assert.equal(await redraws(), 1, "the button comes");
   setActiveScenes(null);
 });
 

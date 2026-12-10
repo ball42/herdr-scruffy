@@ -14,6 +14,8 @@
 # plain file that is never deleted: the kernel drops the lock when the shell
 # dies, however it dies. Commands that can outlive the run close fd 9 (9>&-).
 # With no perl there is no lock.
+#
+# HERDR_KIT_FETCH_LIMIT: seconds the check gives each fetch (default 20).
 
 CONF_DIR="$HOME/.config/herdr-kit"
 RECORD="$CONF_DIR/update-source"
@@ -52,10 +54,16 @@ load_record() {
 }
 
 # The check never prompts and says nothing; a run may ask the person at the
-# terminal for a password and shows git's own errors.
+# terminal for a password and shows git's own errors. On a network that drops
+# packets a fetch hangs past the caller's 60 s, so the check gives each one 20 s
+# and answers from the last fetch. Its output goes to /dev/null because an ssh
+# that outlives git would otherwise hold the check's stdout open.
+# With no perl there is no limit.
 fetch_in() {
   if [ "$MODE" = check ]; then
-    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false git -C "$1" fetch --quiet --tags --no-recurse-submodules origin </dev/null
+    set -- git -C "$1" fetch --quiet --tags --no-recurse-submodules origin
+    command -v perl >/dev/null 2>&1 && set -- perl -e 'alarm shift; exec @ARGV' "${HERDR_KIT_FETCH_LIMIT:-20}" "$@"
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false "$@" </dev/null >/dev/null 2>&1
   else
     git --no-pager -C "$1" fetch --tags --no-recurse-submodules origin 9>&-
   fi
