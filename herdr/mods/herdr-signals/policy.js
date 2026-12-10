@@ -10,13 +10,14 @@ const MAX_DECK_AGENTS = 5;
  * and `top_name` its herdr-kit name (null when it has none); `top_since` and
  * each row's `since` are when a blocked or done Claude started waiting (ms). Snoozed Claudes
  * (row `snoozed` flag, or listed in `snoozed`, a Set/array of addresses) are
- * left out of everything. `agents` is up to 5 rows in snapshot (rail) order.
+ * left out of everything, and so are the ones an add-on shows as a group (row
+ * `group`, addons.js): the add-on counts those itself. `agents` is up to 5 rows in snapshot (rail) order.
  */
 export function summary(snapshot, snoozed = []) {
   const muted = new Set(snoozed);
-  const live = snapshot.filter((a) => !a.snoozed && !muted.has(a.address));
+  const live = snapshot.filter((a) => !a.snoozed && !a.group && !muted.has(a.address));
   // Done Claudes held back by focus mode: counted apart, muted, never alerting.
-  const held = snapshot.filter((a) => a.snooze_focus && a.status === "done").length;
+  const held = snapshot.filter((a) => a.snooze_focus && !a.group && a.status === "done").length;
   const blocked = live.filter((a) => a.status === "blocked");
   const done = live.filter((a) => a.status === "done");
   // Done with a merge-ready PR: a subset of `done`, which the strip shows apart.
@@ -42,6 +43,11 @@ export function summary(snapshot, snoozed = []) {
       since: a.status === "blocked" || a.status === "done" ? (a.attention?.since ?? null) : null,
     })),
   };
+}
+
+/** The Dock badge's count: every blocked Claude, grouped ones too, since nothing else shows while Herdr is hidden. */
+export function dockCount(snapshot) {
+  return snapshot.filter((a) => !a.snoozed && a.status === "blocked").length;
 }
 
 /**
@@ -117,23 +123,23 @@ function oldestSince(rows) {
 }
 
 /**
- * Open asks: Claudes with a card that aren't working or snoozed, and
+ * Open asks: Claudes with a card that aren't working, snoozed or grouped, and
  * the first one in rail order that isn't `focusedAddr` (so each press moves on).
  */
 export function deckAsks(snapshot, focusedAddr) {
-  const asking = snapshot.filter((a) => !a.snoozed && a.status !== "working" && Boolean(a.card));
+  const asking = snapshot.filter((a) => !a.snoozed && !a.group && a.status !== "working" && Boolean(a.card));
   const count = asking.length;
   const next = asking.find((a) => a.address !== focusedAddr) ?? asking[0] ?? null;
   return { count, next: next?.address ?? null };
 }
 
 /**
- * The Claudes that finished with a merge-ready PR (unsnoozed, status done), and
+ * The Claudes that finished with a merge-ready PR (unsnoozed, ungrouped, status done), and
  * the one after `focusedAddr` in rail order, wrapping to the first (the first
  * when the focused Claude isn't one of them).
  */
 export function readyNext(snapshot, focusedAddr) {
-  const ready = snapshot.filter((a) => !a.snoozed && a.status === "done" && prReady(a.pr));
+  const ready = snapshot.filter((a) => !a.snoozed && !a.group && a.status === "done" && prReady(a.pr));
   const at = ready.findIndex((a) => a.address === focusedAddr);
   const next = ready[(at + 1) % ready.length] ?? null;
   return { count: ready.length, next: next?.address ?? null };

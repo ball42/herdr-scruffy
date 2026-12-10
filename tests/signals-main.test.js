@@ -1269,6 +1269,25 @@ test("update: the button sits beside add-on buttons without taking their words o
   setActiveScenes(null);
 });
 
+test("an add-on button's alert is drawn in the needs-you colour and its short form at icons", async () => {
+  const { cx, view } = await updateStart();
+  view.cfg.addons = ["kit-x"];
+  host.shared["kit.addon.buttons"] = { at: host.now, items: [{ id: "g", glyph: "⚑", label: "batch 4 · 2 of 6 done", tip: "Open", short: "⚑ 2/6", alert: "✋ 2" }] };
+  const find = (el) => {
+    const own = el?.calls ?? [];
+    if (own.some(([op, a]) => op === "id" && a === "addon-g")) return el;
+    for (const [op, arg] of own) if (op === "child" || op === "children") for (const c of Array.isArray(arg) ? arg : [arg]) { const hit = find(c); if (hit) return hit; }
+    return null;
+  };
+  const kids = (w) => { view.stripPx = w; return find(view.render(cx)).calls.filter(([op]) => op === "child").map(([, c]) => c); };
+  const full = kids(1800);
+  assert.equal(full[0], "⚑ batch 4 · 2 of 6 done");
+  assert.ok(full[1].calls.some(([op, a]) => op === "child" && a === "· ✋ 2"));
+  assert.ok(full[1].calls.some(([op]) => op === "text_color"));
+  assert.equal(kids(200)[0], "⚑ 2/6");
+  setActiveScenes(null);
+});
+
 // cx.sleep skips the hours: the 150 ms and 2 s timers make three played hours take minutes.
 test("update: checks once at start, then within seconds of 3 hours by the wall clock, never two at once", async () => {
   const { cx, checks } = await updateStart();

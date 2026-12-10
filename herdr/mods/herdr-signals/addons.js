@@ -8,6 +8,7 @@ export const ADDON_KEYS = {
   badges: "kit.addon.badges",
   rows: "kit.addon.rows",
   buttons: "kit.addon.buttons",
+  grouped: "kit.addon.grouped",
   press: "kit.addon.press",
 };
 
@@ -46,15 +47,23 @@ function badge(v) {
 function row(v) {
   if (!isObj(v) || !text(v.id) || !text(v.text)) return null;
   if (!optional(v.sub, (s) => typeof s === "string") || !optional(v.url, link)) return null;
+  if (!optional(v.side, shortText) || !optional(v.press, text) || !optional(v.top, (b) => typeof b === "boolean")) return null;
   const out = { id: v.id, text: v.text };
   if (v.sub !== undefined) out.sub = v.sub;
   if (v.url !== undefined) out.url = v.url;
+  if (v.side !== undefined) out.side = v.side;
+  if (v.press !== undefined) out.press = v.press;
+  if (v.top) out.top = true;
   return out;
 }
 
 function button(v) {
   if (!isObj(v) || !text(v.id) || !text(v.glyph) || !text(v.label) || typeof v.tip !== "string") return null;
-  return { id: v.id, glyph: v.glyph, label: v.label, tip: v.tip };
+  if (!optional(v.short, shortText) || !optional(v.alert, shortText)) return null;
+  const out = { id: v.id, glyph: v.glyph, label: v.label, tip: v.tip };
+  if (v.short !== undefined) out.short = v.short;
+  if (v.alert !== undefined) out.alert = v.alert;
+  return out;
 }
 
 /** Up to `max` good entries of `list`, first id winning; a throwing entry is dropped. */
@@ -109,6 +118,28 @@ export function readAddon(raw, since = 0) {
     return { badges: {}, rows: [], buttons: [] };
   }
   return out;
+}
+
+/**
+ * The Claudes an add-on shows as one group (kit.addon.grouped, {at, items:
+ * {[address]: group id}}), checked like readAddon: {[address]: group id}.
+ */
+export function readGrouped(raw, since = 0) {
+  const out = {};
+  try {
+    const items = itemsOf(raw, since);
+    if (!isObj(items)) return out;
+    for (const [addr, g] of Object.entries(items)) if (addr !== "__proto__" && shortText(g)) out[addr] = g;
+  } catch {
+    return {};
+  }
+  return out;
+}
+
+/** The model with `group` on each grouped Claude's row; the rail and the counts leave those out. */
+export function withGroups(model, grouped) {
+  if (!Object.keys(grouped).length) return model;
+  return { ...model, agents: model.agents.map((a) => (Object.hasOwn(grouped, a.address) ? { ...a, group: grouped[a.address] } : a)) };
 }
 
 /**

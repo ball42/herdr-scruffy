@@ -119,6 +119,9 @@ test("urgentHit: first blocked, else first done, skipping snoozed", () => {
   assert.equal(urgentHit([ag("d", "done"), ag("b", "blocked")]).address, "b");
   assert.equal(urgentHit([ag("b", "blocked", true), ag("d", "done")]).address, "d");
   assert.equal(urgentHit([ag("w", null)]), null);
+  const inGroup = { ...ag("g", "blocked"), group: "batch" };
+  assert.equal(urgentHit([inGroup, ag("d", "done")]).address, "d", "a count's click goes to a Claude it counted");
+  assert.equal(urgentHit([{ ...ag("x", "done"), group: "batch" }, inGroup]).address, "g", "with nobody else waiting, the key still finds a grouped one");
   assert.equal(urgentHit(undefined), null);
 });
 

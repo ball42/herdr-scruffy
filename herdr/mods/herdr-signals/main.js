@@ -13,7 +13,7 @@ import {
   agents, appHome, checking, exec, focused, home, knownAgents, layout, layouts, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
-import { deckAsks, deckUsage, fitDeck, readyNext, summary } from "./policy.js";
+import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
 import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
 import { initialCardState, cardStep, buildCard } from "./card.js";
 import { parseHidIdleSeconds } from "./idle.js";
@@ -36,7 +36,7 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { ALERT_SEP, JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -47,7 +47,7 @@ import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
-import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, withBadges } from "./addons.js";
+import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, readGrouped, withBadges, withGroups } from "./addons.js";
 import { parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
 const DEFAULTS = {
@@ -440,6 +440,12 @@ export default class Signals extends View {
     if (!Array.isArray(this.cfg?.addons) || !this.cfg.addons.length) return readAddon(null);
     const keys = only ? [only] : ["badges", "rows", "buttons"];
     return readAddon(Object.fromEntries(keys.map((k) => [k, shared(ADDON_KEYS[k])])), this.started);
+  }
+
+  // The Claudes an add-on shows as a group (kit.addon.grouped), under the same rules.
+  groupedData() {
+    if (!Array.isArray(this.cfg?.addons) || !this.cfg.addons.length) return {};
+    return readGrouped(shared(ADDON_KEYS.grouped), this.started);
   }
 
   // Key commands from keys.json ("herdr-signals.<command>").
@@ -1435,8 +1441,8 @@ export default class Signals extends View {
       if (settled.changed) setShared("kit.settle", settled.settle);
       const settle = settled.settle;
       const model = {
-        ...buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus"), settle),
-        // Add-on rows for work no Claude is on, drawn under the rail's Claudes.
+        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus"), settle), this.groupedData()),
+        // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
       };
       const json = JSON.stringify(model);
@@ -1457,7 +1463,7 @@ export default class Signals extends View {
       const counts = summary(model.agents);
       const label = blockedLabel(counts, now) + focusLabel(shared("kit.focus"), now);
       if (label !== this.stripLabel) { this.stripLabel = label; cx.notify(); }
-      this.syncBadge(counts.blocked);
+      this.syncBadge(dockCount(model.agents));
       await this.reloadUsage(now);
       this.pollAgy(cx, raw, now);
       this.loadPrograms(cx, now);
@@ -1843,10 +1849,11 @@ export default class Signals extends View {
     const pin = pinOf(this.writtenTheme);
     const mode = shared("kit.appearance") ?? null;
     const b = buttonTexts(level, sceneName, grid, sceneLook(pin, mode), buttons, sharing, plan.hide);
-    const btn = (id, text, tip, go) => {
+    const btn = (id, text, tip, go, alert = null) => {
       const el = div().id(id).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => st.text_color(t.foreground))
         .child(text)
+        .when(Boolean(alert), (e) => e.flex().gap(4).child(div().text_color(t.blocked).child(`· ${alert}`)))
         .on_click((_e, bcx) => go(bcx));
       return level === "full" ? el : el.tooltip(tip);
     };
@@ -1880,7 +1887,10 @@ export default class Signals extends View {
     const extraTexts = [...b.addons]; // in the order of `buttons`
     if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx)));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
-    addonButtons.forEach((ab, i) => right.push(btn(`addon-${ab.id}`, extraTexts[i], ab.tip, () => this.press(ab.id))));
+    addonButtons.forEach((ab, i) => {
+      const words = ab.alert ? extraTexts[i].slice(0, -(ALERT_SEP.length + ab.alert.length)) : extraTexts[i];
+      right.push(btn(`addon-${ab.id}`, words, ab.tip, () => this.press(ab.id), ab.alert));
+    });
     right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes")));
     if (b.view !== null) right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
 
