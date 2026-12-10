@@ -72,8 +72,8 @@
     "sha256": "4903132162017d19704e2b37ab56d813aa58dc7fc79336fb54ff731d7ca8efe2"
   },
   "kessel-day.jpg": {
-    "luma": 148.2,
-    "sha256": "0795eb93b3da0022e37405ddb4275510647bb3c86f1196286dc584823cb5dd6d"
+    "luma": 165.2,
+    "sha256": "1a21a0ec50c388d4033596cbb13a4a908944cee40d26f034d86fa5663b5958de"
   },
   "kessel.jpg": {
     "luma": 52.7,
@@ -96,12 +96,12 @@
     "sha256": "eab26c2dad3c86030e48e46e05c7df85140a36cbf4f1b24d5bfa4c831df0608f"
   },
   "naboo-day.jpg": {
-    "luma": 165.7,
-    "sha256": "fefdd31ab4cdb806ae20e34ea7f85406a0e798bff8751bc1b0bf6103319ff2de"
+    "luma": 162.3,
+    "sha256": "a244a3e0ee842748786d260772559f5794e31129230ea6421be06b8eda84b460"
   },
   "naboo.jpg": {
-    "luma": 55.2,
-    "sha256": "d18721e4490bbae2804ca205501fe9f865acfa85e6f257fe2b65c0da18cb9fcb"
+    "luma": 43.7,
+    "sha256": "e532f5d7e88cafc0da9ac582440778e19b49ac71a9eb8bac63c67d8096853821"
   },
   "scarif-day.jpg": {
     "luma": 140.6,
@@ -136,11 +136,11 @@
     "sha256": "de7fda7bd06fbb422b3e556b46f14ed152f56e2428e4c9a1b4c544f3d87f35c2"
   },
   "yavin-day.jpg": {
-    "luma": 156.8,
-    "sha256": "63c0d603d244a2cf4c974331b1f0e024faef4e0dda4a5271e402d425f525c89e"
+    "luma": 163.2,
+    "sha256": "271a6062bb79a5243a4db062de2e45aa89214c5b388457182bde9dfa0e5476d2"
   },
   "yavin.jpg": {
-    "luma": 50.3,
-    "sha256": "f59875f93b5edb473cc9642adad68e841a6fe93098064169032628aa84780af6"
+    "luma": 51.8,
+    "sha256": "653b2fbb9763475bcc6ca0b50e69ab904842fe1b1af78a09d6f9dcd2db9e0d6e"
   }
 }
