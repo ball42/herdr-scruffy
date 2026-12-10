@@ -14,6 +14,7 @@ const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
 const BUSY_MS = 1500; // before the second try when the lock is held but nothing runs
 const APPLY_TIMEOUT_MS = 60_000;
+const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: it was meant for the ones before
 
 const HERO = 196; // the picture's height in the dialog
 const PAD = 26;
@@ -34,11 +35,14 @@ export default class KitUpdate extends View {
     this.waiting = false; // an update was asked for and hasn't reported yet
     this.followed = false; // this copy started an update or saw one run
     this.watch = null; // the timer reading the state file
+    this.kind = null; // the view last drawn, and since when
+    this.kindAt = 0;
     // `herdr-app check` runs init() for real: do nothing that reaches outside.
     this.closed = checking();
     if (this.closed) return;
     this.handle.focus();
     this.overlay = props()?.overlay;
+    this.root = props()?.root ?? "";
     this.script = props()?.script ?? null;
     this.statePath = `${home()}/.config/herdr-kit/update-state`;
     // Scripted keys ("kit-update:enter" ...), so a test or the deck can drive it.
@@ -49,14 +53,13 @@ export default class KitUpdate extends View {
         this.press(c, acx);
       }
     });
-    cx.spawn(async (acx) => {
-      const show = await this.askShow();
-      this.show ??= show; // a running update can end first, and asked again then
-      this.redraw(acx);
-    });
+    // State first: install writes its record before the state says done, so a show asked after a done knows of it.
     cx.spawn(async (acx) => {
       this.state = (await this.askState()) ?? null;
       if (isRunning(this.state)) this.follow(acx);
+      this.redraw(acx);
+      const show = await this.askShow();
+      this.show ??= show; // a running update can end first, and asked again then
       this.redraw(acx);
     });
   }
@@ -80,7 +83,7 @@ export default class KitUpdate extends View {
   redraw(cx) {
     if (this.closed) return;
     const { kind } = this.view();
-    if (kind !== this.kind) { this.kind = kind; this.handle.focus(); }
+    if (kind !== this.kind) { this.kind = kind; this.kindAt = Date.now(); this.handle.focus(); }
     cx.notify();
   }
 
@@ -91,7 +94,7 @@ export default class KitUpdate extends View {
 
   async askShow() {
     const r = this.script ? await this.sh(["show"]).catch(() => null) : null;
-    return (r?.code === 0 ? parseShow(r.stdout) : null) ?? { root: props()?.root ?? "", refuse: "The checkout could not be read." };
+    return (r?.code === 0 ? parseShow(r.stdout) : null) ?? { root: this.root, refuse: "The checkout could not be read." };
   }
 
   /** The state after update.sh has looked for a dead update; undefined when it couldn't be asked. */
@@ -125,7 +128,7 @@ export default class KitUpdate extends View {
         const state = await this.askState();
         if (state !== undefined) await take(state, tcx);
       });
-    });
+    }, { owner: this }); // by name: the default is whichever view is running, and its redraws must be this dialog's
   }
 
   /** An update ended in `state`. What was showing stays until show has answered again, so an old offer never flashes by. */
@@ -138,44 +141,54 @@ export default class KitUpdate extends View {
     this.redraw(cx);
   }
 
-  /** Update, or Try again (`again`), which looks afresh at what there is to install. One at a time. */
+  /**
+   * Update, or Try again (`again`). One at a time. The work belongs to no view, so it goes on when the dialog closes,
+   * as the footer says; a second task, the dialog's own, waits for it and redraws.
+   */
   start(cx, again) {
     if (this.waiting || isRunning(this.state)) return;
+    const offer = again ? this.state : this.show;
     this.waiting = true;
     this.followed = true;
     this.redraw(cx);
+    const work = new Promise((done) => cx.spawn(async (wcx) => done(await this.install(wcx, offer, again)), { owner: null }));
     cx.spawn(async (acx) => {
-      if (again) this.show = await this.askShow();
-      if (this.show.target) { await this.apply(acx); return; }
+      const { show, state } = await work;
+      if (state && !isRunning(state)) { await this.end(state, acx); return; }
       this.waiting = false;
-      this.state = null;
+      this.state = state;
+      if (state) this.follow(acx);
+      else { this.show = show; this.followed = false; }
       this.redraw(acx);
     });
   }
 
-  async apply(cx) {
-    const { target, from, to, total } = this.show;
-    const fail = (reason) => this.end({ step: "failed", target, from, to, total, log: null, restart: null, reason }, cx);
+  /**
+   * Applies `offer`, and resolves to `{state}`: running, or how it ended. `again` looks first, and resolves to
+   * `{show, state: null}` when that version is no longer the one on offer: nobody has seen the new one yet.
+   * It can outlive the dialog, so it touches nothing of the view's and never redraws.
+   */
+  async install(cx, offer, again) {
+    if (again) {
+      const show = await this.askShow();
+      if (show.target !== offer.target) return { show, state: null };
+      offer = show;
+    }
+    const { target, from, to, total } = offer;
+    const failed = (reason) => ({ state: { step: "failed", target, from, to, total, log: null, restart: null, reason } });
     for (let attempt = 1; ; attempt++) {
       const r = await this.sh(["apply", target], { timeout: APPLY_TIMEOUT_MS }).catch((e) => ({ code: -1, stdout: "", stderr: e?.message ?? String(e) }));
       const busy = r.code === 0 && r.stdout.trim() === "busy";
       const state = parseState(await readTextFile(this.statePath).catch(() => null));
-      if (isRunning(state)) {
-        this.state = state;
-        this.waiting = false;
-        this.follow(cx);
-        this.redraw(cx);
-        return;
-      }
+      if (isRunning(state)) return { state };
       if (!busy) {
-        const why = r.stderr.trim().split("\n").at(-1);
         // An ended state is a refusal, or a very quick update. After an apply that failed it is an earlier one's.
-        if (r.code === 0 && state) await this.end(state, cx);
-        else await fail(`The update could not start${why ? `: ${why}` : "."}`);
-        return;
+        if (r.code === 0 && state) return { state };
+        const why = r.stderr.trim().split("\n").at(-1);
+        return failed(`The update could not start${why ? `: ${why}` : "."}`);
       }
-      if (attempt === 2) { await fail("An update is already running."); return; }
-      await new Promise((done) => cx.timer.after(BUSY_MS, done));
+      if (attempt === 2) return failed("An update is already running.");
+      await new Promise((done) => cx.timer.after(BUSY_MS, done, { owner: null }));
     }
   }
 
@@ -197,7 +210,7 @@ export default class KitUpdate extends View {
     if (this.closed) return;
     if (key === "escape") { this.shut(); return; }
     const { kind, buttons } = this.view();
-    if (key === "enter" && kind !== "loading") this.act(buttons.at(-1).id, cx);
+    if (key === "enter" && kind !== "loading" && Date.now() - this.kindAt >= SETTLE_MS) this.act(buttons.at(-1).id, cx);
   }
 
   key(e, cx) {

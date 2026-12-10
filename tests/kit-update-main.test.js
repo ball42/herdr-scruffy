@@ -2,8 +2,13 @@
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 const { default: KitUpdate } = await import("../herdr/mods/kit-update/main.js");
+
+const realNow = Date.now;
+Date.now = () => host.now;
+test.after(() => { Date.now = realNow; });
 
 const SHA = "a".repeat(40);
 const SH = "/kit dir/scripts/update.sh";
@@ -16,8 +21,33 @@ const THEME = { background: "#101010", foreground: "#eeeeee", muted: "#999999", 
 const out = (stdout, code = 0, stderr = "") => ({ code, stdout, stderr });
 const env = (...args) => ["env", ["HERDR_APP_HOME=/app", "bash", SH, ...args]];
 
-/** Opens the dialog over a fake update.sh: `show` is its answer, `apply()` plays an apply, and state prints the state file. */
-async function open({ show = READY, state = null, apply = () => { host.files[STATE] = st("download"); return out(""); }, props = { root: "/home/test/kit", script: SH }, checking = false, shared = {} } = {}) {
+/**
+ * Gives `cx` Herdr's task owners (gpui-kit.d.ts, TaskOptions): a task is the running view's unless it names an owner.
+ * Once the dialog has closed, its own tasks and timers never go on; one with owner null does, and has no view to redraw.
+ */
+function ownTasks(cx, view) {
+  const tasks = new AsyncLocalStorage();
+  const owner = () => (tasks.getStore() ? tasks.getStore().owner : view);
+  const dead = (who = owner()) => who !== null && host.closed.length > 0;
+  const own = (opts) => (opts?.owner === undefined ? owner() : opts.owner);
+  const { spawn, notify } = cx;
+  const { after, every } = cx.timer;
+  cx.spawn = (fn, opts) => tasks.run({ owner: own(opts) }, () => spawn(fn));
+  const timer = (arm) => (ms, fn, opts) => { const who = own(opts); cx.timerOwners.push(who); cx.timerNamed.push(opts?.owner !== undefined); return arm(ms, (tcx) => { if (!dead(who)) tasks.run({ owner: who }, () => fn(tcx)); }); };
+  cx.timerOwners = [];
+  cx.timerNamed = [];
+  cx.timer = { after: timer(after), every: timer(every) };
+  cx.notify = () => { assert.notEqual(owner(), null, "a task of no view has nothing to redraw"); notify(); };
+  const { exec } = host;
+  host.exec = async (...a) => { try { return await exec(...a); } finally { if (dead()) await new Promise(() => {}); } };
+  host.holdRead = () => (dead() ? new Promise(() => {}) : null);
+}
+
+/**
+ * Opens the dialog over a fake update.sh: `show` is its answer, `apply()` plays an apply, and state prints the
+ * state file, after `asked()`.
+ */
+async function open({ show = READY, state = null, apply = () => { host.files[STATE] = st("download"); return out(""); }, asked = () => {}, props = { root: "/home/test/kit", script: SH }, checking = false, shared = {} } = {}) {
   resetHost();
   host.checking = checking;
   host.themeJson = JSON.stringify(THEME);
@@ -28,7 +58,7 @@ async function open({ show = READY, state = null, apply = () => { host.files[STA
   host.exec = async (_cmd, args) => {
     const mode = args[3];
     if (mode === "show") return typeof sh.show === "function" ? sh.show() : out(sh.show);
-    if (mode === "state") return out(host.files[STATE] ?? "");
+    if (mode === "state") { asked(); return out(host.files[STATE] ?? ""); }
     return sh.apply();
   };
   const cx = fakeCx();
@@ -36,6 +66,7 @@ async function open({ show = READY, state = null, apply = () => { host.files[STA
   const flush = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
   cx.settle = flush;
   const view = new KitUpdate();
+  ownTasks(cx, view);
   view.init({}, cx);
   await flush();
   const render = () => view.render(cx);
@@ -64,8 +95,10 @@ test("kit-update: it asks show and state once at start, and lists the changes", 
 
 test("kit-update: Update applies the version shown, once, however often it is pressed", async () => {
   let answer;
-  const { key, flush, words } = await open({ apply: () => new Promise((r) => { answer = r; }) });
+  const { cx, key, flush, words } = await open({ apply: () => new Promise((r) => { answer = r; }) });
+  await cx.advance(600);
   key("enter");
+  await cx.advance(600);
   key("enter", { is_held: true });
   await flush();
   assert.deepEqual(host.closed, [], "a held Enter doesn't go on to press Hide");
@@ -209,14 +242,63 @@ test("kit-update: an apply that can't start says why instead of staying on Updat
   }
 });
 
-test("kit-update: Try again asks show afresh and applies what that offers", async () => {
+test("kit-update: Try again asks show afresh and applies the same version", async () => {
+  const { press, words } = await open({ state: st("failed", "reason=Update failed: install.\n") });
+  assert.ok(words().includes("Update failed: install."));
+  await press("update-again");
+  assert.equal(ran("show").length, 2);
+  assert.deepEqual(ran("apply"), [env("apply", SHA)]);
+  assert.ok(words().includes("Updating"));
+});
+
+test("kit-update: Try again never applies a version nobody has seen: a newer one is shown and waits for Update", async () => {
   const next = "c".repeat(40);
   const { sh, press, words } = await open({ state: st("failed", "reason=Update failed: install.\n") });
-  assert.ok(words().includes("Update failed: install."));
-  sh.show = READY.replace(SHA, next);
+  sh.show = READY.replace(SHA, next).replace("v0.1.60", "v0.1.61");
   await press("update-again");
+  assert.equal(ran("apply").length, 0);
+  for (const w of ["A newer version is ready", "v0.1.61", "Update"]) assert.ok(words().includes(w), w);
+  await press("update-update");
   assert.deepEqual(ran("apply"), [env("apply", next)]);
-  assert.ok(words().includes("Updating"));
+});
+
+test("kit-update: closing while Try again looks doesn't drop the update, nor start one for another version", async () => {
+  for (const [show, applies] of [[READY, [env("apply", SHA)]], [READY.replace(SHA, "c".repeat(40)), []]]) {
+    const { sh, key, press, flush, words } = await open({ state: st("failed") });
+    let answer;
+    sh.show = () => new Promise((r) => { answer = r; });
+    await press("update-again");
+    assert.ok(words().includes("Keeps going if you close this"));
+    key("escape");
+    assert.deepEqual(host.closed, ["ov1"]);
+    answer(out(show));
+    await flush();
+    assert.deepEqual(ran("apply"), applies);
+  }
+});
+
+test("kit-update: closing between two tries at a held lock doesn't drop the second", async () => {
+  const { cx, sh, key, press } = await open({ apply: () => out("busy\n") });
+  await press("update-update");
+  key("escape");
+  sh.apply = () => { host.files[STATE] = st("download"); return out(""); };
+  await cx.advance(1_500);
+  assert.equal(ran("apply").length, 2);
+  const n = host.execs.length;
+  await cx.advance(20_000);
+  assert.equal(host.execs.length, n, "and nothing follows it");
+});
+
+test("kit-update: the timer that follows an update belongs to this dialog by name", async () => {
+  const { cx, view } = await open({ state: st("install") });
+  assert.equal(cx.timerOwners.length, 1);
+  assert.ok(cx.timerOwners[0] === view && cx.timerNamed[0], "named, not left to the default");
+});
+
+test("kit-update: a copy that starts as an install finishes doesn't offer what was just installed", async () => {
+  let recorded = false;
+  const { words } = await open({ state: st("install"), show: () => out(recorded ? NONE : READY), asked: () => { recorded = true; host.files[STATE] = st("done"); } });
+  assert.ok(words().includes("You're up to date"), words().join(" | "));
 });
 
 test("kit-update: Try again with nothing left to apply shows what show says", async () => {
@@ -295,16 +377,46 @@ test("kit-update: every clickable element is a named button, a Tab stop with a f
 
 test("kit-update: Enter presses the main button, but is the focused button's own after Tab, and nothing while loading", async () => {
   const a = await open({ show: NONE });
+  await a.cx.advance(600);
   a.key("enter");
   assert.deepEqual(host.closed, ["ov1"]);
   const b = await open();
+  await b.cx.advance(600);
   b.view.handle.is_focused = () => false;
   b.key("enter");
   await b.flush();
   assert.equal(ran("apply").length, 0);
   const c = await open({ show: () => new Promise(() => {}) });
+  await c.cx.advance(600);
   c.key("enter");
   assert.deepEqual(host.closed, []);
+});
+
+test("kit-update: Enter waits 600 ms after the buttons change; a click and Esc don't", async () => {
+  const a = await open();
+  await a.cx.advance(600);
+  a.key("enter");
+  await a.cx.advance(300);
+  a.key("enter");
+  assert.deepEqual(host.closed, [], "a quick second Enter isn't for Hide");
+  await a.cx.advance(300);
+  a.key("enter");
+  assert.deepEqual(host.closed, ["ov1"], "a later one is");
+
+  const b = await open({ state: st("install") });
+  await b.cx.advance(600);
+  b.sh.show = NONE;
+  host.files[STATE] = st("done", "restart=restart Herdr to load x\n");
+  await b.cx.advance(500);
+  assert.ok(b.words().includes("Restart Herdr"));
+  b.key("enter");
+  assert.deepEqual([host.runs, host.closed], [[], []], "an Enter meant for Hide doesn't restart Herdr");
+  await b.press("update-restart");
+  assert.deepEqual(host.runs, [["app.restart", undefined]]);
+
+  const c = await open();
+  c.key("escape");
+  assert.deepEqual(host.closed, ["ov1"]);
 });
 
 test("kit-update: when the buttons change the keys come back to the dialog", async () => {
