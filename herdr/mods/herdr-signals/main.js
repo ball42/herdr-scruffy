@@ -36,7 +36,7 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -226,7 +226,7 @@ export default class Signals extends View {
     // The update button (update.js): install's record, what the latest check found and which record it answered for.
     this.updatePath = `${home()}/.config/herdr-kit/update-source`;
     this.updates = { found: null, source: null, record: null, last: null, run: null, failed: false };
-    this.updateOpening = null; // the checkout whose update tab opens once the grid has given way to focus
+    this.updateDrawn = undefined; // the update button's label at the last render (poll)
     this.runDir = `${home()}/.config/herdr-kit/runstate`;
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
     this.dismissedPath = `${home()}/.config/herdr-kit/runs-dismissed.json`;
@@ -280,7 +280,8 @@ export default class Signals extends View {
         if (!this.retired) await this.pruneRunState();
         await this.reloadRunState();
       }
-      cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
+      // Owned by this copy by name, since the default is whichever view is running: poll's redraws must be this strip's.
+      cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx), { owner: this });
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
       // Nor should a choice in the scene picker's Appearance and Rotate rows.
       cx.timer.every(LAND_CHECK_MS, (cx) => {
@@ -404,26 +405,27 @@ export default class Signals extends View {
     return this.cfg?.update_check === false ? null : this.updates.found;
   }
 
-  // Opens a tab where update.sh says what changed and waits for Enter. The grid shows only Claude terminals,
-  // so from there it asks for focus first, and openWaitingUpdate opens the tab when that pass is done.
-  openUpdate(cx) {
+  /** The update button's label, undefined for no button. */
+  updateLabel() {
+    return updateButton(this.updateFound())?.label;
+  }
+
+  // The update dialog (kit-update), over either view: one at a time, like the scene picker.
+  openUpdate() {
     if (!this.updateFound()) return;
-    if (shared("kit.view") !== "grid") { this.openUpdateTab(this.updates.source); return; }
-    this.updateOpening = this.updates.source;
-    setShared("kit.viewWant", "focus");
-    this.kick(cx);
-  }
-
-  // After a layout pass: the tab a click in the grid asked for, or nothing when the grid is still up (its write failed).
-  openWaitingUpdate(view) {
-    const source = this.updateOpening;
-    this.updateOpening = null;
-    if (source && view !== "grid") this.openUpdateTab(source);
-  }
-
-  // An interactive login shell, so install gets the PATH the person has in a terminal.
-  openUpdateTab({ root, script }) {
-    run("terminal.open", { argv: ["zsh", "-lic", 'exec bash "$0" run', script], folder: root, place: "tab", name: "update" });
+    if (this.updateOverlay) {
+      try { closeOverlay(this.updateOverlay); } catch { /* already closed */ }
+      this.updateOverlay = null;
+    }
+    const msg = "update: restart Herdr to load kit-update";
+    const { root, script } = this.updates.source;
+    try {
+      this.updateOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: { root, script } });
+      if (this.problem === msg) this.problem = null;
+    } catch (e) {
+      console.log(`herdr-signals: update dialog failed to open (${e})`);
+      this.problem = msg;
+    }
   }
 
   // Tells add-ons a button of theirs was pressed: they watch kit.addon.press.
@@ -469,7 +471,7 @@ export default class Signals extends View {
     }
     if (c === "jump") { this.openJump(); return; }
     if (c === "keys") { this.openKeys(); return; }
-    if (c === "update") { this.openUpdate(cx); return; }
+    if (c === "update") { this.openUpdate(); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
     if (c === "settle") {
       const here = focused()?.terminal;
@@ -1095,7 +1097,6 @@ export default class Signals extends View {
       this.leaveGrid();
       this.runAfter(null);
       this.publish(null, null);
-      this.openWaitingUpdate(null);
       return;
     }
     this.switchTried = null;
@@ -1144,7 +1145,6 @@ export default class Signals extends View {
     if (nowView === "grid") { if (plan) this.gridDone(plan, retiled); } else this.leaveGrid();
     this.runAfter(nowView);
     this.publish(sceneOfTree({ theme: this.writtenTheme ?? shownNow.theme }), nowView);
-    this.openWaitingUpdate(nowView);
   }
 
   /** kit.scene and kit.view for the drawing mods, set only when they change. */
@@ -1378,6 +1378,8 @@ export default class Signals extends View {
     // Another copy may set the badge while this one isn't shown, so set it afresh on taking over.
     if (this.retired) { this.leaveRetired(); return; }
     this.useScenes();
+    // A redraw setUpdateFound asked for once never came (after install had reloaded the mods), and the old button stayed.
+    if (this.updateLabel() !== this.updateDrawn) cx.notify();
     cx.spawn(async (cx) => {
       this.polls++;
       const reads = [];
@@ -1665,10 +1667,9 @@ export default class Signals extends View {
 
   /** Takes a check's answer, and asks for a redraw only when the button changes. */
   setUpdateFound(found, cx) {
-    const label = () => updateButton(this.updateFound())?.label;
-    const was = label();
+    const was = this.updateLabel();
     this.updates.found = found;
-    if (label() !== was) cx.notify();
+    if (this.updateLabel() !== was) cx.notify();
   }
 
   // The gh to run: config `gh`, else the first of GH_PATHS that is there. A found
@@ -1827,6 +1828,7 @@ export default class Signals extends View {
     const left = (lvl, o) => leftPx(textsAt(lvl), metersPx(lvl, { ...meterArgs, drop: o?.drop ?? [] })) + (focusOn(focus) ? 60 : 0);
     const addonButtons = this.addonData("buttons").buttons;
     const update = updateButton(this.updateFound());
+    this.updateDrawn = update?.label;
     const buttons = update ? [update, ...addonButtons] : addonButtons; // what strip-fit.js makes room for
     const sharing = shareOn();
     // At the icons level a strip that still doesn't fit loses the share and grid buttons, then its quietest meters (strip-fit.js stripPlan).
