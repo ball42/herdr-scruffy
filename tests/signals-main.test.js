@@ -1538,3 +1538,11 @@ test("another mod's offer to open Run cards reaches the model with no add-on lis
   assert.equal(host.shared["herdr-kit"].runOpen, null);
   setActiveScenes(null);
 });
+
+test("config run_popout false: an offer never reaches the model", async () => {
+  const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files: { "/home/test/.config/herdr-kit/config.json": JSON.stringify({ run_popout: false }) } });
+  host.shared["kit.addon.runOpen"] = { at: host.now, label: "demo" };
+  await cx.advance(2_000);
+  assert.equal(host.shared["herdr-kit"].runOpen, null);
+  setActiveScenes(null);
+});

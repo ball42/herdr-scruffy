@@ -114,12 +114,13 @@ A mod that shows commands its own way can offer to open a Claude's Run cards. Th
 
 | Key | Written by | Shape |
 | --- | --- | --- |
-| `kit.addon.runOpen` | the other mod | `{ at: number, label: string }`, the label 1 to 40 characters |
+| `kit.addon.runOpen` | the other mod | `{ at: number, label: string }`, the label 1 to 40 characters; the button cuts a long one, so keep it to a word |
 | `kit.run.open` | kit-rail | `{ at: number, address: string, ids: string[] }` |
 
 - **The offer.** Publish `kit.addon.runOpen` every 15 s with a fresh `at`, and set it to `null` when the mod stops. An offer from before herdr-signals started, or stamped more than 60 s from now, is none, so a mod that quits loses its button within a minute.
 - **When the button shows.** While an offer stands, config `run_popout` isn't `false`, share mode is off (the other mod would show the real commands), and the Claude has two or more Run cards that aren't dismissed. Run cards need config `run_cards` on.
-- **The request.** `ids` are the shown cards' ids, in the rail's order: open cards and numbered sets first, the ones that ran clean last. It carries no label or command. Read the cards from the model by `address` and `id` (`runs`, below), since a card can go between the click and the read. Act once on each `at`, and ignore a request from before the mod started, since shared state survives a restart.
+- **The request.** `ids` are the shown cards' ids, in the rail's order: open cards and numbered sets first, the ones that ran clean last. It carries no label or command. Read the cards from the model by `address` and `id` (`runs`, below), since a card can go between the click and the read. A card without an id is left out, so `ids` can hold fewer than the rail shows. Act once on each `at`, and ignore a request from before the mod started, since shared state survives a restart.
+- **Share mode.** The rail can hide its button but can't close your view. Close it, or hide the commands, when `shared("kit.share")` turns `true` while it's open.
 
 One mod can offer at a time (One writer per key).
 
@@ -132,7 +133,7 @@ The model, `shared("herdr-kit")`, gives each Claude in `agents[]`:
 - `pr`: `{ number, url, state, draft, review, checks }` or null, so a badge can fold PR state into its text;
 - `session`: the Claude Code session id from the names file, or null;
 - `badge`: what the core drew from this add-on last poll;
-- `runs`: its Run cards, `{ id, label, command, step?, of?, state }`, the dismissed ones included. `step` and `of` are a numbered card's place in its set. `state` is its last run, `{ state: "running" | "done" | "skipped", exit }`, or null before one; `exit` is the exit code once it's done. Read-only, and it holds the real commands in share mode too, so check `shared("kit.share")` before drawing them.
+- `runs`: its Run cards, `{ id, label, command, step?, of?, state }`, the dismissed ones included. `step` and `of` are a numbered card's place in its set. `state` is its last run, `{ state: "running" | "done" | "skipped", exit }` and other fields that may change, or null before one; `exit` is the exit code once it's done. Read-only, and it holds the real commands in share mode too, so check `shared("kit.share")` before drawing them.
 
 An add-on may also read `shared("kit.here")`, which herdr-signals writes for the current theme: `{ here, hereFill }`, the bar colour and card fill the rail gives the Claude in the focused terminal. Read it; never write it. `shared("kit.tones")` is the shown scene's alert colours, `{ scene, dark, light }`: `scene` is the scene key they were resolved for (a reader that pairs them with `kit.scene` ignores them while the two differ, as they can for one render after a switch), and each mode is `{ orange, blue, count, badge, ink }`: the needs-you colour (whatever its hue; the key keeps its old name), done, and the tones drawn with them, after config `alert_colors` (README, Config) is applied. For a scene from an overlay's scene file (Overlays, Extra scenes), `kit.tones` also carries `full: { glyph: "layered", dark, light }`, that scene's whole tone set, so a drawing mod uses it instead of falling back to a core scene's. Read-only too. `shared("kit.alertArrow")` is config `alert_arrow` after checking (`"scroll-switch"`, `"scroll"` or `"switch"`): what clicking the rail's alert arrow does. Read-only.
 

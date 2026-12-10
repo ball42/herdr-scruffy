@@ -97,3 +97,11 @@ test("a card without an id is left out, and with no ids there is no button", () 
   assert.deepEqual(host.shared["kit.run.open"].ids, ["b"]);
   assert.equal(button(rail([bare(1), bare(2)]).draw()), undefined);
 });
+
+test("a long label is cut, so Clear stays in reach, and the tooltip has all of it", () => {
+  const label = "x".repeat(40);
+  const b = button(rail([card("a"), card("b")], { offer: { label } }).draw());
+  assert.equal(last(b, "max_w"), 120);
+  assert.equal(calls(b, "truncate").length, 1);
+  assert.equal(last(b, "tooltip"), `Open these in ${label}`);
+});
