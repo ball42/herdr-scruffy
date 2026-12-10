@@ -89,6 +89,12 @@ def light_on(nx, nz):
     return 0.42 + 0.30 * max(0, nx) + 0.12 * max(0, -nx) + 0.14 * max(0, -nz)
 
 
+def settle(x):
+    """How strongly a wall at x shows its windows: the app's rail of faint names covers the right fifth."""
+    t = max(0.0, min(1.0, (x / W - 0.74) / 0.08))
+    return 1 - 0.68 * t * t * (3 - 2 * t)
+
+
 def wall(d, lamps, a, b, h0, h1, k0, k1, stone, style, key):
     """One flat wall from plan point a to b, between two heights, with its windows."""
     (cx, cz), (ax, az), (bx, bz) = key[1], a, b
@@ -106,6 +112,7 @@ def wall(d, lamps, a, b, h0, h1, k0, k1, stone, style, key):
     if max(xs) < 0 or min(xs) > W:
         return
     lit = light_on(nx, nz)
+    calm = settle(max(0, min(xs)))
     stone = lerp(stone, rgb(LOOK["warm"]), min(0.34, 0.06 + mz * 0.035) * (max(0, -nx) * 1.6 if DAY else abs(nx)))  # walls along the canyon take its glow
     top, bottom = min(h1, HZ / F * max(az, bz) * 1.1), max(h0, -(H - HZ) / F * max(az, bz) * 1.1)
     if top <= bottom:
@@ -120,15 +127,15 @@ def wall(d, lamps, a, b, h0, h1, k0, k1, stone, style, key):
     if px > 8:
         for i in range(ribs + 1):
             p, q = at(i / ribs, bottom), at(i / ribs, top)
-            d.line([p, q], fill=mul(stone, lit * 0.72), width=max(1, round(px * 0.07)))
-            d.line([(p[0] + px * 0.07, p[1]), (q[0] + px * 0.07, q[1])], fill=mul(stone, lit * 1.18), width=max(1, round(px * 0.04)))
+            d.line([p, q], fill=mul(stone, lit * (1 - 0.28 * calm)), width=max(1, round(px * 0.07)))
+            d.line([(p[0] + px * 0.07, p[1]), (q[0] + px * 0.07, q[1])], fill=mul(stone, lit * (1 + 0.18 * calm)), width=max(1, round(px * 0.04)))
     cells = max(1, round(n / wide))
     fin = r0.choice([0, 0, 1])  # some walls carry a lit seam from top to bottom
     if fin and not DAY and px > 5:
         u = r0.choice([0.25, 0.5, 0.75])
         box = [at(u - 0.012, bottom), at(u + 0.012, bottom), at(u + 0.012, top), at(u - 0.012, top)]
-        d.polygon(box, fill=mul(rgb("#ffc27a"), 0.55))
-        lamps.polygon(box, fill=70)
+        d.polygon(box, fill=lerp(mul(stone, lit), mul(rgb("#ffc27a"), 0.55), calm))
+        lamps.polygon(box, fill=int(70 * calm))
     for f in range(math.floor(bottom / storey), math.ceil(top / storey)):
         h = f * storey
         r = random.Random(f"{key[0]}/{f}")
@@ -136,7 +143,7 @@ def wall(d, lamps, a, b, h0, h1, k0, k1, stone, style, key):
         if place == 0:  # a deep ledge: shadow under it, light along its lip
             if h > bottom and h + storey < top:
                 for a0, a1, k in ((0, 0.6, 0.72 if DAY else 0.50), (0.6, 0.95, 0.94), (0.95, 1.08, 1.16 if DAY else 1.5)):
-                    d.polygon([at(0, h + storey * a0), at(1, h + storey * a0), at(1, h + storey * a1), at(0, h + storey * a1)], fill=mul(stone, lit * k))
+                    d.polygon([at(0, h + storey * a0), at(1, h + storey * a0), at(1, h + storey * a1), at(0, h + storey * a1)], fill=mul(stone, lit * (1 + (k - 1) * calm)))
             continue
         if h < bottom or h + storey > top:
             continue
@@ -153,7 +160,7 @@ def wall(d, lamps, a, b, h0, h1, k0, k1, stone, style, key):
             continue
         busy = fill * band.choice([0.2, 0.7, 1, 1.4])
         y0, y1 = h + storey * 0.12, h + storey * 0.88
-        d.polygon([at(0, y0), at(1, y0), at(1, y1), at(0, y1)], fill=lerp(mul(stone, lit * 0.74), rgb("#8ea4bb"), 0.45) if DAY else mul(stone, lit * 0.46))
+        d.polygon([at(0, y0), at(1, y0), at(1, y1), at(0, y1)], fill=lerp(mul(stone, lit * (1 - 0.26 * calm)), rgb("#8ea4bb"), 0.45 * calm) if DAY else mul(stone, lit * (1 - 0.54 * calm)))
         run = 0
         for i in range(cells):
             run = run - 1 if run > 0 else (r.randint(1, 5) if r.random() < busy * 0.4 else 0)
@@ -162,11 +169,12 @@ def wall(d, lamps, a, b, h0, h1, k0, k1, stone, style, key):
             if not run:
                 continue
             box = [at(u0, y0), at(u1, y0), at(u1, y1), at(u0, y1)]
+            show = settle(box[0][0])
             if DAY:
-                d.polygon(box, fill=lerp(mul(stone, lit * 0.74), (250, 238, 212) if nx < 0 else (176, 194, 212), 0.75 * dim))
+                d.polygon(box, fill=lerp(mul(stone, lit * (1 - 0.26 * calm)), (250, 238, 212) if nx < 0 else (176, 194, 212), 0.75 * dim * show))
             else:
-                d.polygon(box, fill=mul(tone, dim))
-                lamps.polygon(box, fill=int(150 * dim))
+                d.polygon(box, fill=lerp(mul(stone, lit * (1 - 0.54 * calm)), mul(tone, dim), show))
+                lamps.polygon(box, fill=int(150 * dim * show))
 
 
 def ring(cx, cz, r, sides, turn=0.0):
