@@ -337,3 +337,12 @@ test("the scene button shows a kept look, else the light or dark Herdr is set to
   assert.equal(sceneTip("Hoth", "day", "dark"), "Scene: Hoth, day look kept. Pick another.");
   assert.equal(sceneTip(null, null, "system"), "Pick a scene");
 });
+
+test("buttonTexts: an add-on's short form stands in at icons, and its alert is kept at every level", () => {
+  const b = { id: "g", glyph: "⚑", label: "batch 4 · 2 of 6 done", tip: "", short: "⚑ 2/6", alert: "✋ 2" };
+  const at = (level, x = b) => buttonTexts(level, "Hoth", false, null, [x]).addons[0];
+  assert.equal(at("full"), "⚑ batch 4 · 2 of 6 done · ✋ 2");
+  assert.equal(at("short"), "⚑ batch 4 · 2 of 6 done · ✋ 2");
+  assert.equal(at("icons"), "⚑ 2/6 · ✋ 2");
+  assert.equal(at("icons", { ...b, short: undefined }), "⚑ · ✋ 2");
+});

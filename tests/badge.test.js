@@ -78,6 +78,16 @@ test("dock_badge on: the blocked count goes on the badge once per change, and nu
   setActiveScenes(null);
 });
 
+test("a grouped Claude leaves the strip's count, the model says so, and the Dock still counts it", async () => {
+  const cx = await start({ dock_badge: true, addons: ["kit-x"] });
+  host.shared["kit.addon.grouped"] = { at: host.now + 60_000, items: { a: "batch-4" } };
+  host.agents = [agent("a", "blocked"), agent("b", "working")];
+  await quiet(cx, 6_000);
+  assert.deepEqual(host.shared["herdr-kit"].agents.map((a) => a.group), ["batch-4", undefined]);
+  assert.deepEqual(host.badges, ["1"]);
+  setActiveScenes(null);
+});
+
 test("dock_badge off: cleared once at start, never set; turned off later clears it once", async () => {
   const cx = await start({});
   host.agents = [agent("a", "blocked")];

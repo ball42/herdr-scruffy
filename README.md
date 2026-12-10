@@ -255,7 +255,7 @@ with multiple pages, open the pane and answer there.
 
 ## Add-ons
 
-A mod listed in `addons` can put a badge on a Claude's rail card, add rows for work no Claude is on, and add buttons to the strip, all through shared keys. The kit itself holds no add-on logic. See [docs/addons.md](docs/addons.md).
+A mod listed in `addons` can put a badge on a Claude's rail card, add rows for work no Claude is on, pin a row of its own to the top of the rail, add buttons to the strip, and show several Claudes as one group, all through shared keys. The kit itself holds no add-on logic. See [docs/addons.md](docs/addons.md).
 
 ### Jira tickets (kit-jira)
 

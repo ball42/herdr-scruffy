@@ -1,6 +1,6 @@
 # Add-ons
 
-An add-on is a Herdr mod that adds to the kit without the core knowing what it is. It publishes data through four shared keys. `herdr-signals` and `kit-rail` draw that data when it is there, and draw nothing for it when it isn't. The core holds no add-on's logic, words or tools.
+An add-on is a Herdr mod that adds to the kit without the core knowing what it is. It publishes data through five shared keys. `herdr-signals` and `kit-rail` draw that data when it is there, and draw nothing for it when it isn't. The core holds no add-on's logic, words or tools.
 
 The pure helpers are in `herdr/mods/herdr-signals/addons.js`. A mod can't import another mod's folder, so an add-on uses the key names as literal strings.
 
@@ -35,6 +35,7 @@ herdr-signals reads add-on data only while `addons` lists at least one add-on, a
 | `kit.addon.badges` | the add-on | `{ at: number, items: { [address]: Badge } }` |
 | `kit.addon.rows` | the add-on | `{ at: number, items: Row[] }` (at most 20 kept) |
 | `kit.addon.buttons` | the add-on | `{ at: number, items: Button[] }` (at most 4 kept) |
+| `kit.addon.grouped` | the add-on | `{ at: number, items: { [address]: string } }` |
 | `kit.addon.press` | herdr-signals and kit-rail | `{ id: string, at: number }` |
 
 Every `at` is epoch ms (`Date.now()`).
@@ -48,8 +49,18 @@ type Badge = {
   tone?: "bright" | "dim";            // bright for work in flight; dim (the default) otherwise
   action?: { id: string; tip: string }; // a right-click on the hint line presses `id`; `tip` is its tooltip
 };
-type Row = { id: string; text: string; sub?: string; url?: string };   // work no Claude is on
-type Button = { id: string; glyph: string; label: string; tip: string }; // a strip button
+type Row = {                          // work no Claude is on, or a summary of the add-on's own
+  id: string; text: string; sub?: string;
+  url?: string;                       // a click opens it
+  press?: string;                     // a click presses this id instead
+  side?: string;                      // 1 to 40 characters on the right of a `top` row, such as "1h 5m"
+  top?: boolean;                      // true: a card above the rail's Claudes
+};
+type Button = {                       // a strip button
+  id: string; glyph: string; label: string; tip: string;
+  short?: string;                     // 1 to 40 characters: what a short strip shows instead of the glyph
+  alert?: string;                     // 1 to 40 characters after the words, in the needs-you colour, such as "✋ 2"
+};
 ```
 
 `address` is the Claude's terminal address, as in the model (`shared("herdr-kit").agents[].address`).
@@ -60,7 +71,8 @@ herdr-signals checks each value with `readAddon` every poll. A malformed entry i
 - a `tone` other than `bright` or `dim`;
 - a `url` that isn't `http(s)://`;
 - an `action` without both `id` and `tip`;
-- a `short` that is empty, not a string, or over 40 characters.
+- a badge's or button's `short`, a button's `alert` or a row's `side` that is empty, not a string, or over 40 characters;
+- a `press` that is empty or not a string, or a `top` that isn't a boolean.
 
 A url must start `http://` or `https://` and hold no whitespace or control characters. The Stream Deck server applies the same rule, and both are tested against `tests/support/addon-urls.json`.
 
@@ -81,14 +93,16 @@ A reload of herdr-signals (a save of one of its files) resets its start stamp to
 ## What the core draws
 
 - **Badge:** the Discord away card names the Claude `name (short)` when the badge has a `short`. The Claude's hint line shows `badge.text`, in the foreground colour when `tone` is `"bright"` and dim otherwise. With a `url`, a click on the line opens it. With an `action`, a right-click presses `action.id`, and the tooltip reads `Right-click: <tip>`. The grid places a new tile next to a placed tile whose badge has the same `url`. The Stream Deck's badge key shows the focused Claude's badge and opens its `url` on a press. The deck gets at most 200 code points of `text`; a longer one is cut to 199 and ends in `…`. A `url` over 2,048 bytes (UTF-8) goes to the deck as none, so the key shows the badge but opens nothing. If the whole report would still be over the deck's 4,096 bytes, herdr-signals drops the badge's `url`, then the badge, before it clips Claude names or the approve key's text; the counts always land. The key shows `short` on top and the text's first ` · ` part below it, or, without a `short`, the text's first two parts.
-- **Rows:** under the rail's Claudes, under the heading `No Claude on these`: `text`, then `sub` dimmed. A click opens `url`. They are in the model as `rows`.
-- **Buttons:** on the strip, after `◎ focus` and before the scene button. They show `<glyph> <label>`, or the glyph alone when the strip is short, with `tip` as the tooltip. A click presses `id`.
+- **Rows:** under the rail's Claudes, under the heading `No Claude on these`: `text`, then `sub` dimmed. A click presses `press`, or opens `url` when there is no `press`. A row with `top` is a card above the rail's Claudes instead, with `side` on its right. Put `top` rows first in `items`, so the limit of 20 never drops them. Rows are in the model as `rows`.
+- **Buttons:** on the strip, after `◎ focus` and before the scene button. They show `<glyph> <label>`, or when the strip is short `short`, or the glyph alone without one, with `tip` as the tooltip. `alert` follows at every width, in the needs-you colour; give it a glyph, since colour alone says nothing. A click presses `id`.
+- **Grouped Claudes:** `kit.addon.grouped` names the terminals an add-on already summarises, each with the id of its group (1 to 40 characters). The rail leaves them out, except one that waits on the user, which keeps its card so it can be answered there. The strip's and the Stream Deck's counts leave them all out, so **the add-on must show how many of them need the user**, in a button's `alert` for instance. "Most urgent" goes to one only when nobody else waits. The Dock badge, the Discord card, the grid, the tab glyphs and Herdr's own notifications still include them. In the model, such a Claude's row has `group`. An empty `items` puts every Claude back.
 
 ## Presses
 
-A press sets `kit.addon.press = { id, at: Date.now() }`. It comes from three places:
+A press sets `kit.addon.press = { id, at: Date.now() }`. It comes from four places:
 
 - a strip button click;
+- a click on a row that has `press`;
 - a right-click on a badge's hint line;
 - the mod command `herdr-signals.press-<id>`. Bind it in Herdr's `keys.json`, for example `"cmd-shift-j": "herdr-signals.press-day"` for an add-on button with id `day`.
 
