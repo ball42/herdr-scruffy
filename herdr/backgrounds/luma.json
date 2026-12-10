@@ -112,12 +112,12 @@
     "sha256": "ba992f394e560059ef47bc233284d7f989d7ae2e0a172d05c2cb96ce80b3407a"
   },
   "small-moon-day.jpg": {
-    "luma": 170.4,
-    "sha256": "dec6687495e0287f246ffd907a73e950c5ab13e97dad5e77210e06996013c652"
+    "luma": 144.2,
+    "sha256": "ff8acddca71ebede40e719f8f4f6a81329b161b28ef080745ca81d932f831f02"
   },
   "small-moon.jpg": {
-    "luma": 19.4,
-    "sha256": "2359c82a59db452788e2730627da694438124997884879800c2a8bb1be496784"
+    "luma": 19.9,
+    "sha256": "7a4a3eb4747cca8f78ebe1d2b738fd01327037df497e9f49294bfdd515733832"
   },
   "twin-suns-day.jpg": {
     "luma": 165.5,
