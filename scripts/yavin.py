@@ -1,289 +1,411 @@
-"""Render an original jungle-moon wallpaper: a banded orange gas giant rising
-over a misty canopy of rounded crowns, and a plain stepped stone temple above
-the trees with one lit opening.
+#!/usr/bin/env python3
+"""Yavin 4: stepped temples over a misty jungle, under an orange gas giant.
 
-With --day the viewpoint changes: up on the temple's top terrace at midday,
-looking over a river winding through the jungle valley, mist in the far
-reaches and the gas giant pale and low in the sky.
+    python3 scripts/yavin.py [--day] OUT.jpg [W H]
 
-Usage: python3 scripts/yavin.py [--day] OUT.jpg [WIDTH HEIGHT]
-Needs Pillow.
+The viewer floats above the canopy. The ground is one height field, height(x, z);
+crowns stand on it row by row, far to near, with mist lying in the hollows
+between them, and the temples are stepped solids built of courses of stone.
+Night and day share the layout and the side the light comes from: the giant's
+glow by night, a warm sun by day. Drawn at double size and scaled down. Seeded,
+Pillow only.
 """
 import math
 import random
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
+args = [a for a in sys.argv[1:] if a != "--day"]
 DAY = "--day" in sys.argv
-ARGS = [a for a in sys.argv[1:] if a != "--day"]
-W, H = (int(ARGS[1]), int(ARGS[2])) if len(ARGS) > 2 else (3024, 1964)
-OUT = ARGS[0]
-S = W / 3024
-rng = random.Random(4)
-
-P = dict(
-    sky=["#060818", "#141632", "#2d2240"],
-    bands=["#c9682a", "#9a4620", "#e08844", "#7a361c", "#b85a28"],
-    rim="#ff9a50",
-    canopy_far="#18263a",
-    canopy_near="#06100c",
-    leaf_lit="#21402f",
-    mist="#36405a",
-    stone=("#2a2f34", "#1c2024", "#101316"),
-    lamp="#ff9a4a",
-    light=(255, 150, 90),
-    grain=5,
-)
+OUT = args[0] if args else "yavin.jpg"
+OW, OH = (int(args[1]), int(args[2])) if len(args) > 2 else (3024, 1964)
+W, H = OW * 2, OH * 2
+S = W / 6048                      # one unit of line width
+F, CX, HZ = 0.62 * W, 0.50 * W, 0.49 * H
+EYE = 25.0                        # the viewer's height over the canopy's level
+GX, GY, GR = 0.215 * W, HZ - 0.115 * W, 0.235 * W      # the giant
 
 
-def rgb(h):
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+def rgb(v):
+    return tuple(int(v[i:i + 2], 16) for i in (1, 3, 5))
 
 
 def lerp(a, b, t):
     t = max(0.0, min(1.0, t))
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+    return tuple(int(p + (q - p) * t) for p, q in zip(a, b))
+
+
+def smooth(a, b, v):
+    """0 at a to 1 at b, eased; a may be the larger."""
+    t = max(0.0, min(1.0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
 def ramp(stops, t):
-    t = max(0.0, min(1.0, t)) * (len(stops) - 1)
-    i = min(int(t), len(stops) - 2)
-    return lerp(rgb(stops[i]), rgb(stops[i + 1]), t - i)
+    for (a, ca), (b, cb) in zip(stops, stops[1:]):
+        if t <= b:
+            return lerp(ca, cb, (t - a) / (b - a))
+    return stops[-1][1]
 
 
-def jitter(c, n):
-    return tuple(max(0, min(255, v + rng.randint(-n, n))) for v in c)
+GRID = random.Random(77).randbytes(65536)
 
 
-def solid(c):
-    return Image.new("RGB", (W, H), c)
+def noise(x, y):
+    """Smooth value noise, 0 to 1."""
+    i, j = math.floor(x), math.floor(y)
+    u, v = x - i, y - j
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    a, b = (i & 255) + ((j & 255) << 8), (i & 255) + (((j + 1) & 255) << 8)
+    c, d = ((i + 1) & 255) + ((j & 255) << 8), ((i + 1) & 255) + (((j + 1) & 255) << 8)
+    top = GRID[a] + (GRID[c] - GRID[a]) * u
+    return (top + (GRID[b] + (GRID[d] - GRID[b]) * u - top) * v) / 255
 
 
-# ---- Day: from the temple's top terrace, over a jungle river valley, the
-# gas giant pale and low. Runs and exits before the night code below.
-def day():
-    rng = random.Random(14)
-    HZ = H * 0.42
-
-    def poly(pts, blur=0):
-        m = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(m).polygon(pts, fill=255)
-        return m.filter(ImageFilter.GaussianBlur(blur)) if blur else m
-
-    img = Image.new("RGB", (W, H))
-    d = ImageDraw.Draw(img)
-    for y in range(H):
-        d.line([(0, y), (W, y)], fill=ramp(["#6f9cc4", "#a8c4d4", "#e4e2cc"], (y / HZ) ** 1.15))
-    # The gas giant: a pale banded disc low on the left, washed by daylight.
-    gx, gy, gr = W * 0.2, HZ - H * 0.02, H * 0.3
-    disc = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(disc).ellipse([gx - gr, gy - gr, gx + gr, gy + gr], fill=255)
-    bands = Image.new("RGB", (W, H), rgb("#ecd4b8"))
-    bd = ImageDraw.Draw(bands)
-    y, k = gy - gr, 0
-    while y < gy + gr:
-        bh = gr * rng.uniform(0.06, 0.13)
-        bd.rectangle([gx - gr, y, gx + gr, y + bh], fill=rgb(["#ecd4b8", "#dcb898", "#f2e0c8", "#d4a888"][k % 4]))
-        y += bh
-        k += 1
-    bands = bands.filter(ImageFilter.GaussianBlur(5 * S))
-    img = Image.composite(bands, img, disc.point(lambda v: int(v * 0.55)))
-    # Far ridges, blue with distance.
-    for col, base, amp, f in [("#9cb2bc", HZ - 10 * S, 40, 0.07), ("#86a49e", HZ + 6 * S, 24, 0.045)]:
-        pts = [(x, base - amp * S * (0.6 + 0.4 * math.sin(x / (W * f) + base))) for x in range(0, W + 10, 10)]
-        img.paste(rgb(col), mask=poly(pts + [(W, H), (0, H)], 2 * S))
-    # The valley floor: canopy, receding into haze.
-    d = ImageDraw.Draw(img)
-    for y in range(int(HZ + 10 * S), H):
-        t = (y - HZ) / (H - HZ)
-        d.line([(0, y), (W, y)], fill=ramp(["#8eab94", "#5f8a5e", "#3e6a3e"], t))
-    # The river: winding from the horizon toward the viewer, catching the sky.
-    left, right = [], []
-    for i in range(61):
-        t = i / 60
-        y = HZ + 12 * S + (H * 0.8 - HZ) * t ** 1.6
-        x = W * 0.55 + W * 0.22 * math.sin(t * 5.2 + 0.6) * t ** 0.7
-        w = (4 + 150 * t ** 1.6) * S
-        left.append((x - w, y))
-        right.append((x + w, y))
-    river = poly(left + right[::-1], 1.5 * S)
-    sheen = Image.new("RGB", (W, H))
-    sd = ImageDraw.Draw(sheen)
-    for y in range(H):
-        sd.line([(0, y), (W, y)], fill=ramp(["#c8dae0", "#9cbcc8", "#7aa0ac"], (y - HZ) / (H - HZ)))
-    img = Image.composite(sheen, img, river)
-    # Canopy crowns: lobed clusters, small and dense far off, larger near,
-    # leaving the river clear; each lit on its upper left.
-    crowns = []
-    for _ in range(int(2600 * S) + 600):
-        t = rng.random() ** 0.9
-        y = HZ + 14 * S + (H - HZ) * t
-        r = (5 + 70 * t ** 1.6) * S * rng.uniform(0.7, 1.3)
-        x = rng.uniform(-0.03, 1.03) * W
-        if river.getpixel((int(min(W - 1, max(0, x))), int(min(H - 1, y)))) > 0:
-            continue
-        crowns.append((y, x, r, t))
-    crowns.sort()
-    d = ImageDraw.Draw(img)
-    for y, x, r, t in crowns:
-        base = lerp(rgb("#86a68c"), rgb("#2e5a30"), t ** 0.7)
-        lit = lerp(rgb("#b4c8a8"), rgb("#86b062"), t)
-        d.ellipse([x - r, y - r * 0.8, x + r, y + r * 0.6], fill=jitter(base, 5))
-        for _ in range(4 if r > 12 * S else 1):
-            lx, ly, lr = x + rng.uniform(-0.5, 0.3) * r, y - rng.uniform(0.1, 0.6) * r, r * rng.uniform(0.3, 0.5)
-            d.ellipse([lx - lr, ly - lr, lx + lr, ly + lr], fill=jitter(lerp(base, lit, 0.6), 6))
-    # Mist lying in the valley, thickest at the far end.
-    mist = Image.linear_gradient("L").resize((W, H)).point(lambda v: int(150 * max(0.0, 1 - abs(v / 255 - 0.47) / 0.12)))
-    img = Image.composite(solid(rgb("#e6eadc")), img, mist)
-    # The terrace: the temple's stone parapet along the bottom, blocks lit on
-    # top, and one stepped corner rising on the right.
-    d = ImageDraw.Draw(img)
-    py = H * 0.86
-    d.rectangle([0, py, W, H], fill=rgb("#7a7868"))
-    d.rectangle([0, py, W, py + 14 * S], fill=rgb("#b4b09a"))
-    x = 0
-    while x < W:
-        bw = rng.uniform(160, 300) * S
-        d.line([(x, py + 14 * S), (x, H)], fill=rgb("#5a584c"), width=max(1, int(3 * S)))
-        d.line([(x, py + H * 0.07), (x + bw, py + H * 0.07)], fill=rgb("#5a584c"), width=max(1, int(3 * S)))
-        x += bw
-    for i, (w, h) in enumerate([(0.2, 0.18), (0.14, 0.26), (0.08, 0.34)]):
-        x0 = W * (1 - w)
-        y0 = H * (1 - h)
-        d.rectangle([x0, y0, W, H], fill=rgb("#6e6c5e"))
-        d.rectangle([x0, y0, W, y0 + 12 * S], fill=rgb("#aca890"))
-        d.rectangle([x0, y0, x0 + 18 * S, H], fill=rgb("#8a8874"))
-    moss = Image.new("L", (W, H), 0)
-    md = ImageDraw.Draw(moss)
-    for _ in range(140):
-        # Moss sits on a top edge: the parapet, or one of the corner's steps.
-        my, x0 = rng.choice([(py, 0.0), (H * 0.82, 0.8), (H * 0.74, 0.86), (H * 0.66, 0.92)])
-        mx = rng.uniform(x0, 1.0) * W
-        my += rng.uniform(0, 10) * S
-        mr = rng.uniform(6, 22) * S
-        md.ellipse([mx - mr, my - mr * 0.5, mx + mr, my + mr * 0.5], fill=200)
-    img = Image.composite(solid(rgb("#5e7a44")), img, moss.filter(ImageFilter.GaussianBlur(3 * S)))
-    vig = Image.new("L", (W, H), 255)
-    ImageDraw.Draw(vig).ellipse([-W * 0.12, -H * 0.2, W * 1.12, H * 1.15], fill=0)
-    img = Image.composite(solid((20, 26, 18)), img, vig.filter(ImageFilter.GaussianBlur(260 * S)).point(lambda v: int(v * 0.35)))
-    noise = Image.effect_noise((W, H), 40).convert("RGB")
-    Image.blend(img, ImageChops.overlay(img, noise), 3 / 30).save(OUT, quality=90)
-    print(OUT)
+def fbm(x, y, octaves):
+    total, k, norm = 0, 1, 0
+    for _ in range(octaves):
+        total += k * noise(x, y)
+        norm += k
+        x, y, k = x * 2.07 + 13.7, y * 2.07 + 5.1, k * 0.5
+    return total / norm
 
 
+# ---- Light and colour. The light comes from the left, where the giant hangs.
+LX, LY, LZ = -0.80, 0.58, 0.06
 if DAY:
-    day()
-    sys.exit(0)
+    SKY = [(0.0, rgb("#5f9aa8")), (0.45, rgb("#9cc2bd")), (0.82, rgb("#dcdcbc")), (1.0, rgb("#ecdcb0"))]
+    AIR, WARM = rgb("#cfd6bd"), rgb("#ecd9ae")
+    LEAF_DARK, LEAF, TIP = rgb("#1d3a26"), rgb("#7f9f50"), rgb("#dedc8e")
+    LEAF_B, LEAF_C = rgb("#5f8f5a"), rgb("#a9a552")
+    STONE_DARK, STONE, MOSS = rgb("#55584f"), rgb("#f0dcae"), rgb("#7d8f4c")
+    BANDS = [rgb(c) for c in ("#b9825a", "#d9ab7c", "#efd3a8", "#c99566", "#f3e0c0", "#d3a27a")]
+    HOLE = rgb("#2c2a26")
+    THICK, SHADE = 0.0046, 0.62
+else:
+    SKY = [(0.0, rgb("#05070f")), (0.45, rgb("#0d1122")), (0.82, rgb("#221c30")), (1.0, rgb("#3a2732"))]
+    AIR, WARM = rgb("#222a3c"), rgb("#6a3f2e")
+    LEAF_DARK, LEAF, TIP = rgb("#05090d"), rgb("#2b4437"), rgb("#b0703a")
+    LEAF_B, LEAF_C = rgb("#264a42"), rgb("#4a4a30")
+    STONE_DARK, STONE, MOSS = rgb("#0d1018"), rgb("#9a6c4c"), rgb("#33452f")
+    BANDS = [rgb(c) for c in ("#7a3818", "#b85e28", "#e08c48", "#9a4a20", "#f0aa66", "#c46a30")]
+    HOLE = rgb("#07080c")
+    THICK, SHADE = 0.0046, 0.5
 
-img = Image.new("RGB", (W, H))
-d = ImageDraw.Draw(img)
+# (x, z, turn in degrees, half width, height over the canopy, tiers, seed)
+TEMPLES = [(22.0, 138.0, 38, 23.0, 46.0, 7, 5), (-78.0, 300.0, 41, 30.0, 62.0, 8, 17), (236.0, 430.0, 34, 34.0, 66.0, 7, 29), (-8.0, 640.0, 44, 36.0, 72.0, 7, 41)]
+FAR = 900.0
 
-# ---- Sky and stars.
-for y in range(H):
-    d.line([(0, y), (W, y)], fill=ramp(P["sky"], (y / (H * 0.75)) ** 1.1))
-for _ in range(int(900 * S * S) + 300):
-    x, y = rng.random() * W, (rng.random() ** 1.4) * H * 0.7
-    v = rng.randint(90, 230)
-    d.ellipse([x, y, x + 2 * S, y + 2 * S], fill=(v, v, min(255, v + 15)))
 
-# ---- The gas giant: soft wavy bands, a storm oval, shading toward its
-# night side, and a thin bright rim of atmosphere on the lit limb.
-gx, gy, gr = W * 0.27, H * 0.66, H * 0.5
-planet = Image.new("RGB", (W, H))
-pd = ImageDraw.Draw(planet)
-y = gy - gr
-k = 0
-while y < gy + gr:
-    bh = gr * rng.uniform(0.05, 0.12)
-    col = rgb(P["bands"][k % len(P["bands"])])
-    ph, amp = rng.uniform(0, 6), bh * rng.uniform(0.08, 0.25)
-    pts = [(x, y + math.sin(x / (gr * 0.35) + ph) * amp) for x in range(int(gx - gr - 10), int(gx + gr + 12), 12)]
-    pd.polygon(pts + [(gx + gr + 12, y + bh * 1.6), (gx - gr - 10, y + bh * 1.6)], fill=col)
-    y += bh
-    k += 1
-ov = (gx + gr * 0.25, gy - gr * 0.28, gr * 0.16, gr * 0.07)
-pd.ellipse([ov[0] - ov[2], ov[1] - ov[3], ov[0] + ov[2], ov[1] + ov[3]], fill=lerp(rgb(P["bands"][1]), rgb(P["rim"]), 0.35))
-planet = planet.filter(ImageFilter.GaussianBlur(6 * S))
-disc = Image.new("L", (W, H), 0)
-ImageDraw.Draw(disc).ellipse([gx - gr, gy - gr, gx + gr, gy + gr], fill=255)
-# Shade grows with distance from the lit point on the upper left of the disc.
-lx, ly, span = gx - gr * 0.45, gy - gr * 0.5, gr * 1.45
-grad = Image.radial_gradient("L").resize((int(span * 2), int(span * 2)))
-shade = Image.new("L", (W, H), 0)
-shade.paste(grad.point(lambda v: max(0, min(255, (v - 55) * 3))), (int(lx - span), int(ly - span)))
-shade = ImageChops.multiply(shade, disc)
-planet = Image.composite(Image.new("RGB", (W, H), (8, 6, 20)), planet, shade.point(lambda v: int(v * (0.97))))
-img = Image.composite(planet, img, disc.point(lambda v: int(v * (1))))
-rim = Image.new("L", (W, H), 0)
-ImageDraw.Draw(rim).ellipse([gx - gr, gy - gr, gx + gr, gy + gr], outline=255, width=int(5 * S))
-rim = ImageChops.multiply(rim.filter(ImageFilter.GaussianBlur(10 * S)), ImageChops.invert(shade))
-img = Image.composite(solid(rgb(P["rim"])), img, rim)
-halo = Image.new("L", (W, H), 0)
-ImageDraw.Draw(halo).ellipse([gx - gr * 1.15, gy - gr * 1.15, gx + gr * 1.15, gy + gr * 1.15], fill=50)
-img = Image.composite(solid(rgb(P["rim"])), img, ImageChops.subtract(halo.filter(ImageFilter.GaussianBlur(gr * 0.12)), disc))
-d = ImageDraw.Draw(img)
+def haze(z):
+    return 0.94 * (1 - math.exp(-max(0, z - 62) * THICK))
 
-# ---- The temple: a plain stepped mass, lit on its left (toward the planet),
-# one opening at the top lit from inside.
-tx, tb = W * 0.66, H * 0.73
-tiers = [(0.25, 0.07), (0.205, 0.065), (0.16, 0.06), (0.12, 0.055), (0.085, 0.05), (0.05, 0.06)]
-y = tb
-for i, (tw, th) in enumerate(tiers):
-    w, h = W * tw, H * th
-    d.rectangle([tx - w / 2, y - h, tx + w / 2, y], fill=rgb(P["stone"][1]))
-    d.rectangle([tx - w / 2, y - h, tx - w / 2 + w * 0.32, y], fill=rgb(P["stone"][0]))
-    d.rectangle([tx - w / 2, y - h * 0.12, tx + w / 2, y], fill=rgb(P["stone"][2]))
-    for _ in range(int(w / (40 * S))):  # block joints
-        bx = tx - w / 2 + rng.random() * w
-        d.line([(bx, y - h), (bx, y - h * 0.12)], fill=rgb(P["stone"][2]), width=max(1, int(2 * S)))
-    y -= h
-dw, dh = W * 0.014, H * 0.035
-door = (tx - dw / 2, y + H * 0.06 - dh - 4 * S, tx + dw / 2, y + H * 0.06 - 4 * S)
-d.rectangle(door, fill=rgb(P["lamp"]))
-g = Image.new("L", (W, H), 0)
-ImageDraw.Draw(g).ellipse([tx - dw * 4, door[1] - dh * 2, tx + dw * 4, door[3] + dh * 2], fill=120)
-img = Image.composite(solid(rgb(P["lamp"])), img, g.filter(ImageFilter.GaussianBlur(40 * S)))
-d = ImageDraw.Draw(img)
 
-# ---- Canopy: layers of rounded crowns, far and hazed to near and dark,
-# each crown lit on its upper left, mist pooling between the layers.
-LAYERS = 5
-for L in range(LAYERS):
-    t = L / (LAYERS - 1)
-    base = H * (0.66 + 0.085 * L)
-    col = lerp(rgb(P["canopy_far"]), rgb(P["canopy_near"]), t ** 0.8)
-    lit = lerp(lerp(rgb(P["canopy_far"]), rgb(P["leaf_lit"]), 0.6), rgb(P["leaf_lit"]), t)
-    d.rectangle([0, base, W, H], fill=col)
-    x = -40 * S
-    while x < W + 60 * S:
-        r = (28 + 70 * t) * S * rng.uniform(0.7, 1.3)
-        cy = base - r * rng.uniform(0.2, 0.9)
-        # A crown is a cluster of leafy lobes; the upper-left lobes catch light.
-        d.ellipse([x - r * 0.9, cy - r * 0.7, x + r * 0.9, cy + r], fill=jitter(col, 4))
-        lobes = [(x + rng.uniform(-0.6, 0.6) * r, cy + rng.uniform(-0.65, 0.3) * r, r * rng.uniform(0.32, 0.48)) for _ in range(7)]
-        for lx2, ly2, lr in sorted(lobes, key=lambda o: o[1], reverse=True):
-            up = max(0.0, min(1.0, (cy - ly2) / r + 0.5 - (lx2 - x) / (2 * r)))
-            d.ellipse([lx2 - lr, ly2 - lr, lx2 + lr, ly2 + lr], fill=jitter(lerp(col, lit, 0.15 + 0.5 * up), 5))
-            hr = lr * 0.45
-            d.ellipse([lx2 - lr * 0.3 - hr, ly2 - lr * 0.35 - hr, lx2 - lr * 0.3 + hr, ly2 - lr * 0.35 + hr], fill=jitter(lerp(col, lit, 0.3 + 0.6 * up), 5))
-        x += r * rng.uniform(1.0, 1.5)
-    if L < LAYERS - 1:
-        mist = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(mist).rectangle([0, base + 10 * S, W, base + (80 + 40 * t) * S], fill=120)
-        img = Image.composite(solid(rgb(P["mist"])), img, mist.filter(ImageFilter.GaussianBlur(40 * S)).point(lambda v: int(v * (0.65 - 0.4 * t))))
-        d = ImageDraw.Draw(img)
+def air(sx):
+    """The haze's colour across the picture, warmer under the giant."""
+    return lerp(AIR, WARM, 0.85 * math.exp(-((sx - GX) / (0.30 * W)) ** 2))
 
-# ---- Light from the planet's side, vignette, grain.
-light = Image.new("L", (W, H), 0)
-ImageDraw.Draw(light).ellipse([-W * 0.3, H * 0.1, W * 0.7, H * 1.2], fill=40)
-img = Image.composite(solid(P["light"]), img, light.filter(ImageFilter.GaussianBlur(260 * S)))
-vig = Image.new("L", (W, H), 255)
-ImageDraw.Draw(vig).ellipse([-W * 0.12, -H * 0.2, W * 1.12, H * 1.15], fill=0)
-vig = vig.filter(ImageFilter.GaussianBlur(260 * S))
-img = Image.composite(solid((0, 0, 0)), img, vig.point(lambda v: int(v * (0.55))))
-noise = Image.effect_noise((W, H), 40).convert("RGB")
-img = Image.blend(img, ImageChops.overlay(img, noise), P["grain"] / 30)
 
+def height(x, z):
+    """The top of the canopy's ground: near hollows, then long ridges rising behind."""
+    h = 46 * (fbm(x * 0.0105 + 4, z * 0.0125 + 9, 2) - 0.52) * smooth(45, 120, z)
+    for tx, tz, _, half, _, _, _ in TEMPLES:              # level ground round the temples
+        h *= 1 - 0.85 * math.exp(-((x - tx) / (2 * half)) ** 2 - ((z - tz) / (2 * half)) ** 2)
+    h += 46 * smooth(300, 820, z) * fbm(x * 0.0048 + 2, z * 0.006 + 5, 3) ** 1.5
+    return h - 4 * smooth(90, 40, z)
+
+
+def project(x, h, z):
+    return CX + F * x / z, HZ - F * (h - EYE) / z
+
+
+def shade(x, z):
+    """Direct light on the canopy: 1 in the open, less under a cloud or in a temple's shadow."""
+    lit = 1 - 0.55 * smooth(0.50, 0.63, fbm(x * 0.012 + 21, z * 0.010 + 8, 2)) * smooth(60, 120, z)
+    for tx, tz, _, half, tall, _, _ in TEMPLES:
+        run = x - tx
+        if 0 < run < tall * 1.5:
+            wide = half * 1.15 * (1 - run / (tall * 1.5)) + 2
+            lit = min(lit, smooth(wide * 0.8, wide * 1.25, abs(z - tz)))
+    return lit
+
+
+def sky():
+    """The sky: thin high cloud, and stars by night."""
+    w = 1200
+    h = max(2, round(w * H / W))
+    im = Image.new("RGB", (w, h))
+    px = im.load()
+    hz = HZ / H * h
+    cloud, under = (rgb("#fbf2da"), rgb("#b5c2bb")) if DAY else (rgb("#8a5a44"), rgb("#10131f"))
+    for j in range(h):
+        up = max(0.012, (hz - j) / h)
+        row = ramp(SKY, min(1, j / hz))
+        for i in range(w):
+            near = math.exp(-((i / w - GX / W) / 0.34) ** 2) * smooth(0.45, 0.0, up)
+            base = lerp(row, WARM, 0.55 * near)
+            px[i, j] = base
+            if j >= hz:
+                continue
+            x, y = (i / w - 0.5) * 0.62 / (up + 0.09), 0.42 / (up + 0.09)
+            dd = fbm(x * 2.0 + 15, y * 3.6 + 2, 5)
+            a = smooth(0.50, 0.70, dd) * smooth(0.0, 0.10, up)
+            if a > 0:
+                lit = 0.55 + 3.2 * (dd - fbm(x * 2.0 + 15 - 0.15, y * 3.6 + 2.05, 4))
+                px[i, j] = lerp(base, lerp(under, cloud, lit), a * (0.62 if DAY else 0.34))
+    im = im.resize((W, H), Image.BICUBIC)
+    if DAY:
+        return im
+    r = random.Random(4)
+    stars = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(stars)
+    for _ in range(1500):
+        x, y, a = r.random() * W, r.random() ** 1.3 * HZ * 0.92, r.uniform(1.2, 3.4) * S
+        d.ellipse([x - a, y - a, x + a, y + a], fill=int(r.uniform(40, 180) * (1 - 0.55 * math.exp(-((x / W - 0.50) / 0.2) ** 2))))
+    return Image.composite(Image.new("RGB", (W, H), rgb("#e8e4f2")), im, stars)
+
+
+def giant(img):
+    """The gas giant: bands stirred along their edges, one storm, and its night side to the right."""
+    n = 900
+    im = Image.new("RGB", (n, n))
+    px = im.load()
+    mask = Image.new("L", (n, n), 0)
+    mx = mask.load()
+    tilt = -0.17
+    ct, st = math.cos(tilt), math.sin(tilt)
+    for j in range(n):
+        for i in range(n):
+            x, y = (i + 0.5) / n * 2 - 1, 1 - (j + 0.5) / n * 2
+            q = x * x + y * y
+            if q > 1.02:
+                continue
+            q = min(q, 0.9999)
+            nz = math.sqrt(1 - q)
+            u, v = x * ct - y * st, x * st + y * ct
+            lat, lon = math.asin(max(-1, min(1, v))), math.atan2(u, nz)
+            sx, sy = (lon - 0.35) / 0.20, (lat + 0.36) / 0.085      # the storm
+            eye = math.exp(-(sx * sx + sy * sy))
+            stir = 0.075 * (fbm(lon * 3.2 + 7, lat * 11 + 3, 3) - 0.5) + 0.05 * eye * math.sin(math.atan2(sy, sx) + 3 * (sx * sx + sy * sy))
+            b = lat + stir
+            t = 0.66 * noise(b * 8.5 + 40, 1.5) + 0.34 * noise(b * 25 + 11, 4.5)
+            t += 0.16 * (fbm(lon * 2.2 + 30, b * 34, 2) - 0.5)
+            k = max(0.0, min(4.999, (t - 0.16) / 0.70 * 5))
+            col = lerp(BANDS[int(k)], BANDS[int(k) + 1], k - int(k))
+            col = lerp(col, BANDS[0], 0.55 * eye)
+            lam = max(0.0, -0.56 * x + 0.30 * y + 0.77 * nz)
+            if DAY:
+                px[i, j] = lerp(ramp(SKY, 0.5), col, 0.50 + 0.50 * smooth(0.0, 0.75, lam))
+                mx[i, j] = int(255 * (0.20 + 0.48 * smooth(-0.02, 0.75, lam)))
+            else:
+                glow = smooth(0.0, 0.85, lam)
+                px[i, j] = lerp(rgb("#0c0a14"), lerp(col, rgb("#ff9a50"), 0.35 * smooth(0.45, 0.05, nz)), 0.04 + 0.86 * glow)
+                mx[i, j] = 255
+    box = (int(GX - GR), int(GY - GR))
+    size = (int(2 * GR), int(2 * GR))
+    edge = Image.new("L", size, 0)
+    ImageDraw.Draw(edge).ellipse([3 * S, 3 * S, size[0] - 3 * S, size[1] - 3 * S], fill=255)
+    edge = edge.filter(ImageFilter.GaussianBlur(2.2 * S))
+    halo = Image.new("L", (W // 8, H // 8), 0)
+    ImageDraw.Draw(halo).ellipse([(GX - GR * 1.10) / 8, (GY - GR * 1.06) / 8, (GX + GR * 0.96) / 8, (GY + GR * 1.06) / 8], fill=70 if DAY else 84)
+    halo = halo.filter(ImageFilter.GaussianBlur(GR * 0.11 / 8)).resize((W, H), Image.BICUBIC)
+    img = Image.composite(Image.new("RGB", (W, H), WARM if DAY else rgb("#a8562c")), img, halo)
+    img.paste(im.resize(size, Image.BICUBIC), box, ImageChops.multiply(edge, mask.resize(size, Image.BICUBIC)))
+    return img
+
+
+def crown(d, x, z, r, key):
+    """One tree's crown: lobes of leaves on a dome, lit from the left."""
+    rr = random.Random(key)
+    h = height(x, z) + rr.uniform(-1.2, 1.2) + (rr.uniform(1.5, 3.2) if rr.random() < 0.06 else 0)
+    cx, cy = project(x, h, z)
+    p = F * r / z
+    if cx + p * 1.3 < 0 or cx - p * 1.3 > W or cy - p * 1.2 > H:
+        return
+    f, sky_col = haze(z), air(cx)
+    lit = shade(x, z)
+    kind = rr.random()
+    leaf = lerp(LEAF, LEAF_B if kind < 0.55 else LEAF_C, rr.uniform(0.2, 1.0) if kind < 0.8 else 0)
+    tone = rr.uniform(0.82, 1.14)
+    flat = rr.uniform(0.62, 0.86)
+    count = 22 if p > 130 else 14 if p > 45 else 7 if p > 18 else 3
+    deep = lerp(LEAF_DARK, sky_col, f)
+    d.ellipse([cx - p * 0.80, cy - p * flat * 0.6, cx + p * 0.80, cy + p * 0.66], fill=deep)
+    lobes = []
+    for k in range(count):
+        a, q = k * 2.399 + rr.uniform(-0.3, 0.3), math.sqrt((k + 0.5) / count) * 0.98
+        u, w = q * math.cos(a), q * math.sin(a)            # across, and toward the viewer
+        v = math.sqrt(max(0.0, 1 - q * q))
+        lobes.append((w, u, v, rr.uniform(0.26, 0.46) * (1.25 if count < 8 else 1)))
+    lobes.sort(key=lambda o: o[0] * 0.8 - o[2] * 0.35)
+    size = max(2.2 * S, min(11 * S, p * 0.040))
+    for w, u, v, lr in lobes:
+        lx, ly = cx + u * p * 0.80, cy - (v * flat - 0.72 * w) * p * 0.72
+        lp = lr * p
+        d.ellipse([lx - lp, ly - lp * 0.80, lx + lp, ly + lp * 0.95], fill=lerp(lerp(LEAF_DARK, leaf, (0.10 + 0.34 * v + 0.16 * max(0.0, -u)) * tone), sky_col, f))
+        for _ in range(max(3, int(1.5 * (lp / size) ** 2))):
+            a, q = rr.uniform(0, 6.2832), math.sqrt(rr.random())
+            ex, ey = q * math.cos(a), q * math.sin(a)
+            ez = math.sqrt(1 - q * q)
+            lam = (0.62 * ex + 0.5 * u) * LX + (0.62 * ey + 0.62 * v + 0.16) * LY - (0.5 * ez + 0.4 * w) * LZ
+            t = (0.10 + 0.16 * v + 1.05 * max(0.0, lam) * (1 - SHADE * (1 - lit))) * tone + rr.uniform(-0.06, 0.06)
+            col = lerp(LEAF_DARK, leaf, t * 1.25)
+            if t > 0.52:
+                col = lerp(col, TIP, (t - 0.52) * (1.0 if DAY else 0.62) * (0.35 + 0.65 * lit))
+            col = lerp(col, sky_col, f)
+            qx, qy = lx + ex * lp, ly - ey * lp * 0.82
+            s1, s2, turn = size * rr.uniform(0.9, 1.7), size * rr.uniform(0.45, 0.80), rr.uniform(-1.5, 1.5) + 0.5 * ex
+            c, s = math.cos(turn), math.sin(turn)
+            d.polygon([(qx - c * s1, qy - s * s1), (qx - c * s1 * 0.2 - s * s2, qy - s * s1 * 0.2 + c * s2), (qx + c * s1 * 0.5 - s * s2 * 0.8, qy + s * s1 * 0.5 + c * s2 * 0.8),
+                       (qx + c * s1, qy + s * s1), (qx + c * s1 * 0.5 + s * s2 * 0.8, qy + s * s1 * 0.5 - c * s2 * 0.8), (qx - c * s1 * 0.2 + s * s2, qy - s * s1 * 0.2 - c * s2)], fill=col)
+
+
+def mist(img, z, much):
+    """Mist lying at one distance: full in the hollows, thinning up the slopes."""
+    w, h = W // 24, H // 24
+    m = Image.new("L", (w, h), 0)
+    px = m.load()
+    tint = Image.new("RGB", (w, h))
+    tx = tint.load()
+    for i in range(w):
+        sx = i * 24
+        x = (sx - CX) * z / F
+        top = -2.5 + 20 * (fbm(x * 0.014 + z * 0.02, z * 0.03, 3) - 0.5)
+        col = lerp(air(sx), (255, 255, 250) if DAY else rgb("#66708c"), 0.42 if DAY else 0.26)
+        for j in range(h):
+            wy = EYE + (HZ - j * 24) * z / F
+            if wy > top + 13 or wy < top - 40:
+                a = 0
+            else:
+                a = smooth(top + 13, top - 5, wy) * smooth(top - 40, top - 14, wy)
+            px[i, j] = int(255 * much * a * (0.55 + 0.9 * fbm(x * 0.030 + 3 * z, wy * 0.10, 2)) * 0.8) if a else 0
+            tx[i, j] = col
+    return Image.composite(tint.resize((W, H), Image.BICUBIC), img, m.filter(ImageFilter.GaussianBlur(2)).resize((W, H), Image.BICUBIC))
+
+
+def temple(img, x, z, turn, half, tall, tiers, seed):
+    """A stepped temple: square tiers of coursed stone, a stair up the near face, a shrine on top."""
+    d = ImageDraw.Draw(img)
+    a = math.radians(turn)
+    ca, sa = math.cos(a), math.sin(a)
+    f = haze(z)
+    foot = height(x, z) - 14
+    unit = (tall + 14) / (tiers + 0.9)
+    rr = random.Random(seed)
+
+    def spot(u, v, y):
+        """A point of the temple: u along the near face, v into it, y up."""
+        return project(x + u * ca + v * sa, foot + y, z - u * sa + v * ca)
+
+    def face(side, hw, y0, y1, step):
+        """One wall of a tier, course by course: side 0 is the near face, 1 the right-hand one."""
+        n = (-sa, -ca) if side == 0 else (ca, -sa)
+        lam = max(0.0, n[0] * LX + n[1] * LZ)
+        rows = max(2, int(round((y1 - y0) / 1.35)))
+        cols = max(3, int(hw * 2 / 2.6))
+        for r in range(rows):
+            ya, yb = y0 + (y1 - y0) * r / rows, y0 + (y1 - y0) * (r + 1) / rows
+            lip = r == rows - 1
+            out = 0.35 if lip else 0.0
+            shift = 0.5 * (r % 2)
+            for c in range(-1, cols + 1):
+                ua, ub = max(-1, (c + shift) / cols * 2 - 1), min(1, (c + 1 + shift) / cols * 2 - 1)
+                if ub <= ua:
+                    continue
+                ha = hw + out
+                q = [(ua * ha, -ha), (ub * ha, -ha)] if side == 0 else [(ha, ua * ha), (ha, ub * ha)]
+                g = noise(c * 3.7 + seed * 5 + side * 31, r * 2.3 + step * 7.1)
+                stain = fbm(c * 0.5 + seed + side * 9, (y0 + ya) * 0.10, 2)
+                t = (0.10 + 1.55 * lam if DAY else 0.06 + 1.25 * lam) + 0.20 * (g - 0.5) - 0.34 * smooth(0.45, 0.75, stain) + (0.14 if lip else 0) - (0.16 if r == rows - 2 else 0)
+                col = lerp(STONE_DARK, STONE, t)
+                wet = smooth(0.50, 0.72, fbm(c * 0.45 + seed * 3, step * 2.1 + r * 0.5 + side * 5, 2)) * (0.85 if r < 2 or lip else 0.45)
+                col = lerp(col, lerp(LEAF_DARK, MOSS, 0.35 + 0.8 * lam), wet)
+                p = [spot(*q[0], ya), spot(*q[1], ya), spot(*q[1], yb), spot(*q[0], yb)]
+                d.polygon(p, fill=lerp(col, air(p[0][0]), f))
+                if F / z * 1.35 > 14 * S:
+                    d.line([p[3], p[0], p[1]], fill=lerp(lerp(col, STONE_DARK, 0.55), air(p[0][0]), f), width=max(1, int(F / z * 0.07)))
+
+    lights = []
+    for k in range(tiers + 1):
+        shrine = k == tiers
+        hw = half * (1 - k / (tiers + 0.35)) if not shrine else half * 0.13
+        y0, y1 = k * unit, (k + 1) * unit if not shrine else (k + 0.9) * unit
+        face(1, hw, y0, y1, k)
+        face(0, hw, y0, y1, k)
+        if not shrine:                                    # the stair: narrow courses between two low walls
+            w = half * 0.15
+            steps = max(5, int(unit / 0.55))
+            lam = max(0.0, -sa * LX - ca * LZ)
+            for s in range(steps):
+                ya, yb = y0 + (y1 - y0) * s / steps, y0 + (y1 - y0) * (s + 1) / steps
+                out = hw + 2.6 * (1 - s / steps)
+                for e, g in ((0.0, 0.30), (0.62, 0.62)):
+                    yc = ya + (yb - ya) * e
+                    yd = yb if e else ya + (yb - ya) * 0.62
+                    col = lerp(STONE_DARK, STONE, g * (0.30 + 1.7 * lam) + 0.16 * (noise(s * 1.7 + k * 5, seed) - 0.5))
+                    q = [spot(-w, -out, yc), spot(w, -out, yc), spot(w, -out, yd), spot(-w, -out, yd)]
+                    d.polygon(q, fill=lerp(col, air(q[0][0]), f))
+            q = [spot(w, -hw, y0), spot(w, -hw - 2.6, y0), spot(w, -hw, y1)]
+            d.polygon(q, fill=lerp(lerp(STONE_DARK, STONE, 0.10), air(q[0][0]), f))
+        if foot + y1 < EYE - 0.5:
+            q = [spot(-hw, -hw, y1), spot(hw, -hw, y1), spot(hw, hw, y1), spot(-hw, hw, y1)]
+            d.polygon(q, fill=lerp(lerp(LEAF_DARK, MOSS, 0.9), air(q[0][0]), f))
+        doors = [(0.0, 0.46, 0.62)] if shrine else [(u, 0.07, 0.42) for u in (-0.62, 0.62)] if k in (2, 4) else []
+        for u, dw, dh in doors:
+            wide = dw * hw if shrine else 1.0
+            v = -hw - 0.05
+            q = [spot(u * hw - wide, v, y0 + 0.1), spot(u * hw + wide, v, y0 + 0.1), spot(u * hw + wide * 0.8, v, y0 + unit * dh), spot(u * hw - wide * 0.8, v, y0 + unit * dh)]
+            on = not DAY and (shrine or rr.random() < 0.6)
+            d.polygon(q, fill=lerp(rgb("#e0954a") if on else HOLE, air(q[0][0]), f * (0.5 if on else 1)))
+            if on:
+                lights.append((sum(p[0] for p in q) / 4, sum(p[1] for p in q) / 4, F / z * (5.5 if shrine else 3.2)))
+    for lx, ly, lr in lights:
+        box = [int(lx - 3 * lr), int(ly - 3 * lr), int(lx + 3 * lr), int(ly + 3 * lr)]
+        n = max(4, (box[2] - box[0]) // 4)
+        m = Image.new("L", (n, n), 0)
+        ImageDraw.Draw(m).ellipse([n * 0.33, n * 0.33, n * 0.67, n * 0.67], fill=120)
+        m = m.filter(ImageFilter.GaussianBlur(n * 0.10)).resize((box[2] - box[0], box[3] - box[1]), Image.BICUBIC)
+        img.paste(Image.new("RGB", m.size, rgb("#e0954a")), (box[0], box[1]), m.point(lambda v: int(v * 0.62)))
+
+
+img = giant(sky())
+if DAY:                                   # a few birds crossing, high up
+    flock, d = random.Random(9), ImageDraw.Draw(img)
+    for k in range(9):
+        bx, by = (0.445 + 0.012 * k + flock.uniform(-0.006, 0.006)) * W, HZ - (0.165 - 0.004 * abs(k - 3) * 2 + flock.uniform(-0.004, 0.004)) * W
+        s, up = flock.uniform(16, 26) * S, flock.uniform(0.2, 0.6)
+        d.line([(bx - s, by - s * up), (bx - s * 0.4, by - s * up * 0.9), (bx, by), (bx + s * 0.4, by - s * up), (bx + s, by - s * up * 0.7)], fill=rgb("#6f7f78"), width=max(1, int(4 * S)), joint="curve")
+near = F * EYE / (H - HZ) * 0.66          # how near the bottom edge of the picture looks
+todo = sorted(TEMPLES, key=lambda t: -t[1])
+banks = [(760, 0.85), (610, 0.85), (500, 0.85), (410, 0.85), (340, 0.85), (285, 0.85), (240, 0.85), (200, 0.80), (168, 0.75), (140, 0.66), (116, 0.55), (96, 0.40), (80, 0.28)]
+z, row = FAR, 0
+while z > near:
+    while todo and z < todo[0][1]:
+        temple(img, *todo.pop(0))
+    while banks and z < banks[0][0]:
+        img = mist(img, *banks.pop(0))
+    d = ImageDraw.Draw(img)
+    gap = max(5.4, z * 0.021)
+    reach = int(0.5 * W / F * z / gap) + 3
+    floor = []
+    for c in range(0, 121):
+        x = (c / 120 - 0.5) * 1.02 * W / F * z
+        floor.append(project(x, height(x, z) - 1.5, z))
+    for (xa, ya), (xb, yb) in zip(floor, floor[1:]):
+        d.polygon([(xa, ya), (xb, yb), (xb, yb + F * 9 / z), (xa, ya + F * 9 / z)], fill=lerp(LEAF_DARK, air(xa), haze(z)))
+    for i in sorted(range(-reach, reach + 1), key=lambda i: (i * 7919 + row * 31) % 97):
+        key = (i + 4000) * 10007 + row
+        jig = random.Random(key)
+        x = (i + jig.uniform(-0.35, 0.35) + 0.5 * (row % 2)) * gap
+        zz = z * (1 + jig.uniform(-0.012, 0.012))
+        if any(abs(x - t[0]) < t[3] * 1.15 and abs(zz - t[1]) < t[3] * 1.15 for t in TEMPLES):
+            continue
+        crown(d, x, zz, gap * (jig.uniform(0.58, 0.84) if jig.random() < 0.86 else jig.uniform(0.95, 1.20)), key + 1)
+    z -= max(4.4, z * 0.026)
+    row += 1
+img = img.resize((OW, OH), Image.LANCZOS)
+g = Image.frombytes("L", (OW, OH), random.Random(11).randbytes(OW * OH)).filter(ImageFilter.GaussianBlur(0.8))
+img = ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // (30 if DAY else 42)), 1, -4 if DAY else -3)
 img.save(OUT, quality=90)
 print(OUT)

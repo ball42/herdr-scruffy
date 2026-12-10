@@ -136,11 +136,11 @@
     "sha256": "de7fda7bd06fbb422b3e556b46f14ed152f56e2428e4c9a1b4c544f3d87f35c2"
   },
   "yavin-day.jpg": {
-    "luma": 156.8,
-    "sha256": "63c0d603d244a2cf4c974331b1f0e024faef4e0dda4a5271e402d425f525c89e"
+    "luma": 163.2,
+    "sha256": "271a6062bb79a5243a4db062de2e45aa89214c5b388457182bde9dfa0e5476d2"
   },
   "yavin.jpg": {
-    "luma": 50.3,
-    "sha256": "f59875f93b5edb473cc9642adad68e841a6fe93098064169032628aa84780af6"
+    "luma": 51.8,
+    "sha256": "653b2fbb9763475bcc6ca0b50e69ab904842fe1b1af78a09d6f9dcd2db9e0d6e"
   }
 }
