@@ -260,33 +260,67 @@ def hangar(img):
 
 
 def walkers(img):
-    """Survey rigs crossing the far plain on braced stilts: a deck with a hut, a mast and a slung sled."""
-    d = ImageDraw.Draw(img)
-    for x, z, step in ((9.0, 92, 0.0), (21.5, 100, 0.35), (37.0, 110, 0.2)):
+    """A file of tall four-legged machines far off on the plain: an armoured body, a low cab, knees bent back."""
+    snow = Image.new("L", (W, H), 0)
+    sd, d = ImageDraw.Draw(snow), ImageDraw.Draw(img)
+    for n, (x, z, phase) in enumerate(((10.0, 84, 0.7), (28.5, 106, 2.4), (51.5, 134, 1.2))):
         u = F * 1.0 / z
         ox, oy = project(x, -0.2, z)
-        body, pale = lerp(rgb("#5f738e"), AIR, 0.40 + (z - 92) * 0.008), lerp(rgb("#dfe7ef"), AIR, 0.2)
+        haze = 0.40 + n * 0.11
+        body, shade, dark, far = (lerp(rgb(c), AIR, haze + k) for c, k in (("#70849d", 0), ("#536a87", 0), ("#3c526f", 0), ("#5f748f", 0.17)))
+        pale = lerp(rgb("#eef3f8"), AIR, 0.12)
 
         def p(a, b):
             return ox + a * u, oy - b * u
 
-        def rod(a, b, w, col=body):
-            d.line([p(*a), p(*b)], fill=col, width=max(1, round(w * u)))
-        for a, way in ((-2.0, -1), (1.8, 1)):  # a pair of stilts at each end, splayed, one foot ahead
-            for foot in (a + way * 0.9 + step, a - way * 0.5 - step * 0.6):
-                rod((a, 5.0), (foot, 0), 0.20)
-                rod((foot - 0.45, 0.05), (foot + 0.45, 0.05), 0.22)
-            rod((a + (way * 0.9 + step) * 0.55, 2.25), (a - (way * 0.5 + step * 0.6) * 0.55, 2.25), 0.12)
-        rod((-2.9, 5.1), (2.9, 5.1), 0.42)  # the deck, snow along its edge
-        rod((-2.9, 5.36), (2.9, 5.36), 0.12, pale)
-        d.polygon([p(-2.4, 5.3), p(-2.4, 6.3), p(-1.5, 6.9), p(-0.6, 6.3), p(-0.6, 5.3)], fill=body)
-        d.line([p(-2.5, 6.3), p(-1.5, 7.0), p(-0.5, 6.3)], fill=pale, width=max(1, round(0.12 * u)))
-        rod((1.5, 5.3), (1.5, 9.0), 0.13)
-        rod((1.5, 8.6), (-0.2, 5.4), 0.06)
-        rod((1.5, 8.6), (2.8, 5.4), 0.06)
-        rod((0.2, 5.0), (0.2, 3.5), 0.06)
-        rod((-0.7, 3.35), (1.1, 3.35), 0.42)
-    return img
+        def shape(pts, col):
+            d.polygon([p(*q) for q in pts], fill=col)
+
+        def dot(a, b, r, col, on=d):
+            (x0, y0), (x1, y1) = p(a - r, b + r), p(a + r, b - r)
+            on.ellipse([x0, y0, x1, y1], fill=col)
+
+        def limb(a, b, wa, wb, col):
+            k = math.hypot(b[0] - a[0], b[1] - a[1])
+            nx, ny = (a[1] - b[1]) / k, (b[0] - a[0]) / k
+            shape([(a[0] + nx * wa, a[1] + ny * wa), (b[0] + nx * wb, b[1] + ny * wb), (b[0] - nx * wb, b[1] - ny * wb), (a[0] - nx * wa, a[1] - ny * wa)], col)
+            dot(*b, wb, col)
+
+        def leg(hip, turn, col, joint):
+            """A plated thigh raked back to the knee, a long shin raked forward, a flat pad."""
+            step, up = -1.05 * math.sin(turn), 0.8 * max(0.0, math.cos(turn))
+            knee = (hip + 0.62 + 0.5 * step, 3.45 + 0.5 * up)
+            ankle = (hip - 0.10 + step, 0.55 + up)
+            limb((hip, 5.75), knee, 0.50, 0.36, col)
+            limb(knee, ankle, 0.30, 0.21, col)
+            dot(hip, 5.75, 0.66, col)
+            dot(hip, 5.75, 0.34, joint)
+            dot(*knee, 0.20, joint)
+            a, b = ankle[0], up
+            shape([(a - 0.66, b), (a - 0.55, b + 0.28), (a - 0.2, b + 0.6), (a + 0.22, b + 0.6), (a + 0.5, b + 0.28), (a + 0.56, b)], col)
+            if up < 0.2:
+                for k in range(6):
+                    dot(a + 0.42 * k - 0.8, 0.05 + 0.03 * k, 0.38 - 0.04 * k, 105, sd)
+        for hip, turn in ((-1.65, phase + math.pi), (2.75, phase)):
+            leg(hip, turn, far, far)
+        # the cab: slung low on a short collar, sloped to a visor slit
+        shape([(-2.6, 7.0), (-3.35, 6.85), (-3.35, 5.75), (-2.6, 5.6)], dark)
+        shape([(-3.2, 7.2), (-4.35, 7.05), (-5.15, 6.2), (-5.0, 5.65), (-4.2, 5.35), (-3.2, 5.5)], body)
+        shape([(-5.12, 6.1), (-5.0, 5.65), (-4.2, 5.35), (-3.2, 5.5), (-3.2, 6.0)], shade)
+        shape([(-4.42, 6.85), (-5.02, 6.25), (-3.75, 6.33), (-3.75, 6.75)], dark)
+        # the body: long and slab-sided, its back sloping to the tail
+        hull = [(-2.85, 6.9), (-2.3, 7.95), (0.6, 8.1), (2.6, 7.65), (3.45, 6.7), (3.3, 5.55), (2.5, 5.05), (-2.2, 5.05), (-2.8, 5.6)]
+        shape(hull, body)
+        shape([(-2.85, 6.4), (3.42, 6.4), (3.3, 5.55), (2.5, 5.05), (-2.2, 5.05), (-2.8, 5.6)], shade)
+        for a in (-1.0, 1.15):  # plate seams
+            limb((a, 7.95), (a + 0.12, 5.1), 0.035, 0.035, dark)
+        shape([(1.55, 7.55), (1.75, 7.0), (2.75, 6.95), (2.6, 7.4)], shade)  # a vent at the tail
+        d.line([p(*q) for q in hull[1:4]], fill=pale, width=max(1, round(0.17 * u)), joint="curve")
+        d.line([p(-3.25, 7.24), p(-4.3, 7.1)], fill=pale, width=max(1, round(0.12 * u)))
+        for hip, turn in ((-2.0, phase), (2.4, phase + math.pi)):
+            leg(hip, turn, shade, dark)
+    white = Image.new("RGB", (W, H), rgb("#eef3f8"))
+    return Image.composite(white, img, snow.filter(ImageFilter.GaussianBlur(5 * S)))
 
 
 def clouds(img):
