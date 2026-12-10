@@ -361,6 +361,67 @@ export function faviconCandidates(top) {
   return FAVICON_NAMES.flatMap((n) => FAVICON_DIRS.map((d) => (d ? `${root}/${d}/${n}` : `${root}/${n}`)));
 }
 
+// Any tracked file can be the icon when the folders above hold none. Best first; a tie goes to the shallower path.
+const DEEP_NAMES = [
+  ...FAVICON_NAMES.map((n) => new RegExp(`^${n.replace(/\./g, "\\.")}$`)),
+  /^icon\.png$/,
+  /^(apple-touch-icon|icon)-\d+(x\d+)?\.png$/,
+];
+const APP_ICON = /(^|\/)appicon\.appiconset\/[^/]+\.png$/;
+// Folders whose icons belong to something other than the project itself.
+const NOT_OURS = /(^|\/)(node_modules|vendor|vendored|third_party|tests?|__tests__|fixtures|templates|examples?|docs?|dist|build)\//;
+
+/** The git pathspecs that list every file deepIcons could pick. */
+export const ICON_PATHSPECS = ["favicon.*", "icon.*", "icon-*.png", "apple-touch-icon*.png", "AppIcon.appiconset/*.png"].map((p) => `:(glob,icase)**/${p}`);
+
+/** A repo's tracked files (paths from its top) that look like its own icon, best first. */
+export function deepIcons(files) {
+  const ranked = [];
+  for (const file of files) {
+    const path = String(file).toLowerCase();
+    if (!path || NOT_OURS.test(path)) continue;
+    const name = path.split("/").pop();
+    let rank = DEEP_NAMES.findIndex((re) => re.test(name));
+    if (APP_ICON.test(path)) rank = DEEP_NAMES.length + (/dark|tinted/.test(name) ? 1 : 0);
+    if (rank >= 0) ranked.push({ file, rank, depth: path.split("/").length });
+  }
+  return ranked.sort((a, b) => a.rank - b.rank || a.depth - b.depth || (a.file < b.file ? -1 : 1)).map((r) => r.file);
+}
+
+const trimmed = (path) => String(path).replace(/(.)\/+$/, "$1");
+const underHome = (path, home) => (path === "~" || path.startsWith("~/") ? home + path.slice(1) : path);
+
+/**
+ * Config `space_icons`' file, read: {repo folder: icon file}. Either may start with `~/`; an icon
+ * file may also be relative to the map's own folder. {} when the text isn't a JSON object.
+ */
+export function parseIconMap(text, mapPath, home) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { return {}; }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const dir = underHome(String(mapPath), home).replace(/\/[^/]*$/, "");
+  const icons = {};
+  for (const [repo, icon] of Object.entries(raw)) {
+    if (!repo || typeof icon !== "string" || !icon) continue;
+    const file = underHome(icon, home);
+    icons[trimmed(underHome(repo, home))] = file.startsWith("/") ? file : `${dir}/${file}`;
+  }
+  return icons;
+}
+
+/** Config `space_icons` as an absolute path, or null when it's empty or not a path from `/` or `~/`. */
+export function iconMapPath(value, home) {
+  const path = typeof value === "string" ? underHome(value.trim(), home) : "";
+  return path.startsWith("/") ? path : null;
+}
+
+/** The mapped icon for a checkout: by its own folder, else (a worktree) by its main checkout's, which holds `common`, the .git folder. */
+export function mappedIcon(icons, top, common) {
+  const main = /\/(\.git|\.bare)$/.test(common ?? "") ? common.replace(/\/[^/]+$/, "") : null;
+  for (const at of [trimmed(top), main]) if (at && Object.hasOwn(icons, at)) return icons[at];
+  return null;
+}
+
 /** A short stable hash of a string (FNV-1a, 32 bits), as 8 hex digits. */
 export function fnv(text) {
   let h = 0x811c9dc5;

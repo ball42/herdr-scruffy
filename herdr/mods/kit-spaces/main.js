@@ -8,18 +8,18 @@
 // under the Apache License 2.0 (LICENSE beside this file). scruffyherdr changed
 // it: rows give up the activity line, then the ↑N/↓N counts, then the
 // repo·branch text, before the name is cut, and snug their padding below 200px;
-// each avatar (a repo's own favicon when it has one) wears its space's state as a
+// each avatar (a repo's mapped icon or own favicon when it has one) wears its space's state as a
 // ring and glyph, in the scene's colours (look.js); the compact rail shows the
 // avatars instead of indexes; init and render write nothing while Herdr checks
 // the mod. The row, rail, colour and activity logic is fit.js.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Avatar, AvatarImage, AvatarFallback } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, appHome } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, appHome, home, readTextFile } from "herdr";
 import {
   AVATAR, BADGE, BAR_GAP, BAR_W, RAIL_CELL, RING_GAP, RING_WIDTH, SPARK_H, TAIL_GAP, TAIL_SIZE,
   barHeight, barHour, barLabel, bestInk, faviconCandidates, faviconFile, fnv, hourBars, isRail, mostUrgent, quietInk,
-  activityCommand, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
+  activityCommand, deepIcons, iconMapPath, ICON_PATHSPECS, mappedIcon, parseIconMap, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
 } from "./fit.js";
 import { BLUE, INK, ORANGE, useTheme } from "./look.js";
 
@@ -196,35 +196,61 @@ export default class KitSpaces extends View {
     });
   }
 
-  // Each local repo's favicon, looked for at most every FAVICON_EVERY and copied into Herdr's home,
-  // where image() can reach it (it resolves paths there; an absolute path is refused).
+  // Each local repo's icon, looked for at most every FAVICON_EVERY and copied into Herdr's home,
+  // where image() can reach it (it resolves paths there; an absolute path is refused). In order: the
+  // one config `space_icons` maps it to, a favicon in the usual folders, any tracked file that looks like one.
   refreshIcons(cx) {
     if (shared("kit.favicons") !== true || this.findingIcons) return;
     const now = Date.now();
-    const tops = [...new Set(Object.entries(this.git).filter(([k, g]) => g?.top && JSON.parse(k)[0] === null).map(([, g]) => g.top))]
+    const mapPath = iconMapPath(shared("kit.spaceIcons"), home());
+    // Another map: every repo is looked for again now.
+    if (mapPath !== this.iconMap) for (const icon of Object.values(this.icons)) icon.at = 0;
+    this.iconMap = mapPath;
+    const repos = new Map(Object.entries(this.git).filter(([k, g]) => g?.top && JSON.parse(k)[0] === null).map(([, g]) => [g.top, g.common]));
+    const tops = [...repos.keys()]
       .filter((top) => now - (this.icons[top]?.at ?? 0) > FAVICON_EVERY);
     if (!tops.length) return;
     this.findingIcons = true;
     cx.spawn(async (cx) => {
-      for (const top of tops) {
-        const was = this.icons[top]?.file ?? null;
-        this.icons[top] = { at: Date.now(), file: was };
-        try {
-          const r = await exec("/bin/sh", ["-c", FIND_ICON, "sh", ...faviconCandidates(top)]);
-          const [path, mtime] = r.stdout.split("\n");
-          if (r.code !== 0 || !path || !/^\d+$/.test(mtime ?? "")) { this.icons[top].file = null; continue; }
-          const file = faviconFile(path, mtime);
-          // Run even when the name is unchanged: the copy is a no-op while it's there, and remade if it went.
-          const home = appHome();
-          const copy = await exec("/bin/sh", ["-c", COPY_ICON, "sh", path, `${home}/${file}`, `${home}/favicons/${fnv(path)}-`]);
-          this.icons[top].file = copy.code === 0 && copy.stdout.trim() === "ok" ? file : null;
-        } catch {
-          this.icons[top].file = null;
+      try {
+        const text = mapPath ? await readTextFile(mapPath).catch(() => null) : null;
+        const mapped = text ? parseIconMap(text, mapPath, home()) : {};
+        for (const top of tops) {
+          const was = this.icons[top]?.file ?? null;
+          this.icons[top] = { at: Date.now(), file: was };
+          try {
+            const own = mappedIcon(mapped, top, repos.get(top));
+            const hit = await this.findIcon([...(own ? [own] : []), ...faviconCandidates(top)]) ?? await this.findDeep(top);
+            if (!hit) { this.icons[top].file = null; continue; }
+            const { path, mtime } = hit;
+            const file = faviconFile(path, mtime);
+            // Run even when the name is unchanged: the copy is a no-op while it's there, and remade if it went.
+            const home = appHome();
+            const copy = await exec("/bin/sh", ["-c", COPY_ICON, "sh", path, `${home}/${file}`, `${home}/favicons/${fnv(path)}-`]);
+            this.icons[top].file = copy.code === 0 && copy.stdout.trim() === "ok" ? file : null;
+          } catch {
+            this.icons[top].file = null;
+          }
         }
+      } finally {
+        this.findingIcons = false;
+        cx.notify();
       }
-      this.findingIcons = false;
-      cx.notify();
     });
+  }
+
+  // The first of `paths` that is a file, { path, mtime }, or null.
+  async findIcon(paths) {
+    const r = await exec("/bin/sh", ["-c", FIND_ICON, "sh", ...paths]);
+    const [path, mtime] = r.stdout.split("\n");
+    return r.code === 0 && path && /^\d+$/.test(mtime ?? "") ? { path, mtime } : null;
+  }
+
+  // The best icon anywhere in the repo, from git's index alone: no walk of the worktree.
+  async findDeep(top) {
+    const r = await exec("git", ["ls-files", "-z", "--", ...ICON_PATHSPECS], { cwd: top, timeout: 10000 });
+    const files = r.code === 0 ? deepIcons(r.stdout.split("\0")).slice(0, 20) : [];
+    return files.length ? this.findIcon(files.map((f) => `${top}/${f}`)) : null;
   }
 
   checkNew(cx) {
@@ -388,7 +414,7 @@ export default class KitSpaces extends View {
       );
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top };
+      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top, common: repo };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
     } catch {
