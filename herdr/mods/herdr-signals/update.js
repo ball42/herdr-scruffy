@@ -40,6 +40,7 @@ export function updateButton(found) {
     id: "update",
     glyph: "↑",
     label: found.version ? `update ${found.version}` : `update (${found.count})`,
+    short: "↑ update", // on a narrow strip: a bare ↑ is too easy to miss
     tip: "A newer version is ready. Click to see what changed.",
   };
 }

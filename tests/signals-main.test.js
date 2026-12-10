@@ -1235,13 +1235,13 @@ async function updateStart({ answer = async () => FOUND, files = { [UPDATE_RECOR
   return { cx, view, checks, draw };
 }
 
-test("update: a newer version puts a button before the scene button, the glyph alone at icons", async () => {
+test("update: a newer version puts a button before the scene button, and keeps its word at icons", async () => {
   const { cx, view, draw } = await updateStart();
   const full = draw();
   const at = full.indexOf("↑ update v0.1.59");
   assert.ok(at > 0, full.join(" | "));
   assert.equal(full[at + 1], "◐ Naboo");
-  assert.ok(draw(200).includes("↑"), "icons");
+  assert.ok(draw(200).includes("↑ update"), "icons");
   view.stripPx = 200;
   assert.ok(calls(view.render(cx)).some(([op, a]) => op === "id" && a === "strip-update"));
   setActiveScenes(null);

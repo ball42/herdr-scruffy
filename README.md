@@ -127,7 +127,7 @@ Uninstall removes the hooks and the kit's key bindings, and puts your old status
 
 ## Updating
 
-When a newer release is ready, the strip shows `↑ update v0.1.59` (`↑` alone when the strip is narrow). Click it, in the focus view or the grid, and a dialog shows the two versions and what changed, under the shown scene's picture. **Update** (or Enter) installs exactly the version it shows, and **Not now** (or Esc) leaves things as they are. Nothing is installed without that press.
+When a newer release is ready, the strip shows `↑ update v0.1.59` (`↑ update` when the strip is narrow). Click it, in the focus view or the grid, and a dialog shows the two versions and what changed, under the shown scene's picture. **Update** (or Enter) installs exactly the version it shows, and **Not now** (or Esc) leaves things as they are. Nothing is installed without that press.
 
 While it updates, the dialog follows three steps: downloaded, installed, ready. Your Claudes keep running, and you can hide the dialog: the update goes on without it. An update fast-forwards your clone and runs `./install.sh`, which leaves the Claude Code hooks as they are and doesn't ask about them. At the end it says you're up to date, and offers **Restart Herdr** only when something new loads on a restart. If it didn't finish, it says why, with **Try again**. **Show the log** opens what git and install printed in a terminal tab.
 

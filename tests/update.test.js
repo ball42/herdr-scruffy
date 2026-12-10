@@ -1,6 +1,7 @@
 // The update button's pure half: reading the install record and update.sh's answer, when to ask, and the button's words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { buttonTexts } from "../herdr/mods/herdr-signals/strip-fit.js";
 import { UPDATE_EVERY_MS, parseCheck, parseSource, updateButton, updateDue } from "../herdr/mods/herdr-signals/update.js";
 
 test("parseCheck: a version, a count or both; anything else is no update", () => {
@@ -38,7 +39,9 @@ test("updateDue: at once, then every 3 hours, and never while switched off", () 
 test("updateButton: names the version, else counts the changes", () => {
   assert.equal(updateButton(null), null);
   assert.deepEqual(updateButton({ version: "v0.1.59", count: 2 }), {
-    id: "update", glyph: "↑", label: "update v0.1.59", tip: "A newer version is ready. Click to see what changed.",
+    id: "update", glyph: "↑", label: "update v0.1.59", short: "↑ update", tip: "A newer version is ready. Click to see what changed.",
   });
   assert.equal(updateButton({ version: null, count: 3 }).label, "update (3)");
+  // A bare ↑ among the strip's other icons was missed, so the word stays at the narrowest level too.
+  assert.deepEqual(buttonTexts("icons", "Hoth", false, null, [updateButton({ version: "v0.1.59", count: 2 })]).addons, ["↑ update"]);
 });
