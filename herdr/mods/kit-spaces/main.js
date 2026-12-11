@@ -5,7 +5,7 @@
 // sits under the name. Click to switch, right-click for its menu, drag to reorder.
 //
 // kit-spaces: derived from Herdr's shipped `spaces` mod (Herdr 0.1.18), which is
-// under the Apache License 2.0 (LICENSE beside this file). scruffyherdr changed
+// under the Apache License 2.0 (LICENSE beside this file). herdr-scruffy changed
 // it: rows give up the activity line, then the ↑N/↓N counts, then the
 // repo·branch text, before the name is cut, and snug their padding below 200px;
 // each avatar (a repo's mapped icon or own favicon when it has one) wears its space's state as a

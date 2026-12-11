@@ -6,7 +6,7 @@
 export const HOOKS_GRACE_MS = 120_000;
 
 export const HOOKS_NOTE = "no hooks: names, asks and context are off";
-export const HOOKS_TIP = "Rerun ./install.sh --hooks from the scruffyherdr checkout to install the Claude Code hooks.";
+export const HOOKS_TIP = "Rerun ./install.sh --hooks from the herdr-scruffy checkout to install the Claude Code hooks.";
 
 /** `seen` kept for `addresses`: when each was first seen (ms), starting `now` for a new one, dropping the gone. */
 export function trackSeen(seen, addresses, now) {

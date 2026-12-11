@@ -1,7 +1,7 @@
 {
   "name": "scruffyherdr",
   "owner": {
-    "name": "scruffyherdr"
+    "name": "herdr-scruffy"
   },
   "description": "Claude Code hooks for the scruffy Herdr layout, for a gallery install.",
   "plugins": [

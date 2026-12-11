@@ -2,7 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-scruffyherdr is a layout and mods for Herdr (a desktop agent multiplexer): Herdr mods, eighteen scene themes and pictures, and Claude Code hooks. README.md is the user-facing spec (features, config keys, key bindings, install flags); keep it in step with behaviour changes.
+herdr-scruffy is a layout and mods for Herdr (a desktop agent multiplexer): Herdr mods, eighteen scene themes and pictures, and Claude Code hooks. README.md is the user-facing spec (features, config keys, key bindings, install flags); keep it in step with behaviour changes.
+
+**The old name.** The kit was called scruffyherdr through v0.1.68. That name stays only where installed copies look for it, so don't tidy it away: the Claude Code plugin's ID (`scruffyherdr@scruffyherdr`, and install.sh's check for it), the old layout file `OLD_KIT_LAYOUT` (`herdr-signals/scenes.js`), and `WRAPPER_MARK` (`scripts/merge-config.js`) with its line in `claude/statusline.mjs`. `tests/plugin.test.js` fails when a new file names it. GitHub redirects the old URL until a repo takes the old name, so never create one.
 
 ## Commands
 
@@ -22,7 +24,7 @@ A test never bounds wall time, which grows with whatever else the machine runs. 
 
 CI (`.github/workflows/test.yml`) runs both suites on a GitHub-hosted Mac. On working days GitHub can run out of them: it tries for 15 minutes, then cancels the job with no steps run. `.github/workflows/rerun.yml` starts such a run again, up to 4 attempts in all (`scripts/rerun-unacquired.mjs` decides), and leaves a run somebody cancelled alone. `gh workflow run rerun.yml -f run_id=<id>` asks by hand. `tests/workflows.test.js` fails on an action version that targets an older Node than 24.
 
-`tests/scrub.test.js` keeps personal strings (home paths, hostnames, private IPs, names) out of every tracked file's text and name, and metadata out of the pictures and SVGs. A file counts as binary, and gets the picture checks instead of the text scan, when it has a NUL byte, a picture's magic or name, or bytes that aren't UTF-8; a JPEG or PNG with bytes after its end marker fails. Rename the string; never add an allow-list entry. The one exception is built into the pattern: the account name as the repo's own path (`<owner>/scruffyherdr`, the README's clone URL).
+`tests/scrub.test.js` keeps personal strings (home paths, hostnames, private IPs, names) out of every tracked file's text and name, and metadata out of the pictures and SVGs. A file counts as binary, and gets the picture checks instead of the text scan, when it has a NUL byte, a picture's magic or name, or bytes that aren't UTF-8; a JPEG or PNG with bytes after its end marker fails. Rename the string; never add an allow-list entry. The one exception is built into the pattern: the account name as the repo's own path (`<owner>/herdr-scruffy`, the README's clone URL).
 
 `./install.sh` symlinks `herdr/*` into `~/.config/herdr-app/` (Herdr reloads a mod when one of its files is saved, so edits apply live; a `git pull` doesn't count as a save, so install.sh re-creates each mod's link in Herdr's home to reload it: Herdr watches the folder's entries, not a file behind a link, so a touch of `main.js` does nothing; its count prints as `reloaded N kit mods`); `--check` and `--uninstall` are documented at the top of the script. New mod folders and themes load only on Herdr restart, and so does glyph art in `glyphs/` (outside `mods/`): a first install prints `restart Herdr to load the new mods, themes and glyph art`, a later one prints `restart Herdr to load new glyph art` once when a glyph link, or the file behind one, changed since the last install, and `restart Herdr to load the new mods: <names>` when it linked a mod folder. When install leaves the window off scruffy (Herdr closed, another layout shown, or a switch that didn't land), it prints how to open it.
 
