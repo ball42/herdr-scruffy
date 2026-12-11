@@ -207,6 +207,40 @@ test("a hung post that fails late leaves the newer card's id alone", async () =>
   assert.equal(host.shared["kit.awayCard"].messageId, "m2");
 });
 
+test("a hung post that lands after its question was answered is corrected", async () => {
+  reset();
+  let answer;
+  reply = (m) => (m === "POST" ? new Promise((r) => { answer = r; }) : ok());
+  const c = await blockedCopy();
+  host.agents = [agent("t1", "working")];
+  await pass([c], 70);
+  answer(ok("late"));
+  await pass([c], 6);
+  assert.deepEqual(methods(), ["POST", "PATCH"]);
+  assert.equal(sent[1][1], HOOK + "/messages/late");
+  assert.equal(sent[1][2].embeds[0].title, "Nobody is waiting on you");
+});
+
+test("two copies and a long sleep, still away: the card stays open and takes the next question", async () => {
+  reset();
+  host.agents = [agent("t1", "working"), agent("t2", "working")];
+  const copies = [await copy(), await copy()];
+  await pass(copies, 4);
+  host.agents = [agent("t1", "blocked"), agent("t2", "working")];
+  await pass(copies, 86);
+  assert.ok(host.now - host.shared["kit.awayCard"].at >= 8_000, "asleep several polls into one claim, not just after a renewal");
+  const slept = host.now;
+  for (const c of copies) { host.now = slept; c.cx.sleep(8 * 3_600_000); }
+  const holder = copies.findIndex((c) => c.view.copyId === host.shared["kit.awayCard"].owner);
+  const order = [copies[1 - holder], copies[holder]];
+  await pass(order, 10);
+  host.agents = [agent("t1", "blocked"), agent("t2", "blocked")];
+  await pass(order, 70);
+  assert.ok(!titles().some(([, t]) => t.startsWith("✓ Earlier")), JSON.stringify(titles()));
+  assert.deepEqual(titles().at(-1), ["PATCH", "t1 and 1 other are waiting on you"]);
+  assert.equal(methods().filter((m) => m === "POST").length, 1);
+});
+
 test("a slow post keeps its claim: a second live copy doesn't post too", async () => {
   reset();
   let answer;

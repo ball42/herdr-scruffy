@@ -1771,7 +1771,8 @@ export default class Signals extends View {
     const url = this.cfg.discord_webhook;
     const claim = shared("kit.awayCard") ?? null;
     const hold = cardHold(claim, this.copyId, now);
-    this.claimSeen = watchClaim(this.claimSeen, claim);
+    // Polls from before a sleep don't count: the holder was only between renewals then.
+    this.claimSeen = hold === "stale" || hold === "old" ? watchClaim(this.claimSeen, claim) : null;
     const renew = () => { if (hold === "mine" && renewDue(claim, now)) setShared("kit.awayCard", { ...claim, at: now }); };
     if (this.cardBusy) {
       if (now - this.cardBusy.at < CARD_BUSY_MS) { renew(); return; }
@@ -1784,7 +1785,8 @@ export default class Signals extends View {
     const tone = this.alerts(shared("kit.scene") ?? null).tones.dark;
     const colors = { needs: tone.orange, done: tone.blue };
     const close = (seen) => {
-      setShared("kit.awayCard", { closed: seen ?? claim.at });
+      // Nobody saw a return (`seen` null): no closed mark, which would bar a stretch still going on.
+      setShared("kit.awayCard", seen === null ? null : { closed: seen });
       if (claim.messageId) this.cardBack = { messageId: claim.messageId, body: buildBackCard({ now: seen, waited: claim.waited.length, finished: claim.done.length }, colors), tries: 0, at: 0 };
     };
 
@@ -1833,8 +1835,10 @@ export default class Signals extends View {
     if (this.cardBusy !== busy) {
       // Given up on, then answered. Its card is the stretch's if no other is out or on its way; else it's a double.
       if (!posted) return;
-      if (mine && !held.messageId && !this.cardBusy) setShared("kit.awayCard", { ...held, messageId: posted });
-      else await this.post("discord", `${url}/messages/${posted}`, undefined, "DELETE");
+      if (mine && !held.messageId && !this.cardBusy) {
+        setShared("kit.awayCard", { ...held, messageId: posted });
+        this.cardDue = true; // it says what was true when it was sent
+      } else await this.post("discord", `${url}/messages/${posted}`, undefined, "DELETE");
       return;
     }
     this.cardBusy = null;
