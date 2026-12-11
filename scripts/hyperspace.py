@@ -107,7 +107,7 @@ def day():
 
     # Streaks, as the night's: wedges that widen and brighten as they run outward. A few are dark.
     U = 2 * S
-    R = max(1964 * U, 2 * H)                               # a tall window's streaks still reach its ends
+    R = max(1964 * U, 2 * H)      # the default picture's height at this scale; more in a tall window, so streaks reach its ends
     for col, count, much in (("#12337f", 330, 0.42), ("#8fe6ff", 420, 0.85), ("#ffffff", 900, 1.0)):
         mask = Image.new("L", (W * 2, H * 2), 0)
         d = ImageDraw.Draw(mask)
