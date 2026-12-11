@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Link scruffyherdr's mods, themes and pictures into Herdr's home so the clone stays the record.
+# Link herdr-scruffy's mods, themes and pictures into Herdr's home so the clone stays the record.
 #   ./install.sh          link everything (backs up any regular file it replaces)
 #   ./install.sh --check  report links that drifted (exit 1 on any), ending on one summary line;
 #                         --verbose lists every ok line too

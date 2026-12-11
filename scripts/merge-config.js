@@ -246,7 +246,7 @@ export function layoutKeyNotices(keys, keep = []) {
     for (const [key, action] of Object.entries(bindings)) {
       const current = keys[section]?.[key];
       if (current !== undefined && !same(current, action) && LAYOUT_KEYS[section]?.[key] === undefined) {
-        notes.push(`left ${section} ${key} alone: it is bound to ${describe(current)}, and scruffyherdr no longer uses that layout (delete it by hand if you like)`);
+        notes.push(`left ${section} ${key} alone: it is bound to ${describe(current)}, and herdr-scruffy no longer uses that layout (delete it by hand if you like)`);
       }
     }
   }
