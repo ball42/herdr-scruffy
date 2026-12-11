@@ -320,10 +320,11 @@ export default class Rail extends View {
     const words = [open ? `${open} open` : null, done ? `${done} done` : null].filter(Boolean).join(" · ");
     const offer = this.runOpen;
     const ids = offer ? plan.flatMap((g) => g.seq ?? g.done ?? [g.card]).map((r) => r.id).filter(Boolean) : [];
+    // Both buttons keep the pill's full text colour: dim is under 4:1 on a card, and muted under 4.5:1 on the focused one.
     const head = h_flex().id(`runs-head-${a.address}`).gap(5).items_center().mt(4)
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.muted).child(`▶ RUNS · ${words}`))
-      .when(ids.length > 0, (el) => el.child(pill(t, `runs-open-${a.address}`, `⤢ ${offer.label}`, () => popOut(a.address, ids), t.dim).max_w(120).truncate().tooltip(`Open these in ${offer.label}`)))
-      .child(pill(t, `runs-clear-${a.address}`, "Clear", () => clearRuns(a.address, shown), t.dim));
+      .when(ids.length > 0, (el) => el.child(pill(t, `runs-open-${a.address}`, `⤢ ${offer.label}`, () => popOut(a.address, ids)).max_w(120).truncate().tooltip(`Open these in ${offer.label}`)))
+      .child(pill(t, `runs-clear-${a.address}`, "Clear", () => clearRuns(a.address, shown)));
     return [head, ...rows, ...more];
   }
 
