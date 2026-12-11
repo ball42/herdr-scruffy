@@ -1,540 +1,509 @@
-"""Render an original tropical-fortress wallpaper: a night lagoon of reefs and
-islets under a planetary shield gate arcing across the sky, a citadel tower on
-the horizon, a beach and leaning palms framing the edges.
+#!/usr/bin/env python3
+"""Scarif: a chain of atolls from the air, with the tower and the shield's arc, by night or by day.
 
-With --day the viewpoint changes: up on a grassy headland at noon, looking
-down over the curve of the beach to the bay, with reefs ringing the islets and
-the shield arcing overhead.
+    python3 scripts/scarif.py [--day] OUT.jpg [W H]
 
-Usage: python3 scripts/scarif.py [--day] OUT.jpg [WIDTH HEIGHT]
-Needs Pillow.
+The sea floor is one height field: ring reefs with a lagoon inside, jungle islands and deep
+water between. Water colour, sand and surf all come from it, seen from 300 m up, and the trees,
+causeways and landing pads stand on it. Night and day share the layout and the side the light
+comes from. Drawn at double size and scaled down. Seeded, Pillow only.
 """
 import math
 import random
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
+args = [a for a in sys.argv[1:] if a != "--day"]
 DAY = "--day" in sys.argv
-ARGS = [a for a in sys.argv[1:] if a != "--day"]
-W, H = (int(ARGS[1]), int(ARGS[2])) if len(ARGS) > 2 else (3024, 1964)
-OUT = ARGS[0]
-S = W / 3024  # scale for sizes drawn in 3024-wide pixels
+OUT = args[0] if args else "scarif.jpg"
+OW, OH = (int(args[1]), int(args[2])) if len(args) > 2 else (3024, 1964)
+W, H = OW * 2, OH * 2
+S = W / 6048                      # one unit of line width
+F, CX, HZ = 0.62 * W, 0.50 * W, 0.30 * H
+EYE = 300.0                       # the viewer's height over the sea
 
 
-# ---- Day: headland, a grassy headland above the bay, reefs and islets below. Runs and exits before the night code below.
-GATE = (230, 245, 255)
-SEA = ("#2e8fa8", "#1f9a9c")
-REEF = "#4cc0b0"
-ISLE = ("#3f8060", "#2c6448")
-TOWER = ("#7c8c9e", (255, 236, 200))
-SAND = ("#d2bc84", "#a89464")
-FOAM = (245, 252, 250)
-PALM = ("#2c5a3c", "#1e3f2a")
-
-
-def day_hexrgb(h):
-    if isinstance(h, tuple):
-        return h[:3]
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
-
-
-def day_lerp(a, b, t):
-    a, b = day_hexrgb(a), day_hexrgb(b)
-    t = max(0.0, min(1.0, t))
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
-def day_layer(col=(0, 0, 0)):
-    lay = Image.new("RGBA", (W, H), day_hexrgb(col) + (0,))
-    return lay, ImageDraw.Draw(lay)
-
-
-def day_sky(stops, horizontal=False):
-    """Vertical gradient from (pos, colour) stops, pos as a frame fraction."""
-    img = Image.new("RGBA", (W, H))
-    st = [(p, day_hexrgb(c)) for p, c in stops]
-    d = ImageDraw.Draw(img)
-    n = W if horizontal else H
-    for i in range(n):
-        f = i / n
-        col = st[-1][1]
-        for (p0, c0), (p1, c1) in zip(st, st[1:]):
-            if p0 <= f <= p1:
-                col = day_lerp(c0, c1, (f - p0) / max(p1 - p0, 1e-6))
-                break
-        if f < st[0][0]:
-            col = st[0][1]
-        if horizontal:
-            d.line([(i, 0), (i, H)], fill=col + (255,))
-        else:
-            d.line([(0, i), (W, i)], fill=col + (255,))
-    return img
-
-
-def day_glow(img, x, y, r, c, a):
-    c = day_hexrgb(c)
-    for rr, aa, blur in ((r * 7, a // 6, 0.6), (r * 2.6, a // 2, 0.5), (r, a, 0.1)):
-        g = Image.new("RGBA", (W, H), c + (0,))
-        ImageDraw.Draw(g).ellipse([x - rr, y - rr, x + rr, y + rr], fill=c + (aa,))
-        img.alpha_composite(g.filter(ImageFilter.GaussianBlur(max(1, rr * blur))))
-
-
-def vfade(img, col, y0, y1, a0, a1):
-    """A haze band whose alpha runs a0 -> a1 from y0 to y1 (frame px)."""
-    m = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(m)
-    for y in range(H):
-        t = min(1, max(0, (y - y0) / max(1, y1 - y0)))
-        if y < y0:
-            t = 0
-        a = a0 + (a1 - a0) * t if y0 <= y <= y1 else (a0 if y < y0 else a1)
-        d.line([(0, y), (W, y)], fill=int(a))
-    lay = Image.new("RGBA", (W, H), day_hexrgb(col) + (0,))
-    lay.putalpha(m)
-    img.alpha_composite(lay)
-
-
-def noise_line(x0, x1, base, amps, rng, step=6):
-    """A wavy horizon line: list of (x, y). amps: [(amp, freq)]."""
-    ph = [rng.uniform(0, 6.28) for _ in amps]
-    pts = []
-    for x in range(int(x0), int(x1) + step, step):
-        u = x / W
-        y = base + sum(a * math.sin(u * f + p) for (a, f), p in zip(amps, ph))
-        pts.append((x, y))
-    return pts
-
-
-def poly_mask(pts, blur=0):
-    m = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(m).polygon(pts, fill=255)
-    if blur:
-        m = m.filter(ImageFilter.GaussianBlur(blur))
-    return m
-
-
-def grad_fill(img, mask, top, bottom, y0, y1, ease=1.0):
-    """Paste a vertical gradient through mask (L image)."""
-    g = Image.new("RGBA", (W, H))
-    d = ImageDraw.Draw(g)
-    top, bottom = day_hexrgb(top), day_hexrgb(bottom)
-    for y in range(H):
-        t = min(1, max(0, (y - y0) / max(1, y1 - y0))) ** ease
-        d.line([(0, y), (W, y)], fill=day_lerp(top, bottom, t) + (255,))
-    img.paste(g, (0, 0), mask)
-
-
-def blur(im, r):
-    """Gaussian blur on premultiplied alpha, so transparent pixels don't bleed a dark fringe."""
-    if im.mode != "RGBA":
-        return im.filter(ImageFilter.GaussianBlur(r))
-    return im.convert("RGBa").filter(ImageFilter.GaussianBlur(r)).convert("RGBA")
-
-
-def day_gate(img, cx, cy, rx, ry, hz):
-    for width, a, b in ((60, 28, 30), (16, 60, 8), (5, 120, 2)):
-        lay, d = day_layer(GATE)
-        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=GATE + (a,), width=int(width * S))
-        img.alpha_composite(blur(lay, b * S))
-    lay, d = day_layer(GATE)
-    d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=GATE + (14,))
-    m = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(m).rectangle([0, 0, W, hz], fill=255)
-    lay.putalpha(Image.composite(lay.getchannel("A"), Image.new("L", (W, H), 0), m))
-    img.alpha_composite(blur(lay, 20 * S))
-
-
-def citadel(img, tx, base, top, k=1.0):
-    col = day_lerp(TOWER[0], "#b8dce4", 0.35)
-    lay, d = day_layer(col)
-    s = k * S
-    d.polygon([(tx - 46 * s, base), (tx - 18 * s, top + 40 * s), (tx + 18 * s, top + 40 * s), (tx + 46 * s, base)], fill=col + (255,))
-    d.rectangle([tx - 26 * s, top + 10 * s, tx + 26 * s, top + 44 * s], fill=col + (255,))
-    d.ellipse([tx - 110 * s, top - 6 * s, tx + 110 * s, top + 24 * s], fill=col + (255,))
-    d.pieslice([tx - 40 * s, top - 46 * s, tx + 40 * s, top + 14 * s], 180, 360, fill=col + (255,))
-    d.rectangle([tx - 3 * s, top - 80 * s, tx + 3 * s, top - 30 * s], fill=col + (255,))
-    d.polygon([(tx - 46 * s, base), (tx - 18 * s, top + 40 * s), (tx - 4 * s, top + 40 * s), (tx - 10 * s, base)], fill=day_lerp(col, (0, 0, 0), 0.2) + (255,))
-    img.alpha_composite(lay)
-
-
-def day_palm(img, bx, by, lean, height, scale, r, top=None, dark=None):
-    top, dark = day_hexrgb(top or PALM[0]), day_hexrgb(dark or PALM[1])
-    lay, d = day_layer(top)
-    tx, ty = bx + lean * height, by - height
-    n = 40
-    prev = None
-    for i in range(n + 1):
-        t = i / n
-        x = bx + (tx - bx) * t + math.sin(t * math.pi) * 60 * S * scale * (1 if lean > 0 else -1)
-        y = by + (ty - by) * t
-        if prev:
-            d.line([prev, (x, y)], fill=top + (255,), width=max(1, int((26 - 14 * t) * S * scale)))
-            if i % 3 == 0:
-                w_ = (26 - 14 * t) * S * scale / 2
-                d.line([(x - w_, y), (x + w_, y + 3 * S * scale)], fill=dark + (255,), width=max(1, int(2 * S * scale)))
-        prev = (x, y)
-    cx, cy = prev
-    for k in range(13):
-        ang = math.pi * (0.92 + k / 12 * 1.16) + r.uniform(-0.07, 0.07)
-        up = max(0.0, -math.sin(ang))
-        L = r.uniform(200, 320) * S * scale * (0.8 if up > 0.8 else 1)
-        upper, lower = [], []
-        for j in range(25):
-            u = j / 24
-            x = cx + math.cos(ang) * L * u
-            y = cy + math.sin(ang) * L * u * 0.75 + L * (0.6 - 0.45 * up) * u * u
-            wdt = 30 * S * scale * math.sin(math.pi * min(1, u * 1.15)) + 1
-            upper.append((x, y - wdt * 0.25))
-            saw = wdt * (1.0 if j % 2 else 0.45)
-            lower.append((x + math.cos(ang + 1.2) * 4 * S * scale, y + saw))
-        d.polygon(upper + lower[::-1], fill=day_lerp(top, dark, r.uniform(0, 0.5)) + (255,))
-    d.ellipse([cx - 22 * S * scale, cy - 14 * S * scale, cx + 22 * S * scale, cy + 22 * S * scale], fill=dark + (255,))
-    img.alpha_composite(blur(lay, 0.8 * S))
-
-
-def day():
-    hz = H * 0.34
-    img = day_sky([(0.0, "#2f78c0"), (0.20, "#5fa2d8"), (0.32, "#9cc8e0"), (0.34, "#b8dce4"), (1.0, "#b8dce4")])
-    day_glow(img, W * 0.78, H * 0.10, W * 0.024, day_hexrgb("#fff8e6"), 220)
-    day_gate(img, W * 0.45, H * 0.62, W * 0.90, H * 0.56, hz)
-    r = random.Random(8)
-    lay = Image.new("RGBA", (W, H))
-    d = ImageDraw.Draw(lay)
-    for y in range(int(hz), H):
-        t = (y - hz) / (H - hz)
-        d.line([(0, y), (W, y)], fill=day_lerp(day_lerp(SEA[0], "#b8dce4", 0.2), SEA[1], max(0, t) ** 0.7) + (255,))
-    img.paste(lay, (0, 0), poly_mask([(0, hz), (W, hz), (W, H), (0, H)]))
-    # islets with reef rings, seen from above: ellipses flattened by distance
-    for x, y, w in ((0.20, 0.40, 160), (0.52, 0.37, 90), (0.80, 0.43, 220), (0.66, 0.53, 300), (0.36, 0.48, 120)):
-        x, y = x * W, y * H
-        f = (y - hz) / (H - hz)
-        w = w * S * (0.6 + 2 * f)
-        lay, d = day_layer()
-        d.ellipse([x - w * 1.9, y - w * 0.5 * f * 1.9 - 6 * S, x + w * 1.9, y + w * 0.5 * f * 1.9 + 6 * S], fill=day_hexrgb(REEF) + (110,))
-        d.ellipse([x - w * 1.3, y - w * 0.5 * f * 1.3 - 4 * S, x + w * 1.3, y + w * 0.5 * f * 1.3 + 4 * S], fill=(140, 220, 200, 140))
-        img.alpha_composite(blur(lay, 14 * S))
-        lay, d = day_layer()
-        d.ellipse([x - w * 1.05, y - w * 0.5 * f - 4 * S, x + w * 1.05, y + w * 0.5 * f + 4 * S], fill=day_hexrgb(SAND[0]) + (255,))
-        d.ellipse([x - w * 0.8, y - w * 0.5 * f * 0.9 - 8 * S, x + w * 0.8, y + w * 0.5 * f * 0.6], fill=day_hexrgb(ISLE[0]) + (255,))
-        img.alpha_composite(blur(lay, 1.2 * S))
-        for k in range(int(2 + w / (60 * S))):
-            px = x + r.uniform(-0.6, 0.6) * w
-            sc = 0.06 + 0.25 * f
-            day_palm(img, px, y - 2 * S, r.uniform(-0.3, 0.3), r.uniform(240, 340) * S * sc, sc, r)
-    citadel(img, W * 0.40, hz, hz - 240 * S, 0.40)
-    # glints on the water
-    lay, d = day_layer()
-    for _ in range(300):
-        y = hz + (H - hz) * r.random() ** 1.3
-        f = (y - hz) / (H - hz)
-        x = r.random() * W
-        d.line([(x, y), (x + r.uniform(8, 40) * S * (0.4 + f), y)], fill=(255, 255, 255, r.randint(30, 90)), width=max(1, int((1 + f) * S)))
-    img.alpha_composite(lay)
-    vfade(img, "#b8dce4", hz - 4 * S, hz + 40 * S, 140, 0)
-    # the bay below us: a beach sweeping from the left down to the lower right
-    coast = []
-    for x in range(-40, W + 50, 10):
-        u = max(0, x / W)
-        coast.append((x, H * (0.60 + 0.34 * u ** 1.8) + 10 * S * math.sin(x / (140 * S))))
-    lay, d = day_layer()
-    d.line([(x, y - 40 * S) for x, y in coast], fill=day_hexrgb(REEF) + (170,), width=int(200 * S))
-    img.alpha_composite(blur(lay, 40 * S))
-    sandw = lambda x: (40 + 50 * max(0, x / W)) * S
-    back = [(x, y + sandw(x)) for x, y in coast]
-    m = poly_mask(coast + [(W + 60 * S, H), (-40, H)], blur=1 * S)
-    grad_fill(img, m, SAND[0], SAND[1], H * 0.6, H)
-    lay, d = day_layer()
-    d.line([(x, y - 6 * S) for x, y in coast], fill=FOAM + (230,), width=int(7 * S))
-    d.line([(x, y - 28 * S + 6 * S * math.sin(x / 60)) for x, y in coast], fill=FOAM + (90,), width=int(4 * S))
-    img.alpha_composite(blur(lay, 2.5 * S))
-    # jungle behind the sand, filling the land below
-    lay, d = day_layer()
-    d.polygon(back + [(W + 60 * S, H), (-40, H)], fill=day_hexrgb(ISLE[1]) + (255,))
-    for x, y in back[::2]:
-        f = (y - H * 0.6) / (H * 0.4)
-        for _ in range(2):
-            rr = r.uniform(30, 70) * S * (1 + 1.5 * f)
-            bx, by = x + r.uniform(-20, 20) * S, y + rr * 0.5 + r.uniform(0, 160) * S * (0.5 + f)
-            d.ellipse([bx - rr, by - rr * 0.8, bx + rr, by + rr * 0.8], fill=day_hexrgb(ISLE[1]) + (255,))
-            d.ellipse([bx - rr * 0.75, by - rr * 0.8, bx + rr * 0.35, by - rr * 0.15], fill=day_hexrgb(ISLE[0]) + (255,))
-    img.alpha_composite(blur(lay, 1 * S))
-    for x, y in back[8:60:9]:
-        f = (y - H * 0.6) / (H * 0.4)
-        sc = 0.18 + 0.3 * f
-        day_palm(img, x, y + 6 * S, r.uniform(-0.25, 0.25), r.uniform(300, 380) * S * sc / 0.3 * 0.3, sc, r)
-    grass = noise_line(0, W, H * 0.90, [(20 * S, 2.0), (8 * S, 7)], r)
-    grass = [(x, y + 120 * S * (x / W) ** 2) for x, y in grass]
-    m = poly_mask([(0, H)] + grass + [(W, H)], blur=1 * S)
-    grad_fill(img, m, "#6f9a58", "#4c7440", H * 0.86, H)
-    lay, d = day_layer()
-    for _ in range(900):
-        x = r.uniform(0, W)
-        y0 = H * 0.90 + 120 * S * (x / W) ** 2 + r.uniform(-10, 160) * S
-        L = r.uniform(20, 70) * S
-        d.line([(x, y0), (x + r.uniform(-14, 14) * S, y0 - L)], fill=(120, 160, 96, r.randint(120, 220)), width=int(3 * S))
-    img.alpha_composite(blur(lay, 0.8 * S))
-    day_palm(img, W * 0.95, H * 1.02, -0.25, 1100 * S, 1.15, r)
-    return img
-
-
-def day_grain(img, k=3):
-    """A light film grain, blended over the finished day picture."""
-    n = Image.effect_noise((W, H), 40).convert("L").point(lambda v: 128 + (v - 128) * k / 20)
-    rgb = img.convert("RGB")
-    out = Image.merge("RGB", [Image.blend(c, n, 0.06) for c in rgb.split()])
-    return Image.blend(rgb, out, 0.5)
-
-
-if DAY:
-    day_grain(day()).save(OUT, quality=90)
-    print(OUT)
-    sys.exit(0)
-
-
-# ---- Night.
-# Each palette: sky stops, stars, the sun (x, y, radius, colour, alpha), the
-# shield gate's glow, the lagoon (horizon, near), reef shallows, islets,
-# the tower and its lights, the sand (dry, wet), foam, palms, and grain.
-NIGHT = dict(
-    sky=[(0.0, "#050a20"), (0.30, "#0f1d44"), (0.50, "#213a6a"), (0.58, "#2e5a7c"), (1.0, "#2e5a7c")],
-    stars=260,
-    sun=None,
-    gate=(110, 200, 255),
-    sea=("#16506a", "#0c2c40"),
-    reef="#1d7a80",
-    isle=("#163c3a", "#0e2a2a"),
-    tower=("#2c3a50", (255, 180, 100)),
-    sand=("#2c3a4a", "#1c3040"),
-    foam=(150, 210, 230),
-    palm=("#0a1c1e", "#06100f"),
-    grain=5,
-)
-P = NIGHT
-rng = random.Random(51)
-HZ = 0.56    # the horizon
-BEACH = 0.86  # where the beach starts
-
-
-def hexrgb(h):
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+def rgb(v):
+    return tuple(int(v[i:i + 2], 16) for i in (1, 3, 5))
 
 
 def lerp(a, b, t):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+    t = max(0.0, min(1.0, t))
+    return tuple(int(p + (q - p) * t) for p, q in zip(a, b))
 
 
-def layer(col=(0, 0, 0)):
-    lay = Image.new("RGBA", (W, H), tuple(col) + (0,))
-    return lay, ImageDraw.Draw(lay)
+def smooth(a, b, v):
+    """0 at a to 1 at b, eased; a may be the larger."""
+    t = max(0.0, min(1.0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
-def stops_fill(img, stops, y0=0, y1=None):
-    y1 = H if y1 is None else y1
-    d = ImageDraw.Draw(img)
-    st = [(p, hexrgb(c)) for p, c in stops]
-    for y in range(int(y0), int(y1)):
-        f = y / H
-        for (p0, c0), (p1, c1) in zip(st, st[1:]):
-            if p0 <= f <= p1:
-                d.line([(0, y), (W, y)], fill=lerp(c0, c1, (f - p0) / max(p1 - p0, 1e-6)) + (255,))
-                break
+def ramp(stops, t):
+    for (a, ca), (b, cb) in zip(stops, stops[1:]):
+        if t <= b:
+            return lerp(ca, cb, (t - a) / (b - a))
+    return stops[-1][1]
 
 
-def glow(img, x, y, r, c, a):
-    for rr, aa, blur in ((r * 7, a // 6, 0.6), (r * 2.6, a // 2, 0.5), (r, a, 0.1)):
-        g = Image.new("RGBA", (W, H), c + (0,))
-        ImageDraw.Draw(g).ellipse([x - rr, y - rr, x + rr, y + rr], fill=c + (aa,))
-        img.alpha_composite(g.filter(ImageFilter.GaussianBlur(max(1, rr * blur))))
+GRID = random.Random(53).randbytes(65536)
+
+
+def noise(x, y):
+    """Smooth value noise, 0 to 1."""
+    i, j = math.floor(x), math.floor(y)
+    u, v = x - i, y - j
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    a, b = (i & 255) + ((j & 255) << 8), (i & 255) + (((j + 1) & 255) << 8)
+    c, d = ((i + 1) & 255) + ((j & 255) << 8), ((i + 1) & 255) + (((j + 1) & 255) << 8)
+    top = GRID[a] + (GRID[c] - GRID[a]) * u
+    return (top + (GRID[b] + (GRID[d] - GRID[b]) * u - top) * v) / 255
+
+
+def fbm(x, y, octaves):
+    total, k, norm = 0, 1, 0
+    for _ in range(octaves):
+        total += k * noise(x, y)
+        norm += k
+        x, y, k = x * 2.07 + 13.7, y * 2.07 + 5.1, k * 0.5
+    return total / norm
+
+
+# ---- Light and colour. Both scenes are lit from the left.
+LX, LY, LZ = -0.70, 0.60, -0.38
+if DAY:
+    SKY = [(0.0, rgb("#3f86c4")), (0.5, rgb("#7fb9dc")), (0.85, rgb("#bfdfe6")), (1.0, rgb("#dcebe4"))]
+    AIR = rgb("#b4d6e0")
+    CLOUD, CLOUD_DARK = rgb("#fffdf6"), rgb("#a6c0d2")
+    SEA = [(0.0, rgb("#d8eeda")), (0.02, rgb("#a9e3d3")), (0.07, rgb("#62cdc6")), (0.15, rgb("#35adb9")), (0.34, rgb("#2581a6")), (1.0, rgb("#1c5d8e"))]
+    SAND, WET = rgb("#f3e3bd"), rgb("#cdbb92")
+    CORAL, FOAM, GLINT = rgb("#4c8a7c"), rgb("#f8fdfa"), rgb("#dff3f2")
+    LEAF, LEAF_DARK, TIP = rgb("#6fa04a"), rgb("#1a4630"), rgb("#cfdc86")
+    DECK, DECK_DARK = rgb("#d9d8cf"), rgb("#66736f")
+    TOWER, TOWER_DARK = rgb("#e4e6e0"), rgb("#7c93a2")
+    ARC = rgb("#ffffff")
+else:
+    SKY = [(0.0, rgb("#040818")), (0.5, rgb("#0a1633")), (0.85, rgb("#152a52")), (1.0, rgb("#203c66"))]
+    AIR = rgb("#182f54")
+    CLOUD, CLOUD_DARK = rgb("#546f9e"), rgb("#0a1430")
+    SEA = [(0.0, rgb("#5f9aa4")), (0.02, rgb("#3b838f")), (0.07, rgb("#1f626f")), (0.15, rgb("#124658")), (0.34, rgb("#0c2c48")), (1.0, rgb("#081c38"))]
+    SAND, WET = rgb("#6d7a90"), rgb("#465870")
+    CORAL, FOAM, GLINT = rgb("#123a44"), rgb("#9fbbd6"), rgb("#8fb0d4")
+    LEAF, LEAF_DARK, TIP = rgb("#24474a"), rgb("#040d16"), rgb("#6a8f9a")
+    DECK, DECK_DARK = rgb("#73839c"), rgb("#10192c")
+    TOWER, TOWER_DARK = rgb("#4c5f82"), rgb("#0f1c36")
+    ARC = rgb("#8fd0ff")
+LAMP = rgb("#f2b768")
+THICK = 0.00017                          # how fast distance fades into the air
+MX, MY, MR = 0.085 * W, 0.274 * H, 74 * S                # the moon, just up, below the app's sidebar names
+if DAY:
+    MX, MY = 0.095 * W, 0.185 * H                        # where the sun's glitter on the sea points
+GLOW = []                                                # lamps, for the light round them
+
+# Ring reefs: middle, radius, width of the reef, seed. Islands: middle, half width, half depth, height, seed.
+RINGS = [(60, 930, 330, 46, 3), (-1080, 2050, 430, 70, 9), (1250, 2350, 470, 80, 17), (-250, 3500, 560, 110, 23), (-2900, 4400, 800, 170, 31), (3300, 4700, 800, 170, 40), (-620, 330, 260, 40, 52), (640, 250, 250, 40, 61)]
+ISLES = [(-80, 650, 175, 92, 44, 1), (345, 905, 78, 74, 26, 2), (40, 1262, 84, 50, 20, 3), (-232, 1105, 58, 46, 15, 4), (262, 1190, 46, 34, 10, 5),
+         (-1330, 1780, 190, 110, 60, 6), (-900, 2440, 170, 90, 40, 7), (-1480, 2150, 90, 80, 26, 8), (1020, 1950, 150, 90, 46, 9), (1600, 2560, 190, 110, 70, 10), (1180, 2810, 130, 70, 30, 11),
+         (-560, 3120, 170, 100, 50, 12), (150, 3900, 260, 130, 80, 13), (-3300, 3900, 420, 200, 130, 14), (-2500, 5000, 420, 200, 120, 15), (3000, 4100, 380, 180, 120, 16), (1290, 5050, 640, 260, 70, 17),
+         (-420, 470, 95, 70, 24, 18), (455, 480, 100, 80, 26, 19), (-150, 235, 70, 34, 14, 20)]
+TOWERS = (1290.0, 5000.0)
+
+
+def haze(z):
+    return 1 - math.exp(-z * THICK)
+
+
+def project(x, h, z):
+    return CX + F * x / z, HZ - F * (h - EYE) / z
+
+
+def light(nx, ny, nz):
+    return max(0.0, nx * LX + ny * LY + nz * LZ)
+
+
+def near(z0, z1):
+    """The reefs and islands that matter between two distances."""
+    return ([r for r in RINGS if r[1] - r[2] * 1.9 < z1 and r[1] + r[2] * 1.9 > z0],
+            [i for i in ISLES if i[1] - i[3] * 3.8 < z1 and i[1] + i[3] * 3.8 > z0])
+
+
+def floor(x, z, rings, isles):
+    """The sea floor or the land at a point, in metres over the water, and whether it's a reef's seaward side."""
+    h, sea = -60.0, 1
+    for cx, cz, rad, wide, seed in rings:
+        dx, dz = x - cx, z - cz
+        d = math.hypot(dx, dz) + 1e-6
+        if d > rad * 1.9:
+            continue
+        ca, sa = dx / d, dz / d
+        t = d - rad * (1 + 0.5 * (noise(ca * 1.6 + seed, sa * 1.6 + 5) - 0.5) + 0.12 * (noise(ca * 6 + seed, sa * 6 + 9) - 0.5))
+        crest = 8.5 * (noise(ca * 3.4 + seed * 1.7, sa * 3.4 + 2) - 0.66)
+        if t < 0:
+            v = crest - (crest + 8.5) * smooth(0.1 * wide, 2.2 * wide, -t)
+        else:
+            v = crest - 60 * smooth(0, 2.6 * wide, t) ** 1.4
+        if v > h:
+            h, sea = v, int(t > -0.1 * wide)
+    for cx, cz, rx, rz, top, seed in isles:
+        dx, dz = (x - cx) / rx, (z - cz) / rz
+        q = math.hypot(dx, dz) + 1e-6
+        if q > 3.8:                                        # past the widest shelf, so it never ends in a step
+            continue
+        q /= 1 + 0.55 * (noise(dx / q * 1.5 + seed * 3.1, dz / q * 1.5 + 4) - 0.5) + 0.18 * (noise(dx / q * 5 + seed, dz / q * 5) - 0.5)
+        if q < 1:
+            v = 9 * min(1 - q, 0.3) + top * smooth(0.95, 0.30, q) * (0.10 + 1.25 * smooth(0.15, 0.85, fbm(x / rx * 1.7 + seed * 2.3, z / rz * 1.5 + 3, 3)))
+        else:
+            v = -9 * (q - 1) - 50 * smooth(1.5, 2.6, q)
+        h = max(h, v)
+    if -30 < h < 6:
+        h += 3.4 * (fbm(x * 0.022 + 3, z * 0.022 + 8, 4) - 0.5) * smooth(-30, -4, h)
+    return h, sea
 
 
 def sky():
-    img = Image.new("RGBA", (W, H))
-    stops_fill(img, P["sky"])
-    d = ImageDraw.Draw(img)
-    for _ in range(P["stars"]):
-        x, y = rng.random() * W, rng.random() ** 1.4 * H * HZ
-        r = rng.choice([0.7, 1.0, 1.4]) * S * 1.4
-        b = int(rng.uniform(150, 240))
-        d.ellipse([x - r, y - r, x + r, y + r], fill=(b, b, min(255, b + 15), 255))
-    if P["sun"]:
-        x, y, r, c, a = P["sun"]
-        glow(img, x * W, y * H, r * W, hexrgb(c), a)
-    return img
+    """The sky: heaped cloud receding to the hills; stars and a moon by night."""
+    w = 1512
+    h = max(2, round(w * H / W))
+    im = Image.new("RGB", (w, h))
+    px = im.load()
+    hz = HZ / H * h
+    for j in range(h):
+        base = ramp(SKY, min(1, j / hz))
+        up = max(0.012, (hz - j) / h)
+        for i in range(w):
+            px[i, j] = base
+            if j >= hz:
+                continue
+            x, y = (i / w - 0.5) * 0.62 / (up + 0.16), 0.42 / (up + 0.16)
+            big = 0.30 * (noise(x * 1.3 + 8, y * 1.9 + 4) - 0.56)
+            dd = fbm(x * 2.6 + 31, y * 4.6 + 6, 6) + big
+            a = smooth(0.50, 0.60, dd)
+            if a <= 0:
+                continue
+            lit = 0.60 + 3.4 * (dd - fbm(x * 2.6 + 31 - 0.16, y * 4.6 + 6.10, 5) - big)
+            px[i, j] = lerp(base, lerp(CLOUD_DARK, CLOUD, lit - 0.25 * smooth(0.64, 0.82, dd)), a * ((0.90 if DAY else 0.55) * smooth(0.0, 0.10, up) + 0.05))
+    im = im.resize((W, H), Image.BICUBIC)
+    if DAY:
+        return im
+    r = random.Random(4)
+    stars = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(stars)
+    for _ in range(1500):
+        x, y, a = r.random() * W, r.random() ** 1.2 * HZ * 0.92, r.uniform(1.2, 3.4) * S
+        d.ellipse([x - a, y - a, x + a, y + a], fill=int(r.uniform(40, 185) * (1 - 0.5 * math.exp(-((x / W - 0.47) / 0.24) ** 2))))
+    clear = im.convert("L").resize((W // 8, H // 8)).point(lambda v: max(0, 255 - max(0, v - 36) * 6)).resize((W, H), Image.BICUBIC)
+    im = Image.composite(Image.new("RGB", (W, H), rgb("#dfe8fa")), im, ImageChops.multiply(stars, clear))
+    glow = Image.new("L", (W // 8, H // 8), 0)
+    ImageDraw.Draw(glow).ellipse([(MX - 5 * MR) / 8, (MY - 5 * MR) / 8, (MX + 5 * MR) / 8, (MY + 5 * MR) / 8], fill=92)
+    im = Image.composite(Image.new("RGB", (W, H), rgb("#9db4da")), im, glow.filter(ImageFilter.GaussianBlur(3.4 * MR / 8)).resize((W, H), Image.BICUBIC))
+    disc = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(disc).ellipse([MX - MR, MY - MR, MX + MR, MY + MR], fill=235)
+    face = Image.new("RGB", (W, H), rgb("#e8eef8"))
+    fd = ImageDraw.Draw(face)
+    for _ in range(26):
+        a, q, b = r.uniform(0, 6.3), r.random() ** 0.5 * MR, r.uniform(0.06, 0.26) * MR
+        fd.ellipse([MX + math.cos(a) * q - b, MY + math.sin(a) * q - b, MX + math.cos(a) * q + b, MY + math.sin(a) * q + b], fill=rgb("#d9e2f0"))
+    return Image.composite(face, im, disc.filter(ImageFilter.GaussianBlur(2 * S)))
 
 
-def gate(img):
-    """The shield: a vast faint ring tilted across the sky, brighter where it meets the horizon."""
-    c = P["gate"]
-    cx, cy, rx, ry = W * 0.58, H * 0.78, W * 0.78, H * 0.62
-    for width, a, blur in ((60, 28, 30), (16, 60, 8), (5, 120, 2)):
-        lay, d = layer(c)
-        d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=c + (a,), width=int(width * S))
-        img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(blur * S)))
-    # a faint shimmer filling the dome above the horizon
-    lay, d = layer(c)
-    d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=c + (10,))
+def shield(img):
+    """The shield's arc across the sky, brightest near its top."""
     m = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(m).rectangle([0, 0, W, H * HZ], fill=255)
-    lay.putalpha(Image.composite(lay.getchannel("A"), Image.new("L", (W, H), 0), m))
-    img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(20 * S)))
+    d = ImageDraw.Draw(m)
+    rise, wide, thick = 0.245 * H, 0.74 * W, (2.2 if DAY else 2.6) * S
+    for k in range(500):
+        a, b = math.pi * k / 500, math.pi * (k + 1) / 500
+        p = [(0.60 * W - (wide + s) * math.cos(t), HZ - (rise + s) * math.sin(t)) for t, s in ((a, thick), (b, thick), (b, -thick), (a, -thick))]
+        d.polygon(p, fill=int((125 if DAY else 225) * math.sin(a) ** 1.2))
+    for spread, much in ((10, 0.30), (46, 0.20)) if DAY else ((9, 0.46), (60, 0.30)):
+        band = Image.new("L", (max(1, W // 8), max(1, H // 8)), 0)
+        pts = [((0.60 * W - wide * math.cos(math.pi * k / 200)) / 8, (HZ - rise * math.sin(math.pi * k / 200)) / 8) for k in range(201)]
+        ImageDraw.Draw(band).line(pts, fill=255, width=max(1, int(spread * 2.2 * S / 8 + 0.5)))
+        band = band.filter(ImageFilter.GaussianBlur(spread * 1.1 * S / 8)).resize((W, H), Image.BICUBIC)
+        img = Image.composite(Image.new("RGB", (W, H), ARC), img, band.point(lambda v: int(v * much)))
+    return Image.composite(Image.new("RGB", (W, H), ARC), img, m)
 
 
 def sea(img):
-    lay, d = layer()
-    top, near = hexrgb(P["sea"][0]), hexrgb(P["sea"][1])
-    for y in range(int(H * HZ), H):
-        t = max(0.0, (y - H * HZ) / (H * (1 - HZ)))
-        d.line([(0, y), (W, y)], fill=lerp(top, near, t ** 0.8) + (255,))
-    img.alpha_composite(lay)
-    # reef shallows: soft lighter patches, wider nearer the viewer
-    lay, d = layer(hexrgb(P["reef"]))
-    for _ in range(46):
-        y = H * rng.uniform(HZ + 0.03, BEACH - 0.02)
-        t = (y - H * HZ) / (H * (BEACH - HZ))
-        rx = rng.uniform(80, 260) * S * (0.4 + t)
-        x = rng.random() * W
-        d.ellipse([x - rx, y - rx * 0.12, x + rx, y + rx * 0.12], fill=hexrgb(P["reef"]) + (int(90 + 60 * t),))
-    img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(18 * S)))
-    # glints
-    lay, d = layer()
-    for _ in range(320):
-        y = H * rng.uniform(HZ + 0.005, BEACH)
-        t = (y - H * HZ) / (H * (BEACH - HZ))
-        x = rng.random() * W
-        d.line([(x, y), (x + rng.uniform(10, 60) * S * (0.4 + t), y)], fill=(255, 255, 255, int(rng.uniform(30, 90) * 0.55)), width=max(1, int((1 + t) * S)))
-    img.alpha_composite(lay)
-    # the horizon line: a thin haze
-    lay, d = layer()
-    d.rectangle([0, H * HZ - 3 * S, W, H * HZ + 6 * S], fill=hexrgb(P["sky"][-1][1]) + (150,))
-    img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(4 * S)))
+    """The water, sand and land cover from the floor's height, with surf, coral, cloud shadow and glitter."""
+    w = 3024
+    top = int(HZ)
+    n = max(2, round((H - top) * w / W))
+    im = Image.new("RGB", (w, n))
+    px = im.load()
+    mx, mz = (MX - CX) / F, (HZ - MY) / F                  # where the light's reflection falls
+    for j in range(n):
+        dy = (j + 0.5) / n * (H - top) / F
+        z = EYE / dy
+        step = z * dy * 0.02
+        rings, isles = near(z - step, z + step)
+        f = haze(z)
+        fine = smooth(5000, 900, z)
+        for i in range(w):
+            u = ((i + 0.5) / w * W - CX) / F
+            x = u * z
+            h, out = floor(x, z, rings, isles)
+            if h > 0:
+                c = lerp(WET, SAND, h / 0.7 + 0.3 * (noise(x * 0.15, z * 0.15) - 0.5))
+                c = lerp(c, FOAM, 0.5 * smooth(0.16, 0.0, h))
+                c = lerp(c, lerp(LEAF_DARK, LEAF, 0.15 + 0.4 * (noise(x * 0.08, z * 0.08) - 0.3)), smooth(1.15, 1.75, h + 0.5 * (noise(x * 0.5, z * 0.5) - 0.5)))
+            else:
+                c = ramp(SEA, -h / 60)
+                if h > -12:
+                    mott = smooth(0.50, 0.66, fbm(x * 0.045 + 50, z * 0.045 + 20, 4)) * smooth(0, -1.6, h) * smooth(-12, -6, h)
+                    c = lerp(c, CORAL, 0.50 * mott)
+                swell = fbm(x * 0.012 + 0.006 * z, z * 0.05, 4) - 0.5
+                c = lerp(c, GLINT if swell > 0 else SEA[-1][1], (0.30 if swell > 0 else 0.45) * abs(swell) * fine)
+                gx, gy = (u - mx) / (0.17 if DAY else 0.10), (dy - mz) / (0.22 if DAY else 0.17)
+                gl = math.exp(-gx * gx - gy * gy) * smooth(0.44, 0.74, fbm(x * 0.10, z * 0.16, 3))
+                c = lerp(c, FOAM, (0.55 if DAY else 0.60) * gl)
+                if out and h > -7:
+                    surf = math.exp(-((h + 1.6) / 1.1) ** 2) * smooth(0.34, 0.60, fbm(x * 0.055 + 9, z * 0.055, 4))
+                    c = lerp(c, FOAM, 0.92 * surf)
+                elif h > -0.25:
+                    c = lerp(c, FOAM, 0.5 * smooth(-0.25, 0.0, h))
+            if -4 < h <= 1.5 and isles and floor(x - 11, z - 4, rings, isles)[0] > 2.0:      # under the trees' shade
+                c = lerp(c, LEAF_DARK, 0.42)
+            shade = smooth(0.52, 0.66, fbm(x * 0.0016 + 4, z * 0.0011 + 9, 4))
+            c = lerp(c, SEA[-1][1], (0.34 if DAY else 0.25) * shade)
+            px[i, j] = lerp(c, AIR, f)
+    img.paste(im.resize((W, H - top), Image.BICUBIC), (0, top))
+    d = ImageDraw.Draw(img)
+    r0 = random.Random(8)
+    for k in range(5200):                                  # ripples: short lenses, larger toward the viewer
+        row = (k + r0.random()) / 5200
+        y, x = top + 4 * S + (H - top) * row ** 1.2, r0.random() * W
+        size = 0.10 + 0.9 * (y - top) / (0.7 * W * 0.65)
+        here = img.getpixel((int(min(W - 1, x)), int(min(H - 1, y))))
+        if here[2] < here[1] + (2 if DAY else 4):
+            continue
+        long, tall = r0.uniform(12, 46) * S * size, r0.uniform(1.0, 3.2) * S * size
+        g = r0.uniform(0.04, 0.22)
+        tilt = r0.uniform(-0.4, 0.1) * tall
+        d.polygon([(x - long, y + tilt), (x, y - tall), (x + long, y - tilt), (x, y + tall * 0.6)], fill=lerp(here, GLINT if r0.random() < 0.65 else SEA[-1][1], g))
+    return img
 
 
-def islet(img, x, w, h, palms=3):
-    top, bottom = hexrgb(P["isle"][0]), hexrgb(P["isle"][1])
-    y = H * HZ
-    lay, d = layer(top)
-    d.ellipse([x, y - h, x + w, y + h * 0.5], fill=top + (255,))
-    d.rectangle([x, y, x + w, y + h], fill=bottom + (255,))
-    for k in range(palms):  # tiny distant palms
-        px = x + w * (0.2 + 0.6 * k / max(1, palms - 1)) + rng.uniform(-8, 8) * S
-        ph = rng.uniform(30, 55) * S
-        d.line([(px, y - h * 0.6), (px + 6 * S, y - h * 0.6 - ph)], fill=bottom + (255,), width=max(1, int(3 * S)))
-        for a in range(6):
-            ang = math.pi + a * math.pi / 5
-            d.line([(px + 6 * S, y - h * 0.6 - ph), (px + 6 * S + math.cos(ang) * 22 * S, y - h * 0.6 - ph - math.sin(ang) * -8 * S)], fill=bottom + (255,), width=max(1, int(3 * S)))
-    img.alpha_composite(lay)
-    # its reflection
-    lay, d = layer(top)
-    d.ellipse([x + w * 0.1, y, x + w * 0.9, y + h * 0.9], fill=bottom + (70,))
-    img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(4 * S)))
+def tower(d):
+    """The tower on its far island: a tapered shaft with fins, a broad ring near its head and a dish on top."""
+    x, z = TOWERS
+    f = haze(z) * (0.80 if DAY else 0.62)
+
+    def band(y0, y1, w0, w1, tint=0.0):
+        for k in range(14):
+            a, b = -1 + 2 * k / 14, -1 + 2 * (k + 1) / 14
+            m = (a + b) / 2
+            lit = light(m, 0.2, -math.sqrt(max(0, 1 - m * m))) * 1.1 + tint
+            d.polygon([project(x + a * w0, y0, z), project(x + b * w0 + 1, y0, z), project(x + b * w1 + 1, y1, z), project(x + a * w1, y1, z)], fill=lerp(lerp(TOWER_DARK, TOWER, lit), AIR, f))
+
+    band(20, 90, 190, 150, -0.1)
+    band(90, 110, 160, 160, 0.1)
+    for side in (-1, 1):
+        d.polygon([project(x + side * 150, 100, z), project(x + side * 40, 100, z), project(x + side * 34, 560, z)], fill=lerp(lerp(TOWER_DARK, TOWER, 0.55 if side < 0 else 0.1), AIR, f))
+    for y0, y1, w0, w1 in ((100, 420, 78, 56), (420, 440, 64, 64), (440, 760, 54, 42), (760, 778, 52, 52), (778, 960, 42, 40)):
+        band(y0, y1, w0, w1)
+    band(960, 985, 60, 150, -0.15)
+    band(985, 1012, 156, 156, 0.12)
+    band(1012, 1050, 110, 70, -0.05)
+    band(1050, 1085, 40, 34)
+    band(1085, 1110, 30, 84, 0.1)
+    d.line([project(x, 1110, z), project(x, 1215, z)], fill=lerp(TOWER, AIR, f), width=max(1, int(4 * S)))
+    if not DAY:
+        r0 = random.Random(5)
+        for _ in range(230):
+            y = r0.uniform(120, 1040)
+            half = 48 if y < 960 else 130
+            px, py = project(x + r0.uniform(-0.85, 0.85) * half * (1.25 - 0.4 * y / 960 if y < 960 else 1), y, z)
+            s = r0.uniform(1.0, 2.0) * S
+            d.rectangle([px - s, py - s, px + s, py + s], fill=lerp(LAMP, AIR, r0.uniform(0.1, 0.6)))
+        for k in range(26):
+            px, py = project(x - 150 + 300 * k / 25, 998, z)
+            d.rectangle([px - 1.6 * S, py - 1.4 * S, px + 1.6 * S, py + 1.4 * S], fill=LAMP)
+        px, py = project(x, 1215, z)
+        GLOW.append((px, py, 26 * S))
 
 
-def tower(img):
-    """The citadel: a tapering tower on its own islet, a broad cap and a dish, lit floors."""
-    col, li = hexrgb(P["tower"][0]), P["tower"][1]
-    tx, base = W * 0.66, H * HZ
-    islet(img, tx - 170 * S, 340 * S, 26 * S, palms=0)
-    lay, d = layer(col)
-    top = H * 0.20
-    d.polygon([(tx - 46 * S, base - 10 * S), (tx - 18 * S, top + 40 * S), (tx + 18 * S, top + 40 * S), (tx + 46 * S, base - 10 * S)], fill=col + (255,))
-    d.rectangle([tx - 26 * S, top + 10 * S, tx + 26 * S, top + 44 * S], fill=col + (255,))
-    d.ellipse([tx - 110 * S, top - 6 * S, tx + 110 * S, top + 24 * S], fill=col + (255,))
-    d.pieslice([tx - 40 * S, top - 46 * S, tx + 40 * S, top + 14 * S], 180, 360, fill=col + (255,))
-    d.rectangle([tx - 3 * S, top - 80 * S, tx + 3 * S, top - 30 * S], fill=col + (255,))
-    # shade the left flank
-    d.polygon([(tx - 46 * S, base - 10 * S), (tx - 18 * S, top + 40 * S), (tx - 4 * S, top + 40 * S), (tx - 10 * S, base - 10 * S)], fill=lerp(col, (0, 0, 0), 0.25) + (255,))
-    img.alpha_composite(lay)
-    lay, d = layer(li)
-    for _ in range(70):
-        y = rng.uniform(top + 50 * S, base - 20 * S)
-        half = 18 * S + (y - top) / (base - top) * 26 * S
-        x = tx + rng.uniform(-half, half) * 0.8
-        d.rectangle([x, y, x + 5 * S, y + 3 * S], fill=li + (int(rng.uniform(50, 220)),))
-    d.rectangle([tx - 100 * S, top + 6 * S, tx + 100 * S, top + 10 * S], fill=li + (160,))
-    img.alpha_composite(lay)
-    glow(img, tx, top - 80 * S, 8 * S, li, 240)
-    # the tower's light laid on the water
-    lay, d = layer(li)
-    for _ in range(80):
-        y = H * rng.uniform(HZ + 0.01, HZ + 0.18)
-        x = tx + rng.uniform(-40, 40) * S * (1 + (y - H * HZ) / (H * 0.1))
-        d.line([(x, y), (x + rng.uniform(10, 40) * S, y)], fill=li + (int(rng.uniform(30, 90)),), width=max(1, int(2 * S)))
-    img.alpha_composite(lay)
+def bush(d, cx, cy, p, z, key):
+    """One tree or shrub, p its width on the picture: lobes of leaves lit from the left."""
+    rr = random.Random(key)
+    f = haze(z)
+    tone = rr.uniform(0.55, 1.15)
+    warm = rr.uniform(-0.10, 0.22)
+    d.ellipse([cx - p * 1.1, cy - p * 0.55, cx + p * 1.1, cy + p * 1.25], fill=lerp(LEAF_DARK, AIR, f))
+    size = max(2.2 * S, min(9 * S, p * 0.06))
+    for _ in range(int(min(420, 2.3 * (p / size) ** 2))):
+        a, q = rr.uniform(0, 6.2832), math.sqrt(rr.random())
+        ex, ey = q * math.cos(a), q * math.sin(a)
+        bump = 0.35 * (noise(ex * 3.1 + key % 97, ey * 3.1) - 0.5)
+        t = (0.16 + 0.95 * light(0.9 * ex, 0.75 * ey + 0.25, -math.sqrt(1 - q * q) * 0.8) + bump) * tone + rr.uniform(-0.07, 0.07)
+        col = lerp(LEAF_DARK, lerp(LEAF, TIP if warm > 0 else LEAF_DARK, abs(warm)), t * 1.2)
+        if t > 0.62:
+            col = lerp(col, TIP, (t - 0.62) * 1.0)
+        qx, qy, s = cx + ex * p, cy - ey * p * 0.78, size * rr.uniform(0.7, 1.4)
+        d.polygon([(qx - s, qy), (qx - s * 0.1, qy - s * 0.7), (qx + s, qy + s * 0.15), (qx, qy + s * 0.7)], fill=lerp(col, AIR, f))
 
 
-def beach(img):
-    dry, wet = hexrgb(P["sand"][0]), hexrgb(P["sand"][1])
-    ph = rng.uniform(0, 6)
-    pts = [(0, H)]
-    for x in range(0, W + 8, 8):
-        pts.append((x, H * BEACH + math.sin(x / W * 5 + ph) * 18 * S + math.sin(x / W * 13) * 6 * S))
-    pts.append((W, H))
+def palm(d, x, h, z, tall, key):
+    """A palm at the beach, its trunk leaning over the water."""
+    rr = random.Random(key)
+    u, f = F / z, haze(z)
+    lean = rr.uniform(-0.45, 0.45) * tall
+    bx, by = project(x, h, z)
+    tx, ty = bx + lean * u, by - tall * u * 0.82
+    d.line([(bx, by), (bx + lean * u * 0.35, by - tall * u * 0.45), (tx, ty)], fill=lerp(lerp(LEAF_DARK, SAND, 0.4), AIR, f), width=max(1, int(0.55 * u)))
+    for k in range(9):
+        a = 6.2832 * (k + rr.random() * 0.6) / 9
+        ex, ey = math.cos(a) * tall * 0.46 * u, (math.sin(a) * 0.26 + 0.10) * tall * u
+        mx, my = tx + ex * 0.55, ty + ey * 0.4 - 0.10 * tall * u
+        nx, ny = 0.07 * tall * u * -math.sin(a), 0.07 * tall * u
+        col = lerp(lerp(LEAF_DARK, LEAF, 0.45 + 0.5 * light(math.cos(a), 0.6, math.sin(a)) + rr.uniform(-0.1, 0.15)), AIR, f)
+        d.polygon([(tx, ty), (mx - nx, my - ny), (tx + ex, ty + ey), (mx + nx, my + ny)], fill=col)
+
+
+def pad(d, x, z, rad, h, seed):
+    """A round landing pad on piles, with a low block at its edge and lamps round it."""
+    f = haze(z)
+    ring = [(x + rad * math.cos(k * math.pi / 24), z + rad * math.sin(k * math.pi / 24)) for k in range(48)]
+    for k in range(10):
+        a = 2 * math.pi * k / 10
+        ax, az = x + rad * 0.8 * math.cos(a), z + rad * 0.8 * math.sin(a)
+        d.line([project(ax, h, az), project(ax, 0, az)], fill=lerp(DECK_DARK, AIR, f), width=max(1, int(1.1 * F / z)))
+    for k in range(48):                                    # the rim's thickness
+        (ax, az), (bx, bz) = ring[k], ring[(k + 1) % 48]
+        if az + bz < 2 * z:
+            lit = 0.2 + 0.7 * light((ax - x) / rad, 0, (az - z) / rad)
+            d.polygon([project(ax, h, az), project(bx, h, bz), project(bx, h - 2.6, bz), project(ax, h - 2.6, az)], fill=lerp(lerp(DECK_DARK, DECK, lit), AIR, f))
+    for k, (size, tone) in enumerate(((1, 0.82), (0.90, 0.64), (0.86, 0.90), (0.50, 0.70), (0.46, 0.88))):
+        d.polygon([project(x + (a - x) * size, h, z + (b - z) * size) for a, b in ring], fill=lerp(lerp(DECK_DARK, DECK, tone), AIR, f))
+    for k in range(12 if not DAY else 0):
+        a = 2 * math.pi * (k + 0.5) / 12
+        px, py = project(x + rad * 0.95 * math.cos(a), h + 0.6, z + rad * 0.95 * math.sin(a))
+        s = 0.42 * F / z
+        d.ellipse([px - s, py - s * 0.8, px + s, py + s * 0.8], fill=LAMP)
+        GLOW.append((px, py, 7 * s))
+
+
+def block(d, x, z, h, w, dep, tall):
+    """A low flat-roofed building."""
+    f = haze(z)
+    x0, x1, z0, z1 = x - w / 2, x + w / 2, z - dep / 2, z + dep / 2
+    top = h + tall
+    side = x0 if x0 > 0 else x1
+    if x0 > 0 or x1 < 0:
+        d.polygon([project(side, h, z0), project(side, h, z1), project(side, top, z1), project(side, top, z0)], fill=lerp(lerp(DECK_DARK, DECK, 0.85 if x0 > 0 else 0.1), AIR, f))
+    d.polygon([project(x0, h, z0), project(x1, h, z0), project(x1, top, z0), project(x0, top, z0)], fill=lerp(lerp(DECK_DARK, DECK, 0.42), AIR, f))
+    d.polygon([project(x0, top, z0), project(x1, top, z0), project(x1, top, z1), project(x0, top, z1)], fill=lerp(lerp(DECK_DARK, DECK, 0.95), AIR, f))
+    n = max(2, int(w / 3.5))
+    for k in range(n):
+        a = x0 + w * (k + 0.25) / n
+        q = [project(a, h + tall * 0.35, z0), project(a + w / n * 0.5, h + tall * 0.35, z0), project(a + w / n * 0.5, h + tall * 0.72, z0), project(a, h + tall * 0.72, z0)]
+        lit = not DAY and (k * 7 + int(x)) % 3 > 0
+        d.polygon(q, fill=LAMP if lit else lerp(DECK_DARK, AIR, f))
+        if lit:
+            GLOW.append(((q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2, 2.4 * F / z))
+
+
+def way(d, a, b, h=5.0, wide=5.0):
+    """One short length of causeway from a to b, on a pair of piles."""
+    (ax, az), (bx, bz) = a, b
+    long = math.hypot(bx - ax, bz - az) or 1
+    nx, nz = -(bz - az) / long * wide / 2, (bx - ax) / long * wide / 2
+    f = haze((az + bz) / 2)
+    shade = lerp(lerp(SEA[-1][1], DECK_DARK, 0.4), AIR, f)
+    for s in (-1, 1):
+        d.line([project(ax + s * nx, h, az + s * nz), project(ax + s * nx, 0, az + s * nz)], fill=shade, width=max(1, int(0.8 * F / az)))
+    s = 1 if nz < 0 else -1                                # the edge toward the viewer
+    d.polygon([project(ax + s * nx, h, az + s * nz), project(bx + s * nx, h, bz + s * nz), project(bx + s * nx, h - 1.6, bz + s * nz), project(ax + s * nx, h - 1.6, az + s * nz)], fill=lerp(lerp(DECK_DARK, DECK, 0.25), AIR, f))
+    d.polygon([project(ax + nx, h, az + nz), project(bx + nx, h, bz + nz), project(bx - nx, h, bz - nz), project(ax - nx, h, az - nz)], fill=lerp(lerp(DECK_DARK, DECK, 0.9), AIR, f))
+
+
+def shades(img):
+    """The causeways' and pads' shadows on the water."""
     m = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(m).polygon(pts, fill=255)
-    g = Image.new("RGBA", (W, H))
-    gd = ImageDraw.Draw(g)
-    for y in range(int(H * BEACH) - int(30 * S), H):
-        t = min(1, max(0, (y - H * BEACH) / (H * 0.04)))
-        gd.line([(0, y), (W, y)], fill=lerp(wet, dry, t) + (255,))
-    img.paste(g, (0, 0), m)
-    # the foam line: a wavering bright edge with a softer second wash
-    lay, d = layer(P["foam"])
-    edge = [(x, y - 4 * S) for x, y in pts[1:-1]]
-    d.line(edge, fill=P["foam"] + (210,), width=int(6 * S))
-    d.line([(x, y - 30 * S + math.sin(x / 90) * 6 * S) for x, y in pts[1:-1]], fill=P["foam"] + (90,), width=int(4 * S))
-    img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(2.5 * S)))
+    d = ImageDraw.Draw(m)
+    for (ax, az), (bx, bz) in WAYS:
+        long = math.hypot(bx - ax, bz - az)
+        nx, nz = -(bz - az) / long * 2.5, (bx - ax) / long * 2.5
+        d.polygon([project(px + 6, 0, pz + 2) for px, pz in ((ax + nx, az + nz), (bx + nx, bz + nz), (bx - nx, bz - nz), (ax - nx, az - nz))], fill=110)
+    for x, z, rad, h, _ in PADS:
+        d.polygon([project(x + h + rad * math.cos(k * math.pi / 24), 0, z + 3 + rad * math.sin(k * math.pi / 24)) for k in range(48)], fill=120)
+    return Image.composite(Image.new("RGB", (W, H), SEA[-1][1]), img, m.filter(ImageFilter.GaussianBlur(2 * S)))
 
 
-def palm(img, bx, lean, height, scale=1.0):
-    """A leaning palm: a ringed, tapering trunk and a crown of sawtooth fronds."""
-    top, dark = hexrgb(P["palm"][0]), hexrgb(P["palm"][1])
-    lay, d = layer(top)
-    by = H * 0.995
-    tx, ty = bx + lean * height * H, H * (1 - height)
-    n = 40
-    prev = None
-    for i in range(n + 1):
-        t = i / n
-        x = bx + (tx - bx) * t + math.sin(t * math.pi) * 60 * S * scale * (1 if lean > 0 else -1)
-        y = by + (ty - by) * t
-        if prev:
-            d.line([prev, (x, y)], fill=top + (255,), width=int((26 - 14 * t) * S * scale))
-            if i % 3 == 0:  # rings
-                w_ = (26 - 14 * t) * S * scale / 2
-                d.line([(x - w_, y), (x + w_, y + 3 * S)], fill=dark + (255,), width=max(1, int(2 * S)))
-        prev = (x, y)
-    cx, cy = prev
-    for k in range(13):
-        ang = math.pi * (0.92 + k / 12 * 1.16) + rng.uniform(-0.07, 0.07)
-        up = max(0.0, -math.sin(ang))  # 1 for a frond pointing straight up
-        L = rng.uniform(200, 320) * S * scale * (0.8 if up > 0.8 else 1)
-        upper, lower = [], []
-        for j in range(25):
-            u = j / 24
-            x = cx + math.cos(ang) * L * u
-            y = cy + math.sin(ang) * L * u * 0.75 + L * (0.6 - 0.45 * up) * u * u
-            wdt = 30 * S * scale * math.sin(math.pi * min(1, u * 1.15)) + 1
-            upper.append((x, y - wdt * 0.25))
-            saw = wdt * (1.0 if j % 2 else 0.45)
-            lower.append((x + math.cos(ang + 1.2) * 4 * S, y + saw))
-        d.polygon(upper + lower[::-1], fill=lerp(top, dark, rng.uniform(0, 0.5)) + (255,))
-    d.ellipse([cx - 22 * S * scale, cy - 14 * S * scale, cx + 22 * S * scale, cy + 22 * S * scale], fill=dark + (255,))
-    img.alpha_composite(lay.filter(ImageFilter.GaussianBlur(0.8 * S)))
+PADS = [(92, 800, 26, 8, 1), (205, 985, 20, 8, 2), (-95, 900, 22, 8, 3), (-205, 985, 15, 7, 4), (1130, 2130, 42, 12, 5), (-1150, 1960, 40, 12, 6)]
+WAYS = [((45, 705), (92, 800)), ((92, 800), (205, 985)), ((205, 985), (300, 935)), ((92, 800), (-95, 900)), ((-95, 900), (-205, 985)), ((-205, 985), (-228, 1080)), ((205, 985), (255, 1170)),
+        ((1060, 2000), (1130, 2130)), ((1130, 2130), (1500, 2480)), ((-1250, 1840), (-1150, 1960)), ((-1150, 1960), (-960, 2360))]
+BLOCKS = [(70, 712, 5, 26, 14, 9), (22, 700, 6, 18, 12, 7), (322, 915, 5, 22, 14, 8), (-226, 1092, 4, 16, 10, 7), (262, 1178, 4, 16, 10, 7), (1040, 1985, 6, 50, 24, 16), (-1270, 1825, 6, 46, 24, 15)]
 
 
-img = sky()
-gate(img)
-sea(img)
-islet(img, W * 0.05, W * 0.16, 30 * S)
-islet(img, W * 0.36, W * 0.09, 18 * S, palms=2)
-islet(img, W * 0.84, W * 0.12, 24 * S)
-tower(img)
-beach(img)
-palm(img, W * 0.07, 0.30, 0.56, 1.1)
-palm(img, W * 0.155, 0.16, 0.42, 0.85)
-palm(img, W * 0.93, -0.32, 0.60, 1.15)
-palm(img, W * 0.985, 0.05, 0.40, 0.85)
-noise = Image.effect_noise((W, H), 40).convert("RGB")
-Image.blend(img.convert("RGB"), noise, P["grain"] / 100).save(OUT, quality=90)
+def land(d):
+    """Everything that stands on the islands and the water, far to near."""
+    r0 = random.Random(17)
+    things = []
+    plots = [(cx, cz, rx, rz, 0.0, 1.3) for cx, cz, rx, rz, _, _ in ISLES] + [(cx, cz, rad, rad, 0.70, 1.36) for cx, cz, rad, _, _ in RINGS]
+    for cx, cz, rx, rz, inner, outer in plots:
+        rings, isles = near(cz - rz * outer, cz + rz * outer)
+        gap = max(5.0, cz * 0.0044)                       # trees stand further apart, and larger, in the distance
+        for _ in range(int(3.1416 * rx * rz * (outer ** 2 - inner ** 2) / gap ** 2 * 1.9)):
+            a, q = r0.uniform(0, 6.2832), math.sqrt(r0.uniform(inner ** 2, outer ** 2))
+            x, z = cx + rx * q * math.cos(a), cz + rz * q * math.sin(a)
+            if z < 150 or inner and any(math.hypot((x - i[0]) / i[2], (z - i[1]) / i[3]) < 1.3 for i in isles):
+                continue
+            h = floor(x, z, rings, isles)[0]
+            if any(abs(x - b[0]) < b[3] * 0.62 and -12 < b[1] - z < b[4] * 0.8 + 4 or abs(x - b[0]) < b[3] * 0.6 and 0 <= b[1] - z < 16 for b in BLOCKS):
+                continue
+            size = gap * r0.uniform(0.42, 0.80) * (1.75 if r0.random() < 0.10 else 1) * (0.55 + 0.45 * smooth(1.5, 5, h))
+            key = r0.randrange(1 << 20)
+            if h > 1.6:
+                things.append((z, 0, "bush", x, h, size, key))
+            elif 0.7 < h and cz < 1500 and r0.random() < 0.55:
+                things.append((z, 0, "palm", x, h, r0.uniform(9, 14), key))
+    for a, b in WAYS:
+        n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 9))
+        for k in range(n):
+            p, q = [(a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n) for t in (k, k + 1)]
+            things.append((max(p[1], q[1]), 1, "way", p, q) if p[1] >= q[1] else (max(p[1], q[1]), 1, "way", q, p))
+    things += [(p[1], 2, "pad", *p) for p in PADS] + [(b[1], 2, "block", *b) for b in BLOCKS]
+    for t in sorted(things, key=lambda t: (-t[0], t[1])):
+        z, kind = t[0], t[2]
+        if kind == "bush":
+            px, py = project(t[3], t[4] + t[5] * 0.4, z)
+            p = t[5] * F / z
+            if -p < px < W + p and py < H + p:
+                bush(d, px, py, p, z, t[6])
+        elif kind == "palm":
+            palm(d, t[3], t[4], z, t[5], t[6])
+        elif kind == "way":
+            way(d, t[3], t[4])
+        elif kind == "pad":
+            pad(d, *t[3:])
+        else:
+            x, bz, h, w, dep, tall = t[3:]
+            block(d, x, bz, h, w, dep, tall)
+
+
+def lamps(img):
+    """The light round the lit windows."""
+    if not GLOW:
+        return img
+    for spread, much, blur in ((1.6, 46, 1.6), (4.0, 6, 8.0)):
+        m = Image.new("L", (W // 4, H // 4), 0)
+        d = ImageDraw.Draw(m)
+        for x, y, s in GLOW:
+            s *= spread / 4
+            d.ellipse([x / 4 - s * 0.5, y / 4 - s * 0.5, x / 4 + s * 0.5, y / 4 + s * 0.5], fill=much)
+        img = Image.composite(Image.new("RGB", (W, H), LAMP), img, m.filter(ImageFilter.GaussianBlur(blur * 4 * S)).resize((W, H), Image.BICUBIC))
+    return img
+
+
+img = shield(sky())
+img = shades(sea(img))
+d = ImageDraw.Draw(img)
+tower(d)
+land(d)
+img = lamps(img)
+img = img.resize((OW, OH), Image.LANCZOS)
+g = Image.frombytes("L", (OW, OH), random.Random(11).randbytes(OW * OH)).filter(ImageFilter.GaussianBlur(0.8))
+img = ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // (30 if DAY else 42)), 1, -4 if DAY else -3)
+img.save(OUT, quality=90)
 print(OUT)

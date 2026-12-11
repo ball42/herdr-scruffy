@@ -40,8 +40,8 @@
     "sha256": "e0fcbe3b5e615038195691b240b0493ba94976f919355b002e475a82811aa43b"
   },
   "forest-moon-day.jpg": {
-    "luma": 169.2,
-    "sha256": "6a57999dc4ae411497b7109655a3d6364b3599ad1fd3be9f59b10212badfdb5c"
+    "luma": 138.6,
+    "sha256": "bd020180fecc1493491a359e333851b1363291d79633ab477012e3f22ffa6671"
   },
   "forest-moon.jpg": {
     "luma": 64.6,
@@ -56,28 +56,28 @@
     "sha256": "3f4e61ff4f955163028667c0af54320a4dc0aa2693b0a8e38d9efa9fbd2f83cf"
   },
   "hyperspace-day.jpg": {
-    "luma": 140.6,
-    "sha256": "561920bd437934e00d44a03f92cf471056a46189f6fd21f2301c02c551242f67"
+    "luma": 155.5,
+    "sha256": "d1e594721cdc6e96bff60b868bec40a78664b169c3be05e1dccc5bbf736f8b1a"
   },
   "hyperspace.jpg": {
     "luma": 48.9,
     "sha256": "487791e1cd190f4d45e2938c68ae994d47dad296964261112683f6bf5654d4c2"
   },
   "kamino-day.jpg": {
-    "luma": 150.5,
-    "sha256": "d73637895cfeb0c1a07529fd6c6482f5a7882dd3641584f48ac0e19a414c2683"
+    "luma": 166.5,
+    "sha256": "e4c19a7f21aba85654d0ba3294830f4d1d96455f463d3e2573d283c275c490c7"
   },
   "kamino.jpg": {
-    "luma": 44.2,
-    "sha256": "4903132162017d19704e2b37ab56d813aa58dc7fc79336fb54ff731d7ca8efe2"
+    "luma": 56.2,
+    "sha256": "9fe2d5c785010054133bc499dafcd82ea31adebb49a04afca0af3cd56929b9f3"
   },
   "kessel-day.jpg": {
     "luma": 165.2,
     "sha256": "1a21a0ec50c388d4033596cbb13a4a908944cee40d26f034d86fa5663b5958de"
   },
   "kessel.jpg": {
-    "luma": 52.7,
-    "sha256": "fb21593e322ed76bf44cb0fee4d3cb816adae016745ca7e2577ef6dc60e6526c"
+    "luma": 39.6,
+    "sha256": "83d934f0aadfb54325aadd56bdcd68e3a2baa68123c3db03c412a7a792819a32"
   },
   "lothal-day.jpg": {
     "luma": 167.6,
@@ -100,16 +100,16 @@
     "sha256": "a244a3e0ee842748786d260772559f5794e31129230ea6421be06b8eda84b460"
   },
   "naboo.jpg": {
-    "luma": 43.7,
-    "sha256": "e532f5d7e88cafc0da9ac582440778e19b49ac71a9eb8bac63c67d8096853821"
+    "luma": 44.0,
+    "sha256": "eea25b1ace1ea9539fc91cb59e161c4de670b1fb0ef518855f3d6973a45061d7"
   },
   "scarif-day.jpg": {
-    "luma": 140.6,
-    "sha256": "6dbd4bd7613c0bbaca9cc0ca88238b78511abea0066610712d08da8b111e588d"
+    "luma": 148.9,
+    "sha256": "17ccef02c0e1468fdcc7e5dc027ef58eb932ad67b24bb060067ebbbc84c4baa3"
   },
   "scarif.jpg": {
-    "luma": 48.9,
-    "sha256": "ba992f394e560059ef47bc233284d7f989d7ae2e0a172d05c2cb96ce80b3407a"
+    "luma": 44.6,
+    "sha256": "f6917c8bad649a97262e6ea2e16e5b40c55d98c686798e0a960b9696a55bb651"
   },
   "small-moon-day.jpg": {
     "luma": 144.2,
