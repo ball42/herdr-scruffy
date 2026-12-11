@@ -287,6 +287,16 @@ test("a question settled while away takes its Claude off the card", () => {
   assert.deepEqual(state.episode.waited, ["t1"], "it still counts as having waited");
 });
 
+test("a copy that starts inside a question's grace still sends it; at the Mac it stays the baseline", () => {
+  const asked = (cfg) => run([[[a("t1", "blocked", { since: 1_000_000 })], 1040, cfg], [[a("t1", "blocked", { since: 1_000_000 })], 1062]]).actions.length;
+  assert.equal(asked(AWAY), 1);
+  assert.equal(asked(HERE), 0);
+});
+
+test("buildBackCard: a return nobody saw has no time", () => {
+  assert.equal(buildBackCard({ now: null, waited: 1, finished: 0 }).embeds[0].title, "✓ Earlier · 1 waited on you");
+});
+
 test("a snoozed Claude never reaches the card, and does once its snooze ends", () => {
   const z = { snoozed: true };
   const { actions } = run([

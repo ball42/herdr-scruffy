@@ -16,7 +16,7 @@ import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
 import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
 import { initialCardState, cardStep, buildCard, buildBackCard } from "./card.js";
-import { cardHold, renewDue } from "./away-claim.js";
+import { cardHold, renewDue, STILL_POLLS, watchClaim } from "./away-claim.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
 import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunState, railOrder, urgentHit } from "./model.js";
@@ -191,6 +191,8 @@ export default class Signals extends View {
     this.copyId = `${Date.now()}-${Math.random()}`; // this copy's name on the away card's claim
     this.cardDue = false; // the card changed since it was last sent
     this.cardBusy = null; // {at}: a Discord request is in flight
+    this.cardPoll = 0; // the newest poll that has stepped the card
+    this.claimSeen = null; // how long a claim has gone unrenewed (watchClaim)
     this.cardRetryAt = 0;
     this.cardBack = null; // {messageId, body, tries, at}: a card still to be shrunk after the user's return
     this.namesMemo = initialNamesMemo();
@@ -256,7 +258,6 @@ export default class Signals extends View {
     this.awayTrack = null;
     this.lastDeck = { body: "", at: 0 };
     this.failing = { discord: false, deck: false };
-    this.httpStatus = {}; // the last answer's status by name, null when there was none
     // First, before anything is read: Herdr (0.1.21) never delivers a command to a loop begun
     // after those reads, and every key and `herdr-app do` command went nowhere.
     cx.spawn(async (cx) => {
@@ -1410,7 +1411,7 @@ export default class Signals extends View {
     // Asked again while the old button is drawn: a redraw asked for once was seen to be missed after an install reloaded the mods (cause unknown).
     if (this.updateLabel() !== this.updateDrawn) cx.notify();
     cx.spawn(async (cx) => {
-      this.polls++;
+      const turn = ++this.polls;
       const reads = [];
       if (this.polls % NAMES_RELOAD_POLLS === 0) reads.push(this.reloadNames(), this.reloadCtx(), this.reloadRunState());
       if (this.polls % MODELS_RELOAD_POLLS === 0) reads.push(this.reloadModels());
@@ -1504,7 +1505,8 @@ export default class Signals extends View {
       }));
       // ioreg only when an answer could change what Discord, the toast or the spotlight does.
       // An open card counts too: the user's return has to shrink it, even with every Claude idle.
-      const openCard = cardHold(shared("kit.awayCard"), this.copyId, now) === "none" ? null : shared("kit.awayCard");
+      const cardWas = cardHold(shared("kit.awayCard"), this.copyId, now);
+      const openCard = cardWas === "none" ? null : shared("kit.awayCard");
       const relevant = this.state.episode || openCard || snap.some((a) => a.status !== "idle");
       const grid = shared("kit.view") === "grid";
       const wantAuto = this.cfg.auto_spotlight === true && grid;
@@ -1528,16 +1530,22 @@ export default class Signals extends View {
         setShared("kit.spotlight", auto.pick);
         await this.apply(cx, "auto-spotlight");
       }
-      const out = cardStep(this.state, snap, now, {
-        away,
-        graceSeconds: this.cfg.grace_seconds,
-        doneMinSeconds: this.cfg.done_min_seconds,
-        resume: openCard,
-      });
-      this.state = out.state;
-      if (out.action) this.cardDue = true;
-      await this.shrinkCard(now);
-      await this.syncCard(away, now);
+      // Polls overlap while one waits on ioreg: a late one would play an older snapshot over a newer.
+      if (turn > this.cardPoll) {
+        this.cardPoll = turn;
+        const at = Date.now(); // the Mac may have slept since `now`
+        const out = cardStep(this.state, snap, at, {
+          away,
+          graceSeconds: this.cfg.grace_seconds,
+          doneMinSeconds: this.cfg.done_min_seconds,
+          resume: cardWas === "old" ? null : openCard,
+        });
+        this.state = out.state;
+        if (out.action) this.cardDue = true;
+        const sending = this.syncCard(away, at);
+        this.shrinkCard(at); // never waited for: a hung one would hold this poll past the next stretch's start
+        await sending;
+      }
       const here = raw.find((a) => a.focused);
       // The focused Claude's add-on badge, for the deck's badge key.
       const bd = here ? names[here.address]?.badge : null;
@@ -1759,34 +1767,40 @@ export default class Signals extends View {
    * synchronous, so two copies can't both take the claim.
    */
   async syncCard(away, now) {
+    if (checking()) return;
     const url = this.cfg.discord_webhook;
-    if (checking() || (this.cardBusy && now - this.cardBusy.at < CARD_BUSY_MS)) return;
     const claim = shared("kit.awayCard") ?? null;
     const hold = cardHold(claim, this.copyId, now);
+    this.claimSeen = watchClaim(this.claimSeen, claim);
+    const renew = () => { if (hold === "mine" && renewDue(claim, now)) setShared("kit.awayCard", { ...claim, at: now }); };
+    if (this.cardBusy) {
+      if (now - this.cardBusy.at < CARD_BUSY_MS) { renew(); return; }
+      this.cardBusy = null; // given up on: sent again, and a late answer is dealt with in sendCard
+      this.cardDue = true;
+    }
     if (hold === "other") return;
     if (!url) { if (hold !== "none") setShared("kit.awayCard", null); return; }
     // An embed has one colour, not a pair: it takes the shown scene's night tones.
     const tone = this.alerts(shared("kit.scene") ?? null).tones.dark;
     const colors = { needs: tone.orange, done: tone.blue };
+    const close = (seen) => {
+      setShared("kit.awayCard", { closed: seen ?? claim.at });
+      if (claim.messageId) this.cardBack = { messageId: claim.messageId, body: buildBackCard({ now: seen, waited: claim.waited.length, finished: claim.done.length }, colors), tries: 0, at: 0 };
+    };
 
     if (!away) {
       this.cardDue = false;
       this.cardRetryAt = 0;
-      if (hold === "none") return;
-      setShared("kit.awayCard", { closed: now });
-      const back = buildBackCard({ now, waited: claim.waited.length, finished: claim.done.length }, colors);
-      if (claim.messageId) this.cardBack = { messageId: claim.messageId, body: back, tries: 0, at: 0 };
-      await this.shrinkCard(now);
+      if (hold !== "none") close(now);
       return;
     }
 
+    if ((hold === "stale" || hold === "old") && this.claimSeen.polls < STILL_POLLS) return;
+    if (hold === "old") { close(null); return; } // the next poll starts a card of its own
     const ep = this.state.episode;
     // A stretch another copy has already closed: this one just hasn't seen the user return yet.
     if (!ep || ep.since <= (claim?.closed ?? 0)) return;
-    if (!this.cardDue || now < this.cardRetryAt) {
-      if (hold === "mine" && renewDue(claim, now)) setShared("kit.awayCard", { ...claim, at: now });
-      return;
-    }
+    if (!this.cardDue || now < this.cardRetryAt) { renew(); return; }
     const open = hold === "none" ? null : claim;
     const next = {
       owner: this.copyId, at: now, since: open?.since ?? ep.since, messageId: open?.messageId ?? null,
@@ -1794,26 +1808,40 @@ export default class Signals extends View {
     };
     const key = this.sceneKey(shared("kit.scene") ?? null);
     const body = buildCard(ep.items, { since: next.since, scene: { key, label: sceneFor(key).label } }, colors);
-    setShared("kit.awayCard", next);
-    const busy = { at: now };
-    this.cardBusy = busy;
     this.cardDue = false;
-    try {
-      let id = next.messageId;
-      let sent = id ? await this.post("discord", `${url}/messages/${id}`, body, "PATCH") : null;
-      if (!sent && id && this.httpStatus.discord === 404) id = null; // the card was deleted in Discord
-      if (!sent && !id) {
-        sent = await this.post("discord", `${url}?wait=true`, body);
-        if (sent) id = await sent.text().then((t) => JSON.parse(t).id ?? null).catch(() => null);
-      }
-      const passing = !sent && passes(this.httpStatus.discord);
-      if (passing) this.cardDue = true;
-      this.cardRetryAt = passing ? Date.now() + CARD_RETRY_MS : 0;
-      const held = shared("kit.awayCard");
-      if (held?.owner === this.copyId && held.messageId !== id) setShared("kit.awayCard", { ...held, messageId: id });
-    } finally {
-      if (this.cardBusy === busy) this.cardBusy = null;
+    setShared("kit.awayCard", next);
+    // Everyone was answered before a card got out: nothing to buzz about.
+    if (!next.messageId && !ep.items.length) return;
+    await this.sendCard(url, next, body, ep.items.length > 0);
+  }
+
+  /** Edits the claim's card, or posts it when there is none yet (`mayPost`: an empty card never buzzes). */
+  async sendCard(url, claim, body, mayPost) {
+    const busy = { at: claim.at };
+    this.cardBusy = busy;
+    let id = claim.messageId;
+    let posted = null;
+    const info = {};
+    let sent = id ? await this.post("discord", `${url}/messages/${id}`, body, "PATCH", info) : null;
+    if (!sent && id && info.status === 404) id = null; // the card was deleted in Discord
+    if (!sent && !id && mayPost && this.cardBusy === busy) {
+      sent = await this.post("discord", `${url}?wait=true`, body, "POST", info);
+      if (sent) posted = id = await sent.text().then((t) => JSON.parse(t).id ?? null).catch(() => null);
     }
+    const held = shared("kit.awayCard");
+    const mine = held?.owner === this.copyId && held.since === claim.since;
+    if (this.cardBusy !== busy) {
+      // Given up on, then answered. Its card is the stretch's if no other is out or on its way; else it's a double.
+      if (!posted) return;
+      if (mine && !held.messageId && !this.cardBusy) setShared("kit.awayCard", { ...held, messageId: posted });
+      else await this.post("discord", `${url}/messages/${posted}`, undefined, "DELETE");
+      return;
+    }
+    this.cardBusy = null;
+    const passing = !sent && passes(info.status);
+    if (passing) this.cardDue = true;
+    this.cardRetryAt = passing ? Date.now() + CARD_RETRY_MS : 0;
+    if (mine && held.messageId !== id) setShared("kit.awayCard", { ...held, messageId: id });
   }
 
   /** Shrinks the last stretch's card; a Mac that just woke may have no network yet, so a failure that passes is tried again. */
@@ -1822,8 +1850,9 @@ export default class Signals extends View {
     if (!b || now < b.at || !this.cfg.discord_webhook) return;
     b.at = now + CARD_RETRY_MS;
     b.tries++;
-    const r = await this.post("discord", `${this.cfg.discord_webhook}/messages/${b.messageId}`, b.body, "PATCH");
-    if (this.cardBack === b && (r || !passes(this.httpStatus.discord) || b.tries >= CARD_BACK_TRIES)) this.cardBack = null;
+    const info = {};
+    const r = await this.post("discord", `${this.cfg.discord_webhook}/messages/${b.messageId}`, b.body, "PATCH", info);
+    if (this.cardBack === b && (r || !passes(info.status) || b.tries >= CARD_BACK_TRIES)) this.cardBack = null;
   }
 
   async sendDeck(report) {
@@ -1836,16 +1865,17 @@ export default class Signals extends View {
     await this.post("deck", `http://127.0.0.1:${this.cfg.deck_port}/state`, s);
   }
 
-  // Fire one request; log once per outage, not once per poll. Returns the response or null.
-  async post(name, url, payload, method = "POST") {
-    this.httpStatus[name] = null;
+  // Fire one request; log once per outage, not once per poll. Returns the response or null;
+  // `info.status` is the answer's HTTP status, null when there was none.
+  async post(name, url, payload, method = "POST", info = {}) {
+    info.status = null;
     try {
       const r = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      this.httpStatus[name] = r.status;
+      info.status = r.status;
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       this.failing[name] = false;
       return r;

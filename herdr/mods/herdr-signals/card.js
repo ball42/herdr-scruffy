@@ -47,10 +47,12 @@ export function cardStep(state, snapshot, now, cfg) {
     let workingSince = prev ? prev.workingSince : null;
     let blockedSince = prev ? prev.blockedSince : null;
     // Blocked before the mod started counts as already sent.
-    let skip = prev ? prev.skip : !state.started && !resume && a.status === "blocked";
+    const since = herdrSince(a.since, now);
+    // Not one still in its grace while the user is away: the copy before this one can't have sent it.
+    const unsent = cfg.away && since !== null && now - since < cfg.graceSeconds * 1000;
+    let skip = prev ? prev.skip : !state.started && !resume && !unsent && a.status === "blocked";
     if (prev && a.status !== prevStatus) skip = false;
 
-    const since = herdrSince(a.since, now);
     // A permission prompt mid-turn (working → blocked → working) keeps the turn's start.
     if (a.status === "working" && prevStatus !== "working" && prevStatus !== "blocked") workingSince = since ?? now;
     if (a.status === "working" && workingSince === null) workingSince = since ?? now;
@@ -169,8 +171,11 @@ export function buildCard(items, { since = 0, scene = null } = {}, colors = {}) 
   });
 }
 
-/** What the card becomes once the user is back: one line, so old cards stop asking for anyone. */
+/**
+ * What the card becomes once the user is back: one line, so old cards stop
+ * asking for anyone. `now` null: nobody saw the return (Herdr was closed).
+ */
 export function buildBackCard({ now, waited, finished }, colors = {}) {
-  const title = [`✓ Back at ${clock(now)}`, waited ? `${waited} waited on you` : null, finished ? `${finished} finished` : null].filter(Boolean).join(" · ");
+  const title = [now === null ? "✓ Earlier" : `✓ Back at ${clock(now)}`, waited ? `${waited} waited on you` : null, finished ? `${finished} finished` : null].filter(Boolean).join(" · ");
   return body({ title, color: embedColour(colors.done, DONE.dark) });
 }

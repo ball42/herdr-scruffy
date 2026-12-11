@@ -32,7 +32,7 @@ function reset({ webhook = HOOK } = {}) {
   reply = () => ok();
   host.exec = async (cmd) => ({ code: 0, stdout: cmd === "ioreg" ? `"HIDIdleTime" = ${idle * 1e9}` : "", stderr: "" });
   globalThis.fetch = async (url, opts) => {
-    sent.push([opts.method, url, JSON.parse(opts.body)]);
+    sent.push([opts.method, url, opts.body ? JSON.parse(opts.body) : null]);
     return reply(opts.method, url);
   };
 }
@@ -164,6 +164,121 @@ test("a card that couldn't be shrunk on return is tried again", async () => {
   await pass([c], 120);
   assert.equal(sent.length, 3, "once it lands it isn't sent again");
   assert.match(sent[2][2].embeds[0].title, /^✓ Back at /);
+});
+
+const methods = () => sent.map(([m]) => m);
+/** One copy with t1 blocked past its grace: its first post has gone out. */
+async function blockedCopy(more = []) {
+  host.agents = [agent("t1", "working"), ...more];
+  const c = await copy();
+  await pass([c], 4);
+  host.agents = [agent("t1", "blocked"), ...more];
+  await pass([c], 66);
+  return c;
+}
+
+test("a first post that hangs is sent again, and its late card is taken down", async () => {
+  reset();
+  const answers = [];
+  reply = (m) => (m === "POST" ? new Promise((r) => answers.push(r)) : ok());
+  const c = await blockedCopy();
+  await pass([c], 70);
+  assert.deepEqual(methods(), ["POST", "POST"]);
+  answers[1](ok("m2"));
+  await pass([c], 4);
+  answers[0](ok("m1late"));
+  await pass([c], 4);
+  assert.deepEqual(sent.at(-1).slice(0, 2), ["DELETE", HOOK + "/messages/m1late"]);
+  assert.equal(host.shared["kit.awayCard"].messageId, "m2");
+  idle = 1;
+  await pass([c], 4);
+  assert.equal(sent.at(-1)[1], HOOK + "/messages/m2");
+});
+
+test("a hung post that fails late leaves the newer card's id alone", async () => {
+  reset();
+  const fails = [];
+  let posts = 0;
+  reply = (m) => (m === "POST" && posts++ === 0 ? new Promise((_, no) => fails.push(no)) : ok("m2"));
+  const c = await blockedCopy();
+  await pass([c], 70);
+  fails[0](new Error("reset"));
+  await pass([c], 4);
+  assert.equal(host.shared["kit.awayCard"].messageId, "m2");
+});
+
+test("a slow post keeps its claim: a second live copy doesn't post too", async () => {
+  reset();
+  let answer;
+  reply = (m) => (m === "POST" ? new Promise((r) => { answer = r; }) : ok());
+  host.agents = [agent("t1", "working")];
+  const copies = [await copy(), await copy()];
+  await pass(copies, 4);
+  host.agents = [agent("t1", "blocked")];
+  await pass(copies, 64 + 54);
+  answer(ok("m1"));
+  await pass(copies, 10);
+  assert.deepEqual(methods(), ["POST"]);
+});
+
+test("an empty card never buzzes: answered before it got out, or deleted in Discord", async () => {
+  reset();
+  reply = () => { throw new Error("offline"); };
+  const c = await blockedCopy();
+  reply = () => ok();
+  host.agents = [agent("t1", "working")];
+  await pass([c], 60);
+  assert.deepEqual(methods(), ["POST"]);
+  host.agents = [agent("t1", "blocked")];
+  await pass([c], 70);
+  assert.deepEqual(methods(), ["POST", "POST"], "the next question still buzzes");
+  reply = () => no(404);
+  host.agents = [agent("t1", "working")];
+  await pass([c], 40);
+  assert.deepEqual(methods(), ["POST", "POST", "PATCH"]);
+});
+
+test("a poll that finishes late never plays over a newer one", async () => {
+  reset();
+  idle = 1;
+  const c = await blockedCopy();
+  let release;
+  const exec = host.exec;
+  host.exec = (cmd, ...r) => (cmd === "ioreg" && !release ? new Promise((go) => { release = () => go({ code: 0, stdout: '"HIDIdleTime" = 1000000000', stderr: "" }); }) : exec(cmd, ...r));
+  await pass([c], 2);
+  idle = 999;
+  await pass([c], 4);
+  assert.deepEqual(methods(), ["POST"]);
+  release();
+  await pass([c], 10);
+  assert.deepEqual(methods(), ["POST"], "neither shrunk nor posted again");
+});
+
+test("a shrink that hangs leaves the next stretch's card alone", async () => {
+  reset();
+  const c = await blockedCopy();
+  let answer;
+  reply = (m) => (m === "PATCH" ? new Promise((r) => { answer ??= r; }) : ok("m2"));
+  idle = 1;
+  await pass([c], 4);
+  idle = 999;
+  host.agents = [agent("t1", "working")];
+  await pass([c], 4);
+  host.agents = [agent("t1", "blocked")];
+  await pass([c], 66);
+  answer(ok());
+  await pass([c], 6);
+  assert.ok(sent.filter(([m]) => m === "PATCH").every(([, u]) => u === HOOK + "/messages/m1"));
+  assert.equal(host.shared["kit.awayCard"].messageId, "m2");
+});
+
+test("a card left open hours ago is closed, and a new question gets its own buzz", async () => {
+  reset();
+  host.now = 100_000_000;
+  host.shared["kit.awayCard"] = { owner: "gone", at: host.now - 36_000_000, since: host.now - 36_100_000, messageId: "old", waited: ["t7"], done: [] };
+  await blockedCopy();
+  assert.deepEqual(sent.map(([m, u]) => [m, u]), [["PATCH", HOOK + "/messages/old"], ["POST", HOOK + "?wait=true"]]);
+  assert.equal(sent[0][2].embeds[0].title, "✓ Earlier · 1 waited on you");
 });
 
 test("no webhook: nothing is sent or claimed", async () => {
