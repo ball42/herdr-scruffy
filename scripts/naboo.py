@@ -101,7 +101,7 @@ else:
     HOLE = rgb("#0b1122")
 LAMP = rgb("#f0b865")
 THICK = 0.00085                          # how fast distance fades into the air
-MX, MY, MR = 0.085 * W, 0.16 * H, 78 * S                 # the moon
+MX, MY, MR = 0.085 * W, 0.37 * H, 78 * S                 # the moon, below the app's sidebar names
 HEAD = (18.0, 418.0, 222.0, 122.0)                      # the headland: its middle, half width and depth
 GLOW = []                                                # lit windows, for the light round them
 

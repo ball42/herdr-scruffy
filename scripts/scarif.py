@@ -95,7 +95,9 @@ else:
     ARC = rgb("#8fd0ff")
 LAMP = rgb("#f2b768")
 THICK = 0.00017                          # how fast distance fades into the air
-MX, MY, MR = 0.095 * W, 0.185 * H, 74 * S                 # the moon
+MX, MY, MR = 0.085 * W, 0.274 * H, 74 * S                # the moon, just up, below the app's sidebar names
+if DAY:
+    MX, MY = 0.095 * W, 0.185 * H                        # where the sun's glitter on the sea points
 GLOW = []                                                # lamps, for the light round them
 
 # Ring reefs: middle, radius, width of the reef, seed. Islands: middle, half width, half depth, height, seed.
