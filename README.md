@@ -174,7 +174,7 @@ Everything here is off by default. The ones marked "coming soon" aren't in this 
 | `usage_meter` | A 5-hour and weekly usage meter on the strip | coming soon |
 | `run_cards` | Run buttons for commands Codex asks you to run | Codex CLI setup below |
 | `deck` | Stream Deck keys | coming soon |
-| `discord_webhook` | One Discord card per stretch away, edited in place | coming soon |
+| `discord_webhook` | One Discord card per stretch away: who is waiting and what they asked, then who finished. It is edited in place and shrinks to one line when you're back | coming soon |
 
 ### Run cards in Codex CLI
 
@@ -221,7 +221,7 @@ with multiple pages, open the pane and answer there.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `discord_webhook` | `""` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Discord webhook for the away card. Empty turns Discord off. |
+| `discord_webhook` | `""` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Discord webhook for the away card, which uses the name and picture you gave the webhook in Discord. Empty turns Discord off. |
 | `alert_colors` | `{}` | Your own needs-you and done colours, over each scene's. `{"needs": {"dark": "#ffd84d", "light": "#8a6a00"}}` sets needs-you everywhere (night and day themes need different colours to stay readable; one `#rrggbb` sets both); `{"done": {"dark": "#58a6ff", "light": "#0969da"}}` sets done per mode; `{"scenes": {"hoth": {"needs": "#ffe5de"}}}` sets one scene, and beats the global entry. A colour is `#rrggbb`, or `{dark, light}` for night and day themes. Edits apply within 10 s; a bad value is skipped and named on the strip, and `./install.sh --check` warns when a colour is hard to tell from done with deuteranopia. The kit's own parts follow it (rail, tabs, pane headers, grid, strip and scene picker); Herdr's own needs-you label and dot keep the scene's colour, which the theme file sets. |
 | `alert_arrow` | `"scroll-switch"` | When a Claude needs you and you haven't looked, an arrow at the rail's top or bottom edge (◀ or ▶ in the chip row, and in the grid's row of cards under the tiles) points at it and flares with its card: top when the card is above the one you're in, bottom when it's below (in the grid's row, left or right of the spotlight's place). Clicking it: `"scroll-switch"` scrolls the rail to the card and switches to that Claude, `"scroll"` only scrolls to it and flares it, `"switch"` only switches. Edits apply within 10 s; a bad value uses the default and is named on the strip. |
 | `away_seconds` | `120` | No input for this long counts as away. |
