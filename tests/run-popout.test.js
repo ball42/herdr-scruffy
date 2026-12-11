@@ -105,3 +105,10 @@ test("a long label is cut, so Clear stays in reach, and the tooltip has all of i
   assert.equal(calls(b, "truncate").length, 1);
   assert.equal(last(b, "tooltip"), `Open these in ${label}`);
 });
+
+test("both buttons on the RUNS line are as bright as Copy, not dimmed", () => {
+  const el = rail([card("a"), card("b")]).draw();
+  const copy = walk(el).find((x) => last(x, "child") === "Copy");
+  assert.equal(last(copy, "text_color"), "#fff");
+  for (const id of ["runs-open-t1", "runs-clear-t1"]) assert.equal(last(byId(el, id), "text_color"), last(copy, "text_color"), id);
+});
