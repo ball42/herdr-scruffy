@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialCardState, cardStep, buildCard, askLine, waitedTag } from "../herdr/mods/herdr-signals/card.js";
+import { initialCardState, cardStep, buildCard, buildBackCard, askLine, waitedTag } from "../herdr/mods/herdr-signals/card.js";
+import { AWAY_LINES, awayLine } from "../herdr/mods/herdr-signals/away-lines.js";
+import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
 
 const AWAY = { away: true, graceSeconds: 60, doneMinSeconds: 180 };
 const HERE = { ...AWAY, away: false };
@@ -112,26 +114,6 @@ test("a claude already blocked at startup is not sent", () => {
   assert.equal(actions.length, 0);
 });
 
-test("card title and colors", () => {
-  const blocked = buildCard([{ address: "t1", kind: "blocked", name: "web-app" }], 0);
-  assert.equal(blocked.embeds[0].title, "✋ 1 needs you");
-  assert.equal(blocked.embeds[0].color, 0xfd9f01, "Tatooine's needs-you without tones");
-  assert.match(blocked.embeds[0].description, /✋ \*\*web-app\*\*/);
-  const done = buildCard([{ address: "t2", kind: "done", name: "garden-log", minutes: 6 }], 0);
-  assert.equal(done.embeds[0].title, "✓ 1 done");
-  assert.equal(done.embeds[0].color, 0x58a6ff);
-  assert.match(done.embeds[0].description, /✓ \*\*garden-log\*\* — finished after 6 min/);
-  const both = buildCard([
-    { address: "t2", kind: "done", name: "g", minutes: 6 },
-    { address: "t1", kind: "blocked", name: "p" },
-    { address: "t3", kind: "blocked", name: "q" },
-  ], 0);
-  assert.equal(both.embeds[0].title, "✋ 2 need you · ✓ 1 done");
-  assert.ok(both.embeds[0].description.indexOf("**g**") > both.embeds[0].description.indexOf("**q**"));
-  assert.match(both.embeds[0].footer.text, /^since \d{1,2}:\d{2}/);
-  assert.equal(both.username, "Herdr");
-});
-
 test("card caps long lists", () => {
   const items = Array.from({ length: 400 }, (_, i) => ({ address: `t${i}`, kind: "blocked", name: `claude-number-${i}` }));
   const d = buildCard(items, 0).embeds[0].description;
@@ -142,19 +124,6 @@ test("card caps long lists", () => {
 test("no mentions allowed", () => {
   const c = buildCard([{ address: "t1", kind: "blocked", name: "@everyone" }], 0);
   assert.deepEqual(c.allowed_mentions, { parse: [] });
-});
-
-test("buildCard: a blocked line carries the card glyph and the question", () => {
-  const body = buildCard([
-    { address: "a", kind: "blocked", name: "web-app", ask: "Bash: npm publish", card: "decide" },
-    { address: "b", kind: "blocked", name: "quiet", ask: null, card: null },
-    { address: "c", kind: "blocked", name: "odd", ask: "x", card: "nonsense" },
-  ], 0);
-  assert.deepEqual(body.embeds[0].description.split("\n"), [
-    "✋ ◆ **web-app** · Bash: npm publish",
-    "✋ **quiet**",
-    "✋ **odd** · x",
-  ]);
 });
 
 test("askLine: one line, cut to 120 characters", () => {
@@ -182,13 +151,6 @@ test("cardStep: blocked items carry ask and card, and a new question edits the c
   out = cardStep(out.state, [a("x", "blocked", { ask: "Q2", card: "decide" })], 64000, AWAY);
   assert.equal(out.action?.type, "edit");
   assert.equal(out.action.items[0].ask, "Q2");
-});
-
-test("a blocked line says how long it has waited, as a Discord relative time", () => {
-  const body = buildCard([{ address: "a", kind: "blocked", name: "web-app", ask: "Run it?", card: "ask", since: 1794267210999 }], 0);
-  assert.equal(body.embeds[0].description, "✋ ? **web-app** · Run it? · <t:1794267210:R>");
-  assert.equal(waitedTag(null), "");
-  assert.equal(waitedTag(undefined), "");
 });
 
 test("the wait time rides on blockedSince, and time passing alone never edits the card", () => {
@@ -241,4 +203,109 @@ test("without a usable since from Herdr, the card's clocks keep the times they s
     st = cardStep(st, [a("t1", "blocked", { since })], 9_000, AWAY).state;
     assert.deepEqual([st.agents.t1.workingSince, st.agents.t1.blockedSince], [1_000, 5_000], String(since));
   }
+});
+
+const ENDOR = { key: "endor", label: "Endor" };
+const wait = (name, since, extra = {}) => ({ address: name, kind: "blocked", name, since, ask: null, card: null, ...extra });
+const fin = (name, minutes) => ({ address: name, kind: "done", name, minutes });
+
+test("buildCard: the webhook keeps the name and picture set in Discord", () => {
+  const body = buildCard([wait("web-app", 0)], { since: 0, scene: ENDOR });
+  assert.ok(!("username" in body) && !("avatar_url" in body));
+});
+
+test("buildCard: the title names who has waited longest", () => {
+  const title = (items) => buildCard(items).embeds[0].title;
+  assert.equal(title([wait("p", 5)]), "p is waiting on you");
+  assert.equal(title([wait("p", 5), wait("q", 1)]), "q and 1 other are waiting on you");
+  assert.equal(title([wait("p", 5), wait("q", 1), wait("r", 9), fin("g", 6)]), "q and 2 others are waiting on you");
+  assert.equal(title([fin("g", 6)]), "g finished");
+  assert.equal(title([fin("g", 6), fin("h", 4)]), "2 finished while you were out");
+  assert.equal(title([]), "Nobody is waiting on you");
+  assert.ok(title([wait("n".repeat(400), 5)]).length <= 256, "Discord refuses a longer title");
+});
+
+test("buildCard: questions are quoted, longest wait first, and the finished share a line", () => {
+  const d = buildCard([
+    wait("late", 1794267299000, { ask: "Run it?", card: "ask" }),
+    fin("quick", 4),
+    wait("early", 1794267210999, { ask: "Which\npage?", card: "decide" }),
+    wait("quiet", null, { card: "nonsense" }),
+    fin("slow", 23),
+  ], { since: 0, scene: ENDOR }).embeds[0].description;
+  assert.equal(d, [
+    "◆ **early** · <t:1794267210:R>\n> Which page?",
+    "? **late** · <t:1794267299:R>\n> Run it?",
+    "✋ **quiet**",
+    "✓ Finished: **slow** 23m · **quick** 4m",
+  ].join("\n\n"));
+});
+
+test("buildCard: needs-you colour while anyone waits, done otherwise", () => {
+  assert.equal(buildCard([wait("a", 0), fin("g", 6)]).embeds[0].color, 0xfd9f01, "Tatooine's needs-you without tones");
+  assert.equal(buildCard([fin("g", 6)]).embeds[0].color, 0x58a6ff);
+  assert.equal(buildCard([]).embeds[0].color, 0x58a6ff);
+});
+
+test("buildCard: the footer is the scene's line, the same for a whole stretch", () => {
+  const foot = (since, items = [wait("a", 0)], scene = ENDOR) => buildCard(items, { since, scene }).embeds[0].footer?.text;
+  assert.equal(foot(5_000), foot(5_000, [wait("a", 0), wait("b", 0)]));
+  assert.ok(foot(5_000).startsWith("Endor · "));
+  assert.equal(new Set([0, 1, 2].map((s) => foot(s * 1000))).size, 3, "stretches differ");
+  assert.equal(foot(5_000, [fin("g", 6)]), `Endor · ${AWAY_LINES.endor.clear}`);
+  assert.equal(foot(0, undefined, { key: "overlay-scene", label: "Elsewhere" }), "Elsewhere", "a scene with no lines says its name");
+  assert.equal(foot(0, undefined, null), undefined);
+});
+
+test("every core scene has three waiting lines and a clear one, short and all different", () => {
+  assert.deepEqual(Object.keys(AWAY_LINES).sort(), Object.keys(SCENES).sort());
+  const all = Object.values(AWAY_LINES).flatMap((l) => { assert.equal(l.waiting.length, 3); return [...l.waiting, l.clear]; });
+  assert.equal(new Set(all).size, all.length);
+  for (const l of all) assert.ok(l.length > 0 && l.length <= 70, l);
+  assert.equal(awayLine("constructor", 0, true), null);
+});
+
+test("buildBackCard: one line once the user is back", () => {
+  const now = new Date(2026, 11, 10, 17, 31).getTime();
+  const title = (c) => buildBackCard({ now, ...c }).embeds[0].title;
+  assert.equal(title({ waited: 2, finished: 3 }), "✓ Back at 17:31 · 2 waited on you · 3 finished");
+  assert.equal(title({ waited: 0, finished: 1 }), "✓ Back at 17:31 · 1 finished");
+  assert.equal(title({ waited: 1, finished: 0 }), "✓ Back at 17:31 · 1 waited on you");
+  const e = buildBackCard({ now, waited: 1, finished: 0 }, { done: "#3fb950" });
+  assert.deepEqual([e.embeds[0].color, e.allowed_mentions, e.embeds[0].description], [0x3fb950, { parse: [] }, undefined]);
+});
+
+test("a question settled while away takes its Claude off the card", () => {
+  const { actions, state } = run([
+    [[a("t1", "working")], 0],
+    [[a("t1", "blocked")], 2],
+    [[a("t1", "blocked")], 62],
+    [[a("t1", "working")], 70],
+    [[a("t1", "working")], 72],
+  ]);
+  assert.deepEqual(actions.map((x) => [x.type, x.items.length]), [["post", 1], ["edit", 0]]);
+  assert.deepEqual(state.episode.waited, ["t1"], "it still counts as having waited");
+});
+
+test("a snoozed Claude never reaches the card, and does once its snooze ends", () => {
+  const z = { snoozed: true };
+  const { actions } = run([
+    [[a("t1", "working", z), a("t2", "working", z)], 0],
+    [[a("t1", "blocked", z), a("t2", "working", z)], 2],
+    [[a("t1", "blocked", z), a("t2", "done", z)], 300],
+    [[a("t1", "blocked"), a("t2", "done")], 302],
+  ]);
+  assert.deepEqual(actions.map((x) => [x.type, x.items.map((i) => i.address)]), [["post", ["t1"]]]);
+});
+
+test("a fresh copy resumes an open card: who still waits is on it, and the finished stay", () => {
+  const resume = { since: 5_000, waited: ["t1", "t8"], done: [fin("g", 6)] };
+  const cfg = { ...AWAY, resume };
+  let out = cardStep(initialCardState(), [a("t1", "blocked", { since: 1_000 })], 900_000, cfg);
+  assert.equal(out.action, null);
+  out = cardStep(out.state, [a("t1", "blocked", { since: 1_000 })], 902_000, cfg);
+  assert.equal(out.action.type, "edit");
+  assert.deepEqual(out.action.items.map((i) => i.address), ["t1", "g"]);
+  assert.equal(out.state.episode.since, 5_000);
+  assert.deepEqual(out.state.episode.waited, ["t1", "t8"]);
 });

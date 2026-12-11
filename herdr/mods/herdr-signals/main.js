@@ -15,7 +15,8 @@ import {
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
 import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
-import { initialCardState, cardStep, buildCard } from "./card.js";
+import { initialCardState, cardStep, buildCard, buildBackCard } from "./card.js";
+import { cardHold, renewDue } from "./away-claim.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
 import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunState, railOrder, urgentHit } from "./model.js";
@@ -34,7 +35,7 @@ import { readAppearance, setAppearance } from "./appearance.js";
 import { configChanged, reloadConfig, validArrowMode } from "./config.js";
 import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
-import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes } from "./scenes.js";
+import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes, sceneFor } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
 import { ALERT_SEP, JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
@@ -140,9 +141,15 @@ const CODEX_ICON = "mods/herdr-signals/codex.svg";
 // How exec words a program that isn't there (or can't be started): the next place to look is worth trying.
 const NOT_STARTED = /ENOENT|no such file|not found|not installed|cannot find|can't start|failed to (spawn|start)/i;
 const PROGRAMS_RETRY_MS = 3_600_000; // the program table is asked again this often while an icon is missing
+const CARD_RETRY_MS = 30_000; // a Discord card that couldn't be sent is tried again this long after
+const CARD_BACK_TRIES = 10; // how often shrinking a card is tried before it is left as it was
+const CARD_BUSY_MS = 60_000; // a Discord request that never answers is given up on
 const UPDATE_TICK_MS = 5_000; // how often checkUpdate reads the install record, which clears the button after an update, and looks whether a check is due
 const UPDATE_TIMEOUT_MS = 60_000; // exec's limit on one check: it fetches
 const UPDATE_LIMIT_MS = UPDATE_TIMEOUT_MS + 10_000; // past this a check that never settled is given up on
+
+// Offline, a rate limit or Discord's own trouble passes; any other refusal would only be refused again.
+const passes = (status) => status === null || status === 429 || status >= 500;
 
 export default class Signals extends View {
   init(initProps, cx) {
@@ -181,6 +188,11 @@ export default class Signals extends View {
     this.badge = undefined; // the Dock badge text last set (badge.js); undefined until the first poll sets or clears it
     this.problem = null;
     this.state = initialCardState();
+    this.copyId = `${Date.now()}-${Math.random()}`; // this copy's name on the away card's claim
+    this.cardDue = false; // the card changed since it was last sent
+    this.cardBusy = null; // {at}: a Discord request is in flight
+    this.cardRetryAt = 0;
+    this.cardBack = null; // {messageId, body, tries, at}: a card still to be shrunk after the user's return
     this.namesMemo = initialNamesMemo();
     this.files = {};
     this.seenAt = {}; // address -> when this copy first saw that Claude (hooks-note.js)
@@ -244,6 +256,7 @@ export default class Signals extends View {
     this.awayTrack = null;
     this.lastDeck = { body: "", at: 0 };
     this.failing = { discord: false, deck: false };
+    this.httpStatus = {}; // the last answer's status by name, null when there was none
     // First, before anything is read: Herdr (0.1.21) never delivers a command to a loop begun
     // after those reads, and every key and `herdr-app do` command went nowhere.
     cx.spawn(async (cx) => {
@@ -1490,7 +1503,9 @@ export default class Signals extends View {
         card: a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,
       }));
       // ioreg only when an answer could change what Discord, the toast or the spotlight does.
-      const relevant = this.state.episode || snap.some((a) => a.status !== "idle");
+      // An open card counts too: the user's return has to shrink it, even with every Claude idle.
+      const openCard = cardHold(shared("kit.awayCard"), this.copyId, now) === "none" ? null : shared("kit.awayCard");
+      const relevant = this.state.episode || openCard || snap.some((a) => a.status !== "idle");
       const grid = shared("kit.view") === "grid";
       const wantAuto = this.cfg.auto_spotlight === true && grid;
       const wantToast = this.cfg.away_toast !== false && (relevant || this.awayTrack?.away);
@@ -1517,9 +1532,12 @@ export default class Signals extends View {
         away,
         graceSeconds: this.cfg.grace_seconds,
         doneMinSeconds: this.cfg.done_min_seconds,
+        resume: openCard,
       });
       this.state = out.state;
-      if (out.action) await this.sendCard(out.action);
+      if (out.action) this.cardDue = true;
+      await this.shrinkCard(now);
+      await this.syncCard(away, now);
       const here = raw.find((a) => a.focused);
       // The focused Claude's add-on badge, for the deck's badge key.
       const bd = here ? names[here.address]?.badge : null;
@@ -1734,26 +1752,78 @@ export default class Signals extends View {
     }
   }
 
-  // First item of a stretch posts the card; later changes edit it in place.
-  async sendCard(action) {
+  /**
+   * The Discord card, once a poll: the first item of a stretch posts it, later
+   * changes edit it, and the user's return shrinks it. Only the copy holding
+   * shared `kit.awayCard` sends (away-claim.js). Everything up to the request is
+   * synchronous, so two copies can't both take the claim.
+   */
+  async syncCard(away, now) {
     const url = this.cfg.discord_webhook;
-    const ep = this.state.episode;
-    if (!url || !ep) return;
+    if (checking() || (this.cardBusy && now - this.cardBusy.at < CARD_BUSY_MS)) return;
+    const claim = shared("kit.awayCard") ?? null;
+    const hold = cardHold(claim, this.copyId, now);
+    if (hold === "other") return;
+    if (!url) { if (hold !== "none") setShared("kit.awayCard", null); return; }
     // An embed has one colour, not a pair: it takes the shown scene's night tones.
     const tone = this.alerts(shared("kit.scene") ?? null).tones.dark;
-    const body = buildCard(action.items, ep.since, { needs: tone.orange, done: tone.blue });
-    if (action.type === "edit" && ep.messageId) {
-      const r = await this.post("discord", `${url}/messages/${ep.messageId}`, body, "PATCH");
-      if (r) return;
+    const colors = { needs: tone.orange, done: tone.blue };
+
+    if (!away) {
+      this.cardDue = false;
+      this.cardRetryAt = 0;
+      if (hold === "none") return;
+      setShared("kit.awayCard", { closed: now });
+      const back = buildBackCard({ now, waited: claim.waited.length, finished: claim.done.length }, colors);
+      if (claim.messageId) this.cardBack = { messageId: claim.messageId, body: back, tries: 0, at: 0 };
+      await this.shrinkCard(now);
+      return;
     }
-    const r = await this.post("discord", `${url}?wait=true`, body);
-    if (r) {
-      try {
-        ep.messageId = JSON.parse(await r.text()).id ?? null;
-      } catch {
-        ep.messageId = null;
+
+    const ep = this.state.episode;
+    // A stretch another copy has already closed: this one just hasn't seen the user return yet.
+    if (!ep || ep.since <= (claim?.closed ?? 0)) return;
+    if (!this.cardDue || now < this.cardRetryAt) {
+      if (hold === "mine" && renewDue(claim, now)) setShared("kit.awayCard", { ...claim, at: now });
+      return;
+    }
+    const open = hold === "none" ? null : claim;
+    const next = {
+      owner: this.copyId, at: now, since: open?.since ?? ep.since, messageId: open?.messageId ?? null,
+      waited: [...new Set([...(open?.waited ?? []), ...ep.waited])], done: ep.items.filter((i) => i.kind === "done"),
+    };
+    const key = this.sceneKey(shared("kit.scene") ?? null);
+    const body = buildCard(ep.items, { since: next.since, scene: { key, label: sceneFor(key).label } }, colors);
+    setShared("kit.awayCard", next);
+    const busy = { at: now };
+    this.cardBusy = busy;
+    this.cardDue = false;
+    try {
+      let id = next.messageId;
+      let sent = id ? await this.post("discord", `${url}/messages/${id}`, body, "PATCH") : null;
+      if (!sent && id && this.httpStatus.discord === 404) id = null; // the card was deleted in Discord
+      if (!sent && !id) {
+        sent = await this.post("discord", `${url}?wait=true`, body);
+        if (sent) id = await sent.text().then((t) => JSON.parse(t).id ?? null).catch(() => null);
       }
+      const passing = !sent && passes(this.httpStatus.discord);
+      if (passing) this.cardDue = true;
+      this.cardRetryAt = passing ? Date.now() + CARD_RETRY_MS : 0;
+      const held = shared("kit.awayCard");
+      if (held?.owner === this.copyId && held.messageId !== id) setShared("kit.awayCard", { ...held, messageId: id });
+    } finally {
+      if (this.cardBusy === busy) this.cardBusy = null;
     }
+  }
+
+  /** Shrinks the last stretch's card; a Mac that just woke may have no network yet, so a failure that passes is tried again. */
+  async shrinkCard(now) {
+    const b = this.cardBack;
+    if (!b || now < b.at || !this.cfg.discord_webhook) return;
+    b.at = now + CARD_RETRY_MS;
+    b.tries++;
+    const r = await this.post("discord", `${this.cfg.discord_webhook}/messages/${b.messageId}`, b.body, "PATCH");
+    if (this.cardBack === b && (r || !passes(this.httpStatus.discord) || b.tries >= CARD_BACK_TRIES)) this.cardBack = null;
   }
 
   async sendDeck(report) {
@@ -1768,12 +1838,14 @@ export default class Signals extends View {
 
   // Fire one request; log once per outage, not once per poll. Returns the response or null.
   async post(name, url, payload, method = "POST") {
+    this.httpStatus[name] = null;
     try {
       const r = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      this.httpStatus[name] = r.status;
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       this.failing[name] = false;
       return r;
