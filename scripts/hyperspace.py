@@ -2,9 +2,8 @@
 of a bright point just off centre, faint and fine near it and long and bright
 toward the edges, in a blue tunnel of haze.
 
-With --day the viewpoint changes: just out of the jump, above a bright
-cloudy world whose limb fills the lower frame, the last short streaks
-shrinking back into stars.
+With --day, the same jump from inside a bright tunnel: pale blue and white
+cloud turning past on its walls, the streaks running out of the same point.
 
 Usage: python3 scripts/hyperspace.py [--day] OUT.jpg [WIDTH HEIGHT]
 Needs Pillow.
@@ -13,7 +12,7 @@ import math
 import random
 import sys
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 DAY = "--day" in sys.argv
 ARGS = [a for a in sys.argv[1:] if a != "--day"]
@@ -41,75 +40,99 @@ def solid(c):
     return Image.new("RGB", (W, H), c)
 
 
-# ---- Day: dropping out of the jump above a bright world, its limb filling
-# the lower frame, the last streaks shrinking back into stars. Runs and exits
-# before the night code below.
+# ---- Day: inside the jump. Cloud streams along the walls of a bright tunnel, drawn in the tunnel's own
+# turning coordinates, with the night's streaks running out of the same point. Runs and exits before the
+# night code below.
 def day():
     rng = random.Random(31)
+    grid = random.Random(57).randbytes(65536)
 
     def lerp(a, b, t):
         t = max(0.0, min(1.0, t))
-        return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+        return tuple(p + (q - p) * t for p, q in zip(a, b))
 
-    # Space, lit by the world below: deep blue at the top, paling to the limb.
-    PX, PY, PR = W * 0.42, H * 2.05, H * 1.5    # the planet's centre and radius
-    img = Image.new("RGB", (W, H))
-    d = ImageDraw.Draw(img)
-    for y in range(H):
-        t = y / H
-        d.line([(0, y), (W, y)], fill=lerp(rgb("#4a5e98"), rgb("#c4d4ea"), t ** 1.2))
-    for _ in range(500):
-        x, y = rng.random() * W, rng.random() * H * 0.45
-        v = rng.randint(150, 240)
-        d.ellipse([x, y, x + 2 * S, y + 2 * S], fill=(v, v, 255))
-    # The last streaks: short, fading, all aimed back at the jump point.
-    jx, jy = W * 0.62, H * 0.2
-    st = Image.new("L", (W, H), 0)
-    sd = ImageDraw.Draw(st)
-    for _ in range(160):
-        a = rng.uniform(0, 2 * math.pi)
-        r = rng.uniform(0.08, 0.7) * H
-        L = rng.uniform(0.02, 0.09) * H * (r / H + 0.3)
-        x0, y0 = jx + math.cos(a) * r * 1.4, jy + math.sin(a) * r
-        x1, y1 = jx + math.cos(a) * (r + L) * 1.4, jy + math.sin(a) * (r + L)
-        if y1 > H * 0.6:
-            continue
-        for i in range(6):
-            t0, t1 = i / 6, (i + 1) / 6
-            sd.line([(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0), (x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1)], fill=int(200 * (1 - t1) + 30), width=max(1, int(2 * S)))
-    img = Image.composite(solid((230, 238, 255)), img, st.filter(ImageFilter.GaussianBlur(0.8 * S)))
-    # The world: a cloudy blue-white disc, its atmosphere a bright band at the limb.
-    disc = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(disc).ellipse([PX - PR * 1.6, PY - PR, PX + PR * 1.6, PY + PR], fill=255)
-    # Cloud cover is drawn flat, as if seen from straight above, then each
-    # row is pulled from a texture row that runs faster toward the limb, so
-    # the clouds foreshorten into thin bands near the horizon.
-    flat = Image.new("RGB", (W, H * 2), rgb("#88acd4"))
-    for scale, blur, col, k in [((24, 60), 30, "#dfe8f2", 2.2), ((60, 160), 10, "#f4f8fc", 2.6), ((10, 30), 60, "#3e6a98", 1.6)]:
-        n = Image.effect_noise(scale, 60).resize((W, H * 2), Image.BICUBIC).filter(ImageFilter.GaussianBlur(blur * S))
-        flat = Image.composite(solid(rgb(col)).resize((W, H * 2)), flat, n.point(lambda v, k=k: max(0, min(255, int((v - 128) * k + 40)))))
-    top = PY - PR
-    world = Image.new("RGB", (W, H))
-    for y in range(max(0, int(top)), H):
-        u = max(0.0, (y - top) / (H - top))
-        v = int((H * 2 - 1) * u ** 0.45)
-        world.paste(flat.crop((0, v, W, v + 1)), (0, y))
-    shade = Image.linear_gradient("L").resize((W, H)).point(lambda v: int(50 * (v / 255) ** 2))
-    world = Image.composite(solid(rgb("#2e4c78")), world, shade)
-    img = Image.composite(world, img, disc.filter(ImageFilter.GaussianBlur(1.5 * S)))
-    limb = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(limb).ellipse([PX - PR * 1.6, PY - PR, PX + PR * 1.6, PY + PR], outline=255, width=max(1, int(26 * S)))
-    img = Image.composite(solid(rgb("#d8ecff")), img, limb.filter(ImageFilter.GaussianBlur(26 * S)))
-    img = Image.composite(solid(rgb("#f4faff")), img, limb.filter(ImageFilter.GaussianBlur(5 * S)).point(lambda v: int(v * 0.8)))
-    # The jump point: a soft white flare where the streaks converge.
-    flare = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(flare).ellipse([jx - 70 * S, jy - 50 * S, jx + 70 * S, jy + 50 * S], fill=255)
-    img = Image.composite(solid((240, 246, 255)), img, flare.filter(ImageFilter.GaussianBlur(50 * S)).point(lambda v: int(v * 0.7)))
-    vig = Image.new("L", (W, H), 255)
-    ImageDraw.Draw(vig).ellipse([-W * 0.1, -H * 0.15, W * 1.1, H * 1.15], fill=0)
-    img = Image.composite(solid((20, 26, 50)), img, vig.filter(ImageFilter.GaussianBlur(260 * S)).point(lambda v: int(v * 0.22)))
-    noise = Image.effect_noise((W, H), 40).convert("RGB")
-    Image.blend(img, ImageChops.overlay(img, noise), 3 / 30).save(OUT, quality=90)
+    def smooth(a, b, v):
+        t = max(0.0, min(1.0, (v - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+
+    deep, blue, pale, white = rgb("#1c46a0"), rgb("#4a8ae0"), rgb("#a2d0fa"), rgb("#fafdff")
+    cyan, lilac = rgb("#2fc6e6"), rgb("#8a62e6")
+
+    def round_field(u, v, around, row):
+        """Smooth value noise that repeats after a whole number of cells, so it closes up round the tunnel."""
+        i, j = math.floor(u), math.floor(v)
+        a, b = u - i, v - j
+        a, b = a * a * (3 - 2 * a), b * b * (3 - 2 * b)
+        i0, i1, j0, j1 = i % around & 255, (i + 1) % around & 255, ((j + row) & 255) << 8, ((j + 1 + row) & 255) << 8
+        top = grid[i0 + j0] + (grid[i1 + j0] - grid[i0 + j0]) * a
+        return (top + (grid[i0 + j1] + (grid[i1 + j1] - grid[i0 + j1]) * a - top) * b) / 255
+
+    def wrap(a, lr, around, long, octaves, row=0):
+        """Layers of it at an angle and a distance, long times longer down the tunnel than round it."""
+        total, k, norm = 0, 1, 0
+        for _ in range(octaves):
+            total += k * round_field(a / (2 * math.pi) * around, lr / (2 * math.pi) * around / long, around, row)
+            norm += k
+            around, k, row = around * 2, k * 0.54, row + 37
+        return total / norm
+
+    def walls(a, lr):
+        """How thick the cloud is at an angle and a distance along the tunnel."""
+        stir = wrap(a, lr, 5, 1.3, 3, 90) - 0.5
+        return 0.60 * wrap(a + 0.55 * stir, lr + 0.5 * stir, 9, 2.0, 6) + 0.40 * wrap(a + 0.9 * stir, lr + 0.8 * stir, 22, 2.6, 4, 60)
+
+    n = 1512
+    m = max(2, round(n * H / W))
+    img = Image.new("RGB", (n, m))
+    px = img.load()
+    for j in range(m):
+        for i in range(n):
+            dx, dy = (i / n - CX / W) / 1.3, (j - m * CY / H) / n
+            r = math.hypot(dx, dy) + 1e-5
+            lr = math.log(r)
+            a = math.atan2(dy, dx) + 0.34 * lr            # the walls turn as they come toward us
+            v = walls(a, lr)
+            side = v - walls(a + 0.030, lr + 0.035)         # lit from one side of each billow
+            c = lerp(deep, blue, smooth(0.34, 0.50, v))
+            c = lerp(c, pale, 0.95 * smooth(0.46, 0.60, v + 1.1 * side))
+            c = lerp(c, white, 0.80 * smooth(0.53, 0.70, v + 1.6 * side))
+            tint = wrap(a, lr, 3, 1.5, 2, 150)
+            c = lerp(c, cyan, 0.78 * smooth(0.50, 0.68, tint) * smooth(0.70, 0.46, v))
+            c = lerp(c, lilac, 0.74 * smooth(0.46, 0.28, tint) * smooth(0.70, 0.46, v))
+            c = lerp(c, deep, 0.34 * smooth(0.20, 0.62, r))
+            c = lerp(c, pale, 0.70 * math.exp(-(r / 0.135) ** 2))
+            c = lerp(c, white, 0.96 * math.exp(-(r / 0.095) ** 1.3))      # the light at the end, wide and soft
+            px[i, j] = tuple(int(q) for q in c)
+    img = img.resize((W * 2, H * 2), Image.BICUBIC)
+
+    # Streaks, as the night's: wedges that widen and brighten as they run outward. A few are dark.
+    U = 2 * S
+    R = max(1964 * U, 2 * H)                               # a tall window's streaks still reach its ends
+    for col, count, much in (("#12337f", 330, 0.42), ("#8fe6ff", 420, 0.85), ("#ffffff", 900, 1.0)):
+        mask = Image.new("L", (W * 2, H * 2), 0)
+        d = ImageDraw.Draw(mask)
+        for _ in range(count):
+            a = rng.uniform(0, 2 * math.pi)
+            d0 = (0.05 + rng.uniform(0.02, 0.50) ** 1.3) * R
+            d1 = d0 + rng.uniform(0.10, 0.75) * R * (0.35 + d0 / R)
+            wide, bright = rng.uniform(0.8, 4.6) * U * (0.5 + d1 / R), rng.uniform(0.35, 1)
+            ca, sa = math.cos(a) * 1.3, math.sin(a)
+            k = math.hypot(ca, sa)
+            nx, ny = -sa / k, ca / k
+            for s in range(10):
+                t0, t1 = s / 10, (s + 1) / 10
+                q = []
+                for t, g in ((t0, 1), (t1, 1), (t1, -1), (t0, -1)):
+                    r, w = d0 + (d1 - d0) * t, wide * (0.15 + 0.85 * t) * smooth(1.06, 0.90, t) / 2 * g
+                    q.append((2 * CX + ca * r + nx * w, 2 * CY + sa * r + ny * w))
+                d.polygon(q, fill=int(255 * bright * (0.10 + 0.90 * t1) * smooth(0.04, 0.30, r / R)))
+        small = mask.resize((max(1, W // 2), max(1, H // 2)), Image.BOX).filter(ImageFilter.GaussianBlur(5 * S)).resize((W * 2, H * 2), Image.BICUBIC)
+        layer = Image.new("RGB", (W * 2, H * 2), rgb(col))
+        img = Image.composite(layer, img, small.point(lambda v: int(min(255, v * much * 1.1))))
+        img = Image.composite(layer, img, mask.point(lambda v: int(v * much)))
+    img = img.resize((W, H), Image.LANCZOS)
+    g = Image.frombytes("L", (W, H), random.Random(11).randbytes(W * H)).filter(ImageFilter.GaussianBlur(0.8))
+    ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // 30), 1, -4).save(OUT, quality=90)
     print(OUT)
 
 
