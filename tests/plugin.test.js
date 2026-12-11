@@ -46,7 +46,7 @@ test("the recipe and the README send gallery users to /plugin install", () => {
 // The kit was called scruffyherdr first. That name stays where installed copies look for it: the
 // plugin's ID, the old layout file and the status line wrapper's mark (CLAUDE.md, The old name).
 test("the old name is only where a machine reads it", () => {
-  const r = spawnSync("git", ["grep", "-l", "scruffyherdr", "--", ":!tests"], { cwd: ROOT, encoding: "utf8" });
+  const r = spawnSync("git", ["grep", "--no-color", "-l", "scruffyherdr", "--", ":!tests"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.stdout.trim().split("\n").sort(), [
     ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "CLAUDE.md", "README.md", "claude/statusline.mjs", "docs/addons.md",

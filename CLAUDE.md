@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 herdr-scruffy is a layout and mods for Herdr (a desktop agent multiplexer): Herdr mods, eighteen scene themes and pictures, and Claude Code hooks. README.md is the user-facing spec (features, config keys, key bindings, install flags); keep it in step with behaviour changes.
 
-**The old name.** The kit was called scruffyherdr until v0.1.68. That name stays only where installed copies look for it, so don't tidy it away: the Claude Code plugin's ID (`scruffyherdr@scruffyherdr`, and install.sh's check for it), the old layout file `OLD_KIT_LAYOUT` (`herdr-signals/scenes.js`), and `WRAPPER_MARK` (`scripts/merge-config.js`) with its line in `claude/statusline.mjs`. `tests/plugin.test.js` fails when a new file names it. GitHub redirects the old URL until a repo takes the old name, so never create one.
+**The old name.** The kit was called scruffyherdr through v0.1.68. That name stays only where installed copies look for it, so don't tidy it away: the Claude Code plugin's ID (`scruffyherdr@scruffyherdr`, and install.sh's check for it), the old layout file `OLD_KIT_LAYOUT` (`herdr-signals/scenes.js`), and `WRAPPER_MARK` (`scripts/merge-config.js`) with its line in `claude/statusline.mjs`. `tests/plugin.test.js` fails when a new file names it. GitHub redirects the old URL until a repo takes the old name, so never create one.
 
 ## Commands
 

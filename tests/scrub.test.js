@@ -202,7 +202,7 @@ test("the scrub's pattern catches each kind of string it guards", () => {
   }
   // the public repo's own URL is the one place the account name may appear
   assert.doesNotMatch("https://github.com/" + "ball" + "42/herdr-scruffy.git", PERSONAL);
-  for (const s of ["github.com/" + "ball" + "42/herdr-kit", "ball" + "42/herdr-scruffy-private", "ball" + "42/scruffyherdr", "@" + "ball" + "42"]) assert.match(s, PERSONAL, s);
+  for (const s of ["github.com/" + "ball" + "42/herdr-kit", "ball" + "42/herdr-scruffy-private", "ball" + "42/herdr-scruffy.private", "ball" + "42/scruffyherdr", "@" + "ball" + "42"]) assert.match(s, PERSONAL, s);
 });
 
 test("the scrub catches private ticket keys and machine and tracker names, case-sensitive for keys", () => {
