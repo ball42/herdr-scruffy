@@ -1,6 +1,7 @@
 """Render an original jump-to-lightspeed wallpaper: star streaks pouring out
-of a bright point just off centre, faint and fine near it and long and bright
-toward the edges, in a blue tunnel of haze.
+of a soft bright core just off centre, faint and fine near it and long and
+bright toward the edges, through a blue-violet tunnel of haze that turns as it
+runs past.
 
 With --day, the same jump from inside a bright tunnel: pale blue and white
 cloud turning past on its walls, the streaks running out of the same point.
@@ -140,58 +141,121 @@ if DAY:
     day()
     sys.exit(0)
 
-# ---- Ground: a radial fall from the centre to the edges.
-reach = math.hypot(W, H) * 0.62
-g = Image.radial_gradient("L").resize((int(reach * 2), int(reach * 2)))
-fall = Image.new("L", (W, H), 255)
-fall.paste(g.point(lambda v: min(255, int(v * 1.45))), (int(CX - reach), int(CY - reach)))
-img = Image.composite(solid(rgb(P["edge"])), solid(rgb(P["centre"])), fall)
 
-# A tunnel of haze: a soft ring around the centre, uneven, so the streaks
-# seem to run down a tube.
-ring = Image.new("L", (W, H), 0)
-rd = ImageDraw.Draw(ring)
-for _ in range(220):
-    a = rng.uniform(0, 2 * math.pi)
-    r = rng.uniform(0.18, 0.42) * H
-    x, y = CX + math.cos(a) * r * 1.35, CY + math.sin(a) * r
-    s = rng.uniform(40, 140) * S
-    rd.ellipse([x - s, y - s * 0.6, x + s, y + s * 0.6], fill=rng.randint(30, 90))
-img = Image.composite(solid(rgb(P["haze"])), img, ring.filter(ImageFilter.GaussianBlur(70 * S)))
+def night():
+    """The tunnel by night: haze in a turning spiral, streaks along the same spiral, and the soft core
+    they pour out of. Drawn at double size and scaled down."""
+    DW, DH = 2 * W, 2 * H
+    Z = DW / 6048
+    cx, cy = CX * 2, CY * 2
+    RMAX = math.hypot(max(cx, DW - cx), max(cy, DH - cy))
+    TWIST = 0.85                                 # how far the tunnel turns per e-fold of distance out
+    GRID = random.Random(4242).randbytes(65536)
 
-# ---- Streaks: each runs outward along its angle, a wedge that widens and
-# brightens with distance. Drawn as masks per colour, glowing by night.
-layers = [Image.new("L", (W, H), 0) for _ in P["streaks"]]
-draws = [ImageDraw.Draw(m) for m in layers]
-for _ in range(int(1100 * S) + 200):
-    a = rng.uniform(0, 2 * math.pi)
-    d0 = rng.uniform(0.02, 0.35) ** 1.3 * H
-    d1 = d0 + rng.uniform(0.15, 0.9) * H * (0.4 + d0 / H)
-    w = rng.uniform(0.5, 2.6) * S * (0.6 + d1 / H)
-    k = rng.choices(range(len(layers)), weights=[5, 3, 2])[0]
-    segs = 6
-    for i in range(segs):
-        t0, t1 = i / segs, (i + 1) / segs
-        r0, r1 = d0 + (d1 - d0) * t0, d0 + (d1 - d0) * t1
-        x0, y0 = CX + math.cos(a) * r0 * 1.3, CY + math.sin(a) * r0
-        x1, y1 = CX + math.cos(a) * r1 * 1.3, CY + math.sin(a) * r1
-        draws[k].line([(x0, y0), (x1, y1)], fill=int(255 * (0.15 + 0.85 * t1) * rng.uniform(0.6, 1)), width=max(1, int(w * (0.4 + t1))))
-for m, col in zip(layers, P["streaks"]):
-    img = Image.composite(solid(rgb(col)), img, m.filter(ImageFilter.GaussianBlur(9 * S)).point(lambda v: int(v * 0.45)))
-    img = Image.composite(solid(rgb(col)), img, m.filter(ImageFilter.GaussianBlur(0.8 * S)).point(lambda v: int(v * (1))))
+    def noise(x, y):
+        i, j = math.floor(x), math.floor(y)
+        u, v = x - i, y - j
+        u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+        a, b = (i & 255) + ((j & 255) << 8), (i & 255) + (((j + 1) & 255) << 8)
+        c, d = ((i + 1) & 255) + ((j & 255) << 8), ((i + 1) & 255) + (((j + 1) & 255) << 8)
+        top = GRID[a] + (GRID[c] - GRID[a]) * u
+        return (top + (GRID[b] + (GRID[d] - GRID[b]) * u - top) * v) / 255
 
-# ---- The bright point the streaks leave from.
-core = Image.new("L", (W, H), 0)
-ImageDraw.Draw(core).ellipse([CX - 90 * S, CY - 70 * S, CX + 90 * S, CY + 70 * S], fill=255)
-img = Image.composite(solid(rgb(P["core"])), img, core.filter(ImageFilter.GaussianBlur(60 * S)).point(lambda v: int(v * 0.9)))
+    def fbm(x, y, octaves):
+        total, k, norm = 0.0, 1.0, 0.0
+        for _ in range(octaves):
+            total += k * noise(x, y)
+            norm += k
+            x, y, k = x * 2.03 + 17.1, y * 2.03 + 3.7, k * 0.5
+        return total / norm
 
-# ---- Vignette and grain.
-vig = Image.new("L", (W, H), 255)
-ImageDraw.Draw(vig).ellipse([-W * 0.1, -H * 0.15, W * 1.1, H * 1.15], fill=0)
-vig = vig.filter(ImageFilter.GaussianBlur(260 * S))
-img = Image.composite(solid((0, 0, 0)), img, vig.point(lambda v: int(v * (0.6))))
-noise = Image.effect_noise((W, H), 40).convert("RGB")
-img = Image.blend(img, ImageChops.overlay(img, noise), P["grain"] / 30)
+    def smooth(a, b, v):
+        t = max(0.0, min(1.0, (v - a) / (b - a)))
+        return t * t * (3 - 2 * t)
 
-img.save(OUT, quality=90)
+    def lerp(a, b, t):
+        t = max(0.0, min(1.0, t))
+        return tuple(int(p + (q - p) * t) for p, q in zip(a, b))
+
+    # ---- the haze on the tunnel's walls, in its own turning coordinates
+    q = 6
+    gw, gh = DW // q + 2, DH // q + 2
+    haze = Image.new("RGB", (gw, gh))
+    hp = haze.load()
+    DEEP, EDGE = (7, 8, 30), (2, 2, 10)
+    BLUE, VIOLET, CYAN = (46, 84, 230), (122, 64, 226), (120, 200, 255)
+    for j in range(gh):
+        for i in range(gw):
+            x, y = i * q - cx, j * q - cy
+            r = math.hypot(x, y) / DH
+            a = math.atan2(y, x)
+            t = math.log(r + 0.015)
+            phi = a + TWIST * t
+            ca, sa = math.cos(phi), math.sin(phi)
+            cloud = fbm(5.0 * ca + 0.55 * t + 11, 5.0 * sa + 0.55 * t + 3, 5)
+            fine = fbm(14 * ca + 1.6 * t, 14 * sa - 1.6 * t + 40, 3)
+            hue = fbm(1.6 * ca + 0.3 * t + 70, 1.6 * sa + 90, 3)
+            dens = smooth(0.40, 0.78, cloud * 0.8 + fine * 0.3) * smooth(0.10, 0.75, r)
+            c = lerp(DEEP, EDGE, smooth(0.25, 1.1, r))
+            col = lerp(BLUE, VIOLET, smooth(0.38, 0.66, hue))
+            c = lerp(c, col, 0.62 * dens)
+            c = lerp(c, CYAN, 0.30 * dens * smooth(0.6, 0.9, fine) * smooth(0.3, 0.9, r))
+            glow = math.exp(-r / 0.06) * 0.75 + math.exp(-r / 0.22) * 0.30
+            c = lerp(c, (120, 120, 250), glow)
+            hp[i, j] = c
+    img = haze.resize((gw * q, gh * q), Image.BICUBIC).crop((0, 0, DW, DH)).filter(ImageFilter.GaussianBlur(3 * Z))
+
+    # ---- the streaks: thin and dim near the core, long, wide and bright toward the edges
+    lay = Image.new("RGB", (DW, DH))
+    d = ImageDraw.Draw(lay)
+    rr = random.Random(77)
+    tones = [((236, 242, 255), 5), ((170, 200, 255), 3), ((120, 220, 255), 2), ((176, 140, 255), 2), ((232, 160, 255), 1)]
+    pool = [c for c, n in tones for _ in range(n)]
+    for k in range(3800):
+        u = rr.uniform(0.0, 1.0)
+        r0 = RMAX * (0.035 + 0.965 * u ** 0.85)
+        f = min(1.25, r0 / (0.62 * DH))           # how near the streak is: the walls close in toward the edges
+        long = r0 * (0.04 + 0.85 * f ** 1.5) * rr.uniform(0.5, 1.4)
+        r1 = r0 + long
+        th = rr.uniform(-math.pi, math.pi)
+        wide = (0.8 + 12.0 * f ** 2.0) * Z * rr.uniform(0.5, 1.3)
+        bright = min(1.0, (0.06 + 0.95 * f ** 1.4) * rr.uniform(0.45, 1.05))
+        col = pool[rr.randrange(len(pool))]
+        n = max(3, int(long / (40 * Z)))
+        n = min(n, 24)
+        pts = []
+        for s in range(n + 1):
+            r = r0 + long * s / n
+            a = th - TWIST * 0.42 * math.log(r / r0)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        for s in range(n):
+            p = (s + 1) / n                      # the tail fades in, the head is brightest
+            c = tuple(min(255, int((ch + (255 - ch) * 0.5 * p ** 3) * bright * (0.25 + 0.75 * p ** 1.5))) for ch in col)
+            d.line([pts[s], pts[s + 1]], fill=c, width=max(1, int(round(wide * (0.35 + 0.65 * p)))))
+    bloom = lay.filter(ImageFilter.GaussianBlur(9 * Z))
+    img = ImageChops.add(img, bloom.point(lambda v: v * 9 // 10))
+    img = ImageChops.screen(img, lay.filter(ImageFilter.GaussianBlur(0.8 * Z)))
+
+    # ---- the core: a soft white heart, calm for the text over it
+    cg = Image.new("L", (DW // 8 + 2, DH // 8 + 2))
+    cp = cg.load()
+    for j in range(cg.size[1]):
+        for i in range(cg.size[0]):
+            r = math.hypot(i * 8 - cx, j * 8 - cy) / DH
+            cp[i, j] = int(255 * min(1.0, 0.95 * math.exp(-r / 0.016) + 0.30 * math.exp(-r / 0.05) + 0.10 * math.exp(-r / 0.14)))
+    core = cg.resize((cg.size[0] * 8, cg.size[1] * 8), Image.BICUBIC).crop((0, 0, DW, DH)).filter(ImageFilter.GaussianBlur(4 * Z))
+    img = ImageChops.screen(img, Image.merge("RGB", [core.point(lambda v, k=k: v * k // 255) for k in (232, 234, 255)]))
+    # a calm middle: soften what crosses the terminal's lines, near the core
+    calm = Image.new("L", (DW, DH), 0)
+    ImageDraw.Draw(calm).ellipse([cx - 0.36 * DH, cy - 0.30 * DH, cx + 0.36 * DH, cy + 0.30 * DH], fill=120)
+    calm = calm.filter(ImageFilter.GaussianBlur(0.12 * DH))
+    img = Image.composite(img.filter(ImageFilter.GaussianBlur(5 * Z)), img, calm)
+    vig = Image.radial_gradient("L").resize((DW, DH), Image.BICUBIC).point(lambda v: int(255 * min(1.0, max(0.0, (v - 150) / 105)) ** 1.6 * 0.35))
+    img = Image.composite(Image.new("RGB", (DW, DH)), img, vig)
+    img = img.resize((W, H), Image.LANCZOS)
+    g = Image.frombytes("L", (W, H), random.Random(11).randbytes(W * H)).filter(ImageFilter.GaussianBlur(0.7))
+    return ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // 32), 1, -4)
+
+
+night().save(OUT, quality=90)
 print(OUT)
