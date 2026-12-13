@@ -1,6 +1,6 @@
-"""Render an original asteroid-belt wallpaper. By night: big cratered rocks at
-several depths, all lit from the left by a distant star, with drifts of dust
-and gravel between them. With --day: standing on one of them, the ground cratered
+"""Render an original asteroid-belt wallpaper. By night: one huge cratered rock close
+by, rim-lit by a star beyond it, and the belt running away from it in hundreds of
+rocks that shrink and fade into dust the star lights from behind. With --day: standing on one of them, the ground cratered
 and dusty, its horizon close and curved, the belt crossing a pale sky.
 
 Usage: python3 scripts/asteroid-belt.py [--day] OUT.jpg [WIDTH HEIGHT]
@@ -10,7 +10,7 @@ import math
 import random
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 DAY = "--day" in sys.argv
 ARGS = [a for a in sys.argv[1:] if a != "--day"]
@@ -106,107 +106,6 @@ def shape(r, seed, lumps=1.0):
 
 def radius(sh, a):
     return sh["r"] * (1 + sum(amp * math.sin(k * a + ph) for k, ph, amp in sh["harm"]))
-
-
-def outline(cx, cy, r, seed, lumps=1.0):
-    """An irregular rock outline, as polygon points."""
-    sh = shape(r, seed, lumps)
-    c, s_ = math.cos(sh["tilt"]), math.sin(sh["tilt"])
-    pts = []
-    for i in range(160):
-        a = i / 160 * 2 * math.pi
-        m = radius(sh, a)
-        x, y = math.cos(a) * m, math.sin(a) * m * sh["squash"]
-        pts.append((cx + x * c - y * s_, cy + x * s_ + y * c))
-    return pts
-
-
-def rock(img, cx, cy, r, depth, seed):
-    """A cratered rock, shaded pixel by pixel as a lumpy sphere lit from the
-    star: a crisp terminator, craters whose far walls catch the light, bumps,
-    and a haze over far ones. `depth` 0 is the farthest rank."""
-    shadow, lit = (hexrgb(c) for c in P["rock"][depth])
-    sh = shape(r, seed)
-    co, si = math.cos(sh["tilt"]), math.sin(sh["tilt"])
-    sq = sh["squash"]
-    # light: toward the star, from a little in front
-    lx, ly = STAR[0] * W - cx, STAR[1] * H - cy
-    n = math.hypot(lx, ly) or 1
-    L = (lx / n * 0.97, ly / n * 0.97, 0.22)
-    rmax = r * 1.4
-    x0, y0 = int(cx - rmax), int(cy - rmax)
-    bw = bh = int(2 * rmax) + 1
-    if x0 >= W or y0 >= H or x0 + bw <= 0 or y0 + bh <= 0:
-        return
-    rr = random.Random(seed + 5)
-    # craters in the rock's own frame: (x, y, radius) as fractions of r
-    craters = []
-    for _ in range(int(3 + r / (18 * S)) if r > 14 * S else 0):
-        a, dist = rr.uniform(0, 6.28), rr.random() ** 0.7 * 0.8
-        c = (math.cos(a) * dist, math.sin(a) * dist, rr.uniform(0.04, 0.2) * (1 - dist * 0.4), rr.uniform(0, 6.28), rr.uniform(0.06, 0.16))
-        # a few may nest, but none overlaps another's wall
-        if all(math.hypot(c[0] - o[0], c[1] - o[1]) > (c[2] + o[2]) * 1.25 or math.hypot(c[0] - o[0], c[1] - o[1]) < o[2] - c[2] * 1.3
-               for o in craters):
-            craters.append(c)
-    bumps = Image.effect_noise((12, 12), 60).resize((bw, bh), Image.BICUBIC)
-    bump = bumps.load()
-    fine = Image.effect_noise((max(2, bw // 6), max(2, bh // 6)), 50).resize((bw, bh), Image.BICUBIC)
-    fn = fine.load()
-    out = Image.new("RGBA", (bw, bh), (0, 0, 0, 0))
-    px = out.load()
-    haze = P["haze"]
-    fade = [0.55, 0.32, 0.12, 0.0][depth]
-    for j in range(bh):
-        dy = y0 + j - cy
-        for i in range(bw):
-            dx = x0 + i - cx
-            # into the rock's frame: untilt, unsquash
-            u = (dx * co + dy * si) / r
-            v = (-dx * si + dy * co) / (r * sq)
-            rho = math.hypot(u, v)
-            a = math.atan2(v, u)
-            R = radius(sh, a) / r
-            if rho > R:
-                continue
-            q = rho / R
-            nx, ny = u / R, v / R
-            nz = math.sqrt(max(0.0, 1 - q * q))
-            for (ccx, ccy, cr, cph, cwob) in craters:
-                ex, ey = (u - ccx) / cr, (v - ccy) / cr
-                d2 = ex * ex + ey * ey
-                if d2 >= 1.7:
-                    continue
-                d2 /= (1 + cwob * math.sin(3 * math.atan2(ey, ex) + cph)) ** 2  # not quite round
-                if d2 < 1.0:  # the bowl: its normal leans inward, softening toward the lip
-                    k = 0.9 * (1 - max(0.0, d2 - 0.75) / 0.25 * 0.6)
-                    nx -= ex * k
-                    ny -= ey * k
-                elif d2 < 1.5:  # the raised rim leans outward
-                    k = (1.5 - d2) / 0.5
-                    nx += ex * 0.2 * k
-                    ny += ey * 0.2 * k
-            # back to screen: retilt the normal
-            sx = nx * co - ny * si
-            sy = nx * si + ny * co
-            nl = math.sqrt(sx * sx + sy * sy + nz * nz) or 1
-            lam = (sx * L[0] + sy * L[1] + nz * L[2]) / nl
-            b = (bump[i, j] - 128) / 128 * 0.22 + (fn[i, j] - 128) / 128 * 0.10
-            t = max(0.0, lam + b * max(0.2, lam)) ** 0.9
-            c = lerp(shadow, lit, t)
-            if fade:
-                c = lerp(c, haze, fade)
-            edge = min(1.0, (R - rho) * r / (1.2 * S + 0.5))
-            px[i, j] = c + (int(255 * edge),)
-    img.alpha_composite(out, (max(0, x0), max(0, y0)), (max(0, -x0), max(0, -y0)))
-
-
-def gravel(img, n, size, depth):
-    """Small rocks between the big ones, scattered along the dust band."""
-    for _ in range(n):
-        t = rng.random()
-        x = t * W * 1.2 - W * 0.1
-        y = H * (0.30 + 0.38 * t) + rng.gauss(0, 0.16) * H
-        rock(img, x, y, rng.uniform(*size) * S, depth, rng.randint(0, 10 ** 6))
 
 
 # ---- Day: standing on one of the rocks, the belt crossing a pale dusty sky.
@@ -481,32 +380,335 @@ if DAY:
     print(OUT)
     sys.exit()
 
-img = space()
-starfield(img)
-star(img)
-dust(img)
-gravel(img, 240, (2, 6), 0)
-# Ranks of rocks, far to near: (x, y, radius) in fractions of W and H, radius in 3024-px
-FIELD = [
-    [(0.20, 0.18, 70), (0.52, 0.40, 54), (0.70, 0.16, 80), (0.88, 0.48, 60), (0.36, 0.62, 48), (0.62, 0.70, 66), (0.08, 0.52, 42)],
-    [(0.32, 0.30, 130), (0.80, 0.30, 150), (0.56, 0.58, 110), (0.16, 0.80, 120), (0.94, 0.80, 100)],
-    gravel,
-    [(0.62, 0.22, 260), (0.40, 0.80, 230), (1.02, 0.62, 300)],
-    [(0.30, -0.04, 400), (0.84, 1.06, 480)],
-]
-seed = 1
-for k, rank in enumerate(FIELD):
-    if rank is gravel:
-        gravel(img, 120, (6, 18), 1)
-        dust(img)
-        continue
-    depth = min(k, 3) if k < 2 else k - 1
-    for x, y, r in rank:
-        rock(img, x * W, y * H, r * S, depth, seed)
-        seed += 1
-    if k == 1:
-        gravel(img, 160, (3, 10), 1)
-gravel(img, 30, (14, 36), 3)
-grain = Image.effect_noise((W, H), 40).convert("RGB")
-Image.blend(img.convert("RGB"), grain, P["grain"] / 100).save(OUT, quality=90)
+
+# ---- Night: the belt seen from inside it, against a star half hidden by the rocks.
+def night():
+    DW, DH = 2 * W, 2 * H                  # drawn at double size and scaled down
+    Z = DW / 6048                          # one pixel of the full-size drawing
+    SX, SY = 0.872 * DW, 0.165 * DH        # the star, high on the right
+    VX, VY = 0.80 * DW, 0.245 * DH         # where the belt runs away to, just short of it
+    BAND = (-0.989, 0.148)                 # the belt's direction on the picture from there
+    FOC = 0.55 * DW
+    rnd = random.Random(808)
+
+    def ramp(stops, t):
+        for (a, ca), (b, cb) in zip(stops, stops[1:]):
+            if t <= b:
+                return lerp(ca, cb, (t - a) / (b - a))
+        return stops[-1][1]
+
+    def noise_img(w, h, cell, seed):
+        """Smooth value noise as an L image: random cells scaled up."""
+        cell = max(1.0, cell)
+        cw, ch = int(w / cell) + 4, int(h / cell) + 4
+        small = Image.frombytes("L", (cw, ch), random.Random(seed).randbytes(cw * ch))
+        big = small.resize((max(1, int(cw * cell)), max(1, int(ch * cell))), Image.BICUBIC)
+        o = int(cell * 1.5)
+        return big.crop((o, o, o + w, o + h))
+
+    def fbm_img(w, h, cell, octaves, seed):
+        acc, wsum, k = None, 0.0, 1.0
+        for o in range(octaves):
+            c = cell / 2 ** o
+            if c < 1.2:
+                break
+            n = noise_img(w, h, c, seed + 101 * o)
+            if acc is None:
+                acc, wsum = n, k
+            else:
+                acc = Image.blend(acc, n, k / (wsum + k))
+                wsum += k
+            k *= 0.6
+        return ImageOps.autocontrast(acc, cutoff=1)
+
+    def star_glow(x, y):
+        """How strongly the star lights the dust at a point, 0 to 1."""
+        d = math.hypot((x - SX) / DW, (y - SY) / DW)
+        return math.exp(-d / 0.085) * 0.75 + math.exp(-d / 0.30) * 0.25
+
+    # crater stamps: a bowl and its raised rim, as masks
+    n = 128
+    BOWL, RIM = Image.new("L", (n, n)), Image.new("L", (n, n))
+    bp, rp = BOWL.load(), RIM.load()
+    for j in range(n):
+        for i in range(n):
+            d = math.hypot(i + 0.5 - n / 2, j + 0.5 - n / 2) / (n / 2 / 1.35)
+            bp[i, j] = int(255 * max(0.0, 1 - d * d) ** 1.3)
+            rp[i, j] = int(255 * math.exp(-((d - 1.0) / 0.17) ** 2))
+
+    def rock(img, cx, cy, R, seed, lz=0.15, haze=0.0, lumps=1.0, glowk=0.0, dark=1.0, FILL=0.12):
+        """One rock, R pixels across its middle: a lumpy outline, relief lit from the star,
+        cratered and grained, with its sunward edge rim-lit."""
+        rr = random.Random(seed)
+        harm = [(k, rr.uniform(0, 6.283), rr.uniform(0.03, 0.12) * lumps / k ** 0.8) for k in range(2, 10)]
+        squash, tilt = rr.uniform(0.68, 0.95), rr.uniform(0, math.pi)
+        o1, o2 = rr.uniform(0, 200), rr.uniform(0, 200)
+
+        def edge(a):
+            e = 1 + sum(amp * math.sin(k * a + ph) for k, ph, amp in harm)
+            return e + 0.05 * noise(o1 + 2.3 * math.cos(a), o2 + 2.3 * math.sin(a)) + 0.03 * noise(o1 + 8 * math.cos(a), o2 + 8 * math.sin(a)) + 0.012 * noise(o2 + 24 * math.cos(a), o1 + 24 * math.sin(a))
+
+        ct, st = math.cos(tilt), math.sin(tilt)
+
+        def to_screen(u, v):
+            v *= squash
+            return (u * ct - v * st) * R, (u * st + v * ct) * R
+
+        def to_rock(px, py):
+            return (px * ct + py * st) / R, (-px * st + py * ct) / R / squash
+
+        N = max(40, min(900, int(R * 1.2)))
+        poly = []
+        for i in range(N):
+            a = 2 * math.pi * i / N
+            e = edge(a)
+            poly.append(to_screen(e * math.cos(a), e * math.sin(a)))
+        pad = int(R * 0.10) + 6
+        bx0, by0 = int(cx + min(p[0] for p in poly)) - pad, int(cy + min(p[1] for p in poly)) - pad
+        bx1, by1 = int(cx + max(p[0] for p in poly)) + pad, int(cy + max(p[1] for p in poly)) + pad
+        X0, Y0, X1, Y1 = max(0, bx0), max(0, by0), min(DW, bx1), min(DH, by1)
+        if X1 - X0 < 3 or Y1 - Y0 < 3:
+            return
+        pw, ph = X1 - X0, Y1 - Y0
+        ss = 4 if R < 90 else 1                 # small outlines drawn finer, so they stay round
+        mask = Image.new("L", (pw * ss, ph * ss), 0)
+        ImageDraw.Draw(mask).polygon([((cx + x - X0) * ss, (cy + y - Y0) * ss) for x, y in poly], fill=255)
+        if ss > 1:
+            mask = mask.resize((pw, ph), Image.LANCZOS)
+
+        lx, ly = SX - cx, SY - cy
+        m = math.hypot(lx, ly) or 1
+        c = math.sqrt(1 - lz * lz)
+        L = (lx / m * c, ly / m * c, lz)
+        FL = (-0.55, 0.55, 0.63)                # a faint fill from the lit dust below and behind
+        # the broad form, worked out on a coarse grid
+        q = max(1.0, R / 70)
+        gw, gh = max(2, int(pw / q) + 2), max(2, int(ph / q) + 2)
+        hg = [[0.0] * gw for _ in range(gh)]
+        for j in range(gh):
+            for i in range(gw):
+                u, v = to_rock(X0 + i * q - cx, Y0 + j * q - cy)
+                r = math.hypot(u, v)
+                s = r / edge(math.atan2(v, u))
+                if s < 1:
+                    base = math.sqrt(1 - s * s)
+                    ridge = 0.5 - abs(noise(u * 2.6 + o2, v * 2.6 + o1)) * 2      # sharp creases between the lumps
+                    hg[j][i] = base + (0.24 * noise(u * 1.3 + o1, v * 1.3 + o2) + 0.10 * ridge + 0.12 * noise(u * 3.4 + o2, v * 3.4 + o1) + 0.05 * noise(u * 8 + o1, v * 8 + o2)) * base ** 0.5
+        key, wb, rim, fill = (Image.new("L", (gw, gh)) for _ in range(4))
+        kp, wp, rp2, fp = key.load(), wb.load(), rim.load(), fill.load()
+        step = q / R
+        for j in range(gh):
+            for i in range(gw):
+                h0 = hg[j][i]
+                if h0 <= 0:
+                    hx = hy = 0.0
+                    nx, ny, nz = 0.0, 0.0, 0.0
+                    # outside: borrow the neighbour's normal so the edge doesn't go dark
+                    continue
+                hx = (hg[j][min(gw - 1, i + 1)] - hg[j][max(0, i - 1)]) / (2 * step)
+                hy = (hg[min(gh - 1, j + 1)][i] - hg[max(0, j - 1)][i]) / (2 * step)
+                ln = math.sqrt(hx * hx + hy * hy + 1)
+                nx, ny, nz = -hx / ln, -hy / ln, 1 / ln
+                ndl = nx * L[0] + ny * L[1] + nz * L[2]
+                k = max(0.0, ndl)
+                kp[i, j] = int(255 * min(1.0, 0.86 * k ** 1.15))
+                term = smooth(-0.04, 0.10, ndl) * (1 - 0.6 * smooth(0.25, 0.8, ndl))
+                wp[i, j] = int(255 * min(1.0, 0.95 * term + 0.65 * k + 0.10))
+                rp2[i, j] = int(255 * k * smooth(0.60, 0.10, nz))
+                fp[i, j] = int(255 * FILL * max(0.0, nx * FL[0] + ny * FL[1] + nz * FL[2]))
+        # grow the grid's values out past the edge, so scaling up doesn't darken the rim
+        for im_ in (key, wb, rim, fill):
+            pass
+        sz = (int(gw * q), int(gh * q))
+        up = lambda im_: im_.resize(sz, Image.BICUBIC).crop((0, 0, pw, ph))
+        grow = lambda im_: ImageChops.lighter(im_, im_.filter(ImageFilter.MaxFilter(3)))
+        key, wb, rim, fill = (up(grow(im_)) for im_ in (key, wb, rim, fill))
+
+        # the fine relief: grit, lumps and craters as a height map
+        hd = fbm_img(pw, ph, max(3.0, R * 0.22), 4, seed + 3)
+        mid = fbm_img(pw, ph, max(2.5, R * 0.045), 3, seed + 4)
+        grit = fbm_img(pw, ph, max(2.0, min(6.0, R * 0.015)), 2, seed + 5)
+        if R > 300:                              # the scales between, so close up it isn't smooth
+            hd = Image.blend(hd, fbm_img(pw, ph, 24.0, 3, seed + 11), 0.30)
+        ridged = ImageOps.invert(ImageChops.difference(fbm_img(pw, ph, max(3.0, R * 0.07), 3, seed + 8), Image.new("L", (pw, ph), 128)).point(lambda v_: min(255, v_ * 2)))
+        hd = Image.blend(Image.blend(Image.blend(hd, mid, 0.40), ridged, 0.30), grit, 0.22 if R > 120 else 0.12)
+        hd = Image.blend(Image.new("L", (pw, ph), 128), hd, 0.85)
+        for k in range(int(min(500, R / 4))):  # boulders sitting on the surface
+            u, v = rr.uniform(-1, 1), rr.uniform(-1, 1)
+            s = math.hypot(u, v) / edge(math.atan2(v, u))
+            if s > 0.95:
+                continue
+            br = R * 0.012 * (0.4 + rr.random() ** 2 * 2.2)
+            if br < 1.5:
+                continue
+            px, py = to_screen(u, v)
+            sz_ = max(2, int(br * 2.7))
+            hd.paste(235, (int(cx + px - X0 - sz_ / 2), int(cy + py - Y0 - sz_ / 2)), BOWL.resize((sz_, max(2, int(sz_ * math.sqrt(max(0.1, 1 - s * s))))), Image.BILINEAR))
+        ncr = int(min(900, 14 + R / 3))
+        for k in range(ncr):
+            while True:
+                u, v = rr.uniform(-1, 1), rr.uniform(-1, 1)
+                s = math.hypot(u, v) / edge(math.atan2(v, u))
+                if s < 0.94:
+                    break
+            nzl = math.sqrt(max(0.06, 1 - s * s))
+            cr = R * (0.006 + 0.22 * rr.random() ** 4.0)
+            if cr < 1.5:
+                continue
+            px, py = to_screen(u, v)
+            ang = math.degrees(math.atan2(py, px)) if (px or py) else 0.0
+            wpx, hpx = max(2, int(2 * cr * 1.35)), max(2, int(2 * cr * 1.35 * nzl))
+            b = BOWL.resize((wpx, hpx), Image.BILINEAR).rotate(90 - ang, expand=True, resample=Image.BICUBIC)
+            r_ = RIM.resize((wpx, hpx), Image.BILINEAR).rotate(90 - ang, expand=True, resample=Image.BICUBIC)
+            ox, oy = int(cx + px - X0 - b.size[0] / 2), int(cy + py - Y0 - b.size[1] / 2)
+            fresh = rr.uniform(0.45, 1.0) * min(1.0, 0.35 + cr / 40)
+            hd.paste(int(128 - 110 * fresh), (ox, oy), b.point(lambda v_, f=fresh: int(v_ * (0.55 + 0.45 * f))))
+            if cr > 24:
+                hd.paste(int(128 + 105 * fresh), (ox, oy), r_.point(lambda v_, f=fresh: int(v_ * 0.75 * f)))
+        hb = hd.filter(ImageFilter.GaussianBlur(0.6))
+        kq = max(1.5, min(3.0, R / 260))
+        fine = ImageChops.subtract(hb, ImageChops.offset(hb, int(round(-L[0] / c * kq)), int(round(-L[1] / c * kq))), 0.22 if R > 300 else 0.4, 128)
+        kb = max(3.0, R / 120)
+        broad_h = hd.filter(ImageFilter.GaussianBlur(kb))
+        broad = ImageChops.subtract(broad_h, ImageChops.offset(broad_h, int(round(-L[0] / c * kb * 1.5)), int(round(-L[1] / c * kb * 1.5))), 0.22, 128)
+        bump = Image.blend(fine, broad, 0.5)
+        if R > 300:
+            mh = hd.filter(ImageFilter.GaussianBlur(2.5))
+            midb = ImageChops.subtract(mh, ImageChops.offset(mh, int(round(-L[0] / c * 6)), int(round(-L[1] / c * 6))), 0.25, 128)
+            bump = Image.blend(bump, midb, 0.38)
+        gain = 4 if R > 300 else 3
+        pos = bump.point(lambda v_: min(255, max(0, v_ - 128) * gain))
+        neg = bump.point(lambda v_: min(255, max(0, 128 - v_) * gain))
+        alb = Image.blend(fbm_img(pw, ph, max(4.0, R * 0.6), 4, seed + 9), fbm_img(pw, ph, max(3.0, R * 0.08), 3, seed + 10), 0.35).point(lambda v_: 105 + v_ * 150 // 255)
+        I = ImageChops.multiply(key, alb)
+        I = ImageChops.add(I, ImageChops.multiply(pos, wb).point(lambda v_: v_ * 2 // 3))
+        I = ImageChops.subtract(I, ImageChops.multiply(neg, wb))
+        # the shadowed side, in the cool fill from the dust, its relief lit the other way
+        fine_f = ImageChops.subtract(hb, ImageChops.offset(hb, int(round(-FL[0] * kq)), int(round(-FL[1] * kq))), 0.4, 128)
+        J = ImageChops.multiply(fill, alb)
+        J = ImageChops.add(J, ImageChops.multiply(fine_f.point(lambda v_: min(255, max(0, v_ - 128) * 2)), fill))
+        J = ImageChops.subtract(J, ImageChops.multiply(fine_f.point(lambda v_: min(255, max(0, 128 - v_) * 2)), fill))
+        stops = [(0.0, (5, 4, 4)), (0.10, (22, 18, 16)), (0.35, (74, 63, 54)), (0.65, (152, 130, 106)), (0.88, (218, 196, 166)), (1.0, (255, 240, 214))]
+        luts = [[ramp(stops, v_ / 255)[ch] for v_ in range(256)] for ch in range(3)]
+        rgb = Image.merge("RGB", [I.point(luts[ch]) for ch in range(3)])
+        rgb = ImageChops.add(rgb, Image.merge("RGB", [J.point(lambda v_, k=k: v_ * k // 255) for k in (150, 160, 182)]))
+        rimc = rim.point(lambda v_: min(255, v_ * 3 // 2))
+        rgb = ImageChops.screen(rgb, Image.merge("RGB", [rimc.point(lambda v_, k=k: v_ * k // 255) for k in (255, 222, 180)]))
+        if dark < 1:
+            rgb = rgb.point(lambda v_: int(v_ * dark))
+        if haze > 0:
+            g = star_glow(cx, cy)
+            hc = lerp((14, 12, 11), (176, 138, 104), min(1.0, 0.25 + 1.1 * g))
+            rgb = Image.blend(rgb, Image.new("RGB", (pw, ph), hc), haze)
+        img.paste(rgb, (X0, Y0), mask)
+        if glowk > 0:                           # the rim's light caught in the dust round it
+            g = ImageChops.multiply(rim, mask).filter(ImageFilter.GaussianBlur(R * 0.012))
+            img.paste(ImageChops.screen(img.crop((X0, Y0, X1, Y1)), Image.merge("RGB", [g.point(lambda v_, k=k: int(v_ * glowk * k / 255)) for k in (255, 190, 130)])), (X0, Y0))
+
+    # ---- the dark, the dust and the star
+    gw, gh = DW // 8, DH // 8
+    bg, veil = Image.new("RGB", (gw, gh)), Image.new("RGB", (gw, gh))
+    bpx, vpx = bg.load(), veil.load()
+    px_, py_ = -BAND[1], BAND[0]
+    for j in range(gh):
+        for i in range(gw):
+            x, y = (i + 0.5) * 8, (j + 0.5) * 8
+            g = star_glow(x, y)
+            cross = ((x - VX) * px_ + (y - VY) * py_) / DH
+            along = ((x - VX) * BAND[0] + (y - VY) * BAND[1]) / DW
+            width = 0.05 + 0.11 * max(0.0, along)
+            band = math.exp(-(cross / width) ** 2)
+            wisp = 0.5 + noise(x / DW * 7 + 3, y / DW * 22) + 0.5 * noise(x / DW * 19, y / DW * 50 + 7)
+            dust_ = band * (0.30 + 0.70 * max(0.0, wisp)) * (0.16 + 2.2 * g)
+            base = lerp((3, 3, 5), (22, 16, 13), 1.6 * g)
+            c = lerp(base, (200, 150, 104), min(1.0, dust_ * 0.55))
+            c = lerp(c, (255, 228, 190), min(1.0, g ** 2.2 * 0.85))
+            bpx[i, j] = c
+            vpx[i, j] = lerp((0, 0, 0), (210, 158, 110), min(1.0, dust_ * 0.38 + 0.5 * g ** 1.6))
+    img = bg.resize((DW, DH), Image.BICUBIC).filter(ImageFilter.GaussianBlur(6 * Z))
+    # shafts of starlight through the dust, fanning out from the star
+    rays = Image.new("L", (gw, gh), 0)
+    for _ in range(70):
+        a = rnd.uniform(0, 2 * math.pi)
+        w_ = rnd.uniform(0.004, 0.03)
+        lay = Image.new("L", (gw, gh), 0)
+        long_ = 1.6 * gw
+        sx_, sy_ = SX / 8, SY / 8
+        ImageDraw.Draw(lay).polygon([(sx_, sy_), (sx_ + long_ * math.cos(a - w_), sy_ + long_ * math.sin(a - w_)), (sx_ + long_ * math.cos(a + w_), sy_ + long_ * math.sin(a + w_))], fill=rnd.randint(30, 140))
+        rays = ImageChops.lighter(rays, lay)
+    rays = rays.filter(ImageFilter.GaussianBlur(1.5))
+    veil = ImageChops.multiply(veil, Image.merge("RGB", [rays.point(lambda v_: 90 + v_)] * 3))
+    veil = veil.resize((DW, DH), Image.BICUBIC).filter(ImageFilter.GaussianBlur(6 * Z))
+    img = ImageChops.screen(img, veil.point(lambda v_: v_ * 2 // 3))
+    st = Image.new("RGB", (DW, DH))
+    sd = ImageDraw.Draw(st)
+    for _ in range(1300):                      # faint stars, drowned near the star and in the dust
+        x, y = rnd.random() * DW, rnd.random() * DH
+        r = rnd.choice((1.2, 1.6, 2.0, 2.0, 2.8, 3.6)) * Z
+        b = int(rnd.uniform(60, 210) * (1 - min(1.0, 2.2 * star_glow(x, y))))
+        tint = rnd.choice(((255, 255, 255), (215, 225, 255), (255, 232, 205)))
+        sd.ellipse([x - r, y - r, x + r, y + r], fill=tuple(t * b // 255 for t in tint))
+    img = ImageChops.lighter(img, st.filter(ImageFilter.GaussianBlur(0.8 * Z)))
+
+    def bloom(img, x, y, r, col, k):
+        lay = Image.new("L", (DW, DH), 0)
+        ImageDraw.Draw(lay).ellipse([x - r, y - r, x + r, y + r], fill=int(255 * k))
+        lay = lay.filter(ImageFilter.GaussianBlur(r * 0.8))
+        return ImageChops.screen(img, Image.merge("RGB", [lay.point(lambda v_, c=c: v_ * c // 255) for c in col]))
+
+    img = bloom(img, SX, SY, 520 * Z, (255, 180, 120), 0.30)
+    img = bloom(img, SX, SY, 260 * Z, (255, 196, 140), 0.55)
+    img = bloom(img, SX, SY, 90 * Z, (255, 226, 186), 0.9)
+    img = bloom(img, SX, SY, 26 * Z, (255, 250, 240), 1.0)
+
+    # ---- the belt: rocks scattered through a slab, seen in perspective from inside it
+    field = []
+    for k in range(1100):
+        z = math.exp(rnd.uniform(math.log(5), math.log(300)))
+        a = rnd.uniform(-60, 60)
+        b = rnd.gauss(0, 4.5)
+        x = VX + (a * BAND[0] - b * BAND[1]) * FOC / z
+        y = VY + (a * BAND[1] + b * BAND[0]) * FOC / z
+        rw = 0.55 * math.exp(rnd.gauss(0, 0.65))
+        R = rw * FOC / z
+        if R < 1.2 * Z or not (-R < x < DW + R and -R < y < DH + R):
+            continue
+        if 0.20 * DW < x < 0.77 * DW and y < 0.80 * DH and R > 26 * Z:
+            continue                           # the middle stays clear of near rocks, for the terminals
+        if math.hypot(x - SX, y - SY) < R * 1.1 + 0.03 * DW and R > 16 * Z:
+            continue                           # the star itself stays in sight
+        if math.hypot(x - 0.10 * DW, y - 0.97 * DH) < 0.50 * DH:
+            continue                           # hidden behind the big rock anyway
+        field.append((z, x, y, R, 5000 + k))
+    field.sort(reverse=True)
+    veils = [60.0, 24.0, 10.0]
+    for z, x, y, R, seed in field:
+        while veils and z < veils[0]:          # dust hangs between the far rocks and the near
+            img = ImageChops.screen(img, veil.point(lambda v_: v_ // 4))
+            veils.pop(0)
+        haze = min(0.92, 1 - math.exp(-z / 70))
+        if R < 7 * Z:                          # too small for relief: a lit speck
+            g = star_glow(x, y)
+            col = lerp(lerp((40, 32, 27), (170, 136, 100), 0.4 + g), (150, 116, 88), haze * 0.7)
+            d = ImageDraw.Draw(img)
+            d.ellipse([x - R, y - R * 0.8, x + R, y + R * 0.8], fill=lerp((10, 8, 7), col, 0.35 + 0.5 * haze))
+            lx, ly = SX - x, SY - y
+            m = math.hypot(lx, ly) or 1
+            d.ellipse([x - R * 0.55 + lx / m * R * 0.3, y - R * 0.45 + ly / m * R * 0.3, x + R * 0.55 + lx / m * R * 0.3, y + R * 0.45 + ly / m * R * 0.3], fill=col)
+            continue
+        back = math.exp(-math.hypot(x - SX, y - SY) / (0.20 * DW))
+        rock(img, x, y, R, seed, lz=0.12 - 0.85 * back, haze=haze, lumps=1.1)
+    # the near rocks: one on the right, and the huge one filling the lower left
+    rock(img, 0.975 * DW, 0.83 * DH, 0.21 * DH, 77, lz=-0.35, haze=0.06, lumps=1.2, FILL=0.30)
+    rock(img, 0.10 * DW, 0.97 * DH, 0.56 * DH, 41, lz=-0.72, haze=0.0, lumps=1.35, glowk=0.35, FILL=0.42)
+    # the star's glare over everything near it
+    img = bloom(img, SX, SY, 420 * Z, (255, 200, 150), 0.18)
+    vig = Image.radial_gradient("L").resize((DW, DH), Image.BICUBIC).point(lambda v_: int(255 * min(1.0, max(0.0, (v_ - 150) / 105)) ** 1.5 * 0.55))
+    img = Image.composite(Image.new("RGB", (DW, DH)), img, vig)
+    img = img.resize((W, H), Image.LANCZOS)
+    g = Image.frombytes("L", (W, H), random.Random(11).randbytes(W * H)).filter(ImageFilter.GaussianBlur(0.7))
+    return ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v_: v_ // 32), 1, -4)
+
+
+night().save(OUT, quality=90)
 print(OUT)
