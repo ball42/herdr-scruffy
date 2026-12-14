@@ -26,7 +26,7 @@ const GIT_ENV = {
 
 function envFor(home) {
   const env = { ...process.env, ...GIT_ENV, HOME: home };
-  for (const k of ["GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_SSH_COMMAND", "GIT_PAGER"]) delete env[k];
+  for (const k of ["GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "GIT_SSH_COMMAND", "GIT_PAGER", "HERDR_APP_HOME"]) delete env[k];
   return env;
 }
 const HAS_PERL = spawnSync("perl", ["-e", "1"]).status === 0;
@@ -62,6 +62,7 @@ function fixture({ follow = "main", core = false } = {}) {
     'ROOT=$(cd "$(dirname "$0")" && pwd)',
     'echo installed >> "$HOME/installed"',
     'echo "${HERDR_KIT_UPDATE-unset}" > "$HOME/update-env"',
+    'echo "${HERDR_APP_HOME-unset}" > "$HOME/app-home"',
     // The worker's pid: install's parent, or the parent of the perl that holds the lock for it.
     '[ -e "$HOME/slow-updater" ] && : > "$HOME/updater" && sleep 1',
     'p=$PPID; case $(ps -o comm= -p "$p") in *perl*) p=$(ps -o ppid= -p "$p" | tr -d " ");; esac',
@@ -1379,6 +1380,43 @@ test("the command a failed apply names is the checkout's own, and runs as it is,
   assert.equal(r.status, 0, reason + "\n" + r.stdout + r.stderr);
   assert.equal(head(fx), originHead(fx));
   assert.equal(installs(fx), 1);
+});
+
+// A Herdr terminal doesn't inherit the dialog's HERDR_APP_HOME, so a custom home rides in the command.
+test("the command a failed apply names carries a custom HERDR_APP_HOME, and run from a terminal without it updates that home", async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "code");
+  fetched(fx);
+  const custom = join(fx.tmp, "other herdr's home");
+  mkdirSync(custom);
+  const whole = fx.env.PATH;
+  pathWithout(fx, "node", "perl");
+  fx.env.HERDR_APP_HOME = custom;
+  apply(fx);
+  await reach(fx, "failed");
+  const { reason } = stateNow(fx);
+  const cmd = reason.slice(reason.indexOf("terminal: ") + 10);
+  assert.match(cmd, /^HERDR_APP_HOME=(\\.|\S)+ bash /, reason);
+  fx.env.PATH = whole;
+  const env = { ...fx.env };
+  delete env.HERDR_APP_HOME;
+  const r = spawnSync("/bin/sh", ["-c", cmd], { env, input: "\n", encoding: "utf8", cwd: fx.tmp });
+  assert.equal(r.status, 0, reason + "\n" + r.stdout + r.stderr);
+  assert.equal(installs(fx), 1);
+  assert.equal(readFileSync(join(fx.home, "app-home"), "utf8"), custom + "\n");
+});
+
+test("the command a failed apply names leaves out HERDR_APP_HOME when it is the default home", async () => {
+  for (const home of ["default", "default/", "unset"]) {
+    const fx = fixture();
+    commit(fx, "app.txt", "two\n", "code");
+    fetched(fx);
+    pathWithout(fx, "node", "perl");
+    if (home !== "unset") fx.env.HERDR_APP_HOME = join(fx.home, ".config", "herdr-app") + (home === "default/" ? "/" : "");
+    apply(fx);
+    await reach(fx, "failed");
+    assert.equal(stateNow(fx).reason, NO_NODE(fx), home);
+  }
 });
 
 // --- no node on the PATH Herdr gives: install would skip the layout and still end well ---
