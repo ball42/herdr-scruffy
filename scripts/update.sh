@@ -283,10 +283,21 @@ can_forward() {
   return 1
 }
 
-# The command that runs this update in a terminal, its path written for a shell. Backslashes, not
-# quotes: the dialog shows the home folder as ~, which a quote would stop from working.
+# A value written for a shell. Backslashes, not quotes: the dialog shows the home folder as ~, which
+# a quote would stop from working.
+shell_word() {
+  printf '%s\n' "$1" | LC_ALL=C sed 's/[][ '\''"\`$&|;<>(){}*?!#~^]/\\&/g'
+}
+
+# The command that runs this update in a terminal. A terminal doesn't inherit the dialog's
+# HERDR_APP_HOME, so a home other than the default one goes in front of it.
 by_hand() {
-  printf 'bash %s run\n' "$(script_path | sed 's/[][ '\''"\`$&|;<>(){}*?!#~^]/\\&/g')"
+  local app=${HERDR_APP_HOME-}
+  while [ "${app%/}" != "$app" ]; do app=${app%/}; done
+  if [ -n "$app" ] && [ "$app" != "$HOME/.config/herdr-app" ]; then
+    printf 'HERDR_APP_HOME=%s ' "$(shell_word "$app")"
+  fi
+  printf 'bash %s run\n' "$(shell_word "$(script_path)")"
 }
 
 # Without node, install skips the layout and still ends well. Herdr's PATH may lack the node a
@@ -300,7 +311,8 @@ find_node() {
   if command -v perl >/dev/null 2>&1 && out=$(mktemp); then
     echo "No node on PATH. Asking $shell for its own."
     limited "${HERDR_KIT_SHELL_LIMIT:-15}" "$shell" -lic "/bin/sh -c 'printf \"\\nherdr-kit-path=%s\\n\" \"\$PATH\"'" </dev/null >"$out" 2>/dev/null
-    found=$(sed -n 's/^herdr-kit-path=//p' "$out" | tail -n 1)
+    # C locale: startup files may print bytes that aren't UTF-8, which stop sed in a UTF-8 one.
+    found=$(LC_ALL=C sed -n 's/^herdr-kit-path=//p' "$out" | LC_ALL=C tail -n 1)
     rm -f "$out"
   fi
   PATH="$PATH${found:+:$found}"

@@ -81,7 +81,7 @@ Unofficial fan project, not affiliated with Lucasfilm or Disney. The pictures ar
 ## Requirements
 
 - macOS, the only platform it's tested on.
-- [Herdr](https://herdr.dev) 0.1.20, launched once so `~/.config/herdr-app/layouts/main.json` exists. Install warns on any other version and carries on.
+- [Herdr](https://herdr.dev) 0.1.21, launched once so `~/.config/herdr-app/layouts/main.json` exists. Install warns on any other version and carries on.
 - Node.js 20 or newer to run it; 22.15 or newer to run the tests.
 - Claude Code, for the names, questions and context meters.
 
@@ -122,6 +122,12 @@ Check the install, or undo it:
 `--check` changes nothing. It prints each link or setting that drifted from what install would write, and warnings that don't count as drift (kit-jira listed without `acli`, or a checkout behind its upstream branch as last fetched: it never fetches, so run `git fetch` first for a fresh answer). It ends on one summary line, `✓ 97 ok · 0 drift` or `! 2 drift: mods/kit-rail, layouts/scruffy.json · 95 ok`, and exits 1 on any drift. A clean run prints only the skips, the checkout line and the summary; `--verbose` lists every ok line as well.
 
 `--hooks` and `--no-hooks` go with either. Any other argument prints the usage and exits 2 without changing anything.
+
+**Backups.** Before install, `--hooks` or `--uninstall` changes a file of yours, it copies it to `~/.config/herdr-kit/backup/<UTC time>/`, under where it came from: `claude/settings.json` for `~/.claude/settings.json`, and `herdr-app/<path>` for a file in Herdr's home (`keys.json`, or a real file or folder where install puts a link). Install keeps the last 10 copies of each file and says so on its last line. To put one back, list each file's newest copy with the command that restores it, then run the line you want:
+
+```sh
+node scripts/backups.mjs list
+```
 
 Uninstall removes the hooks and the kit's key bindings, and puts your old status line back exactly as it was if it's still the kit's wrapper. It leaves the links in `~/.config/herdr-app/` (`mods/`, `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`) and your config in place: remove the links by hand, or delete them before you delete the clone, or Herdr is left with links to nothing.
 

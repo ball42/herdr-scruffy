@@ -24,6 +24,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KIT_LAYOUT, LEGACY_SCENES, OLD_KIT_LAYOUT } from "../herdr/mods/herdr-signals/scenes.js";
+import { backUp, sourceOf, stampNow } from "./backups.mjs";
 
 export const HOOK_EVENTS = [
   "SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop",
@@ -442,9 +443,12 @@ export function backupTo(file, dir) {
   copyFileSync(file, target);
 }
 
+// Under the file's source (backups.mjs): claude/settings.json, herdr-app/keys.json.
 function backup(file) {
-  const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
-  backupTo(file, join(homedir(), ".config", "herdr-kit", "backup", stamp));
+  const dir = join(homedir(), ".config", "herdr-kit", "backup");
+  const at = sourceOf(file);
+  if (at) backUp(file, at.source, dir, stampNow(), at.rel);
+  else backupTo(file, join(dir, stampNow()));
 }
 
 // realpath: a folder reached through a symlink (/var -> /private/var) must still run.

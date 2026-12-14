@@ -210,6 +210,15 @@ mods_note() {
   return 0
 }
 
+# Keeps the newest few backups of each file and says how to put one back (scripts/backups.mjs). An
+# overlay runs after core and backs up files of its own, so it tidies last instead (docs/addons.md).
+tidy_backups() {
+  [ -f "$PRIVATE" ] && return 0
+  command -v node >/dev/null 2>&1 || return 0
+  node "$REPO/scripts/backups.mjs" tidy || echo "couldn't tidy the backups in $KIT_HOME/backup: they stay as they are"
+  return 0
+}
+
 if [ "$MODE" = "--uninstall" ]; then
   node "$REPO/scripts/merge-config.js" unwrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" || true
   node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$CARD_CMD" || true
@@ -221,6 +230,7 @@ if [ "$MODE" = "--uninstall" ]; then
   for name in $KIT_LAYOUTS $LEGACY_LAYOUTS; do rm -f "$APP_HOME/layouts/$name.json"; done
   rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"
   echo "removed the Claude name and card hooks, the kit keys and the kit layout (links and config stay; delete them by hand if you want)"
+  tidy_backups
   exit 0
 fi
 
@@ -487,7 +497,8 @@ fi
 # A first install: Herdr has no link to the brain mod yet, so every mod and theme is new to it.
 FIRST=""
 [ -L "$APP_HOME/mods/herdr-signals" ] || FIRST=1
-stamp="$(date +%Y%m%d%H%M%S)"
+# UTC, as merge-config.js stamps its backups, so the folders sort by age (scripts/backups.mjs).
+stamp="$(date -u +%Y%m%d%H%M%S)"
 # A link into herdr/ whose file has gone (settings.json and kit-day moved to
 # private/) would leave Herdr reading nothing there, and one to a path install
 # no longer links (a leftover herdr/settings.json, a mods/ folder without a
@@ -527,7 +538,7 @@ for rel in $TARGETS; do
   elif [ -e "$dst" ]; then
     # Back up outside Herdr's home: a renamed folder left under mods/ would
     # still load as a second copy of the mod.
-    bak="$KIT_HOME/backup/$stamp/$rel"
+    bak="$KIT_HOME/backup/$stamp/herdr-app/$rel"
     mkdir -p "$(dirname "$bak")"
     mv "$dst" "$bak"
     echo "backed up $dst -> $bak"
@@ -568,7 +579,7 @@ fi
 chmod 600 "$KIT_HOME/config.json"
 
 # The kit is tested against one Herdr; another may have moved the mod API on.
-TESTED_HERDR="0.1.20"
+TESTED_HERDR="0.1.21"
 if command -v herdr-app >/dev/null 2>&1; then
   found_herdr="$(herdr-app --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
   if [ -n "$found_herdr" ] && [ "$found_herdr" != "$TESTED_HERDR" ]; then
@@ -789,6 +800,7 @@ fi
 # glyphs_note sees its glyph overrides.
 glyphs_note || true
 mods_note || true
+tidy_backups
 if [ -n "$OPEN_HINT" ]; then echo "to open the layout: cmd-shift-s, or Settings > Look > scruffy"; fi
 # The update button reads this record to find the checkout and the commit that is installed, so it
 # is written last, only by a run that got here. A core that is a submodule leaves it alone: its overlay
