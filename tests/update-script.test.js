@@ -63,6 +63,7 @@ function fixture({ follow = "main", core = false } = {}) {
     'echo installed >> "$HOME/installed"',
     'echo "${HERDR_KIT_UPDATE-unset}" > "$HOME/update-env"',
     // The worker's pid: install's parent, or the parent of the perl that holds the lock for it.
+    '[ -e "$HOME/slow-updater" ] && : > "$HOME/updater" && sleep 1',
     'p=$PPID; case $(ps -o comm= -p "$p") in *perl*) p=$(ps -o ppid= -p "$p" | tr -d " ");; esac',
     'echo "$p" > "$HOME/updater"',
     'while [ -e "$HOME/hold-install" ]; do sleep 0.1; done',
@@ -93,6 +94,8 @@ function fixture({ follow = "main", core = false } = {}) {
   const fx = { tmp, home, env, origin, clone, corerepo, script: join(clone, "scripts", "update.sh") };
   assert.equal(spawnSync("/bin/bash", [join(clone, "install.sh")], { env, encoding: "utf8" }).status, 0);
   rmSync(join(home, "installed"));
+  // That install's parent is this test: a pid left here would be ours.
+  rmSync(join(home, "updater"));
   return fx;
 }
 
@@ -670,7 +673,19 @@ const reach = (fx, step) => until(() => {
   return now === step;
 }, () => "step=" + step + ", at " + JSON.stringify(stateNow(fx)));
 const logText = (fx) => readFileSync(kitFile(fx, "logs/update.log"), "utf8");
-const updater = (fx) => Number(readFileSync(join(fx.home, "updater"), "utf8"));
+// The worker's pid, as the fixture's install.sh wrote it. Anything but a positive whole number throws: an empty
+// file read as 0 made process.kill(0, "SIGKILL") kill this test's own process group.
+const updater = (fx) => {
+  const text = readFileSync(join(fx.home, "updater"), "utf8").trim();
+  if (!/^[1-9][0-9]*$/.test(text)) throw new Error("no worker pid in updater: " + JSON.stringify(text));
+  return Number(text);
+};
+// Waits until install.sh has written the worker's pid whole, then gives it.
+async function updaterPid(fx) {
+  let pid = null;
+  await until(() => { try { pid = updater(fx); return true; } catch { return false; } }, () => "a pid in updater");
+  return pid;
+}
 const holdInstall = (fx) => {
   const hold = join(fx.home, "hold-install");
   writeFileSync(hold, "");
@@ -1093,17 +1108,17 @@ test("apply latest looks at the offer once it has the lock, not before", { skip:
   assert.equal(installs(fx), 0);
 });
 
-test("a worker killed during install keeps the lock until install ends: no second update starts beside it", { skip: !HAS_PERL }, async () => {
+for (const slow of [false, true]) test("a worker killed during install keeps the lock until install ends: no second update starts beside it" + (slow ? ", its pid written late" : ""), { skip: !HAS_PERL }, async () => {
   const fx = fixture();
+  if (slow) writeFileSync(join(fx.home, "slow-updater"), "");
   assert.deepEqual(script(fx, ["state"], ""), { status: 0, out: "", err: "" });
   commit(fx, "app.txt", "two\n", "code");
   fetched(fx);
   const release = holdInstall(fx);
   const sha = apply(fx);
   await reach(fx, "install");
-  await until(() => existsSync(join(fx.home, "installed")), () => "install");
+  const worker = await updaterPid(fx);
   const before = stateNow(fx);
-  const worker = updater(fx);
   process.kill(worker, "SIGKILL");
   await until(() => spawnSync("/bin/kill", ["-0", String(worker)]).status !== 0, () => "the worker's end");
   fx.env.HERDR_KIT_LOCK_WAIT = "0";
