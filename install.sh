@@ -578,12 +578,28 @@ if [ ! -f "$KIT_HOME/config.json" ]; then
 fi
 chmod 600 "$KIT_HOME/config.json"
 
-# The kit is tested against one Herdr; another may have moved the mod API on.
+# The kit is tested on a range of Herdr versions: TESTED_HERDR, the oldest (its main.json is in
+# tests/fixtures), up to HERDR_BELOW, the first not covered. A Herdr patch release stays inside the range
+# until one is known to break the kit: then set HERDR_BELOW to it, or raise TESTED_HERDR once the kit is
+# fixed for it. Outside the range install warns and carries on; the mod API may have moved on.
 TESTED_HERDR="0.1.21"
+HERDR_BELOW="0.2.0"
+# version_below <a> <b>: whether version a comes before b, comparing each dotted number as a number.
+version_below() {
+  local a=$1 b=$2 x y
+  while [ -n "$a$b" ]; do
+    x=${a%%.*} y=${b%%.*}
+    case $a in *.*) a=${a#*.};; *) a="";; esac
+    case $b in *.*) b=${b#*.};; *) b="";; esac
+    [ $((10#${x:-0})) -lt $((10#${y:-0})) ] && return 0
+    [ $((10#${x:-0})) -gt $((10#${y:-0})) ] && return 1
+  done
+  return 1
+}
 if command -v herdr-app >/dev/null 2>&1; then
   found_herdr="$(herdr-app --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-  if [ -n "$found_herdr" ] && [ "$found_herdr" != "$TESTED_HERDR" ]; then
-    echo "warning: tested with Herdr $TESTED_HERDR, found $found_herdr"
+  if [ -n "$found_herdr" ] && { version_below "$found_herdr" "$TESTED_HERDR" || ! version_below "$found_herdr" "$HERDR_BELOW"; }; then
+    echo "warning: tested with Herdr $TESTED_HERDR or newer, below $HERDR_BELOW; found $found_herdr"
   fi
 fi
 

@@ -1577,18 +1577,23 @@ else
   fail "no card hook, an overlay present: no card hook note"
 fi
 
-# Herdr version: install warns on any Herdr other than the tested one, then carries on.
-fake main
-echo "0.1.15" > "$FAKEBIN/version"
-OUT="$(run_fake)"; RC=$?
-if [ $RC -eq 0 ] && echo "$OUT" | grep -q "warning: tested with Herdr 0.1.21, found 0.1.15"; then
-  pass "another Herdr version: install warns and carries on"
-else
-  fail "another Herdr version: install warns and carries on"
-fi
-echo "0.1.21" > "$FAKEBIN/version"
-fake main
-if run_fake | grep -q "warning: tested with Herdr"; then fail "the tested Herdr version: no warning"; else pass "the tested Herdr version: no warning"; fi
+# Herdr version: install warns on a Herdr outside the tested range (0.1.21 or newer, below 0.2.0),
+# then carries on; a later patch inside it says nothing.
+for v in 0.1.15 0.1.9 0.2.0 0.10.1 1.0.0; do
+  fake main
+  echo "$v" > "$FAKEBIN/version"
+  OUT="$(run_fake)"; RC=$?
+  if [ $RC -eq 0 ] && echo "$OUT" | grep -q "warning: tested with Herdr 0.1.21 or newer, below 0.2.0; found $v"; then
+    pass "Herdr $v, outside the range: install warns and carries on"
+  else
+    fail "Herdr $v, outside the range: install warns and carries on"; echo "$OUT" | grep -i herdr
+  fi
+done
+for v in 0.1.21 0.1.22 0.1.100; do
+  echo "$v" > "$FAKEBIN/version"
+  fake main
+  if run_fake | grep -q "warning: tested with Herdr"; then fail "Herdr $v, inside the range: no warning"; else pass "Herdr $v, inside the range: no warning"; fi
+done
 printf '0.1.21 (abc123)\nupdate available: 0.2.0\n' > "$FAKEBIN/version"
 fake main
 if run_fake | grep -q "warning: tested with Herdr"; then fail "the tested Herdr version with extra text: no warning"; else pass "the tested Herdr version with extra text: no warning"; fi

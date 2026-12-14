@@ -81,7 +81,7 @@ Unofficial fan project, not affiliated with Lucasfilm or Disney. The pictures ar
 ## Requirements
 
 - macOS, the only platform it's tested on.
-- [Herdr](https://herdr.dev) 0.1.21, launched once so `~/.config/herdr-app/layouts/main.json` exists. Install warns on any other version and carries on.
+- [Herdr](https://herdr.dev) 0.1.21 or newer, below 0.2.0, launched once so `~/.config/herdr-app/layouts/main.json` exists. A later 0.1 patch release counts as tested until one is known to break the kit. Outside that range install prints `warning: tested with Herdr 0.1.21 or newer, below 0.2.0; found <version>` and carries on: the kit may still work, but Herdr's mod API may have moved on, so a broken rail or strip after that line is the first thing to report.
 - Node.js 20 or newer to run it; 22.15 or newer to run the tests.
 - Claude Code, for the names, questions and context meters.
 
