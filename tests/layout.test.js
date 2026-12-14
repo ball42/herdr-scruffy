@@ -124,7 +124,7 @@ test("pickView reads the layout's old name, scruffyherdr, from its tree", () => 
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MAKE = new URL("../scripts/make-layout.js", import.meta.url).pathname;
@@ -424,6 +424,24 @@ const strip = (tree) => {
   return null;
 };
 const signalsProps = (tree) => strip(tree).content.props;
+
+// herdr-signals reads the scene file path from its block's props once, at start, so a build that
+// names a scene file the strip hasn't started with says to restart. The file's own edits load live.
+const RESTART_SCENES = /^restart Herdr to load the new scenes/m;
+test("make-layout --scenes says to restart Herdr when the scene file it names is new, and only then", () => {
+  const h = homes();
+  const first = build(h, "--scenes", SCENE_FILE);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, RESTART_SCENES);
+  // An install rebuilds plain first, then the overlay's --scenes build: the same file, no hint.
+  assert.doesNotMatch(build(h).stdout, RESTART_SCENES);
+  assert.doesNotMatch(build(h, "--scenes", SCENE_FILE).stdout, RESTART_SCENES);
+  const moved = join(h.kit, "elsewhere", "scenes.json");
+  mkdirSync(dirname(moved), { recursive: true });
+  writeFileSync(moved, readFileSync(SCENE_FILE, "utf8"));
+  assert.match(build(h, "--scenes", moved).stdout, RESTART_SCENES);
+  assert.doesNotMatch(build(h, "--scenes", moved).stdout, RESTART_SCENES);
+});
 
 test("make-layout without --scenes writes the same layout as before", () => {
   const h = homes();

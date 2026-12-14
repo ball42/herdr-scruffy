@@ -124,6 +124,11 @@ export function sourcePath(cfg) {
   return join(dirname(cfg), "layout-source.json");
 }
 
+/** The scene file path the last --scenes build wrote into the strip's props, beside the herdr-kit config. */
+export function scenesSeenPath(cfg) {
+  return join(dirname(cfg), "scenes-seen");
+}
+
 /** Where the layout's undressed focus tree goes: beside the herdr-kit config (herdr-signals reads it there). */
 export function focusPath(cfg) {
   return join(dirname(cfg), `layout-focus-${KIT_LAYOUT}.json`);
@@ -349,5 +354,11 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
     writeFileSync(focusPath(cfg), JSON.stringify(base, null, 2) + "\n");
     // Herdr's own main, even when the build used the classic shape, so a later change to it still shows.
     writeFileSync(sourcePath(cfg), canonical(live) + "\n");
+    // herdr-signals reads its props once, at start, so a scene file path it hasn't seen needs a restart (the
+    // file's own edits load live). Compared with the last --scenes build, since install rebuilds plain first.
+    if (scenesPath !== null && (readText(scenesSeenPath(cfg)) ?? "").trim() !== scenesPath) {
+      writeFileSync(scenesSeenPath(cfg), scenesPath + "\n");
+      console.log("restart Herdr to load the new scenes (the strip reads its scene file's path at start)");
+    }
   }
 }
