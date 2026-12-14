@@ -1161,9 +1161,10 @@ mkdir -p "$(dirname "$HERDR_APP_HOME/$LINKED")"
 echo '{"mine":1}' > "$HERDR_APP_HOME/$LINKED"
 OUT="$(HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null 2>&1)"
 NCOPIES="$(ls "$B"/*/claude/settings.json 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$NCOPIES" = 10 ] && [ ! -e "$B/20260101000001" ] && [ ! -e "$B/20260101000002" ] && [ -e "$B/20260101000003" ] \
+# (the hooks step and the status line wrap can back settings.json up in two different seconds)
+if [ "$NCOPIES" = 10 ] && [ ! -e "$B/20260101000001" ] && [ ! -e "$B/20260101000002" ] \
   && ls "$B"/*/herdr-app/"$LINKED" >/dev/null 2>&1 && ! ls "$B"/*/settings.json "$B"/*/mods "$B"/*/themes >/dev/null 2>&1 \
-  && echo "$OUT" | grep -q "kept the last 10 backups of each file in $B, removed 2 older (to put one back: node $REPO/scripts/backups.mjs list)"; then
+  && echo "$OUT" | grep -qE "^kept the last 10 backups of each file in $B, removed [23] older \(to put one back: node $REPO/scripts/backups.mjs list\)$"; then
   pass "backups: under their source, the newest 10 of each kept, and install says so"
 else
   fail "backups: under their source, the newest 10 of each kept, and install says so ($NCOPIES copies)"; echo "$OUT" | grep -i backup
