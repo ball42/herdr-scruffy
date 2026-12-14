@@ -598,15 +598,24 @@ test("make-layout drops a malformed link_handlers", () => {
 
 const FIXTURE = (v) => fileURLToPath(new URL(`./fixtures/herdr-${v}-main.json`, import.meta.url));
 
-// The Herdr version install certifies has its main.json here, so the layout is tested on the
-// main it ships, and the README and the gallery recipe name the same version.
-test("the certified Herdr version has a fixture main.json, and the README and recipe name it", () => {
+// Install certifies a range of Herdr versions, kept in install.sh alone: TESTED_HERDR, the oldest
+// tested, up to HERDR_BELOW, the first not covered. The oldest has its main.json here, so the layout is
+// tested on the main it ships, and the README and the gallery recipe state the same range.
+test("the certified Herdr range starts at a version with a fixture main.json, and the README and recipe state it", () => {
   const root = new URL("../", import.meta.url);
-  const tested = readFileSync(new URL("install.sh", root), "utf8").match(/^TESTED_HERDR="([0-9.]+)"$/m)?.[1];
+  const sh = readFileSync(new URL("install.sh", root), "utf8");
+  const tested = sh.match(/^TESTED_HERDR="([0-9]+\.[0-9]+\.[0-9]+)"$/m)?.[1];
+  const below = sh.match(/^HERDR_BELOW="([0-9]+\.[0-9]+\.[0-9]+)"$/m)?.[1];
   assert.ok(tested, "install.sh sets TESTED_HERDR");
+  assert.ok(below, "install.sh sets HERDR_BELOW");
+  const num = (v) => v.split(".").map(Number);
+  const [a, b] = [num(tested), num(below)];
+  assert.ok(a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] < b[2]))), tested + " is below " + below);
   assert.ok(existsSync(FIXTURE(tested)), "tests/fixtures/herdr-" + tested + "-main.json");
-  assert.match(readFileSync(new URL("README.md", root), "utf8"), new RegExp("\\[Herdr\\]\\(https://herdr.dev\\) " + tested.replaceAll(".", "\\.") + ","));
-  assert.match(readFileSync(new URL("herdr/RECIPE.md", root), "utf8"), new RegExp("tested with Herdr " + tested.replaceAll(".", "\\.") + "\\."));
+  const esc = (v) => v.replaceAll(".", "\\.");
+  const range = esc(tested) + " or newer, below " + esc(below);
+  assert.match(readFileSync(new URL("README.md", root), "utf8"), new RegExp("\\[Herdr\\]\\(https://herdr.dev\\) " + range + "[,.]"));
+  assert.match(readFileSync(new URL("herdr/RECIPE.md", root), "utf8"), new RegExp("tested with Herdr " + range + "\\."));
 });
 
 test("buildBase keeps a main with a status row and takes the classic shape for one without", async () => {

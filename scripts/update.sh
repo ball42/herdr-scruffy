@@ -2,7 +2,8 @@
 # Find, show and install a newer version of this kit's checkout.
 #
 #   update.sh record <root> <release|main>   write the install record
-#   update.sh check                          print version=<tag> and/or count=<n> when an update is ready
+#   update.sh check                          print version=<tag> and/or count=<n> when an update is ready, and
+#                                            following main with a version, kit=<the kit's own commits>
 #   update.sh run                            interactive: show what changed, wait for Enter, then update
 #   update.sh show                           print what an update would do, from the last fetch
 #   update.sh apply <sha> [latest]           update to that commit in the background; prints busy when it can't have
@@ -41,7 +42,7 @@ LOCK="$CONF_DIR/update.lock"
 STATE="$CONF_DIR/update-state"
 LOG="$CONF_DIR/logs/update.log"
 MODE=run
-ROOT="" FOLLOW="" COMMIT="" BASE="" TARGET="" VERSION="" COUNT=0 PIN_OLD=""
+ROOT="" FOLLOW="" COMMIT="" BASE="" TARGET="" VERSION="" COUNT=0 PIN_OLD="" KIT=""
 FROM="" TO="" TOTAL="" REASON="" LOCKED=""
 
 script_path() {
@@ -136,22 +137,37 @@ find_base() {
   git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=$(git rev-parse HEAD 2>/dev/null)
 }
 
-# Sets VERSION, the plain version tag TARGET goes by: its own, or following main that of the core pin
-# it moves to (PIN_OLD is then the pin it moves from). show and apply name it from the tags already here.
+# The plain version a core commit goes by: a tag on it, else the newest one under it. Empty for none.
+core_version() {
+  local v
+  v=$(git -C core tag --points-at "$1" --sort=-v:refname 2>/dev/null | first_version)
+  [ -n "$v" ] || v=$(git -C core tag --merged "$1" --sort=-v:refname 2>/dev/null | first_version)
+  printf '%s\n' "$v"
+}
+
+# Sets VERSION, the plain version tag TARGET goes by: its own, or following main that of the core pin.
+# Following main, PIN_OLD is then the pin it moves from (the same pin for a move of the kit alone), and
+# KIT counts the kit's own commits, those that change more than the pin, docs and Markdown. A pin moved
+# to a commit with no tag of its own names no version. show and apply name it from the tags already here.
 name_target() {
   local old new
-  VERSION="" PIN_OLD=""
+  VERSION="" PIN_OLD="" KIT=""
   if [ "$FOLLOW" = release ]; then
     VERSION=$(git tag --points-at "$TARGET" --sort=-v:refname | first_version)
     return 0
   fi
   old=$(git rev-parse "$BASE:core" 2>/dev/null)
   new=$(git rev-parse "$TARGET:core" 2>/dev/null)
-  if [ -n "$new" ] && [ "$old" != "$new" ] && [ -e core/.git ]; then
+  [ -n "$new" ] && [ -e core/.git ] || return 0
+  if [ "$old" != "$new" ]; then
     case $MODE in check|run) fetch_in core 2>/dev/null;; esac
     VERSION=$(git -C core tag --points-at "$new" --sort=-v:refname 2>/dev/null | first_version)
-    [ -n "$VERSION" ] && PIN_OLD=$old
+  else
+    VERSION=$(core_version "$new")
   fi
+  [ -n "$VERSION" ] || return 0
+  PIN_OLD=$old
+  KIT=$(git rev-list --count "$BASE..$TARGET" -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)core' 2>/dev/null) || KIT=""
   return 0
 }
 
@@ -159,7 +175,7 @@ name_target() {
 # REASON, when there is no telling.
 find_target() {
   local tags tag
-  TARGET="" VERSION="" COUNT=0 PIN_OLD=""
+  TARGET="" VERSION="" COUNT=0 PIN_OLD="" KIT=""
   REASON="git could not compare this checkout with origin/main."
   cd "$ROOT" || return 2
   git rev-parse --verify -q origin/main >/dev/null || {
@@ -180,14 +196,17 @@ find_target() {
   name_target
 }
 
-# Sets FROM, TO and TOTAL, the words for the move from BASE to TARGET.
+# Sets FROM, TO and TOTAL, the words for the move from BASE to TARGET. Following main, both name a core
+# version, and TO adds the kit's own commits: v0.1.71 → v0.1.71 · kit +3.
 describe_change() {
   if [ -n "$PIN_OLD" ]; then
-    FROM=$(git -C core describe --tags --exact-match "$PIN_OLD" 2>/dev/null || echo "${PIN_OLD:0:7}")
+    FROM=$(core_version "$PIN_OLD")
+    [ -n "$FROM" ] || FROM=${PIN_OLD:0:7}
   else
     FROM=$(git describe --tags --always "$BASE")
   fi
   TO=${VERSION:-$(git rev-parse --short "$TARGET")}
+  [ -n "$VERSION" ] && [ "${KIT:-0}" -gt 0 ] && TO="$TO · kit +$KIT"
   TOTAL=$(git rev-list --count "$BASE..$TARGET")
 }
 
@@ -200,6 +219,7 @@ do_check() {
     find_target || return 0
     [ -n "$VERSION" ] && printf 'version=%s\n' "$VERSION"
     [ "$FOLLOW" = main ] && printf 'count=%s\n' "$COUNT"
+    [ -n "$VERSION" ] && [ -n "$KIT" ] && printf 'kit=%s\n' "$KIT"
   } 2>/dev/null
   return 0
 }

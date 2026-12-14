@@ -2,7 +2,7 @@
 // and preview, as herdr.dev/layouts lists it and an installing agent copies it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,6 +51,14 @@ test("gallery: RECIPE.md has Herdr's recipe sections in order", () => {
   assert.deepEqual([...where].sort((a, b) => a - b), where, "in order");
   assert.ok(md.startsWith("# "), "starts with the title");
   assert.ok(md.includes("](preview.png)"), "shows the preview");
+});
+
+test("gallery: RECIPE.md counts the pictures and theme files the folder ships", () => {
+  const md = read("RECIPE.md");
+  const pictures = readdirSync(join(H, "backgrounds")).filter((f) => f.endsWith(".jpg")).length;
+  const themes = readdirSync(join(H, "themes")).filter((f) => f.endsWith(".json")).length;
+  assert.equal(Number(/`backgrounds\/` \((\d+) pictures/.exec(md)?.[1]), pictures, "RECIPE's picture count");
+  assert.equal(Number(/`themes\/` \((\d+) theme files/.exec(md)?.[1]), themes, "RECIPE's theme file count");
 });
 
 test("gallery: preview.png is a PNG of at most 400 KB", () => {

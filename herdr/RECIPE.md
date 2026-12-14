@@ -35,7 +35,7 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 - **Programs it runs:** `ioreg` (how long the Mac has been idle), `git` (a folder's repo root and remote), `ls`, `find` and `mkdir` on its own files. `kit-rail` runs `hc` to answer a Claude's question from the rail.
 - **Files outside its folder:** it creates `~/.config/herdr-kit/names/` on start (even with no hooks installed), and reads and writes `~/.config/herdr-kit/`: `config.json`, `names/` and `ctx/` (written by its Claude Code hooks), `sizes.json`, `rotate.json` and `layout-focus-<layout>.json`. It reads Herdr's `settings.json`, and changes only its `appearance`, only when you choose one in the picker. It reads `~/.cache/herdr-chat/claude-limits.json` only with `usage_meter` on in `config.json`; the kit's status line writes that file, also only with `usage_meter` on.
 - **Network:** none by default. An opt-in Discord webhook (`discord_webhook`) and Stream Deck feed (`deck`, on `127.0.0.1`) are off unless set in `config.json`.
-- **Art:** `backgrounds/` (24 pictures, a night and a day for each scene, and `backgrounds/thumbs/` for the picker), `themes/` (26 theme files: a night and a day for each scene, and the two colour-blind GitHub themes), `glyphs/small-moon-*.svg` (Small Moon's layered glyph), and `layouts/scruffy.svg` (the picture Herdr's settings show). `preview.png` is three real shots of the window in Yavin, Bespin and Asteroid Belt, joined by `scripts/demo/preview.py` (README, The gallery picture).
+- **Art:** `backgrounds/` (36 pictures, a night and a day for each scene, and `backgrounds/thumbs/` for the picker), `themes/` (38 theme files: a night and a day for each scene, and the two colour-blind GitHub themes), `glyphs/small-moon-*.svg` (Small Moon's layered glyph), and `layouts/scruffy.svg` (the picture Herdr's settings show). `preview.png` is three real shots of the window in Yavin, Bespin and Asteroid Belt, joined by `scripts/demo/preview.py` (README, The gallery picture).
 
 **Watch out:**
 
@@ -44,7 +44,7 @@ Herdr's own window, built so you never miss the Claude that needs you. A rail on
 - Merge `keys.json`. Its global `cmd-shift-s` switches to `scruffy`.
 - **Without the hooks you get Herdr's names.** The rail shows Herdr's own names ("Claude Code"), with no questions, permission details or context meters. The name hook comes as a Claude Code plugin: run `/plugin marketplace add ball42/herdr-scruffy`, then `/plugin install scruffyherdr@scruffyherdr`, in Claude Code and restart your sessions. A plugin can't feed the status line, so the context meters still need the repo's `./install.sh --hooks`, which wraps it (and adds no second name hook beside the plugin's).
 - **Herdr updates.** This copy is one build from Herdr 0.1.15's main layout. When Herdr's main layout changes, the copy doesn't follow; `./install.sh` from the repo rebuilds it.
-- macOS only; tested with Herdr 0.1.21.
+- macOS only; tested with Herdr 0.1.21 or newer, below 0.2.0.
 - Herdr refuses a mod's command argument nested more than 16 levels deep, so the grid's tree stays shallow: the grid node takes `main`'s place.
 
 **Done when:**

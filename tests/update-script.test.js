@@ -224,14 +224,41 @@ test("check, main: a moved core pin prints its tag as version", () => {
   const fx = fixture({ core: true });
   movePin(fx);
   const r = check(fx);
-  assert.deepEqual([r.status, r.out], [0, "version=v0.1.1\ncount=1\n"]);
+  assert.deepEqual([r.status, r.out], [0, "version=v0.1.1\ncount=1\nkit=0\n"]);
+});
+
+test("check, main: a kit-only move names the pin's version and counts the kit's own commits", () => {
+  const fx = fixture({ core: true });
+  commit(fx, "app.txt", "two\n", "kit two");
+  commit(fx, "README.md", "hi\n", "docs only");
+  commit(fx, "app.txt", "three\n", "kit three");
+  assert.deepEqual(check(fx), { status: 0, out: "version=v0.0.5\ncount=2\nkit=2\n", err: "" });
+});
+
+test("check, main: a pin move with kit commits beside it counts only the kit's own", () => {
+  const fx = fixture({ core: true });
+  commit(fx, "app.txt", "two\n", "kit two");
+  movePin(fx);
+  assert.deepEqual(check(fx), { status: 0, out: "version=v0.1.1\ncount=2\nkit=1\n", err: "" });
+});
+
+test("check, main: a pin on an untagged commit is named by the newest version under it", () => {
+  const fx = fixture({ core: true });
+  commit(fx, "core.txt", "c2\n", "core two, untagged", fx.corerepo);
+  git(fx.env, join(fx.origin, "core"), "fetch", "-q");
+  git(fx.env, join(fx.origin, "core"), "checkout", "-q", "origin/main");
+  git(fx.env, fx.origin, "add", "core");
+  git(fx.env, fx.origin, "commit", "-q", "-m", "pin core past v0.0.5");
+  run(fx);
+  commit(fx, "app.txt", "two\n", "kit two");
+  assert.equal(check(fx).out, "version=v0.0.5\ncount=1\nkit=1\n");
 });
 
 test("check, main: a core pin's tag that isn't a plain version is passed over", () => {
   const fx = fixture({ core: true });
   movePin(fx);
   git(fx.env, fx.corerepo, "tag", "-a", "-m", "rc", "v0.1.1-rc1"); // git describe prefers an annotated tag
-  assert.equal(check(fx).out, "version=v0.1.1\ncount=1\n");
+  assert.equal(check(fx).out, "version=v0.1.1\ncount=1\nkit=0\n");
   git(fx.env, fx.corerepo, "tag", "-d", "v0.1.1");
   git(fx.env, join(fx.clone, "core"), "tag", "-d", "v0.1.1");
   assert.equal(check(fx).out, "count=1\n");
@@ -282,7 +309,7 @@ for (const core of [false, true]) {
     fx.env.GIT_SSH_COMMAND = ssh;
     const r = checkStuck(fx, started);
     rmSync(hold);
-    assert.deepEqual(r, { status: 0, out: core ? "version=v0.0.6\ncount=1\n" : "count=1\n", err: "" });
+    assert.deepEqual(r, { status: 0, out: core ? "version=v0.0.6\ncount=1\nkit=1\n" : "count=1\n", err: "" });
   });
 }
 
@@ -729,6 +756,28 @@ test("show, main: a moved core pin is named without fetching core, by its tag on
   check(fx);
   const named = pairs(show(fx).out);
   assert.deepEqual([named.from, named.to], ["v0.0.5", "v0.1.1"]);
+});
+
+test("show and run, main: a kit-only move goes from the pin's version to it plus the kit count", () => {
+  const fx = fixture({ core: true });
+  commit(fx, "app.txt", "two\n", "kit two");
+  commit(fx, "app.txt", "three\n", "kit three");
+  fetched(fx);
+  const s = pairs(show(fx).out);
+  assert.deepEqual([s.from, s.to, s.total], ["v0.0.5", "v0.0.5 · kit +2", "2"]);
+  assert.match(run(fx, "").out, /v0\.0\.5 → v0\.0\.5 · kit \+2\n/);
+});
+
+test("show and apply, main: a pin move with a kit commit names the new version plus the kit count", async () => {
+  const fx = fixture({ core: true });
+  commit(fx, "app.txt", "two\n", "kit two");
+  movePin(fx);
+  check(fx);
+  const s = pairs(show(fx).out);
+  assert.deepEqual([s.from, s.to], ["v0.0.5", "v0.1.1 · kit +1"]);
+  apply(fx);
+  await reach(fx, "done");
+  assert.deepEqual([stateNow(fx).from, stateNow(fx).to], ["v0.0.5", "v0.1.1 · kit +1"]);
 });
 
 test('show keeps a subject with "=", emoji and 200 characters whole', () => {
