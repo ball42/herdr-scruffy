@@ -109,7 +109,7 @@ fresh
 mkdir -p "$(dirname "$HERDR_APP_HOME/$LINKED")"
 echo "{}" > "$HERDR_APP_HOME/$LINKED"
 "$REPO/install.sh" >/dev/null 2>&1
-if ls "$HOME/.config/herdr-kit/backup/"*/"$LINKED" >/dev/null 2>&1 && [ -L "$HERDR_APP_HOME/$LINKED" ]; then
+if ls "$HOME/.config/herdr-kit/backup/"*/herdr-app/"$LINKED" >/dev/null 2>&1 && [ -L "$HERDR_APP_HOME/$LINKED" ]; then
   pass "backs up existing file"
 else
   fail "backs up existing file"
@@ -450,7 +450,7 @@ echo '// old' > "$HERDR_APP_HOME/mods/herdr-signals/main.js"
 "$REPO/install.sh" >/dev/null 2>&1
 if ls -d "$HERDR_APP_HOME"/mods/*.bak.* >/dev/null 2>&1; then
   fail "mod backup kept out of mods/"
-elif ls "$HOME"/.config/herdr-kit/backup/*/mods/herdr-signals/main.js >/dev/null 2>&1; then
+elif ls "$HOME"/.config/herdr-kit/backup/*/herdr-app/mods/herdr-signals/main.js >/dev/null 2>&1; then
   pass "mod backup kept out of mods/"
 else
   fail "mod backup kept out of mods/"
@@ -713,7 +713,7 @@ rm "$HERDR_APP_HOME/mods/kit-rail" && mkdir "$HERDR_APP_HOME/mods/kit-rail" && e
 old_links
 out="$("$REPO/install.sh" --hooks 2>&1)"
 if [ -L "$HERDR_APP_HOME/mods/kit-rail" ] && [ "$(readlink "$HERDR_APP_HOME/mods/kit-rail")" = "$REPO/herdr/mods/kit-rail" ] \
-  && ls "$HOME"/.config/herdr-kit/backup/*/mods/kit-rail/notes.txt >/dev/null 2>&1 \
+  && ls "$HOME"/.config/herdr-kit/backup/*/herdr-app/mods/kit-rail/notes.txt >/dev/null 2>&1 \
   && echo "$out" | grep -q "reloaded $((N - 1)) kit mods"; then
   pass "reload leaves a real folder at a mod's name alone"
 else
@@ -1132,7 +1132,7 @@ echo '{"model":"x","statusLine":{"type":"command","command":"~/.claude/line.sh"}
 cp "$S" "$HOME/original.json"
 HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
 FIRST="$(ls -d "$HOME"/.config/herdr-kit/backup/*/ 2>/dev/null | sort | head -n 1)"
-if [ -n "$FIRST" ] && cmp -s "$FIRST/settings.json" "$HOME/original.json" && [ "$(jget "$S" statusLine.command)" = "node \"$REPO/claude/statusline.mjs\"" ]; then
+if [ -n "$FIRST" ] && cmp -s "$FIRST/claude/settings.json" "$HOME/original.json" && [ "$(jget "$S" statusLine.command)" = "node \"$REPO/claude/statusline.mjs\"" ]; then
   pass "hooks then wrap in one install: the backup keeps the original bytes"
 else
   fail "hooks then wrap in one install: the backup keeps the original bytes"
@@ -1142,10 +1142,55 @@ rm -rf "$HOME/.config/herdr-kit/backup"
 cp "$S" "$HOME/installed.json"
 HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --uninstall </dev/null >/dev/null 2>&1
 FIRST="$(ls -d "$HOME"/.config/herdr-kit/backup/*/ 2>/dev/null | sort | head -n 1)"
-if [ -n "$FIRST" ] && cmp -s "$FIRST/settings.json" "$HOME/installed.json"; then
+if [ -n "$FIRST" ] && cmp -s "$FIRST/claude/settings.json" "$HOME/installed.json"; then
   pass "uninstall: the backup keeps the installed bytes"
 else
   fail "uninstall: the backup keeps the installed bytes"
+fi
+# backups go under their source (claude/, herdr-app/), install keeps the newest 10 of each file and
+# says so, and backups.mjs list prints a command that puts one back
+fresh
+B="$HOME/.config/herdr-kit/backup"
+mkdir -p "$HOME/.claude"
+echo '{"model":"x"}' > "$HOME/.claude/settings.json"
+for i in 01 02 03 04 05 06 07 08 09 10 11; do
+  mkdir -p "$B/202601010000$i/claude"
+  echo "old $i" > "$B/202601010000$i/claude/settings.json"
+done
+mkdir -p "$(dirname "$HERDR_APP_HOME/$LINKED")"
+echo '{"mine":1}' > "$HERDR_APP_HOME/$LINKED"
+OUT="$(HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null 2>&1)"
+NCOPIES="$(ls "$B"/*/claude/settings.json 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$NCOPIES" = 10 ] && [ ! -e "$B/20260101000001" ] && [ ! -e "$B/20260101000002" ] && [ -e "$B/20260101000003" ] \
+  && ls "$B"/*/herdr-app/"$LINKED" >/dev/null 2>&1 && ! ls "$B"/*/settings.json "$B"/*/mods "$B"/*/themes >/dev/null 2>&1 \
+  && echo "$OUT" | grep -q "kept the last 10 backups of each file in $B, removed 2 older (to put one back: node $REPO/scripts/backups.mjs list)"; then
+  pass "backups: under their source, the newest 10 of each kept, and install says so"
+else
+  fail "backups: under their source, the newest 10 of each kept, and install says so ($NCOPIES copies)"; echo "$OUT" | grep -i backup
+fi
+rm -f "$HERDR_APP_HOME/$LINKED"
+echo broken > "$HERDR_APP_HOME/$LINKED"
+LIST="$(node "$REPO/scripts/backups.mjs" list 2>&1)"
+RESTORE="$(echo "$LIST" | grep -A2 "^# herdr-app/$LINKED:" | grep -v '^#' | grep .)"
+if [ -n "$RESTORE" ] && bash -ec "$RESTORE" && [ "$(cat "$HERDR_APP_HOME/$LINKED")" = '{"mine":1}' ]; then
+  pass "backups: list's command puts the newest copy back"
+else
+  fail "backups: list's command puts the newest copy back"; echo "$LIST" | head -20
+fi
+# with an overlay, the overlay tidies after its own steps, so core neither prunes nor says so
+fresh
+B="$HOME/.config/herdr-kit/backup"
+for i in 01 02 03 04 05 06 07 08 09 10 11; do
+  mkdir -p "$B/202601010000$i/claude"
+  echo "old $i" > "$B/202601010000$i/claude/settings.json"
+done
+OV="$(tmpd)/overlay.sh"
+printf '#!/bin/bash\nexit 0\n' > "$OV"
+OUT="$(HERDR_KIT_PRIVATE=$OV "$REPO/install.sh" --no-hooks </dev/null 2>&1)"
+if [ -e "$B/20260101000001" ] && ! echo "$OUT" | grep -q "kept the last"; then
+  pass "backups: an overlay's install leaves the tidy to the overlay"
+else
+  fail "backups: an overlay's install leaves the tidy to the overlay"
 fi
 # a user's own ~/.claude/statusline.mjs is not the kit's wrapper: left alone, reported, never unwrapped
 fresh
