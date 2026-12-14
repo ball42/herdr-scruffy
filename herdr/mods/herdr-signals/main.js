@@ -131,6 +131,8 @@ const RETIRED_PROBLEM = "herdr-signals: this layout is retired; switch to scruff
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
 const LAND_CHECK_MS = 150;
+// The copy that polls (standsDown): its copyId.
+const POLLER_KEY = "kit.poller";
 const LAYOUT_READ_TIMEOUT_MS = 5000;
 const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
 const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
@@ -188,7 +190,16 @@ export default class Signals extends View {
     this.badge = undefined; // the Dock badge text last set (badge.js); undefined until the first poll sets or clears it
     this.problem = null;
     this.state = initialCardState();
-    this.copyId = `${Date.now()}-${Math.random()}`; // this copy's name on the away card's claim
+    this.copyId = `${Date.now()}-${Math.random()}`; // this copy's name on the away card's claim, and on kit.poller
+    // One copy polls. An install that reloaded the mods was seen to leave the old copy's
+    // timers running beside the new copy's, so two copies renamed tabs, posted to the deck and to Discord. The
+    // newest owning copy claims kit.poller; every timer and loop of a copy whose claim was taken does nothing
+    // (standsDown), and a copy left alone takes the poll back when the holder closes.
+    this.stoodDown = false;
+    if (this.owns() && !checking()) {
+      setShared(POLLER_KEY, this.copyId);
+      console.log(`herdr-signals: copy ${this.copyId} polls`);
+    }
     this.cardDue = false; // the card changed since it was last sent
     this.cardBusy = null; // {at}: a Discord request is in flight
     this.cardPoll = 0; // the newest poll that has stepped the card
@@ -263,6 +274,7 @@ export default class Signals extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
+        if (this.standsDown()) continue;
         try {
           this.command(c, cx);
         } catch (e) {
@@ -276,7 +288,7 @@ export default class Signals extends View {
       await this.loadAppearance();
       this.loadPrograms(cx);
       cx.spawn((cx) => this.checkUpdate(cx));
-      cx.timer.every(UPDATE_TICK_MS, (cx) => cx.spawn((cx) => this.checkUpdate(cx)));
+      this.every(cx, UPDATE_TICK_MS, (cx) => cx.spawn((cx) => this.checkUpdate(cx)));
       // Shared state outlives a restart, so share mode is set afresh: off unless config share_mode says on.
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
@@ -296,30 +308,31 @@ export default class Signals extends View {
         if (!this.retired) await this.pruneRunState();
         await this.reloadRunState();
       }
-      cx.timer.every(this.cfg.poll_ms, (cx) => this.poll(cx));
+      this.every(cx, this.cfg.poll_ms, (cx) => this.poll(cx));
       // A rail click's keyboard landing (kit.land) shouldn't wait a whole poll: check it often, cheaply.
       // Nor should a choice in the scene picker's Appearance and Rotate rows.
-      cx.timer.every(LAND_CHECK_MS, (cx) => {
+      this.every(cx, LAND_CHECK_MS, (cx) => {
         // Its own try: a landing that throws must not take the picker's rows with it.
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
       });
-      cx.timer.every(RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
+      this.every(cx, RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
         if (this.retired) return;
         await this.pruneRunState();
         await this.pruneCtx();
         await this.pruneModels();
       }));
       // Config edits (alert_colors among them) apply without a restart.
-      cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadConfig()) { this.kick(cx); cx.notify(); } }));
+      this.every(cx, CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadConfig()) { this.kick(cx); cx.notify(); } }));
       // So does a change made in Herdr's own Settings.
-      cx.timer.every(CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadAppearance()) cx.notify(); }));
-      cx.timer.every(LAYOUT_CHECK_MS, (cx) => cx.spawn(async (cx) => { await this.checkLayout(); cx.notify(); }));
+      this.every(cx, CONFIG_RELOAD_MS, (cx) => cx.spawn(async (cx) => { if (await this.loadAppearance()) cx.notify(); }));
+      this.every(cx, LAYOUT_CHECK_MS, (cx) => cx.spawn(async (cx) => { await this.checkLayout(); cx.notify(); }));
       if (this.cfg.run_cards) {
         cx.spawn(async (cx) => {
           for (;;) {
             await watchFolder(this.runDir);
+            if (this.standsDown()) continue;
             await this.reloadRunState();
           }
         });
@@ -327,6 +340,7 @@ export default class Signals extends View {
       cx.spawn(async (cx) => {
         for (;;) {
           const paths = await watchFolder(this.namesDir);
+          if (this.standsDown()) continue;
           await this.reloadNames(changedFiles(paths, this.namesDir));
         }
       });
@@ -786,6 +800,30 @@ export default class Signals extends View {
     if (this.retiredAsked || !layouts().includes(KIT_LAYOUT)) return;
     this.retiredAsked = true;
     run("layout.switch", { name: KIT_LAYOUT });
+  }
+
+  /** cx.timer.every for init's timers: the tick does nothing while another copy polls (standsDown). */
+  every(cx, ms, fn) {
+    return cx.timer.every(ms, (cx) => { if (!this.standsDown()) fn(cx); });
+  }
+
+  /** Whether another copy holds kit.poller, so this one does no work. An unheld poller (its copy closed) is taken.
+   *  A retired copy never claims it and never stands down: it only asks for scruffy. Logs each change. */
+  standsDown() {
+    if (this.retired || checking()) return false;
+    let holder = shared(POLLER_KEY) ?? null;
+    if (holder === null) { setShared(POLLER_KEY, this.copyId); holder = this.copyId; }
+    const down = holder !== this.copyId;
+    if (down !== this.stoodDown) {
+      this.stoodDown = down;
+      console.log(down ? `herdr-signals: copy ${this.copyId} stands down; copy ${holder} polls` : `herdr-signals: copy ${this.copyId} polls again`);
+    }
+    return down;
+  }
+
+  /** Herdr's last call when the block goes: a copy that held the poll lets it go, for a copy left behind to take. */
+  async close() {
+    if (shared(POLLER_KEY) === this.copyId) setShared(POLLER_KEY, null);
   }
 
   /** Whether this copy does the work now (scene and view keys, the poll, commands, toasts): every copy but a retired one. */
@@ -1902,7 +1940,9 @@ export default class Signals extends View {
     if (askSig !== this.askSig) {
       this.askSig = askSig;
       const spotPending = grid && (spot[0] !== (this.spotApplied ?? null) || spot[1] !== null);
-      if ((asks.some((x) => x !== null) || spotPending) && !this.applyQueued) {
+      // A copy that stood down leaves the apply passes to the one polling.
+      const standing = this.retired || (shared(POLLER_KEY) ?? this.copyId) === this.copyId;
+      if ((asks.some((x) => x !== null) || spotPending) && !this.applyQueued && standing) {
         this.applyQueued = true;
         cx.timer.after(0, (cx) => { this.applyQueued = false; this.kick(cx); });
       }
