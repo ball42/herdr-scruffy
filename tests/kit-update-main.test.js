@@ -226,6 +226,15 @@ test("kit-update: busy with an update that has just ended shows it done, if it w
   }
 });
 
+test("kit-update: busy with an old done state for the version show still offers is another update, not up to date", async () => {
+  // A done left by an earlier install of this version (since put back by hand), while a terminal's update.sh run waits at its prompt.
+  const { press, words } = await open({ state: st("done"), apply: () => out("busy\n") });
+  assert.ok(words().includes("A newer version is ready"));
+  await press("update-update");
+  assert.equal(words().includes("You're up to date"), false, words().join(" | "));
+  assert.ok(words().includes("Another update is running, or waiting in a terminal tab."), words().join(" | "));
+});
+
 test("kit-update: an apply that can't start says why instead of staying on Updating", async () => {
   const cases = {
     "exit 1": [() => out("", 1, "mkdir: no\nupdate.sh: Permission denied\n"), "The update could not start: update.sh: Permission denied"],
@@ -353,6 +362,14 @@ test("kit-update: Show the log opens it in less and closes, from the grid by way
     assert.deepEqual(host.closed, ["ov1"]);
     assert.equal(host.shared["kit.viewWant"] ?? null, grid ? "focus" : null);
   }
+});
+
+test("kit-update: Show the log has room inside its focus ring on every side", async () => {
+  const { render } = await open({ state: st("failed") });
+  const el = byId(render(), "update-log");
+  const pad = (k) => call(el, k)?.[1] ?? 0;
+  assert.ok(pad("px") >= 6, "side padding: " + pad("px"));
+  assert.ok(pad("py") >= 4, "top and bottom padding: " + pad("py"));
 });
 
 test("kit-update: every clickable element is a named button, a Tab stop with a focus ring", async () => {

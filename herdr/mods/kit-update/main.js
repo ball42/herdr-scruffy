@@ -179,8 +179,10 @@ export default class KitUpdate extends View {
     const busy = r.code === 0 && r.stdout.trim() === "busy";
     // An ended state is a refusal, or a very quick update. After an apply that failed it is an earlier one's.
     if (r.code === 0 && !busy && state) return state;
-    // The update that held the lock can end before its state is read here.
-    if (busy && state?.step === "done" && state.target === target) return state;
+    // The update that held the lock can end before its state is read here. A done for this version can also be an
+    // old one (a checkout put back by hand, a terminal's run waiting at its prompt): it counts only once show no
+    // longer offers that version.
+    if (busy && state?.step === "done" && state.target === target && (await this.askShow()).target !== target) return state;
     const why = r.stderr.trim().split("\n").at(-1);
     const reason = busy ? "Another update is running, or waiting in a terminal tab." : `The update could not start${why ? `: ${why}` : "."}`;
     return { step: "failed", target, from, to, total, log: null, restart: null, reason };
@@ -308,7 +310,7 @@ export default class KitUpdate extends View {
   foot(t, v) {
     const note = div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted)
       .child(v.kind === "updating" ? "Keeps going if you close this" : this.words(this.show?.root ?? ""));
-    const log = h_flex().flex_1().min_w(0).child(div().id("update-log").flex_none().py(4).rounded(4).border_1().border_color(t.background).cursor_pointer()
+    const log = h_flex().flex_1().min_w(0).child(div().id("update-log").flex_none().px(6).py(4).rounded(4).border_1().border_color(t.background).cursor_pointer()
       .text_size(12.5).text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .role("button").accessibility_label("Show the log").tab_index(0)
       .focus((s) => s.border_2().border_color(t.foreground))

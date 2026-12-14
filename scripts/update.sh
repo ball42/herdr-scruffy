@@ -24,7 +24,8 @@
 #
 # The run lock is an flock on fd 9 of $HOME/.config/herdr-kit/update.lock, a
 # plain file that is never deleted: the kernel drops the lock when the shell
-# dies, however it dies. Commands that can outlive the run close fd 9 (9>&-).
+# dies, however it dies. Commands that can outlive the run close fd 9 (9>&-). install.sh runs under a
+# perl that keeps fd 9 until install ends (locked_install), so a killed update never frees the lock early.
 # apply hands fd 9, lock held, to the worker it starts. With no perl there is no lock.
 # apply waits for a held lock, unless the state says an update is running; run and state only try it.
 #
@@ -336,7 +337,21 @@ install_target() {
   if [ "$MODE" = apply ]; then
     write_state install || echo "Could not write the install step to $STATE. The update goes on."
   fi
-  HERDR_KIT_UPDATE=1 ./install.sh 9>&- || { REASON="Update failed: install."; return 1; }
+  HERDR_KIT_UPDATE=1 locked_install || { REASON="Update failed: install."; return 1; }
+}
+
+# Runs ./install.sh while a perl holds the lock's fd 9 for it and waits: an update killed while install
+# runs keeps the lock until install ends, so no second update starts beside it. Install gets no fd 9,
+# so nothing it leaves running holds the lock. With no perl there is no lock to hold.
+locked_install() {
+  command -v perl >/dev/null 2>&1 || { ./install.sh 9>&-; return; }
+  perl -MPOSIX -e '
+    $SIG{CHLD} = "DEFAULT";
+    defined(my $pid = fork) or exit 127;
+    unless ($pid) { POSIX::close(9); exec @ARGV or exit 127 }
+    waitpid $pid, 0;
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+  ' ./install.sh
 }
 
 do_run() {

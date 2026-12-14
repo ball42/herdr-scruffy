@@ -297,6 +297,61 @@ const quiet = async (cx, ms) => {
   try { await cx.advance(ms); } finally { console.log = log; }
 };
 
+// An install that reloads the mods left the old copy's poll running beside the new
+// copy's, so two copies did the poll's work (names, tab renames, the deck, Discord). The newest owning copy
+// claims kit.poller; a copy whose claim was taken stands down at its next tick. Counted by each copy's polls.
+async function second(props = {}) {
+  const cx = fakeCx();
+  cx.settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+  const view = new Signals();
+  host.props = props;
+  const log = console.log;
+  console.log = () => {};
+  try { view.init({}, cx); await cx.settle(); } finally { console.log = log; }
+  return { cx, view };
+}
+
+test("after a reload starts a second copy, only the new copy polls, and the old one says it stood down", async () => {
+  const a = await start({}, { tree: coreTree() });
+  const b = await second();
+  const lines = [];
+  const log = console.log;
+  console.log = (...m) => lines.push(m.join(" "));
+  const was = { a: a.view.polls, b: b.view.polls };
+  try {
+    await a.cx.advance(10_000);
+    await b.cx.advance(10_000);
+    await a.cx.advance(10_000);
+  } finally { console.log = log; }
+  assert.equal(a.view.polls, was.a, "the old copy's poll stopped");
+  assert.ok(b.view.polls - was.b >= 4, "the new copy polls: " + (b.view.polls - was.b));
+  assert.equal(lines.filter((l) => /herdr-signals: copy .* stands down/.test(l)).length, 1, lines.join("\n"));
+  setActiveScenes(null);
+});
+
+test("when the polling copy closes, the copy left takes the poll back", async () => {
+  const a = await start({}, { tree: coreTree() });
+  const b = await second();
+  const before = a.view.polls;
+  await quiet(a.cx, 4_000);
+  const stood = a.view.polls;
+  assert.equal(stood, before, "stood down while the new copy held the poll");
+  await b.view.close(b.cx);
+  await quiet(a.cx, 10_000);
+  assert.ok(a.view.polls - stood >= 4, "the copy left polls again: " + (a.view.polls - stood));
+  setActiveScenes(null);
+});
+
+test("a retired copy started after the live one never takes the poll from it", async () => {
+  const live = await start({}, { tree: coreTree() });
+  const old = await second({ layout: "lab", scenes: SCENE_FILE });
+  assert.equal(old.view.retired, true);
+  const was = live.view.polls;
+  await quiet(live.cx, 10_000);
+  assert.ok(live.view.polls - was >= 4, "the live copy still polls");
+  setActiveScenes(null);
+});
+
 // The card hook can't read Herdr's shared store, so the owner copy
 // mirrors kit.runsDismissed to a file, and the open-runs note marks those cards.
 test("the owner mirrors kit.runsDismissed to runs-dismissed.json, only when it changes", async () => {
