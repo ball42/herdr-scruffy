@@ -580,19 +580,30 @@ test("make-layout drops a malformed link_handlers", () => {
 
 const FIXTURE = (v) => fileURLToPath(new URL(`./fixtures/herdr-${v}-main.json`, import.meta.url));
 
+// The Herdr version install certifies has its main.json here, so the layout is tested on the
+// main it ships, and the README and the gallery recipe name the same version.
+test("the certified Herdr version has a fixture main.json, and the README and recipe name it", () => {
+  const root = new URL("../", import.meta.url);
+  const tested = readFileSync(new URL("install.sh", root), "utf8").match(/^TESTED_HERDR="([0-9.]+)"$/m)?.[1];
+  assert.ok(tested, "install.sh sets TESTED_HERDR");
+  assert.ok(existsSync(FIXTURE(tested)), "tests/fixtures/herdr-" + tested + "-main.json");
+  assert.match(readFileSync(new URL("README.md", root), "utf8"), new RegExp("\\[Herdr\\]\\(https://herdr.dev\\) " + tested.replaceAll(".", "\\.") + ","));
+  assert.match(readFileSync(new URL("herdr/RECIPE.md", root), "utf8"), new RegExp("tested with Herdr " + tested.replaceAll(".", "\\.") + "\\."));
+});
+
 test("buildBase keeps a main with a status row and takes the classic shape for one without", async () => {
   const { buildBase } = await import("../scripts/make-layout.js");
   const classic = read(FIXTURE("0.1.15"));
   const old = read(FIXTURE("0.1.15"));
-  const sheet = read(FIXTURE("0.1.20"));
+  const sheet = read(FIXTURE("0.1.21"));
   assert.equal(buildBase(old, classic), old);
   assert.equal(buildBase(sheet, classic), classic);
   assert.equal(buildBase(null, classic), classic);
 });
 
-test("make-layout on Herdr 0.1.20's main (no status row) builds the classic scruffy and records Herdr's own main as the source", () => {
+test("make-layout on Herdr 0.1.21's main (no status row) builds the classic scruffy and records Herdr's own main as the source", () => {
   const h = homes();
-  writeFileSync(h.main, readFileSync(FIXTURE("0.1.20"), "utf8"));
+  writeFileSync(h.main, readFileSync(FIXTURE("0.1.21"), "utf8"));
   const r = build(h);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /no status row/);
@@ -602,8 +613,8 @@ test("make-layout on Herdr 0.1.20's main (no status row) builds the classic scru
   for (const id of ["status", "signals", "rail", "work-body"]) assert.ok(ids.includes(id), id);
   const c = new URL("../herdr/mods/herdr-signals/layout.js", import.meta.url).pathname;
   return import(c).then(({ canonical }) => {
-    assert.equal(readFileSync(join(h.kit, "layout-source.json"), "utf8").trim(), canonical(read(FIXTURE("0.1.20"))));
-    // A rebuild from the classic copy and one from 0.1.20's main write the same layout.
+    assert.equal(readFileSync(join(h.kit, "layout-source.json"), "utf8").trim(), canonical(read(FIXTURE("0.1.21"))));
+    // A rebuild from the classic copy and one from 0.1.21's main write the same layout.
     const h2 = homes();
     writeFileSync(h2.main, readFileSync(FIXTURE("0.1.15"), "utf8"));
     assert.equal(build(h2).status, 0);
