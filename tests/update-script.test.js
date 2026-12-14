@@ -62,7 +62,9 @@ function fixture({ follow = "main", core = false } = {}) {
     'ROOT=$(cd "$(dirname "$0")" && pwd)',
     'echo installed >> "$HOME/installed"',
     'echo "${HERDR_KIT_UPDATE-unset}" > "$HOME/update-env"',
-    'echo "$PPID" > "$HOME/updater"',
+    // The worker's pid: install's parent, or the parent of the perl that holds the lock for it.
+    'p=$PPID; case $(ps -o comm= -p "$p") in *perl*) p=$(ps -o ppid= -p "$p" | tr -d " ");; esac',
+    'echo "$p" > "$HOME/updater"',
     'while [ -e "$HOME/hold-install" ]; do sleep 0.1; done',
     'command -v node > "$HOME/node-at"',
     '[ -e "$HOME/say" ] && cat "$HOME/say"',
@@ -1091,25 +1093,32 @@ test("apply latest looks at the offer once it has the lock, not before", { skip:
   assert.equal(installs(fx), 0);
 });
 
-test("state turns a killed update into failed, and leaves an ended one alone", { skip: !HAS_PERL }, async () => {
+test("a worker killed during install keeps the lock until install ends: no second update starts beside it", { skip: !HAS_PERL }, async () => {
   const fx = fixture();
   assert.deepEqual(script(fx, ["state"], ""), { status: 0, out: "", err: "" });
   commit(fx, "app.txt", "two\n", "code");
   fetched(fx);
   const release = holdInstall(fx);
-  apply(fx);
+  const sha = apply(fx);
   await reach(fx, "install");
   await until(() => existsSync(join(fx.home, "installed")), () => "install");
   const before = stateNow(fx);
-  process.kill(updater(fx), "SIGKILL");
+  const worker = updater(fx);
+  process.kill(worker, "SIGKILL");
+  await until(() => spawnSync("/bin/kill", ["-0", String(worker)]).status !== 0, () => "the worker's end");
+  fx.env.HERDR_KIT_LOCK_WAIT = "0";
+  assert.deepEqual(script(fx, ["apply", sha], ""), { status: 0, out: "busy\n", err: "" }, "install still runs");
+  assert.deepEqual(run(fx).out, "An update is already running.\n");
+  assert.deepEqual(pairs(script(fx, ["state"], "").out), before, "state leaves a running install alone");
+  release();
   await lockFree(fx);
+  assert.equal(installs(fx), 1, "one install");
   const want = { ...before, step: "failed", reason: "The update stopped before it finished." };
   const r = script(fx, ["state"], "");
   assert.deepEqual([r.status, r.err], [0, ""]);
   assert.deepEqual(pairs(r.out), want);
   assert.deepEqual(stateNow(fx), want);
   assert.equal(script(fx, ["state"], "").out, r.out);
-  release();
 });
 
 // The update ends between state's first read and its lock: a perl that finishes it on the way to the lock.
