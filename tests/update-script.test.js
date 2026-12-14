@@ -1486,6 +1486,20 @@ test("with no node on PATH, a real zsh with a noisy .zshrc supplies it", { skip:
   assert.equal(readFileSync(join(fx.home, "node-at"), "utf8"), join(nodeBin, "node") + "\n");
 });
 
+test("with no node on PATH, startup files that print a byte that isn't UTF-8 still give the login shell's PATH", { skip: !HAS_PERL }, async () => {
+  const { fx, nodeBin } = nodeless([
+    "printf 'caf\\351 \\377\\376 broken\\n'",
+    'PATH="$NODE_BIN:/usr/bin:/bin"; export PATH',
+    'exec /bin/sh -c "$2"',
+  ].join("\n"));
+  fx.env.HERDR_KIT_SHELL_LIMIT = "3600";
+  fx.env.LANG = "en_US.UTF-8";
+  fx.env.LC_ALL = "en_US.UTF-8";
+  apply(fx);
+  await reach(fx, "done");
+  assert.equal(readFileSync(join(fx.home, "node-at"), "utf8"), join(nodeBin, "node") + "\n");
+});
+
 test("with no node in the login shell either, apply fails with a reason and moves nothing", { skip: !HAS_PERL }, async () => {
   for (const [why, body] of Object.entries({
     "a shell without it": 'echo hi; exec /bin/sh -c "$2"',

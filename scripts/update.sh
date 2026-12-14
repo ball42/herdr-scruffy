@@ -311,7 +311,8 @@ find_node() {
   if command -v perl >/dev/null 2>&1 && out=$(mktemp); then
     echo "No node on PATH. Asking $shell for its own."
     limited "${HERDR_KIT_SHELL_LIMIT:-15}" "$shell" -lic "/bin/sh -c 'printf \"\\nherdr-kit-path=%s\\n\" \"\$PATH\"'" </dev/null >"$out" 2>/dev/null
-    found=$(sed -n 's/^herdr-kit-path=//p' "$out" | tail -n 1)
+    # C locale: startup files may print bytes that aren't UTF-8, which stop sed in a UTF-8 one.
+    found=$(LC_ALL=C sed -n 's/^herdr-kit-path=//p' "$out" | LC_ALL=C tail -n 1)
     rm -f "$out"
   fi
   PATH="$PATH${found:+:$found}"
