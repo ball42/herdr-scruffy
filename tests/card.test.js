@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialCardState, cardStep, buildCard, buildBackCard, askLine, waitedTag } from "../herdr/mods/herdr-signals/card.js";
+import { initialCardState, cardStep, buildCard, buildBackCard, askLine, saidLine, waitedTag, mergeWaited } from "../herdr/mods/herdr-signals/card.js";
 import { AWAY_LINES, awayLine } from "../herdr/mods/herdr-signals/away-lines.js";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
 
@@ -207,7 +207,7 @@ test("without a usable since from Herdr, the card's clocks keep the times they s
 
 const ENDOR = { key: "endor", label: "Endor" };
 const wait = (name, since, extra = {}) => ({ address: name, kind: "blocked", name, since, ask: null, card: null, ...extra });
-const fin = (name, minutes) => ({ address: name, kind: "done", name, minutes });
+const fin = (name, minutes, extra = {}) => ({ address: name, kind: "done", name, minutes, ...extra });
 
 test("buildCard: the webhook keeps the name and picture set in Discord", () => {
   const body = buildCard([wait("web-app", 0)], { since: 0, scene: ENDOR });
@@ -225,20 +225,40 @@ test("buildCard: the title names who has waited longest", () => {
   assert.ok(title([wait("n".repeat(400), 5)]).length <= 256, "Discord refuses a longer title");
 });
 
-test("buildCard: questions are quoted, longest wait first, and the finished share a line", () => {
+test("buildCard: questions are quoted, longest wait first, then one block per finished Claude", () => {
   const d = buildCard([
     wait("late", 1794267299000, { ask: "Run it?", card: "ask" }),
     fin("quick", 4),
     wait("early", 1794267210999, { ask: "Which\npage?", card: "decide" }),
     wait("quiet", null, { card: "nonsense" }),
-    fin("slow", 23),
+    fin("slow", 23, { place: "feat/`tick`", said: "Shipped the fix; all green." }),
+    fin("long", 95, { place: "main" }),
   ], { since: 0, scene: ENDOR }).embeds[0].description;
   assert.equal(d, [
     "◆ **early** · <t:1794267210:R>\n> Which page?",
     "? **late** · <t:1794267299:R>\n> Run it?",
     "✋ **quiet**",
-    "✓ Finished: **slow** 23m · **quick** 4m",
+    "✓ **long** · 1h 35m · `main`",
+    "✓ **slow** · 23m · `feat/tick`\n> Shipped the fix; all green.",
+    "✓ **quick** · 4m",
   ].join("\n\n"));
+});
+
+test("saidLine: the reply's first line, cut to 120 characters", () => {
+  assert.equal(saidLine("\n  Merged   PR #70.  \nThen the docs."), "Merged PR #70.");
+  const long = saidLine("z".repeat(400));
+  assert.equal(long.length, 120);
+  assert.ok(long.endsWith("…"));
+  assert.equal(saidLine(null), "");
+  assert.equal(saidLine("  \n "), "");
+  assert.equal(saidLine("```js run `it`"), "js run `it`", "no fence to swallow the blocks after it");
+});
+
+test("buildCard: many finished replies still keep the description under 4000", () => {
+  const items = Array.from({ length: 200 }, (_, i) => fin(`claude-${i}`, 9, { place: "b".repeat(300), said: "s".repeat(119) }));
+  const d = buildCard(items).embeds[0].description;
+  assert.ok(d.length <= 4000, `${d.length}`);
+  assert.match(d, /… and \d+ more$/);
 });
 
 test("buildCard: needs-you colour while anyone waits, done otherwise", () => {
@@ -265,14 +285,61 @@ test("every core scene has three waiting lines and a clear one, short and all di
   assert.equal(awayLine("constructor", 0, true), null);
 });
 
-test("buildBackCard: one line once the user is back", () => {
+const MIN = 60_000;
+const waiter = (name, since, until, extra = {}) => ({ address: name, name, since, until, ask: null, card: null, ...extra });
+
+test("buildBackCard: once the user is back the card keeps who waited and who finished, in the past tense", () => {
   const now = new Date(2026, 11, 10, 17, 31).getTime();
-  const title = (c) => buildBackCard({ now, ...c }).embeds[0].title;
-  assert.equal(title({ waited: 2, finished: 3 }), "✓ Back at 17:31 · 2 waited on you · 3 finished");
-  assert.equal(title({ waited: 0, finished: 1 }), "✓ Back at 17:31 · 1 finished");
-  assert.equal(title({ waited: 1, finished: 0 }), "✓ Back at 17:31 · 1 waited on you");
-  const e = buildBackCard({ now, waited: 1, finished: 0 }, { done: "#3fb950" });
-  assert.deepEqual([e.embeds[0].color, e.allowed_mentions, e.embeds[0].description], [0x3fb950, { parse: [] }, undefined]);
+  const card = buildBackCard({
+    now,
+    since: now - 60 * MIN,
+    at: now - MIN,
+    waited: [
+      waiter("answered", now - 50 * MIN, now - 38 * MIN, { ask: "Which\npage?", card: "decide" }),
+      waiter("still", now - 20 * MIN, null, { ask: "Run it?", card: "ask" }),
+      waiter("nowhen", null, null),
+    ],
+    done: [fin("quick", 4, { place: "main", said: "All green." }), fin("slow", 23)],
+    scene: ENDOR,
+  }, { done: "#3fb950" });
+  assert.deepEqual(card.allowed_mentions, { parse: [] });
+  assert.ok(!("username" in card) && !("avatar_url" in card));
+  const e = card.embeds[0];
+  assert.equal(e.title, "✓ Back at 17:31 · 3 waited on you · 2 finished");
+  assert.equal(e.color, 0x3fb950, "done, so it no longer reads as asking");
+  assert.equal(e.description, [
+    "◆ **answered** · waited 12m\n> Which page?",
+    "? **still** · waited 20m\n> Run it?",
+    "✋ **nowhen** · waited",
+    "✓ **slow** · 23m",
+    "✓ **quick** · 4m · `main`\n> All green.",
+  ].join("\n\n"));
+  assert.ok(!/<t:/.test(e.description), "no live clock that keeps ticking");
+  assert.equal(e.footer.text, `Endor · ${AWAY_LINES.endor.clear}`);
+});
+
+test("buildBackCard: counts in the title only for what there was", () => {
+  const now = new Date(2026, 11, 10, 17, 31).getTime();
+  const title = (c) => buildBackCard({ now, waited: [], done: [], ...c }).embeds[0].title;
+  assert.equal(title({ done: [fin("g", 6)] }), "✓ Back at 17:31 · 1 finished");
+  assert.equal(title({ waited: [waiter("w", now - MIN, null)] }), "✓ Back at 17:31 · 1 waited on you");
+  assert.equal(title({}), "✓ Back at 17:31");
+  assert.equal(buildBackCard({ now, waited: [], done: [] }).embeds[0].description, undefined);
+  assert.equal(buildBackCard({ now, waited: [], done: [] }).embeds[0].color, 0x58a6ff);
+});
+
+test("buildBackCard: a card from an older copy (addresses only) still counts who waited", () => {
+  const e = buildBackCard({ now: 0, waited: ["t1", "t2", waiter("named", null, null)], done: [] }).embeds[0];
+  assert.match(e.title, / · 3 waited on you$/);
+  assert.equal(e.description, "✋ **named** · waited\n\n✋ 2 more waited on you");
+});
+
+test("buildBackCard: a long back card stays under Discord's 4000", () => {
+  const waited = Array.from({ length: 60 }, (_, i) => waiter(`w${i}`, 0, MIN, { ask: "q".repeat(500) }));
+  const done = Array.from({ length: 60 }, (_, i) => fin(`d${i}`, 5, { said: "s".repeat(120), place: "p" }));
+  const d = buildBackCard({ now: 0, waited, done }).embeds[0].description;
+  assert.ok(d.length <= 4000, `${d.length}`);
+  assert.match(d, /… and \d+ more$/);
 });
 
 test("a question settled while away takes its Claude off the card", () => {
@@ -284,7 +351,61 @@ test("a question settled while away takes its Claude off the card", () => {
     [[a("t1", "working")], 72],
   ]);
   assert.deepEqual(actions.map((x) => [x.type, x.items.length]), [["post", 1], ["edit", 0]]);
-  assert.deepEqual(state.episode.waited, ["t1"], "it still counts as having waited");
+  assert.deepEqual(state.episode.waited.map((w) => [w.address, w.name, w.since, w.until]), [["t1", "name-t1", 2_000, 70_000]], "it still counts as having waited, until it was answered");
+});
+
+test("who waited keeps their question and wait while away; a new question updates it", () => {
+  const { state } = run([
+    [[a("t1", "working")], 0],
+    [[a("t1", "blocked", { ask: "Q1", card: "ask" })], 2],
+    [[a("t1", "blocked", { ask: "Q1", card: "ask" })], 62],
+    [[a("t1", "blocked", { ask: "Q2", card: "decide" })], 64],
+  ]);
+  assert.deepEqual(state.episode.waited, [{ address: "t1", name: "name-t1", ask: "Q2", card: "decide", since: 2_000, until: null }]);
+});
+
+test("a finished Claude carries its branch and the first line of its reply", () => {
+  const { actions } = run([
+    [[a("t1", "working")], 0],
+    [[a("t1", "done", { place: "feat/x", said: "Merged it.\nThen more." })], 250],
+  ]);
+  assert.deepEqual(actions[0].items.map((i) => [i.place, i.said]), [["feat/x", "Merged it."]]);
+});
+
+test("a reply that lands a poll after the finish is added, until that Claude starts again", () => {
+  const { actions, state } = run([
+    [[a("t1", "working"), a("t2", "working")], 0],
+    [[a("t1", "done"), a("t2", "working")], 250],
+    [[a("t1", "done", { said: "Late reply." }), a("t2", "working")], 252],
+    [[a("t1", "working"), a("t2", "working")], 260],
+    [[a("t1", "done", { said: "Next turn, too short to tell." }), a("t2", "working")], 262],
+  ]);
+  assert.deepEqual(actions.map((x) => [x.type, x.items[0].said ?? null]), [["post", null], ["edit", "Late reply."]]);
+  assert.equal(state.episode.items[0].said, "Late reply.");
+});
+
+test("a reply never lands on an earlier finish that had none", () => {
+  const { state } = run([
+    [[a("t1", "working")], 0],
+    [[a("t1", "done")], 250],
+    [[a("t1", "working")], 260],
+    [[a("t1", "done", { said: "Second." })], 500],
+  ]);
+  assert.deepEqual(state.episode.items.map((i) => i.said ?? null), [null, "Second."]);
+});
+
+test("the stretch the user just ended is handed back, for the back card", () => {
+  let st = run([[[a("t1", "working")], 0], [[a("t1", "blocked")], 2], [[a("t1", "blocked")], 62]]).state;
+  const out = cardStep(st, [a("t1", "blocked")], 70_000, HERE);
+  assert.equal(out.ended.waited[0].address, "t1");
+  assert.equal(out.state.episode, null);
+  assert.equal(cardStep(out.state, [a("t1", "blocked")], 72_000, HERE).ended, null);
+});
+
+test("mergeWaited: one record per Claude, the newer one wins, an old address-only list kept", () => {
+  assert.deepEqual(mergeWaited(["t9", waiter("t1", 1, null)], [waiter("t1", 1, 5)]), ["t9", waiter("t1", 1, 5)]);
+  assert.deepEqual(mergeWaited(undefined, null), []);
+  assert.deepEqual(mergeWaited(["t1"], [waiter("t1", 1, null)]), [waiter("t1", 1, null)]);
 });
 
 test("a copy that starts inside a question's grace still sends it; at the Mac it stays the baseline", () => {
@@ -294,7 +415,9 @@ test("a copy that starts inside a question's grace still sends it; at the Mac it
 });
 
 test("buildBackCard: a return nobody saw has no time", () => {
-  assert.equal(buildBackCard({ now: null, waited: 1, finished: 0 }).embeds[0].title, "✓ Earlier · 1 waited on you");
+  const e = buildBackCard({ now: null, at: 30 * MIN, waited: [waiter("w", 10 * MIN, null, { ask: "Go?" })], done: [] }).embeds[0];
+  assert.equal(e.title, "✓ Earlier · 1 waited on you");
+  assert.equal(e.description, "✋ **w** · waited 20m\n> Go?", "still waiting when last seen: up to the copy's last word");
 });
 
 test("a snoozed Claude never reaches the card, and does once its snooze ends", () => {
@@ -309,7 +432,7 @@ test("a snoozed Claude never reaches the card, and does once its snooze ends", (
 });
 
 test("a fresh copy resumes an open card: who still waits is on it, and the finished stay", () => {
-  const resume = { since: 5_000, waited: ["t1", "t8"], done: [fin("g", 6)] };
+  const resume = { since: 5_000, waited: [waiter("t1", 1_000, null), waiter("t8", 2_000, 3_000)], done: [fin("g", 6)] };
   const cfg = { ...AWAY, resume };
   let out = cardStep(initialCardState(), [a("t1", "blocked", { since: 1_000 })], 900_000, cfg);
   assert.equal(out.action, null);
@@ -317,5 +440,5 @@ test("a fresh copy resumes an open card: who still waits is on it, and the finis
   assert.equal(out.action.type, "edit");
   assert.deepEqual(out.action.items.map((i) => i.address), ["t1", "g"]);
   assert.equal(out.state.episode.since, 5_000);
-  assert.deepEqual(out.state.episode.waited, ["t1", "t8"]);
+  assert.deepEqual(out.state.episode.waited.map((w) => w.address), ["t1", "t8"]);
 });

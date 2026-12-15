@@ -180,7 +180,7 @@ Everything here is off by default. The ones marked "coming soon" aren't in this 
 | `usage_meter` | A 5-hour and weekly usage meter on the strip | coming soon |
 | `run_cards` | Run buttons for commands Codex asks you to run | Codex CLI setup below |
 | `deck` | Stream Deck keys | coming soon |
-| `discord_webhook` | One Discord card per stretch away: who is waiting and what they asked, then who finished. It is edited in place and shrinks to one line when you're back | coming soon |
+| `discord_webhook` | One Discord card per stretch away: who is waiting and what they asked, then each Claude that finished, with its time, branch and the first line of its last reply. It is edited in place. When you're back it turns to done's colour and says `✓ Back at 14:31`, keeping who waited (on what, and for how long) and who finished, so it reads as a record rather than a call | coming soon |
 
 ### Run cards in Codex CLI
 
