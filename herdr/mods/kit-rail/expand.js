@@ -251,7 +251,8 @@ function expandedCard(rail, a, t, x) {
     .when(Boolean(question), (el) => el.child(div().mt(3).text_size(13).text_color(t.foreground).child(question)))
     .when(Boolean(detail), (el) => el.child(mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
       .bg(t.background).text_size(11.5).text_color(t.foreground), x.font).child(detail)))
-    .child(tail(rail, a, t, x.font))
+    // The focused terminal is on screen already.
+    .when(!x.current, (el) => el.child(tail(rail, a, t, x.font)))
     .children(controls)
     .when(Boolean(o.moved), (el) => el.child(div().mt(8).text_size(11).text_color(t.muted).child("↻ The prompt changed: check it and send again")))
     .when(Boolean(o.error), (el) => el.child(div().mt(8).text_size(11.5).font_medium().text_color(ORANGE).child(`✗ ${o.error}`)))
@@ -268,8 +269,8 @@ function expandedCard(rail, a, t, x) {
  * card open at a time: {address, key, q, answers, perm, shown, tail, read,
  * error, moved, sending, denyOpen, permPick, tailOpen, gen, asked}. Build it
  * in the view's init: it makes the text boxes, which need a live host call.
- * `handle` is the rail's focus handle; `jumpTo(a, cx)` does what a click on a
- * collapsed card used to (focus, grid or spotlight).
+ * `handle` is the rail's focus handle; `jumpTo(a, cx)` spotlights a Claude
+ * and puts the keyboard on its terminal.
  */
 export class OpenCard {
   constructor(handle, jumpTo) {
@@ -345,7 +346,7 @@ export class OpenCard {
     else if (b?.terminal) run("pane.focus", { terminal: b.terminal });
   }
 
-  /** A click toggles the card open; a double-click jumps to the Claude. */
+  /** A click toggles the card open; a double-click spotlights the Claude. */
   clicked(a, e, cx) {
     if ((e?.click_count ?? 1) >= 2) {
       if (this.open?.address === a.address) this.collapse(cx, false);
@@ -362,7 +363,7 @@ export class OpenCard {
     this.clearInputs();
     this.open = {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
-      tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: null,
+      tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
     };
     // herdr-signals holds a due scene rotation while a card is open.
     this.flag = `${a.address} ${Date.now()}`;
@@ -411,8 +412,9 @@ export class OpenCard {
     cx.spawn(async (acx) => {
       const [g, r] = await Promise.all([hcPlain(["get", o.address, "--json"]), hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES])]);
       if (this.open !== o || o.gen !== gen) return;
+      // `asked` stays: hc says "done" for good where Herdr says "idle" once someone has looked, so clearing
+      // it here read the terminal again on every redraw, without end.
       o.shown = statusOf(g) ?? o.shown;
-      o.asked = null;
       o.error = null;
       this.takeScreen(o, r);
       acx.notify();
@@ -422,6 +424,9 @@ export class OpenCard {
   readTail(cx) {
     const o = this.open;
     if (!o || o.sending) return;
+    // Its own terminal has the focus, so it's on screen: following it would redraw the rail as the person
+    // types there. A blocked agent's is still read, for the prompt's options.
+    if (focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
     cx.spawn(async (acx) => {
       const r = await hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES]);
       if (this.open === o && this.takeScreen(o, r)) acx.notify();
@@ -482,7 +487,7 @@ export class OpenCard {
 
   /** A new prompt: fresh picks, empty boxes, read it again. */
   refresh(o, a, cx) {
-    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false });
+    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, asked: a?.status ?? null });
     cx.timer.after(0, (acx) => {
       if (this.open !== o) return;
       this.clearInputs();

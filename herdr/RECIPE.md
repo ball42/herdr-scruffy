@@ -23,7 +23,7 @@ Herdr's own window, built so you never miss the agent that needs you. A rail on 
 - **Idle:** a plain row.
 - Red is never set against green, and every state also carries a glyph or a word.
 - **Keys:** `cmd-shift-g` switches focus and grid. In the grid, `cmd-alt-]` and `cmd-alt-[` spotlight the next or previous agent, and `cmd-shift-a` shows every space's agents. `cmd-shift-s` opens the scene picker, or switches to this layout from another one, and `cmd-shift-.` and `cmd-shift-,` step to the next and previous scene. `cmd-shift-u` goes to the most urgent agent, `cmd-shift-f` toggles focus mode, `cmd-shift-h` hides names for a screen share, and `cmd-.` shows the key sheet.
-- **Clicks:** a rail card focuses its agent, and in the grid spotlights it. The strip's buttons do what their keys do.
+- **Clicks:** a click opens a rail card so you can answer from it, and a double-click spotlights that agent. The strip's buttons do what their keys do.
 - **Scene picker:** eighteen thumbnails in three rows of six. Arrows move, enter picks, esc closes, and `n` and `d` preview the night or day pictures. Its Appearance row (Follow Mac, Light, Dark) is Herdr's own setting, for every layout. Its Rotate row changes the scene hourly, every 4 hours, daily at 5:00, or at config `rotate_minutes`; it starts off.
 
 **Built from:**
