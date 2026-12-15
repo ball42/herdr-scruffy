@@ -31,6 +31,15 @@ export function parseCheck(stdout) {
 }
 
 /**
+ * What else `update.sh check` said, for the check key's dialog: `offline` when a fetch failed (the
+ * answer is the last fetch's), and `problem`, the reason there is no telling, or null.
+ */
+export function checkNotes(stdout) {
+  const problem = lineValue(stdout, "problem");
+  return { offline: lineValue(stdout, "fetch") === "failed", problem: problem ? problem : null };
+}
+
+/**
  * Whether to check now: `last` is when the latest check began (ms, null for none), `on` is config update_check.
  * A `last` still to come means the clock was set back, and counts as due.
  */

@@ -53,6 +53,7 @@ const LAYOUT_KEYS = {
     "cmd-shift-k": "herdr-signals.jump",
     "cmd-shift-h": "herdr-signals.share",
     "cmd-.": "herdr-signals.keys",
+    "cmd-alt-u": "herdr-signals.check-update",
     "cmd-shift-s": { command: "layout.switch", args: { name: KIT_LAYOUT } },
   },
 };

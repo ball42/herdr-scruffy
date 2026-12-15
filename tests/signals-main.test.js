@@ -342,6 +342,51 @@ test("when the polling copy closes, the copy left takes the poll back", async ()
   setActiveScenes(null);
 });
 
+// Herdr's close() is best effort (AGENTS.md, Cleanup), so a copy can end holding kit.poller.
+// Both copies' clocks run through one window at a time, as two live copies' timers do.
+async function together(cxs, ms, step = 50) {
+  for (let t = 0; t < ms; t += step) {
+    const from = host.now;
+    for (const cx of cxs) { host.now = from; await cx.advance(step); }
+  }
+}
+
+test("a claim whose copy ended without close() is taken over within a minute", async () => {
+  const a = await start({}, { tree: coreTree() });
+  const b = await second();
+  await quiet(a.cx, 4_000);
+  const stood = a.view.polls;
+  // b ends with no close(): its timers never fire again.
+  const lines = [];
+  const log = console.log;
+  console.log = (...m) => lines.push(m.join(" "));
+  try { await a.cx.advance(60_000); } finally { console.log = log; }
+  assert.ok(a.view.polls - stood >= 4, "the copy left polls again: " + (a.view.polls - stood));
+  assert.equal(host.shared["kit.poller"]?.owner, a.view.copyId);
+  assert.ok(lines.some((l) => /herdr-signals: copy .* polls again/.test(l)), lines.join("\n"));
+  setActiveScenes(null);
+});
+
+test("after a Mac sleep the polling copy keeps the poll, even when another copy wakes first", async () => {
+  const a = await start({}, { tree: coreTree() });
+  const b = await second();
+  await together([a.cx, b.cx], 5_000);
+  const HOUR = 3_600_000;
+  a.cx.sleep(HOUR);
+  host.now -= HOUR; // one Mac: b's timers sleep through the same hour
+  b.cx.sleep(HOUR);
+  const was = { a: a.view.polls, b: b.view.polls };
+  const lines = [];
+  const log = console.log;
+  console.log = (...m) => lines.push(m.join(" "));
+  try { await together([a.cx, b.cx], 120_000); } finally { console.log = log; }
+  assert.equal(a.view.polls, was.a, "the copy that stood down stays down");
+  assert.ok(b.view.polls - was.b >= 40, "the shown copy polls on: " + (b.view.polls - was.b));
+  assert.equal(host.shared["kit.poller"]?.owner, b.view.copyId);
+  assert.equal(lines.filter((l) => /polls again|takes the poll/.test(l)).length, 0, lines.join("\n"));
+  setActiveScenes(null);
+});
+
 test("a retired copy started after the live one never takes the poll from it", async () => {
   const live = await start({}, { tree: coreTree() });
   const old = await second({ layout: "lab", scenes: SCENE_FILE });
@@ -1545,6 +1590,45 @@ test("update: the command opens the dialog in either view, one at a time; with n
   const none = await updateStart({ answer: async () => ({ code: 0, stdout: "", stderr: "" }) });
   none.view.command("update", none.cx);
   assert.deepEqual(opened(), []);
+  setActiveScenes(null);
+});
+
+// The check key (cmd-alt-u) runs a fresh check and opens the dialog in every case.
+const checkKey = async ({ cx, view }) => { view.command("check-update", cx); await cx.settle(); await cx.advance(1_000); };
+test("check-update: a fresh check now, the dialog in every case, and the answer published for it", async () => {
+  const up = await updateStart({ answer: async () => ({ code: 0, stdout: "", stderr: "" }) });
+  const before = up.checks.length;
+  await checkKey(up);
+  assert.equal(up.checks.length, before + 1, "a fresh check, though one ran at start");
+  const o = opened();
+  assert.equal(o.length, 1, "opens with no update on offer");
+  assert.equal(o[0].props.script, UPDATE_SH);
+  assert.equal(typeof o[0].props.check, "number");
+  assert.deepEqual(host.shared["kit.updateCheck"], { asked: o[0].props.check, state: "done", offline: false, problem: null });
+  setActiveScenes(null);
+});
+
+test("check-update: offline, no record, a failed run, and update_check off each still answer", async () => {
+  const off = await updateStart({ answer: async () => ({ code: 0, stdout: "version=v0.1.59\nfetch=failed\n", stderr: "" }) });
+  await checkKey(off);
+  assert.equal(host.shared["kit.updateCheck"].offline, true);
+  assert.ok(off.draw().includes("↑ update v0.1.59"), "the last fetch's offer still shows");
+
+  const bare = await updateStart({ files: {} });
+  await checkKey(bare);
+  assert.equal(opened().length, 1);
+  assert.match(host.shared["kit.updateCheck"].problem, /No install record/);
+  assert.equal(bare.checks.length, 0);
+
+  const broke = await updateStart();
+  host.exec = async () => { throw new Error("no bash"); };
+  await checkKey(broke);
+  assert.match(host.shared["kit.updateCheck"].problem, /didn't finish/);
+
+  const offCfg = await updateStart({ files: { [UPDATE_RECORD]: record(), [KIT_CONFIG]: JSON.stringify({ update_check: false }) } });
+  await checkKey(offCfg);
+  assert.equal(offCfg.checks.length, 1, "the key checks though the 3-hour checks are off");
+  assert.equal(host.shared["kit.updateCheck"].state, "done");
   setActiveScenes(null);
 });
 

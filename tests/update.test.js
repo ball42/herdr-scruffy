@@ -2,7 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buttonTexts } from "../herdr/mods/herdr-signals/strip-fit.js";
-import { UPDATE_EVERY_MS, parseCheck, parseSource, updateButton, updateDue } from "../herdr/mods/herdr-signals/update.js";
+import { UPDATE_EVERY_MS, checkNotes, parseCheck, parseSource, updateButton, updateDue } from "../herdr/mods/herdr-signals/update.js";
+
+test("checkNotes: a fetch that failed and a reason there is no telling, beside the answer", () => {
+  assert.deepEqual(checkNotes(""), { offline: false, problem: null });
+  assert.deepEqual(checkNotes("count=1\nfetch=failed\n"), { offline: true, problem: null });
+  assert.deepEqual(checkNotes("fetch=failed\nproblem=This checkout has no origin/main to compare with.\n"), { offline: true, problem: "This checkout has no origin/main to compare with." });
+  assert.equal(parseCheck("count=1\nfetch=failed\n").count, 1, "the answer still reads");
+});
 
 test("parseCheck: a version, a count or both; anything else is no update", () => {
   assert.deepEqual(parseCheck("version=v0.1.59\n"), { version: "v0.1.59", count: 0 });

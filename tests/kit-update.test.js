@@ -29,7 +29,7 @@ test("parseShow: an update, with each subject's PR number taken off its end", ()
 test("parseShow: a refusal, nothing newer, and text that says neither", () => {
   assert.deepEqual(parseShow("root=/k\nrefuse=Not on main (on x).\n"), { root: "/k", refuse: "Not on main (on x)." });
   assert.deepEqual(parseShow("root=\nrefuse=No install record yet.\n"), { root: "", refuse: "No install record yet." });
-  assert.deepEqual(parseShow("root=/k\nnone=1\n"), { root: "/k", none: true });
+  assert.deepEqual(parseShow("root=/k\nnone=1\n"), { root: "/k", none: true, current: null });
   for (const bad of ["", null, "root=/k\n", "root=/k\nfrom=a\nto=b\ntarget=abc\ntotal=1\n"]) assert.equal(parseShow(bad), null, String(bad));
 });
 
@@ -83,6 +83,34 @@ test("dialogView: done, with the restart step only when install asked for one", 
   assert.deepEqual(labels(again), ["Later", "Restart Herdr"]);
   assert.deepEqual(steps(again)[2], ["restart", "Restart Herdr when you like", "The new parts load then. Your Claudes keep running."]);
   assert.equal(again.log, "/l/update.log");
+});
+
+test("parseShow: none=1 names the version installed", () => {
+  assert.deepEqual(parseShow("root=/k\nnone=1\ncurrent=v0.1.74\n"), { root: "/k", none: true, current: "v0.1.74" });
+  assert.deepEqual(parseShow("root=/k\nnone=1\n"), { root: "/k", none: true, current: null });
+});
+
+// The check key: Checking…, then the offer, up to date with the version, or why it couldn't check.
+test("dialogView: a check asked for shows Checking until it answers, and Enter has nothing to press", () => {
+  for (const check of [{ state: "checking" }]) {
+    const v = view({ show: null, state: undefined, check });
+    assert.deepEqual([v.kind, v.title, labels(v)], ["checking", "Checking for updates…", ["Close"]]);
+  }
+});
+
+test("dialogView: after a check, up to date names the version; offline or no telling says why it couldn't check", () => {
+  const done = (o = {}) => ({ state: "done", offline: false, problem: null, ...o });
+  const cur = { ...NONE, current: "v0.1.74" };
+  assert.deepEqual([view({ show: cur, check: done() }).kind, view({ show: cur, check: done() }).title], ["current", "You're up to date (v0.1.74)"]);
+  const off = view({ show: cur, check: done({ offline: true }) });
+  assert.deepEqual([off.kind, off.title], ["unchecked", "Couldn't check for updates"]);
+  assert.match(off.reason, /couldn't reach/i);
+  assert.match(off.reason, /v0\.1\.74/);
+  const why = view({ show: null, state: undefined, check: done({ problem: "No install record yet. Run ./install.sh in the checkout first." }) });
+  assert.deepEqual([why.kind, why.reason, labels(why)], ["unchecked", "No install record yet. Run ./install.sh in the checkout first.", ["Close"]]);
+  // An update on offer from the last fetch is still an offer.
+  assert.equal(view({ check: done({ offline: true }) }).kind, "ready");
+  assert.equal(view({ check: done() }).kind, "ready");
 });
 
 test("dialogView: current when nothing is newer and no update ended in done", () => {

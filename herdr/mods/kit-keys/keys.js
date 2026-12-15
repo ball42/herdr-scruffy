@@ -59,6 +59,7 @@ export const KIT_LABELS = {
   "herdr-signals.jump": "Jump to a Claude by name",
   "herdr-signals.share": "Share mode: hide names",
   "herdr-signals.keys": "Show this key sheet",
+  "herdr-signals.check-update": "Check for updates",
 };
 
 /** An action of the kit (herdr-signals, or any mod named kit-<something>). */

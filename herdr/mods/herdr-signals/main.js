@@ -17,6 +17,7 @@ import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./p
 import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
 import { initialCardState, cardStep, buildCard, buildBackCard, mergeWaited } from "./card.js";
 import { cardHold, renewDue, STILL_POLLS, watchClaim } from "./away-claim.js";
+import { pollerOwner, pollerStep } from "./poller.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
 import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunState, railOrder, urgentHit } from "./model.js";
@@ -49,7 +50,7 @@ import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
 import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, readGrouped, readRunOpen, withBadges, withGroups } from "./addons.js";
-import { parseCheck, parseSource, updateButton, updateDue } from "./update.js";
+import { checkNotes, parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
 const DEFAULTS = {
   discord_webhook: "",
@@ -131,7 +132,7 @@ const RETIRED_PROBLEM = "herdr-signals: this layout is retired; switch to scruff
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
 const LAND_CHECK_MS = 150;
-// The copy that polls (standsDown): its copyId.
+// The copy that polls (standsDown, poller.js): {owner: its copyId, at}.
 const POLLER_KEY = "kit.poller";
 const LAYOUT_READ_TIMEOUT_MS = 5000;
 const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
@@ -149,6 +150,7 @@ const CARD_BUSY_MS = 60_000; // a Discord request that never answers is given up
 const UPDATE_TICK_MS = 5_000; // how often checkUpdate reads the install record, which clears the button after an update, and looks whether a check is due
 const UPDATE_TIMEOUT_MS = 60_000; // exec's limit on one check: it fetches
 const UPDATE_LIMIT_MS = UPDATE_TIMEOUT_MS + 10_000; // past this a check that never settled is given up on
+const UPDATE_CHECK_KEY = "kit.updateCheck"; // the check key's answer for kit-update: {asked, state, offline, problem}
 
 // Offline, a rate limit or Discord's own trouble passes; any other refusal would only be refused again.
 const passes = (status) => status === null || status === 429 || status >= 500;
@@ -194,10 +196,12 @@ export default class Signals extends View {
     // One copy polls. An install that reloaded the mods was seen to leave the old copy's
     // timers running beside the new copy's, so two copies renamed tabs, posted to the deck and to Discord. The
     // newest owning copy claims kit.poller; every timer and loop of a copy whose claim was taken does nothing
-    // (standsDown), and a copy left alone takes the poll back when the holder closes.
+    // (standsDown), and a copy left alone takes the poll back when the holder closes, or stops renewing its claim
+    // (poller.js: close() is best effort).
     this.stoodDown = false;
+    this.pollerSeen = null; // sightings of an unrenewed claim (poller.js)
     if (this.owns() && !checking()) {
-      setShared(POLLER_KEY, this.copyId);
+      setShared(POLLER_KEY, { owner: this.copyId, at: Date.now() });
       console.log(`herdr-signals: copy ${this.copyId} polls`);
     }
     this.cardDue = false; // the card changed since it was last sent
@@ -252,7 +256,7 @@ export default class Signals extends View {
     this.programsAt = 0;
     // The update button (update.js): install's record, what the latest check found and which record it answered for.
     this.updatePath = `${home()}/.config/herdr-kit/update-source`;
-    this.updates = { found: null, source: null, record: null, blank: false, last: null, run: null, failed: false };
+    this.updates = { found: null, source: null, record: null, blank: false, last: null, run: null, failed: false, forced: null };
     this.updateDrawn = undefined; // the update button's label at the last render (poll)
     this.runDir = `${home()}/.config/herdr-kit/runstate`;
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
@@ -439,17 +443,34 @@ export default class Signals extends View {
     return updateButton(this.updateFound())?.label;
   }
 
-  // The update dialog (kit-update), over either view: one at a time, like the scene picker.
-  openUpdate() {
-    if (!this.updateFound()) return;
+  // The check key (cmd-alt-u): a fresh check now, whatever is due and whether or not update_check is on,
+  // and the dialog in every case. It says Checking… until checkUpdate publishes the answer to this ask in
+  // kit.updateCheck ({asked, state, offline, problem}), then reads show.
+  checkNow(cx) {
+    if (!this.owns() || checking()) return;
+    const asked = Date.now();
+    this.updates.forced = asked;
+    setShared(UPDATE_CHECK_KEY, { asked, state: "checking" });
+    cx.spawn(async (cx) => {
+      const source = parseSource(await readTextFile(this.updatePath).catch(() => null));
+      this.openUpdate({ check: asked, source });
+      await this.checkUpdate(cx);
+      cx.notify();
+    });
+  }
+
+  // The update dialog (kit-update), over either view: one at a time, like the scene picker. The button opens it only
+  // with an update on offer; the check key always, with the record it just read (null: the dialog says why).
+  openUpdate({ check = null, source = null } = {}) {
+    if (check === null && !this.updateFound()) return;
     if (this.updateOverlay) {
       try { closeOverlay(this.updateOverlay); } catch { /* already closed */ }
       this.updateOverlay = null;
     }
     const msg = "update: run ./install.sh, then restart Herdr";
-    const { root, script } = this.updates.source;
+    const { root, script } = check === null ? this.updates.source : source ?? { root: null, script: null };
     try {
-      this.updateOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: { root, script } });
+      this.updateOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: check === null ? { root, script } : { root, script, check } });
       if (this.problem === msg) this.problem = null;
     } catch (e) {
       console.log(`herdr-signals: update dialog failed to open (${e})`);
@@ -514,6 +535,7 @@ export default class Signals extends View {
     if (c === "jump") { this.openJump(); return; }
     if (c === "keys") { this.openKeys(); return; }
     if (c === "update") { this.openUpdate(); return; }
+    if (c === "check-update") { this.checkNow(cx); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
     if (c === "settle") {
       const here = focused()?.terminal;
@@ -807,13 +829,17 @@ export default class Signals extends View {
     return cx.timer.every(ms, (cx) => { if (!this.standsDown()) fn(cx); });
   }
 
-  /** Whether another copy holds kit.poller, so this one does no work. An unheld poller (its copy closed) is taken.
-   *  A retired copy never claims it and never stands down: it only asks for scruffy. Logs each change. */
+  /** Whether another copy holds kit.poller, so this one does no work. The holder renews its claim here; an unheld
+   *  poller (its copy closed) is taken, and so is one left unrenewed (poller.js). A retired copy never claims it and
+   *  never stands down: it only asks for scruffy. Logs each change. */
   standsDown() {
     if (this.retired || checking()) return false;
-    let holder = shared(POLLER_KEY) ?? null;
-    if (holder === null) { setShared(POLLER_KEY, this.copyId); holder = this.copyId; }
-    const down = holder !== this.copyId;
+    const claim = shared(POLLER_KEY) ?? null;
+    const step = pollerStep(claim, this.copyId, Date.now(), this.pollerSeen);
+    this.pollerSeen = step.seen;
+    if (step.claim) setShared(POLLER_KEY, step.claim);
+    const down = step.down;
+    const holder = pollerOwner(claim);
     if (down !== this.stoodDown) {
       this.stoodDown = down;
       console.log(down ? `herdr-signals: copy ${this.copyId} stands down; copy ${holder} polls` : `herdr-signals: copy ${this.copyId} polls again`);
@@ -823,7 +849,7 @@ export default class Signals extends View {
 
   /** Herdr's last call when the block goes: a copy that held the poll lets it go, for a copy left behind to take. */
   async close() {
-    if (shared(POLLER_KEY) === this.copyId) setShared(POLLER_KEY, null);
+    if (pollerOwner(shared(POLLER_KEY)) === this.copyId) setShared(POLLER_KEY, null);
   }
 
   /** Whether this copy does the work now (scene and view keys, the poll, commands, toasts): every copy but a retired one. */
@@ -1719,6 +1745,7 @@ export default class Signals extends View {
   // One empty read keeps the button: install removes the record for a moment, and a read can fail. Two in a row clear it.
   // A host promise may never settle, so a run has a deadline: past it the next tick takes over, and what the
   // old run says later is ignored.
+  // The check key's ask (st.forced) makes the next run due at once, and that run publishes its answer.
   async checkUpdate(cx) {
     const st = this.updates;
     const began = Date.now();
@@ -1730,11 +1757,12 @@ export default class Signals extends View {
       if (st.run !== run) return;
       const first = text === null && st.record !== null && !st.blank;
       st.blank = text === null;
-      if (first) return;
+      if (first && !st.forced) return;
       if (text !== st.record) { st.record = text; this.setUpdateFound(null, cx); }
       const source = parseSource(text);
       const now = Date.now();
-      if (!source || !updateDue(now, st.last, this.cfg.update_check !== false)) return;
+      if (!source) { this.checked({ problem: "No install record yet. Run ./install.sh in the checkout first." }); return; }
+      if (!st.forced && !updateDue(now, st.last, this.cfg.update_check !== false)) return;
       st.last = now;
       run.expires = now + UPDATE_LIMIT_MS;
       const r = await exec("bash", [source.script, "check"], { timeout: UPDATE_TIMEOUT_MS });
@@ -1743,14 +1771,24 @@ export default class Signals extends View {
       st.source = source;
       st.failed = false;
       this.setUpdateFound(parseCheck(r.stdout), cx);
+      this.checked(checkNotes(r.stdout));
     } catch (e) {
       if (st.run !== run) return;
       if (!st.failed) console.log(`herdr-signals: update check failed: ${e}`);
       st.failed = true;
       this.setUpdateFound(null, cx);
+      this.checked({ problem: `The check didn't finish (${e?.message ?? e}).` });
     } finally {
       if (st.run === run) st.run = null;
     }
+  }
+
+  /** Publishes a check's outcome for the check key's dialog, when one asked (st.forced), in kit.updateCheck. */
+  checked({ offline = false, problem = null }) {
+    const asked = this.updates.forced;
+    if (!asked) return;
+    this.updates.forced = null;
+    setShared(UPDATE_CHECK_KEY, { asked, state: "done", offline, problem });
   }
 
   /** Takes a check's answer, and asks for a redraw only when the button changes. */
@@ -1954,7 +1992,7 @@ export default class Signals extends View {
       this.askSig = askSig;
       const spotPending = grid && (spot[0] !== (this.spotApplied ?? null) || spot[1] !== null);
       // A copy that stood down leaves the apply passes to the one polling.
-      const standing = this.retired || (shared(POLLER_KEY) ?? this.copyId) === this.copyId;
+      const standing = this.retired || (pollerOwner(shared(POLLER_KEY)) ?? this.copyId) === this.copyId;
       if ((asks.some((x) => x !== null) || spotPending) && !this.applyQueued && standing) {
         this.applyQueued = true;
         cx.timer.after(0, (cx) => { this.applyQueued = false; this.kick(cx); });

@@ -116,6 +116,11 @@ test("keysStep: escape and cmd-. close", () => {
   assert.equal(keysStep(keysStart(), { keystroke: "cmd-." , key_char: "."}, 5).close, true);
 });
 
+test("cmd-alt-u checks for updates, everywhere, and says so on the sheet", () => {
+  assert.equal(kitKeys().global["cmd-alt-u"], "herdr-signals.check-update");
+  assert.equal(kitLabel("herdr-signals.check-update"), "Check for updates");
+});
+
 test("the scene cycle keys say what they do", () => {
   assert.equal(kitLabel("herdr-signals.scene-next"), "Next scene");
   assert.equal(kitLabel("herdr-signals.scene-prev"), "Previous scene");

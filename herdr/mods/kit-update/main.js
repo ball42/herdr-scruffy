@@ -1,6 +1,7 @@
 // kit-update: the update dialog. Opened as a dialog overlay by herdr-signals
 // (the strip's ↑ button or its update command) with the checkout and its
-// update.sh as props. It shows what an update would bring, starts one, and
+// update.sh as props, or by the check key (check-update), which adds `check`:
+// herdr-signals' fresh check, whose answer it publishes in kit.updateCheck. It shows what an update would bring, starts one, and
 // follows it through the state file: the update runs on its own, since
 // installing reloads every mod, this one too. A copy that starts in the middle
 // of one picks it up from that file. update.js holds what it says.
@@ -14,6 +15,8 @@ const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
 const APPLY_TIMEOUT_MS = 60_000; // well past the 3 s update.sh apply waits for a held lock
 const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: it was meant for the ones before
+const CHECK_LOOK_MS = 250; // how often kit.updateCheck is read while the check key's check runs
+const CHECK_WAIT_MS = 90_000; // past update.sh's own 60 s and herdr-signals' 10 s beyond it: then the check didn't answer
 
 const HERO = 196; // the picture's height in the dialog
 const PAD = 26;
@@ -43,6 +46,8 @@ export default class KitUpdate extends View {
     this.overlay = props()?.overlay;
     this.root = props()?.root ?? "";
     this.script = props()?.script ?? null;
+    this.check = typeof props()?.check === "number" ? props().check : null; // when the check key asked
+    this.checked = null; // herdr-signals' answer to it: {state: "done", offline, problem}
     this.statePath = `${home()}/.config/herdr-kit/update-state`;
     // Scripted keys ("kit-update:enter" ...), so a test or the deck can drive it.
     cx.spawn(async (acx) => {
@@ -57,6 +62,9 @@ export default class KitUpdate extends View {
       this.state = (await this.askState()) ?? null;
       if (isRunning(this.state)) this.follow(acx);
       this.redraw(acx);
+      // show reads the last fetch: after the check key, it waits for the fresh one.
+      if (this.check !== null) await this.awaitCheck(acx);
+      if (this.closed) return;
       const show = await this.askShow();
       this.show ??= show; // a running update can end first, and asked again then
       this.redraw(acx);
@@ -75,7 +83,24 @@ export default class KitUpdate extends View {
   }
 
   view() {
-    return dialogView(this);
+    return dialogView({ ...this, check: this.check === null ? null : this.checked ?? { state: "checking" } });
+  }
+
+  /** Waits for herdr-signals' answer to this dialog's check, in kit.updateCheck, or gives up after CHECK_WAIT_MS. */
+  awaitCheck(cx) {
+    const began = Date.now();
+    return new Promise((done) => {
+      const look = cx.timer.every(CHECK_LOOK_MS, (tcx) => {
+        const got = shared("kit.updateCheck");
+        const answered = got?.asked === this.check && got.state === "done";
+        if (!answered && Date.now() - began < CHECK_WAIT_MS && !this.closed) return;
+        look.cancel();
+        this.checked = answered ? { state: "done", offline: got.offline === true, problem: typeof got.problem === "string" ? got.problem : null }
+          : { state: "done", offline: false, problem: "The check didn't answer. Look again in a minute." };
+        this.redraw(tcx);
+        done();
+      });
+    });
   }
 
   /** Redraws, and brings the keys back to the dialog when its buttons change: the focused one may be gone. */
@@ -206,7 +231,7 @@ export default class KitUpdate extends View {
     if (this.closed) return;
     if (key === "escape") { this.shut(); return; }
     const { kind, buttons } = this.view();
-    if (key === "enter" && kind !== "loading" && Date.now() - this.kindAt >= SETTLE_MS) this.act(buttons.at(-1).id, cx);
+    if (key === "enter" && kind !== "loading" && kind !== "checking" && Date.now() - this.kindAt >= SETTLE_MS) this.act(buttons.at(-1).id, cx);
   }
 
   key(e, cx) {
@@ -289,7 +314,8 @@ export default class KitUpdate extends View {
       return v.more ? el.child(div().flex_none().py(8).text_size(13).text_color(t.muted).child(`and ${v.more} more`)) : el;
     }
     el.pt(24).children(v.steps.map((s, i) => this.step(t, s, i, i === v.steps.length - 1)));
-    const said = v.reason ? ["stop", this.words(v.reason)] : v.kind === "current" ? ["done", "Nothing newer to install"] : null;
+    const said = v.reason ? ["stop", this.words(v.reason)] : v.kind === "current" ? ["done", "Nothing newer to install"]
+      : v.kind === "checking" ? ["now", "Asking the clone's git remote for a newer version"] : null;
     if (!said) return el;
     return el.child(h_flex().w_full().items_start().gap(16).child(this.dot(t, said[0]))
       .child(div().flex_1().min_w(0).pt(2).text_size(14).text_color(t.foreground).child(said[1])));
