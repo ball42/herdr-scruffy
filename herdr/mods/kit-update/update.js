@@ -55,9 +55,9 @@ function stepList(step, total, restart) {
   return [
     step === "download" ? { mark: "now", label: "Downloading", note: changes } : { mark: "done", label: "Downloaded", note: changes },
     ended ? { mark: "done", label: "Installed", note: "Mods reloaded, layout rebuilt" }
-      : step === "install" ? { mark: "now", label: "Installing", note: "Your Claudes keep running" }
+      : step === "install" ? { mark: "now", label: "Installing", note: "Your agents keep running" }
         : { mark: "todo", label: "Installing", note: null },
-    restart ? { mark: "restart", label: "Restart Herdr when you like", note: "The new parts load then. Your Claudes keep running." }
+    restart ? { mark: "restart", label: "Restart Herdr when you like", note: "The new parts load then. Your agents keep running." }
       : { mark: ended ? "done" : "todo", label: "Ready", note: null },
   ];
 }

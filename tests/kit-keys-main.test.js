@@ -39,7 +39,7 @@ test("kit-keys: typing filters, escape closes and clears its open flag", () => {
   const { view, cx } = start();
   assert.equal(host.shared["kit.keysOpen"], "ov1");
   type(view, cx, "jump");
-  assert.deepEqual(view.items().filter((i) => i.kind === "row").map((i) => i.label), ["Jump to a Claude by name"]);
+  assert.deepEqual(view.items().filter((i) => i.kind === "row").map((i) => i.label), ["Jump to an agent by name"]);
   view.key({ keystroke: "escape" }, cx);
   assert.deepEqual(host.closed, ["ov1"]);
   assert.equal(host.shared["kit.keysOpen"], null);

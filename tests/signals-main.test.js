@@ -590,7 +590,7 @@ test("a model folder that goes away drops its records, and a /model switch shows
 });
 
 // Which record an agent shows: by its names-file session, not only by address.
-async function publishedWith({ agents, names, models }) {
+async function publishedWith({ agents, names, models, dismissed = null }) {
   host.agents = agents.map((a, i) => ({ status: "idle", focused: false, tab: "tb" + a.address, tab_name: "x", space: "s1", space_name: "S", pane: "p" + a.address, seq: i + 1, ...a }));
   host.spaces = [{ id: "s1", tabs: agents.map((a) => ({ id: "tb" + a.address, named: false })) }];
   const dir = "/home/test/.config/herdr-kit";
@@ -602,7 +602,8 @@ async function publishedWith({ agents, names, models }) {
   const files = {};
   for (const [k, v] of Object.entries(names)) files[`${dir}/names/${k}.json`] = JSON.stringify({ name: k, at: host.now, ...v });
   for (const [k, v] of Object.entries(models)) files[`${dir}/model/${k}`] = JSON.stringify(v);
-  await start({ layout: "scruffy" }, { tree: coreTree(), files });
+  const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files });
+  if (dismissed) { host.shared["kit.runsDismissed"] = dismissed; await quiet(cx, 6_000); }
   return Object.fromEntries((host.shared["herdr-kit"]?.agents ?? []).map((a) => [a.address, a]));
 }
 const mrec = (session, id, at = 1) => ({ app: "claude-code", session, id, provider: "anthropic", at });
@@ -620,6 +621,15 @@ test("a record under the origin terminal shows on the terminal whose names file 
   });
   assert.equal(out.t5.model.label, "Opus 5.5");
   assert.equal(out.t1.model.label, "model ?");
+});
+
+test("a card hidden on a background session's terminal is mirrored under the session's own key too", async () => {
+  await publishedWith({
+    agents: [{ address: "t1", app: "claude-code", title: "origin" }, { address: "t5", app: "claude-code", title: "✳ bgwork" }],
+    names: { t1: { session_id: "s1", name: "origin" }, "bg-s9": { session_id: "s9", name: "bgwork" } },
+    models: {}, dismissed: { "t5:abc": true, "t1:def": true },
+  });
+  assert.deepEqual(JSON.parse(host.files["/home/test/.config/herdr-kit/runs-dismissed.json"]), { "t5:abc": true, "t1:def": true, "bg-s9:abc": true });
 });
 
 test("two sessions alternately writing model/t1 never show the wrong one", async () => {

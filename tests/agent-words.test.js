@@ -1,0 +1,34 @@
+// The kit tracks any agent Herdr does, so what a mod shows says "agent". Claude is
+// named only where the feature works for Claude Code alone, and each place is listed here.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { claudeStrings, strings } from "./support/claude-words.mjs";
+
+const MODS = new URL("../herdr/mods/", import.meta.url).pathname;
+
+// {file, text, why}: `text` is the whole string. A new entry needs a reason the code backs.
+const CLAUDE_ONLY = [
+  { file: "herdr-signals/hooks-note.js", text: "Rerun ./install.sh --hooks from the herdr-scruffy checkout to install the Claude Code hooks.", why: "the name hook is Claude Code's, and the note shows only for Claude Code" },
+  { file: "herdr-signals/strip-fit.js", text: "Claude", why: "the provider's name on Claude's own usage meter, beside Codex and Antigravity" },
+  { file: "kit-rail/expand.js", text: "Deny: tell Claude what to do instead (Tab)", why: "only Claude Code's permission prompt takes a reason with No" },
+  { file: "kit-rail/expand.js", text: "Reply to Claude…", why: "the box opens on a closing question, which only Claude Code's name hook records" },
+  { file: "kit-rail/decisions.js", text: "Claude", why: "the name written to the decisions log for an agent with none: stored data, not a label" },
+];
+
+test("what the mods show says agent, and names Claude only where it is Claude's alone", () => {
+  const found = claudeStrings(MODS);
+  const allowed = (s) => CLAUDE_ONLY.some((a) => a.file === s.file && a.text === s.text);
+  assert.deepEqual(found.filter((s) => !allowed(s)), [], "say \"agent\", or add it to CLAUDE_ONLY with the reason");
+  const gone = CLAUDE_ONLY.filter((a) => found.filter((s) => s.file === a.file && s.text === a.text).length !== 1);
+  assert.deepEqual(gone, [], "each entry is one string still in the code");
+});
+
+test("strings: reads quotes and templates, not comments, regexes or code", () => {
+  const src = [
+    "// Claude a", "/* Claude b */", "const a = 'Claude c'; // it's Claude d",
+    "const r = /[\"'/]Claude e/; const q = x / 2 / y;",
+    "const t = `Claude f ${n === 1 ? \"Claude g\" : `${n} Claudes`} h`;", "const isClaude = 1;",
+  ].join("\n");
+  assert.deepEqual(strings(src).filter((s) => s.text.includes("Claude")).map((s) => [s.line, s.text]),
+    [[3, "Claude c"], [5, "Claude f "], [5, "Claude g"], [5, " Claudes"]]);
+});

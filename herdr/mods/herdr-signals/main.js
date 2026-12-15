@@ -27,7 +27,7 @@ import { prunePins } from "./pins.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
-import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
+import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -263,6 +263,7 @@ export default class Signals extends View {
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
     this.dismissedPath = `${home()}/.config/herdr-kit/runs-dismissed.json`;
     this.dismissedSaved = null;
+    this.bgHomes = {}; // address -> the background session's names key it shows (folder.js backgroundHomes)
     this.dismissedWriting = false;
     this.runstate = {};
     // Claudes on other machines: machine -> {names, files, runs, states, ctx, models, dismissed, busy} (remote.js).
@@ -392,7 +393,7 @@ export default class Signals extends View {
       if (st.busy) return;
       st.busy = true;
       try {
-        const hidden = remoteDismissed(shared("kit.runsDismissed"), m);
+        const hidden = remoteDismissed(dismissedForHooks(shared("kit.runsDismissed"), this.bgHomes), m);
         const r = await exec("sh", ["-c", REMOTE_LIST, ...(hidden === st.dismissed ? [] : ["sh", hidden])], { on: m, timeout: REMOTE_TIMEOUT_MS });
         const list = r.code === 0 ? parseRemoteListing(r.stdout) : null;
         if (!list) return; // a listing that failed would read as "every file gone"
@@ -750,11 +751,11 @@ export default class Signals extends View {
     }
   }
 
-  // kit.runsDismissed as a file, for the card hook's open-runs note: written only when it
+  // kit.runsDismissed as a file, for the card hook's open-runs note, with a background session's
+  // cards under its own key too (folder.js dismissedForHooks): written only when it
   // changed, one write at a time. A failure is logged and retried on the next poll.
   async saveDismissed() {
-    const d = shared("kit.runsDismissed");
-    const text = JSON.stringify(d && typeof d === "object" ? d : {}) + "\n";
+    const text = JSON.stringify(dismissedForHooks(shared("kit.runsDismissed"), this.bgHomes)) + "\n";
     if (text === this.dismissedSaved || this.dismissedWriting) return;
     this.dismissedWriting = true;
     try {
@@ -1554,7 +1555,9 @@ export default class Signals extends View {
       const now = Date.now();
 
       // A background session's file goes to the terminal showing it (folder.js).
-      const files = homeBackground(raw, { ...this.files, ...this.remoteAll("files") });
+      const read = { ...this.files, ...this.remoteAll("files") };
+      this.bgHomes = backgroundHomes(raw, read);
+      const files = homeBackground(raw, read, this.bgHomes);
       this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
       const noHooks = this.namesLoaded && hooksMissing(raw.filter(isClaude).map((a) => a.address), this.seenAt, files, now);
       if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }

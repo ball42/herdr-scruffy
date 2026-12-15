@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyReads, changedFiles, homeBackground, nameKey, parseStamps, stampDiff, titleKey } from "../herdr/mods/herdr-signals/folder.js";
+import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, nameKey, parseStamps, stampDiff, titleKey } from "../herdr/mods/herdr-signals/folder.js";
 
 const DIR = "/home/x/.config/herdr-kit/names";
 
@@ -93,4 +93,16 @@ test("titleKey: spinner glyphs, spaces and case don't count", () => {
   assert.equal(titleKey("⠂  Fleet   Boss "), "fleet boss");
   assert.equal(titleKey("✳ 33 rounds"), "33 rounds");
   assert.equal(titleKey(null), "");
+});
+
+// The rail hides a card as "<terminal>:<id>"; a background session's card hook looks under "bg-<session>".
+test("dismissedForHooks: a card hidden on a background session's terminal is also under the session's own key", () => {
+  const files = { t1: { hint: "other" }, "bg-s1": { hint: "Night shift" }, "studio/bg-s2": { name: "Far shift" } };
+  const homes = backgroundHomes([ag("t1", "✳ Night shift"), ag("t2", "x"), ag("studio/t1", "Far shift")], files);
+  assert.deepEqual(homes, { t1: "bg-s1", "studio/t1": "studio/bg-s2" });
+  const d = { "t1:k1": true, "t2:k2": true, "studio/t1:k3": true, "t1:k4": false };
+  assert.deepEqual(dismissedForHooks(d, homes), { ...d, "bg-s1:k1": true, "studio/bg-s2:k3": true });
+  assert.deepEqual(d, { "t1:k1": true, "t2:k2": true, "studio/t1:k3": true, "t1:k4": false }, "the input isn't changed");
+  assert.deepEqual(dismissedForHooks(d, {}), d, "no background session: the same cards");
+  assert.deepEqual(dismissedForHooks(null, homes), {});
 });

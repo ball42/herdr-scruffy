@@ -24,5 +24,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           { printf '%s\n%s\n' "$TITLE" "$BODY"; git log --format='%B' "$BASE..$HEAD"; } | node scripts/scrub-text.mjs
+      # tests/preview.test.js draws the gallery picture with it, and skips that test without it.
+      - name: install Pillow
+        run: python3 -m pip install --break-system-packages Pillow==12.1.1
       - run: npm test
       - run: bash tests/install.test.sh

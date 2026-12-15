@@ -31,19 +31,19 @@ const model = () => ({
   rows: [{ id: "x", text: "ACME-9 stuck", sub: "Acme board", url: "https://jira/acme" }],
 });
 
-test("placeholders: Claude by rail order, spaces lettered, tabs numbered", () => {
-  assert.equal(maskName(0), "Claude 1");
-  assert.equal(maskName(11), "Claude 12");
+test("placeholders: agents by rail order, spaces lettered, tabs numbered", () => {
+  assert.equal(maskName(0), "Agent 1");
+  assert.equal(maskName(11), "Agent 12");
   assert.equal(maskSpace(0), "space A");
   assert.equal(maskSpace(1), "space B");
   assert.equal(maskSpace(26), "space 27");
   assert.equal(maskTab(1), "Tab 2");
 });
 
-test("maskModel numbers Claudes in model order and letters spaces by first appearance, stably", () => {
+test("maskModel numbers agents in model order and letters spaces by first appearance, stably", () => {
   const m = model();
   const a = maskModel(m, true);
-  assert.deepEqual(a.agents.map((x) => [x.name, x.space_name]), [["Claude 1", "space A"], ["Claude 2", "space B"], ["Claude 3", "space A"]]);
+  assert.deepEqual(a.agents.map((x) => [x.name, x.space_name]), [["Agent 1", "space A"], ["Agent 2", "space B"], ["Agent 3", "space A"]]);
   assert.equal(maskModel(m, true), a, "the same model masks to the same object");
   assert.deepEqual(maskModel(JSON.parse(JSON.stringify(m)), true).agents.map((x) => x.name), a.agents.map((x) => x.name));
   assert.equal(maskModel(m, false), m, "off passes the model through");
@@ -93,7 +93,7 @@ test("a masked Run card keeps its dismiss key and its real command", () => {
 
 test("tabs and add-on rows are masked", () => {
   const out = maskModel(model(), true);
-  assert.equal(out.tabs.tab1.name, "Claude 1");
+  assert.equal(out.tabs.tab1.name, "Agent 1");
   assert.equal(out.tabs.tab2.name, null, "a split tab stays unnamed (kit-tabs says Tab N)");
   assert.equal(out.tabs.tab1.kind, "blocked");
   assert.deepEqual(out.rows, [{ id: "x", text: "Item 1", sub: "hidden", url: null }]);
@@ -101,10 +101,11 @@ test("tabs and add-on rows are masked", () => {
 });
 
 test("the jump picker matches placeholders, never a real name", () => {
-  const rows = jumpRows(maskModel(model(), true).agents);
+  const rows = jumpRows(maskModel(model(), true).agents, true);
   assert.deepEqual(jumpFilter(rows, "acme"), []);
   assert.deepEqual(jumpFilter(rows, "client"), []);
-  assert.deepEqual(jumpFilter(rows, "claude 2").map((r) => r.address), ["t2"]);
+  assert.deepEqual(jumpFilter(rows, "agent 2").map((r) => r.address), ["t2"]);
+  assert.deepEqual(jumpFilter(rows, "claude 2").map((r) => r.address), ["t2"], "the older placeholder");
   assert.deepEqual(jumpFilter(rows, "space b").map((r) => r.address), ["t2"]);
   assert.deepEqual(rows.map((r) => r.state), ["blocked", "blocked", "blocked"]);
 });

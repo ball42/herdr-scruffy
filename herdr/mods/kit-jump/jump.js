@@ -29,15 +29,18 @@ export function stateOf(a) {
 
 /**
  * The picker's rows from the model (`herdr-kit`'s `agents`), in rail order:
- * [{address, name, space, state}]. Rows without an address are skipped.
+ * [{address, name, space, state}]. Rows without an address are skipped. While
+ * sharing (`share`: the names are placeholders), a row also has `alias`, "claude 2"
+ * for "Agent 2": what the placeholder used to say still finds it.
  */
-export function jumpRows(agents) {
+export function jumpRows(agents, share = false) {
   if (!Array.isArray(agents)) return [];
   return agents.filter((a) => a && typeof a.address === "string").map((a) => ({
     address: a.address,
     name: String(a.name ?? a.address),
     space: String(a.space_name ?? ""),
     state: stateOf(a),
+    ...(share ? { alias: String(a.name ?? "").toLowerCase().replace(/^agent /, "claude ") } : {}),
   }));
 }
 
@@ -81,7 +84,9 @@ export function rowScore(row, query) {
   const space = row.space.toLowerCase();
   let total = 0;
   for (const tok of tokens) {
-    const n = tokenScore(tok, name);
+    const own = tokenScore(tok, name);
+    const was = row.alias ? tokenScore(tok, row.alias) : null;
+    const n = own === null ? was : Math.max(own, was ?? -Infinity);
     const sp = tokenScore(tok, space);
     const best = Math.max(n ?? -Infinity, sp === null ? -Infinity : sp * 0.6);
     if (best === -Infinity) return null;

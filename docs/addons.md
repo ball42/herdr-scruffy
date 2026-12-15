@@ -42,19 +42,19 @@ Every `at` is epoch ms (`Date.now()`).
 
 ```ts
 type Badge = {
-  text: string;                       // replaces the Claude's hint line
+  text: string;                       // replaces the agent's hint line
   short?: string;                     // 1 to 40 characters, such as "PROJ-12 In Progress": the Discord card
-                                      // names the Claude "name (short)", and the deck key shows it on top
+                                      // names the agent "name (short)", and the deck key shows it on top
   url?: string;                       // http(s); a click on the hint line opens it
   tone?: "bright" | "dim";            // bright for work in flight; dim (the default) otherwise
   action?: { id: string; tip: string }; // a right-click on the hint line presses `id`; `tip` is its tooltip
 };
-type Row = {                          // work no Claude is on, or a summary of the add-on's own
+type Row = {                          // work no agent is on, or a summary of the add-on's own
   id: string; text: string; sub?: string;
   url?: string;                       // a click opens it
   press?: string;                     // a click presses this id instead
   side?: string;                      // 1 to 40 characters on the right of a `top` row, such as "1h 5m"
-  top?: boolean;                      // true: a card above the rail's Claudes
+  top?: boolean;                      // true: a card above the rail's agents
 };
 type Button = {                       // a strip button
   id: string; glyph: string; label: string; tip: string;
@@ -63,7 +63,7 @@ type Button = {                       // a strip button
 };
 ```
 
-`address` is the Claude's terminal address, as in the model (`shared("herdr-kit").agents[].address`).
+`address` is the agent's terminal address, as in the model (`shared("herdr-kit").agents[].address`).
 
 herdr-signals checks each value with `readAddon` every poll. A malformed entry is dropped whole, and the rest still show. Malformed means:
 
@@ -76,11 +76,11 @@ herdr-signals checks each value with `readAddon` every poll. A malformed entry i
 
 A url must start `http://` or `https://` and hold no whitespace or control characters. The Stream Deck server applies the same rule, and both are tested against `tests/support/addon-urls.json`.
 
-A badge for an address with no Claude is ignored, and so is an address key `__proto__`. Rows and buttons with the same `id` keep the first. Past 20 good rows or 4 good buttons, the rest are dropped. Fields outside the shapes above are not copied.
+A badge for an address with no agent is ignored, and so is an address key `__proto__`. Rows and buttons with the same `id` keep the first. Past 20 good rows or 4 good buttons, the rest are dropped. Fields outside the shapes above are not copied.
 
 ## Freshness
 
-Shared state is saved across restarts, and terminal addresses are reused, so a past session's badge could land on a different Claude. To stop that, herdr-signals records when it started. It treats a key as empty when its `at` is missing, isn't a number, or is older than that start. Each key is judged on its own `at`.
+Shared state is saved across restarts, and terminal addresses are reused, so a past session's badge could land on a different agent. To stop that, herdr-signals records when it started. It treats a key as empty when its `at` is missing, isn't a number, or is older than that start. Each key is judged on its own `at`.
 
 An add-on must therefore:
 
@@ -92,10 +92,10 @@ A reload of herdr-signals (a save of one of its files) resets its start stamp to
 
 ## What the core draws
 
-- **Badge:** the Discord away card names the Claude `name (short)` when the badge has a `short`. The Claude's hint line shows `badge.text`, in the foreground colour when `tone` is `"bright"` and dim otherwise. With a `url`, a click on the line opens it. With an `action`, a right-click presses `action.id`, and the tooltip reads `Right-click: <tip>`. The grid places a new tile next to a placed tile whose badge has the same `url`. The Stream Deck's badge key shows the focused Claude's badge and opens its `url` on a press. The deck gets at most 200 code points of `text`; a longer one is cut to 199 and ends in `…`. A `url` over 2,048 bytes (UTF-8) goes to the deck as none, so the key shows the badge but opens nothing. If the whole report would still be over the deck's 4,096 bytes, herdr-signals drops the badge's `url`, then the badge, before it clips Claude names or the approve key's text; the counts always land. The key shows `short` on top and the text's first ` · ` part below it, or, without a `short`, the text's first two parts.
-- **Rows:** under the rail's Claudes, under the heading `No Claude on these`: `text`, then `sub` dimmed. A click presses `press`, or opens `url` when there is no `press`. A row with `top` is a card above the rail's Claudes instead, with `side` on its right. Put `top` rows first in `items`, so the limit of 20 never drops them. Rows are in the model as `rows`.
+- **Badge:** the Discord away card names the agent `name (short)` when the badge has a `short`. The agent's hint line shows `badge.text`, in the foreground colour when `tone` is `"bright"` and dim otherwise. With a `url`, a click on the line opens it. With an `action`, a right-click presses `action.id`, and the tooltip reads `Right-click: <tip>`. The grid places a new tile next to a placed tile whose badge has the same `url`. The Stream Deck's badge key shows the focused agent's badge and opens its `url` on a press. The deck gets at most 200 code points of `text`; a longer one is cut to 199 and ends in `…`. A `url` over 2,048 bytes (UTF-8) goes to the deck as none, so the key shows the badge but opens nothing. If the whole report would still be over the deck's 4,096 bytes, herdr-signals drops the badge's `url`, then the badge, before it clips agent names or the approve key's text; the counts always land. The key shows `short` on top and the text's first ` · ` part below it, or, without a `short`, the text's first two parts.
+- **Rows:** under the rail's agents, under the heading `No agent on these`: `text`, then `sub` dimmed. A click presses `press`, or opens `url` when there is no `press`. A row with `top` is a card above the rail's agents instead, with `side` on its right. Put `top` rows first in `items`, so the limit of 20 never drops them. Rows are in the model as `rows`.
 - **Buttons:** on the strip, after `◎ focus` and before the scene button. They show `<glyph> <label>`, or when the strip is short `short`, or the glyph alone without one, with `tip` as the tooltip. `alert` follows at every width, in the needs-you colour; give it a glyph, since colour alone says nothing. A click presses `id`.
-- **Grouped Claudes:** `kit.addon.grouped` names the terminals an add-on already summarises, each with the id of its group (1 to 40 characters). The rail leaves them out, except one that waits on the user, which keeps its card so it can be answered there. The strip's and the Stream Deck's counts leave them all out, so **the add-on must show how many of them need the user**, in a button's `alert` for instance. "Most urgent" goes to one only when nobody else waits. The Dock badge, the Discord card, the grid, the tab glyphs and Herdr's own notifications still include them. In the model, such a Claude's row has `group`. An empty `items` puts every Claude back.
+- **Grouped agents:** `kit.addon.grouped` names the terminals an add-on already summarises, each with the id of its group (1 to 40 characters). The rail leaves them out, except one that waits on the user, which keeps its card so it can be answered there. The strip's and the Stream Deck's counts leave them all out, so **the add-on must show how many of them need the user**, in a button's `alert` for instance. "Most urgent" goes to one only when nobody else waits. The Dock badge, the Discord card, the grid, the tab glyphs and Herdr's own notifications still include them. In the model, such an agent's row has `group`. An empty `items` puts every agent back.
 
 ## Presses
 
@@ -110,7 +110,7 @@ The add-on watches the key in `render` (every `setShared` re-renders every mod) 
 
 ## Opening Run cards in another mod
 
-A mod that shows commands its own way can offer to open a Claude's Run cards. The rail then draws a button, `⤢ <label>`, on that Claude's `▶ RUNS` line, and a click asks the mod to open them. The mod needs no block in the layout and no entry in `addons`, only to be running.
+A mod that shows commands its own way can offer to open an agent's Run cards. The rail then draws a button, `⤢ <label>`, on that agent's `▶ RUNS` line, and a click asks the mod to open them. The mod needs no block in the layout and no entry in `addons`, only to be running.
 
 | Key | Written by | Shape |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ A mod that shows commands its own way can offer to open a Claude's Run cards. Th
 | `kit.run.open` | kit-rail | `{ at: number, address: string, ids: string[] }` |
 
 - **The offer.** Publish `kit.addon.runOpen` every 15 s with a fresh `at`, and set it to `null` when the mod stops. An offer from before herdr-signals started, or stamped more than 60 s from now, is none, so a mod that quits loses its button within a minute.
-- **When the button shows.** While an offer stands, config `run_popout` isn't `false`, share mode is off (the other mod would show the real commands), and the Claude has two or more Run cards that aren't dismissed. Run cards need config `run_cards` on.
+- **When the button shows.** While an offer stands, config `run_popout` isn't `false`, share mode is off (the other mod would show the real commands), and the agent has two or more Run cards that aren't dismissed. Run cards need config `run_cards` on.
 - **The request.** `ids` are the shown cards' ids, in the rail's order: open cards and numbered sets first, the ones that ran clean last. It carries no label or command. Read the cards from the model by `address` and `id` (`runs`, below), since a card can go between the click and the read. A card without an id is left out, so `ids` can hold fewer than the rail shows. Act once on each `at`, and ignore a request from before the mod started, since shared state survives a restart.
 - **Share mode.** The rail can hide its button but can't close your view. Close it, or hide the commands, when `shared("kit.share")` turns `true` while it's open.
 
@@ -126,18 +126,18 @@ One mod can offer at a time (One writer per key).
 
 ## What an add-on reads
 
-The model, `shared("herdr-kit")`, gives each Claude in `agents[]`:
+The model, `shared("herdr-kit")`, gives each agent in `agents[]`:
 
 - `address` and `name`;
 - `rawHint`: the names file's hint, before PR state or a badge replaced it;
 - `pr`: `{ number, url, state, draft, review, checks }` or null, so a badge can fold PR state into its text;
-- `session`: the Claude Code session id from the names file, or null;
+- `session`: the Claude Code or Codex session id from the names file, or null (any other agent);
 - `badge`: what the core drew from this add-on last poll;
 - `runs`: its Run cards, `{ id, label, command, step?, of?, state }`, the dismissed ones included. `step` and `of` are a numbered card's place in its set. `state` is its last run, `{ state: "running" | "done" | "skipped", exit }` and other fields that may change, or null before one; `exit` is the exit code once it's done. Read-only, and it holds the real commands in share mode too, so check `shared("kit.share")` before drawing them.
 
-An add-on may also read `shared("kit.here")`, which herdr-signals writes for the current theme: `{ here, hereFill }`, the bar colour and card fill the rail gives the Claude in the focused terminal. Read it; never write it. `shared("kit.tones")` is the shown scene's alert colours, `{ scene, dark, light }`: `scene` is the scene key they were resolved for (a reader that pairs them with `kit.scene` ignores them while the two differ, as they can for one render after a switch), and each mode is `{ orange, blue, count, badge, ink }`: the needs-you colour (whatever its hue; the key keeps its old name), done, and the tones drawn with them, after config `alert_colors` (README, Config) is applied. For a scene from an overlay's scene file (Overlays, Extra scenes), `kit.tones` also carries `full: { glyph: "layered", dark, light }`, that scene's whole tone set, so a drawing mod uses it instead of falling back to a core scene's. Read-only too. `shared("kit.alertArrow")` is config `alert_arrow` after checking (`"scroll-switch"`, `"scroll"` or `"switch"`): what clicking the rail's alert arrow does. Read-only.
+An add-on may also read `shared("kit.here")`, which herdr-signals writes for the current theme: `{ here, hereFill }`, the bar colour and card fill the rail gives the agent in the focused terminal. Read it; never write it. `shared("kit.tones")` is the shown scene's alert colours, `{ scene, dark, light }`: `scene` is the scene key they were resolved for (a reader that pairs them with `kit.scene` ignores them while the two differ, as they can for one render after a switch), and each mode is `{ orange, blue, count, badge, ink }`: the needs-you colour (whatever its hue; the key keeps its old name), done, and the tones drawn with them, after config `alert_colors` (README, Config) is applied. For a scene from an overlay's scene file (Overlays, Extra scenes), `kit.tones` also carries `full: { glyph: "layered", dark, light }`, that scene's whole tone set, so a drawing mod uses it instead of falling back to a core scene's. Read-only too. `shared("kit.alertArrow")` is config `alert_arrow` after checking (`"scroll-switch"`, `"scroll"` or `"switch"`): what clicking the rail's alert arrow does. Read-only.
 
-Compute badges from the model you read now. A saved agent list can name a terminal address that now belongs to a different Claude.
+Compute badges from the model you read now. A saved agent list can name a terminal address that now belongs to a different agent.
 
 ## One writer per key
 
@@ -155,7 +155,7 @@ type JiraFeed = {
   good_at: number | null;                        // epoch ms of the last search turn Jira answered in full; null before one
   mine_good_at: number | null;                   // epoch ms of the last "my tickets" search Jira answered (the rows); null before one
   tickets: { [key: string]: { status: string; category: string | null; summary: string } };
-  keys: { [address: string]: string };           // each Claude's ticket key, from the model kit-jira read
+  keys: { [address: string]: string };           // each agent's ticket key, from the model kit-jira read
   badges: { [address: string]: Badge };          // what it would publish as kit.addon.badges
   rows: Row[];                                   // and as kit.addon.rows
 };
@@ -171,7 +171,7 @@ An overlay is a folder outside the core that adds its own mods, Herdr settings, 
 
 - **`HERDR_KIT_PRIVATE`** is the path to the overlay's script. Without it, install uses `private/install.sh` inside the clone. An overlay that holds the core as a submodule sets it to its own script and runs the core's `install.sh` with the user's arguments.
 - **Modes.** Install runs the script with `bash`, given one argument:
-  - `install`: last, after the core's links, config, layout, key bindings and Claude hooks, and before the restart hint. Every core step that can fail has run by then, so a core that stops early never leaves the overlay's changes behind. A config key the script adds (`run_cards`) reaches the core's hooks step on the next install. A non-zero exit stops install: it prints `overlay install failed` to stderr and exits 1, with the core's hooks already in.
+  - `install`: last, after the core's links, config, layout, key bindings and Claude Code hooks, and before the restart hint. Every core step that can fail has run by then, so a core that stops early never leaves the overlay's changes behind. A config key the script adds (`run_cards`) reaches the core's hooks step on the next install. A non-zero exit stops install: it prints `overlay install failed` to stderr and exits 1, with the core's hooks already in.
   - `--check`: after the core's own checks, before the checkout line and the summary. The core reads the script's stdout once it exits and counts its lines with its own: a line starting `ok ` is an ok (printed only with `--verbose`, and dropped when it names exactly a path the core already reported as that overlay's override), a line starting `DRIFT ` is drift, named in the summary by the path after it (printed but not counted again when the core already reported that path as drift), a line starting `warn ` is a warning (always printed, and counted in the summary's warnings), and any other line prints as it is. A non-zero exit counts as drift, so `--check` exits 1, even with no `DRIFT` line. The script still gets the one argument, `--check`, never `--verbose`.
   - `--uninstall`: after the core removes its hooks and key bindings, and before it removes the layout files. The exit code is ignored.
 - **Hooks.** While the script exists, install behaves as `--hooks` unless `--no-hooks` is given, and it never asks. The update button sets `HERDR_KIT_UPDATE=1` for the `install.sh` it runs (the overlay's, when the overlay recorded its checkout), and an overlay passes it on by leaving it in the environment. With it set and no hook flag, install never asks: without an overlay script it keeps the hooks when the name hook or the scruffyherdr plugin is already in, and skips them otherwise. It comes as a variable, not a flag, so an overlay's `install.sh` that refuses unknown arguments still runs. While the script exists, install also says nothing about a missing `claude/card-hook.mjs`: an overlay that wants the card hook adds it itself.

@@ -51,6 +51,7 @@ test("decisionLine and parseDecisions round-trip; bad lines are skipped, oldest 
     { at: AT, name: "Claude", kind: "menu", question: "q", answer: "Now" },
     { at: AT + 60000, name: "Lamp Post", kind: "reply", question: "Which box?", answer: "the mini" },
   ]);
+  assert.equal(parseDecisions(`{"at":${AT},"kind":"reply","answer":"a"}\n`)[0].name, "Agent", "a line with no name");
   assert.deepEqual(parseDecisions(null), []);
 });
 
