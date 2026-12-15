@@ -8,7 +8,7 @@
 // don't expand: a click there still jumps.
 import { View, div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { checking, focused, nextCommand, panes, props, run, settings, setShared, shared, theme } from "herdr";
+import { checking, focused, nextCommand, notify, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
@@ -18,7 +18,7 @@ import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./m
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
 import { keyboardLanding, spotClick } from "./land.js";
-import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -230,25 +230,46 @@ export default class Rail extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child("It already ran clean."));
   }
 
+  /** Why a press came to nothing, under its card or set (look.js launchStatus). */
+  launchLine(t, id, l) {
+    return div().id(id).text_size(10.5).text_color(t.muted).child(l.tip);
+  }
+
+  /** A result that didn't reach the agent, with Copy for the text it would have got (look.js undelivered). */
+  lostLine(t, key, l) {
+    const k = `note-${key}`;
+    return h_flex().id(`run-note-${key}`).gap(5).items_center().pt(2)
+      .child(div().id(`run-note-tx-${key}`).flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(ORANGE).tooltip(`${l.text}\n${l.tip}`).child(l.text))
+      .child(pill(t, `run-note-cp-${key}`, this.copied === k ? "✓ Copied" : "Copy result", (_e, cx) => copyCommand(this, k, l.message, cx)));
+  }
+
   /**
    * One Run card. Line one is the label (full width, so it isn't cut for the
    * buttons) and its last result; line two is the command's first working line (commandPreview) with
    * ▶ Run, Copy and ✕. A card that ran clean folds to one quiet line:
    * ✓, the label, log, ▶ Again and ✕. Hover the label or command for the full text.
+   * A press that hasn't shown up as a run yet unfolds it and says how it stands; `held`
+   * is a set whose own press is still starting. A result that never reached the agent has its own line.
    */
-  runRow(a, r, i, t, wait = null) {
+  runRow(a, r, i, t, wait = null, held = false) {
     const key = `${a.address}-${r.id ?? i}`;
     const first = commandPreview(r.command);
     const st = runStatus(r.state);
-    const going = st?.tone === "run";
+    const launch = launchStatus(shared("kit.runLaunch"), a.address, r);
+    // A Run all is said on the set's header, not on its first step.
+    const said = launch?.n === 1 ? launch : null;
+    const running = st?.tone === "run";
+    const going = running || held || Boolean(launch?.held);
+    const lost = undelivered(r.state);
+    const own = lost?.batch === 1 && !running ? lost : null;
     const tone = { run: t.foreground, ok: BLUE, bad: ORANGE, dim: t.dim };
     const head = r.step ? `${r.step}/${r.of} ${r.label}` : `▶ ${r.label}`;
     const clean = st?.tone === "ok";
-    const start = () => runCard(a.address, [r], { panes, shared, setShared, run });
+    const start = () => runCard(a.address, [r], { panes, shared, setShared, run, notify });
     const armed = !going && this.gate.armed(key, Date.now());
     const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run }), t.dim) : null;
     const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), t.dim);
-    if (clean) {
+    if (clean && !said) {
       const label = r.step ? `${r.step}/${r.of} ${r.label}` : r.label;
       return v_flex().id(`run-${key}`).mt(2).pt(3).border_t(1).border_color(t.border)
         .child(h_flex().gap(5).items_center()
@@ -256,24 +277,28 @@ export default class Rail extends View {
           .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(`${head}\n✓ exit 0\n\n${r.command}`).child(label))
           .when(Boolean(ranAgo(r.state)), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(ranAgo(r.state))))
           .when(Boolean(logPill), (el) => el.child(logPill))
-          .child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, t.dim))
+          .when(!going, (el) => el.child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, t.dim)))
           .child(xPill))
+        .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
         .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start)));
     }
     return v_flex().id(`run-${key}`).gap(2).mt(2).pt(4).border_t(1).border_color(t.border)
       .child(h_flex().gap(5).items_center()
         .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(head).child(head))
-        .when(Boolean(st), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
+        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : ORANGE).child(said.text)))
+        .when(Boolean(st) && !said, (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
       .child(h_flex().gap(5).items_center()
         .child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
           .when(typeof settings()?.font_family === "string", (el) => el.font_family(settings().font_family))
           .child(first))
         // A step after a missing or dismissed one can't run: it says what it waits on.
-        .when(!going && wait == null, (el) => el.child(this.goPill(t, `run-go-${key}`, key, goLabel(st), false, start)))
+        .when(!going && wait == null, (el) => el.child(this.goPill(t, `run-go-${key}`, key, goLabel(st), clean, start)))
         .when(!going && wait != null, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`waits on ${wait}`)))
         .when(Boolean(logPill), (el) => el.child(logPill))
         .child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, realRun(r).command, cx)))
         .child(xPill))
+      .when(Boolean(said?.tip), (el) => el.child(this.launchLine(t, `run-why-${key}`, said)))
+      .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
       .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start)));
   }
 
@@ -285,22 +310,30 @@ export default class Rail extends View {
   runSeq(a, g, t) {
     const seq = g.seq;
     const live = seq.find((r) => r.state?.state === "running");
-    const going = Boolean(live);
+    const launch = live ? null : launchStatus(shared("kit.runLaunch"), a.address, seq[0]);
+    const said = launch && launch.n > 1 ? launch : null;
+    const held = Boolean(launch?.held);
+    const going = Boolean(live) || held;
+    // One result for the whole run, however many of its steps carry it.
+    const lost = live ? null : seq.map((r) => undelivered(r.state)).find((l) => l && l.batch > 1) ?? null;
     const key = `${a.address}-seq-${seq[0].id ?? seq[0].label}`;
-    const start = () => runCard(a.address, seq, { panes, shared, setShared, run });
+    const start = () => runCard(a.address, seq, { panes, shared, setShared, run, notify });
     const armed = !going && this.gate.armed(key, Date.now());
     const whole = g.wait == null;
     const head = whole ? `In order · ${g.of} steps${ranClean(seq) ? " · all ran clean" : ""}` : `In order · ${g.of} steps`;
     return v_flex().id(`runs-${key}`).gap(2).mt(2)
       .child(h_flex().gap(5).items_center().pt(4).border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.muted).child(head))
-        .when(going, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
+        .when(Boolean(live), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
+        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : ORANGE).child(said.text)))
         .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, ranClean(seq) ? t.dim : ORANGE))))
       .when(!whole, (el) => el.child(div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(ORANGE)
         .tooltip("The steps after it wait on it. Ask the agent to post the set again.")
         .child(`⚠ ${gapText(g.gaps)}`)))
+      .when(Boolean(said?.tip), (el) => el.child(this.launchLine(t, `run-all-why-${key}`, said)))
       .when(armed, (el) => el.child(this.againLine(t, `run-all-again-${key}`, key, start)))
-      .children(seq.map((r, i) => this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null)));
+      .when(Boolean(lost), (el) => el.child(this.lostLine(t, key, lost)))
+      .children(seq.map((r, i) => this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held)));
   }
 
   /**

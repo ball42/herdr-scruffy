@@ -989,7 +989,11 @@ export function runSlug(label) {
  * Each step with an id writes ~/.config/herdr-kit/runstate/<claude>-<id>.json
  * (running, then done with its exit code, or skipped) for the rail. With
  * `note` ({claude, pipe, ownPipe}) it tells that Claude, via `hc send`, how it ended and
- * where the log is.
+ * where the log is. The exit code and the log are written before that send, and
+ * the send's outcome after it, as `sent` ("sending", then "yes" or "no"),
+ * `message` (the text it sent) and `batch` (how many steps the run had): a
+ * result that didn't arrive never changes how the run itself went, and the rail
+ * can offer the message to copy (undelivered).
  */
 export function runArgv(steps, cwd, note = null) {
   const list = Array.isArray(steps) ? steps : [{ label: "", command: String(steps) }];
@@ -1063,22 +1067,32 @@ export function runArgv(steps, cwd, note = null) {
   L.push(`fi`);
   L.push(`rm -rf "$__kit_tmp"`);
   if (claude) {
-    // Add the log's path to each step's runstate file, so its row can open it.
     const ids = list.filter((s) => s.id).map((s) => shellQuote(s.id));
-    if (ids.length) {
-      L.push(`if [ -n "$__kit_log" ]; then`);
-      L.push(`__kit_esc=\${__kit_log//\\\\/\\\\\\\\}; __kit_esc=\${__kit_esc//\\"/\\\\\\"}`);
-      L.push(`for __kit_id in ${ids.join(" ")}; do`);
-      L.push(`__kit_f="$HOME/.config/herdr-kit/runstate/"${shellQuote(claude)}"-$__kit_id.json"`);
-      L.push(`[ -r "$__kit_f" ] || continue`);
-      L.push(`__kit_c=$(<"$__kit_f")`);
-      L.push(`printf '%s,"log":"%s"}\\n' "\${__kit_c%\\}*}" "$__kit_esc" > "$__kit_f.tmp" 2>/dev/null && mv -f "$__kit_f.tmp" "$__kit_f" 2>/dev/null`);
-      L.push(`done`);
-      L.push(`fi`);
-    }
+    // __kit_esc <text>: as the inside of a JSON string.
+    L.push(`__kit_esc() { local s=\${1//\\\\/\\\\\\\\}; s=\${s//\\"/\\\\\\"}; printf '%s' "$s" | LC_ALL=C tr '\\001-\\037' ' '; }`);
+    // __kit_add <fields>: adds them to each step's runstate file in place of an
+    // earlier `sent`. A step started again since belongs to its new terminal: left alone.
+    L.push(`__kit_add() {`);
+    L.push(`local id f c`);
+    L.push(`for id in ${ids.join(" ")}; do`);
+    L.push(`f="$HOME/.config/herdr-kit/runstate/"${shellQuote(claude)}"-$id.json"`);
+    L.push(`[ -r "$f" ] || continue`);
+    L.push(`c=$(<"$f")`);
+    L.push(`[[ "$c" == *"\\"terminal\\":\\"$__kit_me\\""* ]] || continue`);
+    L.push(`c=\${c%\\}*}; c=\${c%%,\\"sent\\":*}`);
+    L.push(`printf '%s,%s}\\n' "$c" "$1" > "$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null`);
+    L.push(`done`);
+    L.push(`return 0`);
+    L.push(`}`);
+    // The log's path goes in each step's runstate file, so its row can open it.
+    L.push(`[ -n "$__kit_log" ] && __kit_add "\\"log\\":\\"$(__kit_esc "$__kit_log")\\""`);
     const head = many ? `${RUN_NOTE} all finished: ` : `${RUN_NOTE} finished: `;
     L.push(`if [ -n "$__kit_log" ]; then __kit_where="Output: $__kit_log"; else __kit_where="No output."; fi`);
-    L.push(`command -v hc >/dev/null 2>&1 && hc send ${shellQuote(claude)} ${shellQuote(head)}"$__kit_sum. $__kit_where" >/dev/null 2>&1`);
+    // One send and one outcome for the whole run. "sending" goes first: a terminal closed mid-send leaves it behind.
+    L.push(`__kit_msg=${shellQuote(head)}"$__kit_sum. $__kit_where"`);
+    L.push(`__kit_note="\\"message\\":\\"$(__kit_esc "$__kit_msg")\\",\\"batch\\":${list.length}"`);
+    L.push(`__kit_add "\\"sent\\":\\"sending\\",$__kit_note"`);
+    L.push(`if command -v hc >/dev/null 2>&1 && hc send ${shellQuote(claude)} "$__kit_msg" >/dev/null 2>&1; then __kit_add '"sent":"yes"'; else __kit_add "\\"sent\\":\\"no\\",$__kit_note"; fi`);
   }
   L.push("exit 0");
   return ["zsh", "-lc", L.join("\n")];
@@ -1087,33 +1101,117 @@ export function runArgv(steps, cwd, note = null) {
 /**
  * In the grid: asks herdr-signals for the focus view, then to focus `address`
  * and split `argv` under it. afterView goes first, so it is there when the
- * viewWant is handled. Returns true.
+ * viewWant is handled. `launch` ({key, label, at}) marks a Run card's press, so
+ * herdr-signals can say when it came to nothing. Returns true.
  */
-function viewThen(address, argv, h) {
-  h.setShared("kit.afterView", { view: "focus", address, argv });
+function viewThen(address, argv, h, launch = null) {
+  // One handoff waits at a time: a press still waiting gives way, and its card says so.
+  const was = h.shared("kit.afterView")?.launch;
+  const entry = was && was.key !== launch?.key ? h.shared("kit.runLaunch")?.[was.key] : null;
+  if (entry) h.setShared("kit.runLaunch", { ...h.shared("kit.runLaunch"), [was.key]: { ...entry, why: "Another press took its place, so it didn't run." } });
+  h.setShared("kit.afterView", { view: "focus", address, argv, ...(launch ? { launch } : {}) });
   h.setShared("kit.viewWant", "focus");
   return true;
 }
 
 /**
+ * How long a press on ▶ may take to show as running before the card says there
+ * is no sign of it, and the button comes back. (herdr-signals/view.js
+ * LAUNCH_FOR is the same: a launch still waiting for the grid to close by then
+ * never starts.)
+ */
+export const RUN_START_FOR = 20_000;
+/** The same for an agent on another machine, whose listing alone may take 10 s. */
+export const REMOTE_START_FOR = 45_000;
+/** How long a press that came to nothing is said on its card. */
+export const LAUNCH_KEEP = 10 * 60_000;
+/** Why nothing ran, when Herdr refused to open its terminal. */
+export const NO_SPLIT = "Herdr couldn't open a terminal for it, so nothing ran.";
+/** Why nothing ran, when the pane a run opens under has closed. */
+export const PANE_GONE = "The agent's pane is gone, so nothing ran.";
+
+// The run a state belongs to: a new one differs in its terminal and times. The log and the delivery come later.
+const runSig = (s) => (s ? [s.state, s.exit, s.terminal, s.since, s.ended].join("|") : "");
+
+/**
+ * The next kit.runLaunch after a press on `steps` at `now`: {[runKey of the
+ * first step]: {at, was, n, why?}}. `was` is the state it had then, `n` how many
+ * steps the press runs, `why` the reason when nothing started. Old ones go (it
+ * is persisted).
+ */
+export function launchSet(launches, address, steps, now, why = null) {
+  const next = {};
+  for (const [k, l] of Object.entries(launches ?? {})) if (now - l?.at >= 0 && now - l.at < LAUNCH_KEEP) next[k] = l;
+  next[runKey(address, steps[0])] = { at: now, was: runSig(steps[0].state), n: steps.length, ...(why ? { why } : {}) };
+  return next;
+}
+
+/**
+ * What the last press on `r` has come to while its run hasn't shown up, or null:
+ * {text, tip, n, held}. `held` while it may still be starting: its ▶ waits, so a
+ * slow start can't be pressed into a second run.
+ */
+export function launchStatus(launches, address, r, now = Date.now()) {
+  const l = launches?.[runKey(address, r)];
+  if (!l || !(now - l.at >= 0 && now - l.at < LAUNCH_KEEP) || runSig(r.state) !== l.was) return null;
+  if (l.why) return { text: "✗ didn't start", tip: l.why, n: l.n, held: false };
+  if (now - l.at < (String(address).includes("/") ? REMOTE_START_FOR : RUN_START_FOR)) return { text: "starting…", tip: null, n: l.n, held: true };
+  return { text: "? no sign of it", tip: "Look for its terminal under the agent's pane before you run it again.", n: l.n, held: false };
+}
+
+/** How long a result may be on its way: `hc send` waits for a draft you're typing (60 s by default). */
+export const SEND_FOR = 2 * 60_000;
+
+/**
+ * A finished run's result that didn't reach the agent, from its state's `note`:
+ * {text, tip, message, batch}, or null when it arrived, is on its way, or there
+ * was none to send (a card that only opened something).
+ */
+export function undelivered(state, now = Date.now()) {
+  const n = state?.note;
+  if (!n || (n.sent !== "no" && !(state.ended && now - state.ended > SEND_FOR))) return null;
+  return {
+    text: n.sent === "no" ? "⚠ Result didn't reach the agent" : "⚠ Result may not have arrived",
+    tip: `The ${n.batch > 1 ? "steps" : "command"} ran, and won't run again. Copy the result and paste it to the agent.`,
+    message: n.message, batch: n.batch,
+  };
+}
+
+/**
  * Runs Run cards for the Claude at `address` in a new terminal split under its
  * pane: one card, or a numbered sequence in order. The grid shows terminals,
- * not panes, so it asks herdr-signals for the focus view first. `h` is {panes, shared, setShared, run}
- * from "herdr". Returns false when the Claude's pane is gone. A remote Claude's
+ * not panes, so it asks herdr-signals for the focus view first. `h` is {panes, shared, setShared, run, notify}
+ * from "herdr". Returns false when the Claude's pane is gone or Herdr refuses the split: the card says so
+ * (kit.runLaunch), and a toast too, since the card goes with the agent. A remote Claude's
  * split opens on its machine, so the run executes on the Claude's host.
  */
 export function runCard(address, steps, h) {
+  const list = Array.isArray(steps) ? steps : null;
+  // Only a card with an id writes run states, so only it can be waited for.
+  const launch = (why = null) => {
+    if (list && (why || realRun(list[0]).id)) h.setShared("kit.runLaunch", launchSet(h.shared("kit.runLaunch"), address, list, Date.now(), why));
+  };
+  const failed = (why) => {
+    launch(why);
+    h.notify?.({ title: "Run didn't start", body: `${list ? `"${oneLine(list[0].label)}": ` : ""}${why}`, level: "warning" });
+    return false;
+  };
   const p = h.panes().find((x) => x.terminal === address);
-  if (!p) return false;
+  if (!p) return failed(PANE_GONE);
   // On another machine ("studio/t12") the split runs there, where the runstate
   // folder and `hc send` know the Claude by its own id, "t12".
   // This Mac's run_log_pipe may not exist there, or files by this Mac's rules: the script reads that machine's own.
   const own = String(address).slice(String(address).lastIndexOf("/") + 1);
   const note = own === String(address) ? { claude: own, pipe: h.shared("kit.runLogPipe") } : { claude: own, ownPipe: true };
   const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, note);
-  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h);
-  h.run("agent.focus", { terminal: address });
-  h.run("pane.split", { direction: "down", pane: p.pane, argv });
+  launch();
+  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, list && { key: runKey(address, list[0]), label: oneLine(list[0].label), at: Date.now() });
+  try {
+    h.run("agent.focus", { terminal: address });
+    h.run("pane.split", { direction: "down", pane: p.pane, argv });
+  } catch {
+    return failed(NO_SPLIT);
+  }
   return true;
 }
 
@@ -1242,12 +1340,22 @@ export function runTick(owner, going, cx) {
 }
 
 /**
+ * Starts a run. One that couldn't start frees its button at once; one that did
+ * gets a single redraw when its time to show up is over (launchStatus).
+ */
+function begin(gate, key, start, cx) {
+  const ok = start();
+  if (ok === false) delete gate.started[key];
+  else if (ok === true) cx.timer.after(RUN_START_FOR + 100, (acx) => acx.notify());
+}
+
+/**
  * A ▶ press through `gate`: runs `start()` or arms the card, and redraws
  * (again when an arm runs out). Returns what the gate said.
  */
 export function pressRun(gate, key, clean, start, cx, now = Date.now()) {
   const r = gate.press(key, clean, now);
-  if (r === "run") start();
+  if (r === "run") begin(gate, key, start, cx);
   if (r === "armed") cx.timer.after(AGAIN_ARMED_FOR, (acx) => acx.notify());
   cx.notify();
   return r;
@@ -1256,7 +1364,7 @@ export function pressRun(gate, key, clean, start, cx, now = Date.now()) {
 /** "▶ Run again" through `gate`: runs `start()` only while `key` is armed. */
 export function confirmRun(gate, key, start, cx, now = Date.now()) {
   const r = gate.confirm(key, now);
-  if (r === "run") start();
+  if (r === "run") begin(gate, key, start, cx);
   cx.notify();
   return r;
 }

@@ -1,0 +1,70 @@
+// Run cards from the side that isn't the card (kit-rail/look.js draws them): a
+// launch handed over from the grid that came to nothing, and a result whose
+// agent is gone, so no card is left to show it. Pure: no herdr globals, no I/O.
+
+/** A handed-over launch older than this never starts: the card has stopped waiting and offers ▶ again (look.js RUN_START_FOR). */
+export const LAUNCH_FOR = 20_000;
+/** Why nothing ran, when Herdr refused to open its terminal (look.js NO_SPLIT). */
+export const NO_SPLIT = "Herdr couldn't open a terminal for it, so nothing ran.";
+/** How far back a result that reached nobody is still worth a toast. */
+export const LOST_FOR = 10 * 60_000;
+/** A card seen for less than this may be on its way out with its agent: it doesn't count as having shown the result. */
+const SHOWN_AFTER = 5000;
+/** How long a result may be on its way (look.js SEND_FOR). */
+export const SEND_FOR = 2 * 60_000;
+
+/**
+ * Why the Run card launch in `after` (kit.afterView) doesn't start, or null when
+ * it does. `step` is view.js afterStep's answer, `pane` the agent's pane, if any.
+ */
+export function launchProblem(after, step, pane, now) {
+  if (step !== "run") return "The focus view didn't open, so nothing ran.";
+  if (after?.launch && !(now - after.launch.at < LAUNCH_FOR)) return "The grid took too long to close, so nothing ran.";
+  return pane ? null : "The agent's pane is gone, so nothing ran.";
+}
+
+/** The next kit.runLaunch with `why` on the card `launch` ({key}) names, for the rail to draw. */
+export function launchFailed(launches, launch, why, now) {
+  return { ...(launches ?? {}), [launch.key]: { was: "", n: 1, ...(launches?.[launch.key] ?? {}), at: now, why } };
+}
+
+/** The "<address>-<id>" keys of the Run cards the rail shows: `agents` from the model, less the dismissed ("<address>:<id>"). */
+export function shownRuns(agents, dismissed) {
+  const out = new Set();
+  for (const a of agents ?? []) for (const r of a.runs ?? []) if (r.id && !dismissed?.[`${a.address}:${r.id}`]) out.add(`${a.address}-${r.id}`);
+  return out;
+}
+
+/**
+ * Results that didn't reach their agent and have no card on the rail to say so.
+ * `states` is {"<address>-<id>": readRunState()}, `seen` the last call's answer
+ * (null on the first, which only takes stock). A run counts once, however many
+ * steps it had, and not at all once a card has shown it.
+ * @returns {{lost: string[], seen: string[]}} `lost` the new ones' messages
+ */
+export function lostResults(states, shown, seen, now) {
+  const runs = new Map();
+  for (const [k, s] of Object.entries(states ?? {})) {
+    if (!s?.note || !s.ended || now - s.ended > LOST_FOR) continue;
+    if (s.note.sent !== "no" && now - s.ended <= SEND_FOR) continue;
+    const id = `${s.terminal}|${s.note.message}`;
+    const r = runs.get(id) ?? { message: s.note.message, shown: false, fresh: now - s.ended < SHOWN_AFTER };
+    r.shown ||= shown.has(k);
+    runs.set(id, r);
+  }
+  const lost = seen ? [...runs].filter(([id, r]) => !r.shown && !seen.includes(id)).map(([, r]) => r.message) : [];
+  return { lost, seen: [...runs].filter(([, r]) => !(r.shown && r.fresh)).map(([id]) => id) };
+}
+
+/** The toast for `lost` (lostResults); a click copies them. Sharing hides what ran. */
+export function lostToast(lost, sharing = false) {
+  const one = lost.length === 1;
+  const what = sharing || !one ? (one ? "A Run card finished" : `${lost.length} runs finished`)
+    : lost[0].replace(/^\[herdr-kit\] ▶ Run (all )?finished: /, "").replace(/\. (Output: .*|No output\.)$/, "");
+  return {
+    title: one ? "A Run result reached no agent" : "Run results reached no agent",
+    body: one ? `${what}. Its card is gone: click to copy the result.` : `${what}. Their cards are gone: click to copy the results.`,
+    level: "warning",
+    action: { name: "herdr-signals.copy-run-result" },
+  };
+}

@@ -331,11 +331,15 @@ test("runCard: splits a terminal under the Claude's pane; the grid goes to the f
   const g = herdr("grid", list);
   runCard("t1", steps, g);
   assert.deepEqual(g.calls, []);
-  assert.deepEqual(g.sets, [
+  // The press itself (kit.runLaunch) is tests/run-delivery.test.js's.
+  const handoff = g.sets.filter(([k]) => k !== "kit.runLaunch");
+  const { launch, ...after } = handoff[0][1];
+  assert.deepEqual([launch.key, launch.label], ["t1:k", "list"]);
+  assert.deepEqual([["kit.afterView", after], handoff[1]], [
     ["kit.afterView", { view: "focus", address: "t1", argv: runArgv(steps, "/w", { claude: "t1" }) }],
     ["kit.viewWant", "focus"],
   ]);
-  assert.equal(h.sets.length, 0);
+  assert.deepEqual(h.sets.map(([k]) => k), ["kit.runLaunch"], "no view handoff outside the grid");
   const gone = herdr("focus", []);
   assert.equal(runCard("t1", steps, gone), false);
   assert.deepEqual(gone.calls, []);

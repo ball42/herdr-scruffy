@@ -28,7 +28,8 @@ import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
-import { REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
+import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
+import { NO_SPLIT, launchFailed, launchProblem, lostResults, lostToast, shownRuns } from "./launch.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
@@ -266,6 +267,9 @@ export default class Signals extends View {
     this.bgHomes = {}; // address -> the background session's names key it shows (folder.js backgroundHomes)
     this.dismissedWriting = false;
     this.runstate = {};
+    this.lostSeen = null; // the undelivered results already known (launch.js lostResults), null before the first poll
+    this.lost = []; // the messages the lost-result toast's click copies
+    this.lostCopied = false; // whether a click has copied them
     // Claudes on other machines: machine -> {names, files, runs, states, ctx, models, dismissed, busy} (remote.js).
     this.remote = {};
     this.pinsMissing = {}; // address -> first poll its pinned Claude was gone (pins.js)
@@ -385,6 +389,12 @@ export default class Signals extends View {
   // good copy; one with no Claude left is dropped. Never two listings at once per machine.
   async reloadRemote(raw) {
     const want = remoteMachines(raw);
+    // A run still open there outlives its agent: keep reading until its result is in.
+    const open = new Set(panes().map((p) => p.terminal));
+    for (const [m, st] of Object.entries(this.remote)) {
+      if (Object.values(st.states).some((s) => s.terminal && open.has(s.terminal))) st.openAt = Date.now();
+      if (!want.includes(m) && Date.now() - (st.openAt ?? -Infinity) < REMOTE_HOLD_MS) want.push(m);
+    }
     for (const m of Object.keys(this.remote)) if (!want.includes(m)) delete this.remote[m];
     let down = new Set();
     try { down = new Set(machines().filter((x) => x.name && x.layout === "unavailable").map((x) => x.name)); } catch { /* older Herdr */ }
@@ -583,6 +593,8 @@ export default class Signals extends View {
     const press = pressCommand(c);
     if (press) { this.press(press); return; }
     if (c === "focus") { this.toggleFocus(Date.now()); return; }
+    // The lost-result toast's click.
+    if (c === "copy-run-result") { if (this.lost?.length) { cx?.write_to_clipboard(this.lost.join("\n")); this.lostCopied = true; } return; }
     if (c === "share") { this.toggleShare(); return; }
     // The view is a request apply() writes onto the kit layout; off it, a view request is dropped.
     if (c === "view-toggle") {
@@ -1350,18 +1362,40 @@ export default class Signals extends View {
     return Object.hasOwn(activeScenes(), scene) ? scene : defaultScene();
   }
 
-  /** kit.afterView ({view, address, argv?}): once `view` is shown, focus that Claude and maybe split under it. */
+  /** kit.afterView ({view, address, argv?, launch?}): once `view` is shown, focus that Claude and maybe split under it. A Run card's (`launch`) that can't start says why. */
   runAfter(view) {
     const after = shared("kit.afterView") ?? null;
     const step = afterStep(after, view, (shared("kit.viewWant") ?? null) !== null);
     if (!step || step === "wait") return;
     setShared("kit.afterView", null);
+    const p = Array.isArray(after.argv) ? panes().find((x) => x.terminal === after.address) : null;
+    // The card says why, and a toast too: the card may have gone with the agent.
+    const failed = (why) => {
+      setShared("kit.runLaunch", launchFailed(shared("kit.runLaunch"), after.launch, why, Date.now()));
+      notify({ title: "Run didn't start", body: `"${after.launch.label}": ${why}`, level: "warning" });
+    };
+    const why = after.launch ? launchProblem(after, step, p, Date.now()) : null;
+    if (why) { failed(why); return; }
     if (step !== "run") return;
-    run("agent.focus", { terminal: after.address });
-    if (Array.isArray(after.argv)) {
-      const p = panes().find((x) => x.terminal === after.address);
+    try {
+      run("agent.focus", { terminal: after.address });
       if (p) run("pane.split", { direction: "down", pane: p.pane, argv: after.argv });
+    } catch (e) {
+      if (!after.launch) throw e;
+      failed(NO_SPLIT);
     }
+  }
+
+  /** A toast for a run's result that reached no agent and has no card left to say so (launch.js lostResults). */
+  checkLost(model, states, now) {
+    if (!this.cfg.run_cards) return;
+    const r = lostResults(states, shownRuns(model.agents, shared("kit.runsDismissed")), this.lostSeen, now);
+    this.lostSeen = r.seen;
+    if (!r.lost.length) return;
+    // Until a click has copied them, earlier ones stay in the copy: their toast may still be up.
+    this.lost = this.lostCopied ? r.lost : [...this.lost, ...r.lost];
+    this.lostCopied = false;
+    notify(lostToast(r.lost, shareOn()));
   }
 
   // Out of the grid: forget its tiling and spotlight, so coming back re-sorts.
@@ -1603,8 +1637,9 @@ export default class Signals extends View {
       this.settleMissing = settled.missing;
       if (settled.changed) setShared("kit.settle", settled.settle);
       const settle = settled.settle;
+      const states = { ...this.runstate, ...this.remoteAll("states") };
       const model = {
-        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, { ...this.runstate, ...this.remoteAll("states") }, shared("kit.focus"), settle), this.groupedData()),
+        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, states, shared("kit.focus"), settle), this.groupedData()),
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
         runOpen: this.runOpenData(now),
@@ -1615,6 +1650,7 @@ export default class Signals extends View {
         setShared("herdr-kit", model);
         setAgentOrder(railOrder(model));
       }
+      this.checkLost(model, states, now);
       // Focus runs out on its own, so a forgotten toggle can't hide finished Claudes for good.
       if (focusExpired(shared("kit.focus"), now, this.cfg.focus_max_minutes)) { this.endFocus(now); cx.notify(); }
       if (this.digest && now >= this.digest.until) { this.digest = null; cx.notify(); }
