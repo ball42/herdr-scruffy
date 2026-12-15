@@ -111,7 +111,7 @@ def scrim(base, top, bottom):
 
 def headline(base, x, y, size):
     f = font(size, "Heavy")
-    lines = [(y, "Never miss the Claude"), (y + size * 1.08, "that needs you.")]
+    lines = [(y, "Never miss the agent"), (y + size * 1.08, "that needs you.")]
     under = Image.new("RGBA", base.size, (0, 0, 0, 0))
     for ly, line in lines:
         ImageDraw.Draw(under).text((x, ly + 4), line, font=f, fill=(0, 0, 0, 200))

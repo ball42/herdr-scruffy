@@ -39,7 +39,7 @@
 </tr>
 </table>
 
-A layout for [Herdr](https://herdr.dev) that makes "this Claude needs you" hard to miss, dressed in eighteen Star Wars scenes that follow your Mac from night to day.
+A layout for [Herdr](https://herdr.dev) that makes "this agent needs you" hard to miss, dressed in eighteen Star Wars scenes that follow your Mac from night to day.
 
 Unofficial fan project, not affiliated with Lucasfilm or Disney. The pictures are original art.
 
