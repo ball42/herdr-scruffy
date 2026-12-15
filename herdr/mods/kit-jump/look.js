@@ -1091,12 +1091,16 @@ function viewThen(address, argv, h) {
  * Runs Run cards for the Claude at `address` in a new terminal split under its
  * pane: one card, or a numbered sequence in order. The grid shows terminals,
  * not panes, so it asks herdr-signals for the focus view first. `h` is {panes, shared, setShared, run}
- * from "herdr". Returns false when the Claude's pane is gone.
+ * from "herdr". Returns false when the Claude's pane is gone. A remote Claude's
+ * split opens on its machine, so the run executes on the Claude's host.
  */
 export function runCard(address, steps, h) {
   const p = h.panes().find((x) => x.terminal === address);
   if (!p) return false;
-  const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, { claude: address, pipe: h.shared("kit.runLogPipe") });
+  // On another machine ("studio/t12") the split runs there, where the runstate
+  // folder and `hc send` know the Claude by its own id, "t12".
+  const own = String(address).slice(String(address).lastIndexOf("/") + 1);
+  const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, { claude: own, pipe: h.shared("kit.runLogPipe") });
   if (h.shared("kit.view") === "grid") return viewThen(address, argv, h);
   h.run("agent.focus", { terminal: address });
   h.run("pane.split", { direction: "down", pane: p.pane, argv });

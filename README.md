@@ -216,7 +216,14 @@ Numbered cards run in sequence. An action items section replaces the open
 set and an unchanged card keeps its result. A completed card stays visible
 until your next ordinary prompt. The rail holds a section's first 8 Run cards;
 the hook tells Codex so at session start, and sends a longer section back once,
-naming the cards past the eighth, so Codex can merge or trim them.
+naming the cards past the eighth, so Codex can merge or trim them. A card whose
+command block has no closing fence (a reply cut off mid-block) gets no Run or
+Copy, for Claude and Codex alike, and a numbered set missing that step offers no
+Run all.
+
+A Claude or Codex on another machine, in a remote space, shows its Run cards on
+this rail too: the kit reads that machine's card files over Herdr's connection.
+▶ Run opens under its pane, on that machine, and reports back to it there.
 
 ### Antigravity CLI questions
 

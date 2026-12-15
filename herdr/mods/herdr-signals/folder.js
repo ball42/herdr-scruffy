@@ -77,7 +77,9 @@ export function pruneCtxArgs(dir) {
 // names/bg-<session>.json: a Claude Code background session's file. Its daemon
 // worker kept the HC_TERMINAL_ID of the terminal it was started from, so the
 // hook keys it by session instead (claude/name-hook.mjs fileKey).
-const BG_KEY = /^bg-/;
+// A remote one is "<machine>/bg-<session>" and homes only to that machine's terminals.
+const BG_KEY = /^(?:[^/]+\/)?bg-/;
+const machineOf = (k) => { const s = String(k); const i = s.lastIndexOf("/"); return i < 0 ? "" : s.slice(0, i); };
 
 /** A title as a terminal shows it, compared loosely: Claude's spinner glyph and spaces off, case folded. */
 export function titleKey(s) {
@@ -101,7 +103,7 @@ export function homeBackground(agents, files) {
     if (!t || BG_KEY.test(a.address)) continue;
     const own = files[a.address];
     if (own && titles(own).includes(t)) continue;
-    const m = bg.filter((k) => titles(files[k]).includes(t));
+    const m = bg.filter((k) => machineOf(k) === machineOf(a.address) && titles(files[k]).includes(t));
     if (m.length === 1) want[a.address] = m[0];
   }
   const claims = {};

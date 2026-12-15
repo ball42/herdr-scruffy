@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
-  agents, appHome, checking, exec, focused, home, knownAgents, layout, layouts, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
+  agents, appHome, checking, exec, focused, home, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
@@ -28,6 +28,7 @@ import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
+import { REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteMachines } from "./remote.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
@@ -264,6 +265,8 @@ export default class Signals extends View {
     this.dismissedSaved = null;
     this.dismissedWriting = false;
     this.runstate = {};
+    // Claudes on other machines: machine -> {names, files, runs, states, busy} (remote.js).
+    this.remote = {};
     this.pinsMissing = {}; // address -> first poll its pinned Claude was gone (pins.js)
     this.settleMissing = {}; // the same for a settled Claude (settle.js)
     this.autoHandled = {};
@@ -371,6 +374,68 @@ export default class Signals extends View {
       return;
     }
     this.runstate = states;
+  }
+
+  // A Claude on another machine writes names/ and runstate/ there. One
+  // sh per machine lists both folders (remote.js REMOTE_LIST); the files whose
+  // stamp moved are read there. A machine that can't be reached keeps its last
+  // good copy; one with no Claude left is dropped. Never two listings at once per machine.
+  async reloadRemote(raw) {
+    const want = remoteMachines(raw);
+    for (const m of Object.keys(this.remote)) if (!want.includes(m)) delete this.remote[m];
+    let down = new Set();
+    try { down = new Set(machines().filter((x) => x.name && x.layout === "unavailable").map((x) => x.name)); } catch { /* older Herdr */ }
+    await Promise.all(want.filter((m) => !down.has(m)).map(async (m) => {
+      const st = this.remote[m] ??= { names: {}, files: {}, runs: {}, states: {}, busy: false };
+      if (st.busy) return;
+      st.busy = true;
+      try {
+        const r = await exec("sh", ["-c", REMOTE_LIST], { on: m, timeout: REMOTE_TIMEOUT_MS });
+        const list = r.code === 0 ? parseRemoteListing(r.stdout) : null;
+        if (!list) return; // a listing that failed would read as "every file gone"
+        const read = async (dir, f) => {
+          try {
+            const text = await readTextFile(`${dir}/${f}`, { on: m });
+            return [f, text === null ? null : JSON.parse(text)];
+          } catch {
+            return [f, undefined]; // half-written, junk or unreachable: keep the last good copy
+          }
+        };
+        const nd = stampDiff(st.names, list.names.stamps);
+        const nr = await Promise.all(nd.read.map((f) => read(list.names.dir, f)));
+        st.files = applyReads(st.files, [...nd.gone.map((f) => [f, null]), ...nr]);
+        st.names = list.names.stamps;
+        if (this.cfg.run_cards) {
+          const rd = stampDiff(st.runs, list.runstate.stamps);
+          const rr = await Promise.all(rd.read.map((f) => read(list.runstate.dir, f)));
+          const states = { ...st.states };
+          for (const f of rd.gone) delete states[f.replace(/\.json$/, "")];
+          for (const [f, d] of rr) {
+            const k = f.match(/^([A-Za-z0-9_-]+-[a-z0-9]{1,16})\.json$/)?.[1];
+            if (!k || d === undefined) continue;
+            const s = d === null ? null : readRunState(d);
+            // The run's own terminal is on that machine too.
+            if (s) states[k] = { ...s, terminal: s.terminal ? `${m}/${s.terminal}` : null };
+            else delete states[k];
+          }
+          st.states = states;
+          st.runs = list.runstate.stamps;
+        }
+      } catch (e) {
+        console.log(`herdr-signals: ${m}'s names can't be read (${e})`);
+      } finally {
+        st.busy = false;
+      }
+    }));
+  }
+
+  /** Every machine's names files and run states, keyed by remote address. */
+  remoteFiles() {
+    return Object.assign({}, ...Object.entries(this.remote).map(([m, st]) => prefixKeys(m, st.files)));
+  }
+
+  remoteRuns() {
+    return Object.assign({}, ...Object.entries(this.remote).map(([m, st]) => prefixKeys(m, st.states)));
   }
 
   // A run's result shows while its card is listed, so keep it as long as the
@@ -1481,11 +1546,13 @@ export default class Signals extends View {
       if (this.polls % MODELS_RELOAD_POLLS === 0) reads.push(this.reloadModels());
       if (reads.length) await Promise.all(reads);
       const raw = rawAgents();
+      // Not awaited: a slow machine mustn't hold the rail; the next poll draws what it read.
+      if ((this.polls - 1) % REMOTE_POLLS === 0) cx.spawn(async (cx) => { await this.reloadRemote(raw); });
       const codexFeed = shared("kit.codexTelemetry");
       const now = Date.now();
 
       // A background session's file goes to the terminal showing it (folder.js).
-      const files = homeBackground(raw, this.files);
+      const files = homeBackground(raw, { ...this.files, ...this.remoteFiles() });
       this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
       const noHooks = this.namesLoaded && hooksMissing(raw.filter(isClaude).map((a) => a.address), this.seenAt, files, now);
       if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
@@ -1530,7 +1597,7 @@ export default class Signals extends View {
       if (settled.changed) setShared("kit.settle", settled.settle);
       const settle = settled.settle;
       const model = {
-        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, this.runstate, shared("kit.focus"), settle), this.groupedData()),
+        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, { ...this.runstate, ...this.remoteRuns() }, shared("kit.focus"), settle), this.groupedData()),
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
         runOpen: this.runOpenData(now),
