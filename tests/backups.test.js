@@ -190,9 +190,10 @@ test("merge-config backs up Claude's settings.json under claude/ and Herdr's key
     const r = spawnSync(process.execPath, [mergeConfig, ...args], { env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
   }
-  const stamps = readdirSync(s.dir);
-  assert.equal(stamps.length, 1, String(stamps));
-  assert.deepEqual(readdirSync(join(s.dir, stamps[0])).sort(), ["claude", "herdr-app"]);
-  assert.equal(s.read(`${stamps[0]}/claude/settings.json`), CLAUDE);
-  assert.equal(s.read(`${stamps[0]}/herdr-app/keys.json`), '{"keys":{}}');
+  // Two runs: their stamps are one second's, or two when the clock ticks between them.
+  const found = readdirSync(s.dir).flatMap((stamp) => readdirSync(join(s.dir, stamp)).map((source) => [source, stamp]));
+  assert.deepEqual(found.map(([source]) => source).sort(), ["claude", "herdr-app"]);
+  const at = Object.fromEntries(found);
+  assert.equal(s.read(`${at.claude}/claude/settings.json`), CLAUDE);
+  assert.equal(s.read(`${at["herdr-app"]}/herdr-app/keys.json`), '{"keys":{}}');
 });
