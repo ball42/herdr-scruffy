@@ -1,8 +1,8 @@
 // The urgency rail: every Claude in every space, grouped by space in Herdr's
 // order, so cards stay put; the focused one carries a bar (here.js). Draws from shared("herdr-kit") (published by herdr-signals).
 // Click a card to expand it in place and answer the Claude from there
-// (expand.js draws it); double-click, or ↗ open, does what a click did before:
-// open the grid on that Claude (in the grid, see cardClick). Props: compact
+// (expand.js draws it); double-click, or ↗ open, spotlights that Claude from any
+// view (land.js spotClick). Chips, strip cards and share mode go by cardClick. Props: compact
 // draws one row of chips (the grid's overflow strip); strip draws the current
 // space's other Claudes as cards beside a spotlight. Chips and strip cards
 // don't expand: a click there still jumps.
@@ -17,7 +17,7 @@ import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TR
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { saidGist, saidLines } from "./answer.js";
-import { keyboardLanding } from "./land.js";
+import { keyboardLanding, spotClick } from "./land.js";
 import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -100,11 +100,11 @@ function saidPeek(a, t) {
 /**
  * A card or chip was clicked: jump to the Claude, then, when `cx` is given, put the
  * keyboard on its terminal (land.js). The alert arrow passes no `cx`: it switches
- * but leaves the keyboard where it is.
+ * but leaves the keyboard where it is. `spot` always spotlights it (land.js spotClick).
  */
-function click(a, cx = null) {
+function click(a, cx = null, spot = false) {
   const g = { ...(shared("kit.grid") ?? {}), view: shared("kit.view") };
-  const act = cardClick(a.address, a.space, g);
+  const act = (spot ? spotClick : cardClick)(a.address, a.space, g);
   const land = cx ? keyboardLanding(act, a.space) : null;
   if (land?.request) setShared("kit.land", { ...land.request, at: Date.now() });
   if (act.spotlight) setShared("kit.spotlight", act.spotlight);
@@ -112,7 +112,7 @@ function click(a, cx = null) {
     // Focus first (it switches spaces), then open the grid; herdr-signals
     // lands the cursor on that Claude's tile once the grid is built.
     run("agent.focus", { terminal: act.grid });
-    setShared("kit.gridFocus", { address: act.grid, at: Date.now() });
+    setShared("kit.gridFocus", { address: act.grid, at: Date.now(), ...(act.spot ? { spot: true } : {}) });
     setShared("kit.viewWant", "grid");
   } else run("agent.focus", { terminal: act.focus });
   if (land) run("pane.focus", { terminal: land.terminal });
@@ -156,7 +156,7 @@ export default class Rail extends View {
     // Scrolls the focused Claude's card into view when focus moves (here.js).
     this.scroll = ScrollHandle.new();
     this.lastFocus = undefined;
-    this.answer = new OpenCard(this.handle, click);
+    this.answer = new OpenCard(this.handle, (a, jcx) => click(a, jcx, true));
     this.multi = new MultiReply();
     // A rail starts with no card open, whatever the last one left behind. The strip and chip-row
     // copies come and go beside it (the grid), and its card may be open then.

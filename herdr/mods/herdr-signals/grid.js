@@ -179,10 +179,11 @@ const LANDING_TTL_MS = 5000;
 
 /**
  * Where a focus-view rail click lands once the grid is built. `req` is
- * {address, at} from shared "kit.gridFocus"; `tiles` are the grid's tile
+ * {address, at, spot} from shared "kit.gridFocus"; `tiles` are the grid's tile
  * addresses. "wait" until the model has moved to the Claude's space (the
  * rail focused it, which switches spaces); "focus" its tile; "spotlight" it
- * when it has no tile (focus on an untiled terminal would leave the grid);
+ * when it has no tile (focus on an untiled terminal would leave the grid) or
+ * the request asks for that (`spot`);
  * "drop" a request that is stale or names a Claude that is gone.
  */
 export function gridLanding(req, agents, currentSpace, all, tiles, now) {
@@ -190,7 +191,7 @@ export function gridLanding(req, agents, currentSpace, all, tiles, now) {
   const a = agents.find((x) => x.address === req.address);
   if (!a) return "drop";
   if (!all && a.space !== currentSpace) return "wait";
-  return tiles.includes(req.address) ? "focus" : "spotlight";
+  return !req.spot && tiles.includes(req.address) ? "focus" : "spotlight";
 }
 
 /**

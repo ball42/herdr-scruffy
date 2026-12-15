@@ -209,6 +209,12 @@ test("gridLanding: a tiled Claude gets focus, an untiled one the spotlight", () 
   assert.equal(gridLanding({ address: "t2", at: 0 }, agents, "s1", false, ["t1"], 1000), "spotlight");
 });
 
+test("gridLanding: a request for the spotlight gets it, tiled or not, once its space is shown", () => {
+  const agents = [ag("t1"), ag("o1", null, { space: "s2" })];
+  assert.equal(gridLanding({ address: "t1", at: 0, spot: true }, agents, "s1", false, ["t1"], 1000), "spotlight");
+  assert.equal(gridLanding({ address: "o1", at: 0, spot: true }, agents, "s1", false, ["t1"], 1000), "wait");
+});
+
 test("gridLanding: waits until the model has moved to the Claude's space", () => {
   const agents = [ag("t1"), ag("o1", null, { space: "s2" })];
   assert.equal(gridLanding({ address: "o1", at: 0 }, agents, "s1", false, ["t1"], 1000), "wait");

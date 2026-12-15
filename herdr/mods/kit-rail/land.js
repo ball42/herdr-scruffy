@@ -22,3 +22,14 @@ export function keyboardLanding(act, space = null) {
   if (!terminal) return null;
   return { terminal, request: { address: terminal, space, grid: Boolean(act.grid) } };
 }
+
+/**
+ * What a double-click on a rail card (or its ↗ open) does: always the
+ * spotlight, whatever tiles are up. `g` is cardClick's {view, space}. A Claude
+ * of the grid's space swaps in at once ({spotlight}); from the focus view or
+ * another space the grid opens on it ({grid, spot}), and herdr-signals
+ * spotlights it once its space is shown (gridLanding).
+ */
+export function spotClick(address, space, g) {
+  return g?.view === "grid" && space === g.space ? { spotlight: address } : { grid: address, spot: true };
+}
