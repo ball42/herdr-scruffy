@@ -16,7 +16,7 @@ const QUIET_READS = 20; // reads without a change (10 s) before update.sh is ask
 const APPLY_TIMEOUT_MS = 60_000; // well past the 3 s update.sh apply waits for a held lock
 const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: it was meant for the ones before
 const CHECK_LOOK_MS = 250; // how often kit.updateCheck is read while the check key's check runs
-const CHECK_WAIT_MS = 90_000; // past update.sh's own 60 s and herdr-signals' 10 s beyond it: then the check didn't answer
+const CHECK_WAIT_MS = 90_000; // past update.sh's own 60 s and herdr-signals' 10 s beyond it: then the dialog says it has no answer yet, and goes on looking
 
 const HERO = 196; // the picture's height in the dialog
 const PAD = 26;
@@ -86,19 +86,23 @@ export default class KitUpdate extends View {
     return dialogView({ ...this, check: this.check === null ? null : this.checked ?? { state: "checking" } });
   }
 
-  /** Waits for herdr-signals' answer to this dialog's check, in kit.updateCheck, or gives up after CHECK_WAIT_MS. */
+  /**
+   * Waits for herdr-signals' answer to this dialog's check, in kit.updateCheck. After CHECK_WAIT_MS the dialog says
+   * there is none yet, but goes on looking: a press that lands on a hung check is answered by the next one, about
+   * 130 s later.
+   */
   awaitCheck(cx) {
     const began = Date.now();
     return new Promise((done) => {
       const look = cx.timer.every(CHECK_LOOK_MS, (tcx) => {
         const got = shared("kit.updateCheck");
         const answered = got?.asked === this.check && got.state === "done";
-        if (!answered && Date.now() - began < CHECK_WAIT_MS && !this.closed) return;
-        look.cancel();
+        if (answered || this.closed) look.cancel();
+        else if (this.checked || Date.now() - began < CHECK_WAIT_MS) return;
         this.checked = answered ? { state: "done", offline: got.offline === true, problem: typeof got.problem === "string" ? got.problem : null }
-          : { state: "done", offline: false, problem: "The check didn't answer. Look again in a minute." };
+          : { state: "done", offline: false, problem: "The check hasn't answered yet. If it does, the answer shows here." };
         this.redraw(tcx);
-        done();
+        if (answered || this.closed) done();
       });
     });
   }
