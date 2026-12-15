@@ -157,7 +157,10 @@ export default class Rail extends View {
     this.scroll = ScrollHandle.new();
     this.lastFocus = undefined;
     this.answer = new OpenCard(this.handle, (a, jcx) => click(a, jcx, true));
-    this.multi = new MultiReply();
+    this.multi = new MultiReply((a, rcx) => {
+      if (this.answer.open?.address !== a.address) this.answer.clicked(a, {}, rcx);
+      this.reveal = a.address;
+    });
     // A rail starts with no card open, whatever the last one left behind. The strip and chip-row
     // copies come and go beside it (the grid), and its card may be open then.
     if (!checking() && !props()?.strip && !props()?.compact && shared("kit.railOpen")) setShared("kit.railOpen", null);
@@ -627,6 +630,11 @@ export default class Rail extends View {
       return div().pb(ROW_GAP).child(this.looseRow(r.r, t));
     });
     this.scrollTo(here, hereRow);
+    // Review in a batch's panel: its agent's card may be far down the list.
+    if (this.reveal) {
+      if (this.reveal in rowOf) this.scroll.scroll_to_item(rowOf[this.reveal]);
+      this.reveal = null;
+    }
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;
     // the list is always its own element, so an arrow appearing keeps its scroll.
     const ends = this.arrows(listed, here, rowOf, t, ["up", "down"]);
