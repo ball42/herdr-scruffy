@@ -1505,13 +1505,13 @@ export function dismissRun(dismissed, agents, address, r) {
 // or a private project become neutral placeholders, while states, glyphs,
 // counts, timers and context meters stay. Every kit mod masks through these.
 
-/** The rail-order placeholder for the Claude at 0-based `index`: "Claude 1". */
-export const maskName = (index) => `Claude ${index + 1}`;
+/** The rail-order placeholder for the agent at 0-based `index`: "Agent 1". */
+export const maskName = (index) => `Agent ${index + 1}`;
 
 /** The placeholder for a space's `order`th appearance (0-based): "space A", then "space B"; past Z, "space 27". */
 export const maskSpace = (order) => `space ${order < 26 ? String.fromCharCode(65 + order) : order + 1}`;
 
-/** A tab with no Claude name of its own, by its 0-based place in its space: "Tab 2". */
+/** A tab with no agent name of its own, by its 0-based place in its space: "Tab 2". */
 export const maskTab = (index) => `Tab ${index + 1}`;
 
 /** The pane header's folder text while sharing. */

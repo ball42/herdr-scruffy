@@ -25,7 +25,7 @@ test("chordCaps: modifiers in the system's order, then the key", () => {
 });
 
 test("labels: the kit's table, a press-<id> button, a humanised unknown", () => {
-  assert.equal(kitLabel("herdr-signals.jump"), "Jump to a Claude by name");
+  assert.equal(kitLabel("herdr-signals.jump"), "Jump to an agent by name");
   assert.equal(kitLabel("herdr-signals.keys"), "Show this key sheet");
   assert.equal(kitLabel("herdr-signals.press-day"), "Press the day button");
   assert.equal(kitLabel("kit-private.open_thing"), "Open thing");
@@ -53,7 +53,7 @@ test("buildSheet: Scruffy first, then the rail, then Herdr's groups in order, ea
   ];
   const sheet = buildSheet(list);
   assert.deepEqual(sheet.map((s) => s.title), ["Scruffy", "On the rail", "Spaces", "Tabs", "Panes", "Agents", "Terminal", "Window"]);
-  assert.deepEqual(sheet[0].rows.map((r) => r.label), ["Jump to a Claude by name", "Show this key sheet", "Switch between focus and grid", "Press the day button"]);
+  assert.deepEqual(sheet[0].rows.map((r) => r.label), ["Jump to an agent by name", "Show this key sheet", "Switch between focus and grid", "Press the day button"]);
   assert.equal(sheet[0].rows[2].scope, "scruffy");
   assert.deepEqual(sheet[0].rows[0].caps, [["⇧", "⌘", "K"]]);
   assert.equal(sheet[7].rows[0].label, "app quit");
@@ -72,9 +72,9 @@ test("buildSheet: two keys for one action share a row; the same action in two sc
 test("buildSheet: the filter needs every word, in the label, chord, scope or section", () => {
   const list = [k("cmd-shift-k", "herdr-signals.jump"), k("cmd-t", "tab.new"), k("cmd-shift-g", "herdr-signals.view-toggle", "layout:scruffy")];
   const rows = (q) => buildSheet(list, q).flatMap((s) => s.rows.map((r) => r.label));
-  assert.deepEqual(rows("jump"), ["Jump to a Claude by name"]);
-  assert.deepEqual(rows("shift-k"), ["Jump to a Claude by name"]);
-  assert.deepEqual(rows("JUMP claude"), ["Jump to a Claude by name"]);
+  assert.deepEqual(rows("jump"), ["Jump to an agent by name"]);
+  assert.deepEqual(rows("shift-k"), ["Jump to an agent by name"]);
+  assert.deepEqual(rows("JUMP agent"), ["Jump to an agent by name"]);
   assert.deepEqual(rows("scruffy grid"), ["Switch between focus and grid"]);
   assert.deepEqual(rows("tabs"), ["tab new"]);
   assert.deepEqual(rows("zzz"), []);

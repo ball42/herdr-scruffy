@@ -74,13 +74,21 @@ test("kit-jump renders without throwing, with and without matches", () => {
 
 test("kit-jump while sharing: rows are placeholders, a real name finds nothing, Enter still goes to the right Claude", () => {
   const { view, cx } = start({ agents: AGENTS, share: true });
-  assert.deepEqual(view.rows.map((r) => r.name), ["Claude 1", "Claude 2", "Claude 3", "Claude 4"]);
+  assert.deepEqual(view.rows.map((r) => r.name), ["Agent 1", "Agent 2", "Agent 3", "Agent 4"]);
   assert.ok(view.rows.every((r) => /^space [AB]$/.test(r.space)));
   type(view, cx, "docs");
   view.key({ keystroke: "enter" }, cx);
   assert.deepEqual(host.runs, [], "a real name matches nothing");
-  const again = start({ agents: AGENTS, share: true });
-  type(again.view, again.cx, "claude 2");
-  again.view.key({ keystroke: "enter" }, again.cx);
-  assert.deepEqual(host.runs, [["agent.focus", { terminal: "t2" }]]);
+  // "claude 2" is what the placeholder said before: it still goes to the second agent.
+  for (const query of ["agent 2", "claude 2"]) {
+    const again = start({ agents: AGENTS, share: true });
+    type(again.view, again.cx, query);
+    again.view.key({ keystroke: "enter" }, again.cx);
+    assert.deepEqual(host.runs, [["agent.focus", { terminal: "t2" }]], query);
+  }
+  const { view: open, cx: ocx } = start({ agents: AGENTS });
+  type(open, ocx, "claude");
+  assert.equal(open.render(ocx) && open.state.query, "claude");
+  open.key({ keystroke: "enter" }, ocx);
+  assert.deepEqual(host.runs, [], "with names shown, claude is only a word to look for");
 });

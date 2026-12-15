@@ -101,7 +101,7 @@ export function parseDecisions(text) {
     if (typeof v.answer !== "string" || !v.answer) continue;
     out.push({
       at: v.at,
-      name: typeof v.name === "string" && v.name ? v.name : "Claude",
+      name: typeof v.name === "string" && v.name ? v.name : "Agent",
       kind: v.kind,
       question: typeof v.question === "string" ? v.question : "",
       answer: v.answer,

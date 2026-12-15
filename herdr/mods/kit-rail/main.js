@@ -294,7 +294,7 @@ export default class Rail extends View {
         .when(going, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
         .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, ranClean(seq) ? t.dim : ORANGE))))
       .when(!whole, (el) => el.child(div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(ORANGE)
-        .tooltip("The steps after it wait on it. Ask the Claude to post the set again.")
+        .tooltip("The steps after it wait on it. Ask the agent to post the set again.")
         .child(`⚠ ${gapText(g.gaps)}`)))
       .when(armed, (el) => el.child(this.againLine(t, `run-all-again-${key}`, key, start)))
       .children(seq.map((r, i) => this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null)));
@@ -589,8 +589,8 @@ export default class Rail extends View {
       if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
       if (r.kind === "claude") return this.trayRow(r, listed, model?.current_space, t, drawClaude);
       if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t));
-      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child(agents.length ? "No other Claudes" : "No Claudes yet"));
-      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(plan.rows[n - 1]?.kind === "claude" ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No Claude on these"));
+      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child(agents.length ? "No other agents" : "No agents yet"));
+      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(plan.rows[n - 1]?.kind === "claude" ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No agent on these"));
       return div().pb(ROW_GAP).child(this.looseRow(r.r, t));
     });
     this.scrollTo(here, hereRow);

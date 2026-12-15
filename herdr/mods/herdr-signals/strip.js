@@ -85,7 +85,7 @@ export function focusButton(t, focus, now, onToggle, short = null) {
   const on = focusOn(focus);
   return div().id("focus-toggle").px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
     .hover((st) => st.text_color(t.foreground))
-    .tooltip(on ? "Finished Claudes are held until focus ends. Click to end focus." : "Hold finished Claudes' alerts; blocked ones still alert.")
+    .tooltip(on ? "Finished agents are held until focus ends. Click to end focus." : "Hold finished agents' alerts; blocked ones still alert.")
     .child(on || short === null ? focusLabel(focus, now) : short)
     .on_click(() => onToggle());
 }
@@ -94,7 +94,7 @@ export function focusButton(t, focus, now, onToggle, short = null) {
 export function shareButton(t, on, onToggle, short = null) {
   return div().id("share-toggle").px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
     .hover((st) => st.text_color(t.foreground))
-    .tooltip(on ? "Names are hidden for sharing the screen. Click to show them." : "Hide names (spaces, tabs, Claudes, questions, commands) for a screen share or screenshot.")
+    .tooltip(on ? "Names are hidden for sharing the screen. Click to show them." : "Hide names (spaces, tabs, agents, questions, commands) for a screen share or screenshot.")
     .child(on || short === null ? (on ? "◍ sharing" : "◍ share") : short)
     .on_click(() => onToggle());
 }

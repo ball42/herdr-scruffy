@@ -66,7 +66,7 @@ test("dialogView: updating, step by step; asked but not yet answered counts", ()
   const first = [["now", "Downloading", "3 changes"], ["todo", "Installing", null], ["todo", "Ready", null]];
   assert.deepEqual(steps(asked), first);
   assert.deepEqual(steps(view({ state: state("download") })), first);
-  assert.deepEqual(steps(view({ state: state("install", { total: 1 }) })), [["done", "Downloaded", "1 change"], ["now", "Installing", "Your Claudes keep running"], ["todo", "Ready", null]]);
+  assert.deepEqual(steps(view({ state: state("install", { total: 1 }) })), [["done", "Downloaded", "1 change"], ["now", "Installing", "Your agents keep running"], ["todo", "Ready", null]]);
   assert.equal(view({ waiting: true, state: state("failed") }).kind, "updating", "Try again: the old failure is not the answer");
 });
 
@@ -81,7 +81,7 @@ test("dialogView: done, with the restart step only when install asked for one", 
   assert.deepEqual(steps(plain), [["done", "Downloaded", "3 changes"], ["done", "Installed", "Mods reloaded, layout rebuilt"], ["done", "Ready", null]]);
   const again = view({ show: NONE, state: state("done", { restart: "restart Herdr to load the new mods: kit-x" }) });
   assert.deepEqual(labels(again), ["Later", "Restart Herdr"]);
-  assert.deepEqual(steps(again)[2], ["restart", "Restart Herdr when you like", "The new parts load then. Your Claudes keep running."]);
+  assert.deepEqual(steps(again)[2], ["restart", "Restart Herdr when you like", "The new parts load then. Your agents keep running."]);
   assert.equal(again.log, "/l/update.log");
 });
 

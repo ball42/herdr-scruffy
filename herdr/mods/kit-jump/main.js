@@ -25,8 +25,9 @@ export default class KitJump extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     // Built once, here: render only reads these. While sharing the rows carry placeholders
-    // (look.js maskModel), so typing matches "Claude 2" and "space B", never a real name.
-    this.rows = jumpRows(maskModel(shared("herdr-kit"), shared("kit.share") === true)?.agents);
+    // (look.js maskModel), so typing matches "Agent 2" and "space B", never a real name. "Claude 2", the older placeholder, still finds it.
+    const share = shared("kit.share") === true;
+    this.rows = jumpRows(maskModel(shared("herdr-kit"), share)?.agents, share);
     this.state = jumpStart();
     this.scroll = ScrollHandle.new();
     // Scripted keys ("kit-jump:down" ...), so a test or the deck can drive it.
@@ -82,7 +83,7 @@ export default class KitJump extends View {
     const list = v_flex().id("kit-jump-scroll").h(ROWS * ROW_H + 2 * PAD).flex_none().p(PAD)
       .overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll));
     for (let i = 0; i < shown.length; i++) list.child(this.row(t, shown[i], i));
-    if (!shown.length) list.child(div().text_size(13).text_color(t.dim).px(10).py(8).child(this.rows.length ? "no Claude matches" : "no Claudes yet"));
+    if (!shown.length) list.child(div().text_size(13).text_color(t.dim).px(10).py(8).child(this.rows.length ? "no agent matches" : "no agents yet"));
     const head = v_flex().flex_none().h(HEADER).px(PAD + 10).pt(12).gap(4)
       .child(h_flex().items_center().gap(6)
         .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child("Jump to"))

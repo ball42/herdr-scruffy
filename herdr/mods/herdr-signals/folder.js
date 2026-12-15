@@ -87,15 +87,14 @@ export function titleKey(s) {
 }
 
 /**
- * `files` ({key: parsed}) with each background session's file also under the
- * address of the agent whose terminal title is that session's /rename name or
- * title. Only a one-to-one match moves: a file two terminals' titles match, or
- * an agent two files match, stays put. An agent whose own file matches its
- * title keeps its own.
+ * {address: names key}: the background session each terminal shows, the one whose
+ * /rename name or title is the terminal's title. Only a one-to-one match counts:
+ * a file two terminals' titles match, or an agent two files match, stays put. An
+ * agent whose own file matches its title keeps its own.
  */
-export function homeBackground(agents, files) {
+export function backgroundHomes(agents, files) {
   const bg = Object.keys(files ?? {}).filter((k) => BG_KEY.test(k));
-  if (!bg.length) return files;
+  if (!bg.length) return {};
   const titles = (f) => [f?.name, f?.hint].map(titleKey).filter(Boolean);
   const want = {};
   for (const a of agents ?? []) {
@@ -108,7 +107,29 @@ export function homeBackground(agents, files) {
   }
   const claims = {};
   for (const k of Object.values(want)) claims[k] = (claims[k] ?? 0) + 1;
-  const out = { ...files };
-  for (const [addr, k] of Object.entries(want)) if (claims[k] === 1) out[addr] = files[k];
+  return Object.fromEntries(Object.entries(want).filter(([, k]) => claims[k] === 1));
+}
+
+/** `files` ({key: parsed}) with each background session's file also under the terminal showing it (`homes`: backgroundHomes). */
+export function homeBackground(agents, files, homes = backgroundHomes(agents, files)) {
+  const moved = Object.entries(homes);
+  if (!moved.length) return files;
+  return { ...files, ...Object.fromEntries(moved.map(([addr, k]) => [addr, files[k]])) };
+}
+
+/**
+ * kit.runsDismissed (`<address>:<id>` keys) as the card hook looks cards up. A
+ * background session's hook knows its names key and not the terminal showing it,
+ * so a card hidden on that terminal (`homes`: backgroundHomes) is there under
+ * `<names key>:<id>` too.
+ */
+export function dismissedForHooks(dismissed, homes) {
+  const d = dismissed && typeof dismissed === "object" ? dismissed : {};
+  const out = { ...d };
+  for (const k of Object.keys(d)) {
+    const at = k.lastIndexOf(":");
+    const home = at > 0 && Object.hasOwn(homes ?? {}, k.slice(0, at)) ? homes[k.slice(0, at)] : null;
+    if (home && d[k] === true) out[`${home}${k.slice(at)}`] = true;
+  }
   return out;
 }

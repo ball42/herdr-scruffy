@@ -173,7 +173,7 @@ test("the loose-rows heading sits 19 px below whatever is above it", () => {
   const pt = (list) => {
     host.shared["herdr-kit"] = { agents: list, current_space: "s2", rows: [{ id: "x", text: "loose" }] };
     const root = r.render({ ...fakeCx(), focus_handle: () => ({ focus() {} }) });
-    return walk(root).find((x) => calls(x, "child").includes("No Claude on these") && calls(x, "pt").length);
+    return walk(root).find((x) => calls(x, "child").includes("No agent on these") && calls(x, "pt").length);
   };
   assert.equal(last(pt(agents), "pt"), LOOSE_HEAD_AFTER_TRAY);
   assert.equal(last(pt([]), "pt"), LOOSE_HEAD_PT);
@@ -291,7 +291,7 @@ test("an add-on's top row is a button above the trays that presses its id; group
   assert.equal(host.shared["kit.addon.press"].id, "batch:4");
   // Every Claude grouped and none waiting: the rail doesn't claim there are none.
   host.shared["herdr-kit"] = { agents: [grouped], current_space: "s2", rows: [top] };
-  assert.ok(text(draw()).includes("No other Claudes"));
+  assert.ok(text(draw()).includes("No other agents"));
 });
 
 test("a loose row with a press presses it, and never opens a link", () => {

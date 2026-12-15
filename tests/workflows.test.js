@@ -19,3 +19,10 @@ test("every action a workflow uses runs on Node 24", () => {
     assert.ok(Number(major) >= NODE24[name], `${f}: ${use} targets a deprecated Node; use v${NODE24[name]} or newer`);
   }
 });
+
+// Without Pillow the gallery picture's drawing test skips, and a stale preview.png passes.
+test("the test workflow installs Pillow before npm test", () => {
+  const t = flows.find(([f]) => f === "test.yml")[1];
+  const pillow = t.search(/^\s*run: python3 -m pip install .*\bPillow\b/m);
+  assert.ok(pillow > 0 && pillow < t.search(/^\s*- run: npm test$/m));
+});
