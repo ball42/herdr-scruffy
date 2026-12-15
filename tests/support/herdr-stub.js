@@ -49,8 +49,10 @@ export const setShared = (k, v) => { h.shared[k] = v; h.sets.push([k, v]); retur
 export const agents = () => h.agents;
 export const panes = () => h.panes;
 export const exec = (cmd, args, options) => { h.execs.push([cmd, args]); return h.exec(cmd, args, options); };
-export const readTextFile = async (p) => {
-  const text = p in h.files ? h.files[p] : null;
+// With on (another machine), the file is host.files["<machine>:<path>"].
+export const readTextFile = async (p, o) => {
+  const k = o?.on ? o.on + ":" + p : p;
+  const text = k in h.files ? h.files[k] : null;
   if (h.holdRead) await h.holdRead(p);
   return text;
 };

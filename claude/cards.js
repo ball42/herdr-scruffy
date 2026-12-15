@@ -95,6 +95,7 @@ function parse(text) {
       const m = line.match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
       if (m && m[1][0] === open.mark && m[1].length >= open.len) {
         open.end = i;
+        open.closed = true;
         blocks.push(open);
         open = null;
       } else {
@@ -104,7 +105,7 @@ function parse(text) {
     }
     const m = line.match(FENCE);
     if (m) {
-      open = { fence: true, mark: m[1][0], len: m[1].length, lang: m[2].toLowerCase(), lines: [], start: i, end: lines.length - 1 };
+      open = { fence: true, closed: false, mark: m[1][0], len: m[1].length, lang: m[2].toLowerCase(), lines: [], start: i, end: lines.length - 1 };
     } else {
       blocks.push({ fence: false, text: line, i });
     }
@@ -597,7 +598,10 @@ function readRuns(text) {
     let k = j + 1;
     while (k < blocks.length && !blocks[k].fence && !blocks[k].text.trim()) k++;
     const f = blocks[k];
-    if (!f || !f.fence || !isCommandFence(f)) continue;
+    // An unclosed fence (a reply cut off mid-block) is never a card: its
+    // command may be only part of the script. In a numbered set
+    // that leaves its step missing, so the rail offers no Run all.
+    if (!f || !f.fence || !f.closed || !isCommandFence(f)) continue;
     const command = f.lines.join("\n").trim();
     if (!command || command.length > MAX_COMMAND) continue;
     const m = b.text.trim().match(RUN_LABEL);
