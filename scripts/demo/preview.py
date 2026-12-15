@@ -1,71 +1,239 @@
 #!/usr/bin/env python3
-"""Joins three shots of the staged kit (stage.py --preview), each in another
-scene, into the gallery picture: left, middle and right slices split by two
-diagonal cuts, each blended softly from one scene into the next. Every pixel of UI is a real shot.
+"""Draws the gallery picture, herdr/preview.png: one scene full size, the
+headline, the strip's count, one large needs-you card and four framed scenes,
+so it still reads at the gallery card's 400 px.
 
-  python3 -I scripts/demo/preview.py herdr/preview.png LEFT.png MIDDLE.png RIGHT.png
+  python3 -I scripts/demo/preview.py            herdr/preview.png, and its record
+  python3 -I scripts/demo/preview.py OUT.png    a drawing elsewhere, no record
+  python3 -I scripts/demo/preview.py --facts    what it would draw from, as JSON
 
-Writes a palette PNG of at most 400 KB with no metadata (tests/gallery.test.js,
-tests/scrub.test.js). Needs Pillow."""
+The scenes' names, pictures, colours and number come from the kit's own
+scenes.js and look.js. The record, preview.json beside this script, holds them
+and the picture's hash, so tests/preview.test.js fails when a scene is added or
+changed and the picture isn't drawn again. The Claude on the card is made up.
+
+The picture is a palette PNG of at most 400 KB with no metadata. Needs node,
+Pillow, and a Mac: the type is the system font, found by name."""
+import hashlib
 import io
+import json
+import os
+import subprocess
 import sys
 
-from PIL import Image, ImageDraw, ImageFilter
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERDR = os.path.join(ROOT, "herdr")
+PICTURE = os.path.join(HERDR, "preview.png")
+RECORD = os.path.join(ROOT, "scripts", "demo", "preview.json")
 
-WIDTH = 1600
+W, H = 1600, 1000
 LIMIT = 400 * 1024
-# Each cut as fractions of the width at the top and at the bottom; it leans
-# right at the top. Chosen against the real shots so no cut runs through the
-# rail's expanded card or a tile's permission prompt.
-CUTS = [(0.40, 0.30), (0.72, 0.62)]
-# How soft each cut is: the blur radius, in output pixels, of its mask.
-FEATHER = 6
+FULL = "tatooine"
+FRAMED = ["endor", "hoth", "coruscant", "bespin"]
+
+TEXT, MUTED = "#e6edf3", "#9aa4b0"
+
+# look.js imports Herdr's own modules, which node lacks, so its tones are read
+# from its text: one object literal that names nothing else.
+READ_KIT = """
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const mods = join(process.argv[1], "mods");
+const { SCENES } = await import(pathToFileURL(join(mods, "herdr-signals/scenes.js")));
+const tones = /^export const TONES = (\\{[^]*?^\\});/m.exec(readFileSync(join(mods, "kit-rail/look.js"), "utf8"));
+if (!tones) throw new Error("no TONES in kit-rail/look.js");
+const TONES = new Function("return " + tones[1])();
+console.log(JSON.stringify(Object.entries(SCENES).map(([key, s]) => ({
+  key, label: s.label, wall: s.walls.dark, day: s.walls.light, needs: s.needs.dark,
+  // Only the full-size scene's card and count are drawn in these.
+  ...(key === process.argv[2] ? { panel: s.panel.dark, badge: TONES[key].dark.badge, ink: TONES[key].dark.ink, opus: TONES[key].dark.models.opus } : {}),
+}))));
+"""
 
 
-def cuts(w, h):
-    """Each cut's x at the top and at the bottom, left to right."""
-    return [(round(top * w), round(bottom * w)) for top, bottom in CUTS]
+def facts():
+    """What the picture is drawn from: the count line, and each shown scene's tones and picture."""
+    r = subprocess.run(["node", "--input-type=module", "-e", READ_KIT, HERDR, FULL], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("preview.py: can't read the kit's scenes: " + r.stderr.strip())
+    kit = {s.pop("key"): s for s in json.loads(r.stdout)}
+    missing = [w for s in kit.values() for w in (s["wall"], s.pop("day")) if not os.path.exists(os.path.join(HERDR, w))]
+    if missing:
+        raise SystemExit("preview.py: no " + ", ".join(missing))
+    scenes = {key: kit[key] for key in [FULL] + FRAMED}
+    for s in scenes.values():
+        with open(os.path.join(HERDR, s["wall"]), "rb") as f:
+            s["sha256"] = hashlib.sha256(f.read()).hexdigest()
+    return {"count": f"{len(kit)} scenes, day and night", "scenes": scenes}
 
 
-def compose(shots, width=WIDTH):
-    """1600 wide, as tall as the left shot's shape gives; the others are scaled to that."""
-    w0, h0 = shots[0].size
-    size = (width, round(width * h0 / w0))
+def font(size, weight):
+    f = ImageFont.truetype("SFNS.ttf", int(size))
+    f.set_variation_by_name(weight)
+    return f
+
+
+def rgba(colour, alpha):
+    return ImageColor.getrgb(colour) + (alpha,)
+
+
+def wall(scene, size, focus=(0.5, 0.5)):
+    with Image.open(os.path.join(HERDR, scene["wall"])) as im:
+        return ImageOps.fit(im.convert("RGB"), size, Image.LANCZOS, centering=focus).convert("RGBA")
+
+
+def hand(px):
+    im = Image.new("RGBA", (180, 180), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((10, 6), "✋", font=ImageFont.truetype("Apple Color Emoji.ttc", 160), embedded_color=True)
+    return im.crop(im.getbbox()).resize((px, px), Image.LANCZOS)
+
+
+def rounded(size, r):
+    m = Image.new("L", size, 0)
+    ImageDraw.Draw(m).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), r, fill=255)
+    return m
+
+
+def shadow(base, box, r, blur, alpha, drop):
+    x0, y0, x1, y1 = box
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle((x0, y0 + drop, x1, y1 + drop), r, fill=(0, 0, 0, alpha))
+    base.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur)))
+
+
+def scrim(base, top, bottom):
+    """Darkens the scene from `top` to `bottom` (alpha), so the type reads on it."""
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 255))
+    layer.putalpha(Image.linear_gradient("L").resize(base.size).point(lambda v: int(top + (bottom - top) * v / 255)))
+    base.alpha_composite(layer)
+
+
+def headline(base, x, y, size):
+    f = font(size, "Heavy")
+    lines = [(y, "Never miss the Claude"), (y + size * 1.08, "that needs you.")]
+    under = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    for ly, line in lines:
+        ImageDraw.Draw(under).text((x, ly + 4), line, font=f, fill=(0, 0, 0, 200))
+    base.alpha_composite(under.filter(ImageFilter.GaussianBlur(10)))
+    for ly, line in lines:
+        ImageDraw.Draw(base).text((x, ly), line, font=f, fill=TEXT)
+
+
+def strip_count(base, x, y, s):
+    """The strip's count, as the kit draws it: the hand and NEEDS YOU on the scene's badge."""
+    d = ImageDraw.Draw(base)
+    f, text, h, hp = font(44, "Bold"), "1 NEEDS YOU", 84, 52
+    left, top, right, bottom = d.textbbox((0, 0), text, font=f)
+    w = right - left + hp + 70
+    shadow(base, (x, y, x + w, y + h), h // 2, blur=18, alpha=140, drop=8)
+    d.rounded_rectangle((x, y, x + w, y + h), h // 2, fill=s["badge"], outline=s["needs"], width=3)
+    base.alpha_composite(hand(hp), (x + 24, y + (h - hp) // 2))
+    d.text((x + 24 + hp + 14 - left, y + (h - (bottom - top)) / 2 - top), text, font=f, fill=s["needs"])
+    d.text((x + w + 22, y + h / 2), "4 working  ·  ✓ 2 done", font=font(34, "Medium"), fill=TEXT, anchor="lm")
+
+
+def pill(base, x, y, text, f, ink, padx, pady, fill=None, r=None):
+    """A filled pill, or a glass one with no `fill`. Returns its width."""
+    d = ImageDraw.Draw(base)
+    left, top, right, bottom = d.textbbox((0, 0), text, font=f)
+    w, h = right - left + 2 * padx, bottom - top + 2 * pady
+    box, r = (x, y, x + w, y + h), h // 2 if r is None else r
+    if fill:
+        d.rounded_rectangle(box, r, fill=fill)
+    else:
+        layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle(box, r, fill=(255, 255, 255, 26), outline=(255, 255, 255, 70), width=2)
+        base.alpha_composite(layer)
+    d.text((x + padx - left, y + pady - top), text, font=f, fill=ink)
+    return w
+
+
+def needs_card(base, box, s, k):
+    """One rail card, expanded, at scale `k`: the hand, the name, the ask and the answers, on the kit's glass."""
+    x0, y0, x1, y1 = box
+    r = int(26 * k)
+    shadow(base, box, r, blur=int(34 * k), alpha=170, drop=14)
+    glass = base.crop(box).filter(ImageFilter.GaussianBlur(18))
+    glass.alpha_composite(Image.new("RGBA", glass.size, rgba(s["panel"], 222)))
+    base.paste(glass, (x0, y0), rounded(glass.size, r))
+    d = ImageDraw.Draw(base)
+    d.rounded_rectangle(box, r, outline=s["needs"], width=int(6 * k))
+    hp = int(64 * k)
+    left, beside = x0 + 34 * k, x0 + (34 + hp + 22) * k
+    base.alpha_composite(hand(hp), (int(left), int(y0 + 30 * k)))
+    d.text((beside, y0 + 28 * k), "radar overlay", font=font(56 * k, "Semibold"), fill=TEXT)
+    pill(base, x1 - int(205 * k), y0 + int(38 * k), "Opus 5.5", font(26 * k, "Semibold"), s["opus"]["ink"],
+         int(16 * k), int(8 * k), fill=s["opus"]["fill"])
+    d.text((beside, y0 + 96 * k), "NEEDS YOU · waiting 2m", font=font(30 * k, "Bold"), fill=s["needs"])
+    d.text((left, y0 + 160 * k), "PERMISSION · Bash", font=font(26 * k, "Semibold"), fill=MUTED)
+    d.text((left, y0 + 196 * k), "Allow npm test -- radar?", font=font(48 * k, "Semibold"), fill=TEXT)
+    x, y, pady, corner = left, y0 + 282 * k, int(14 * k), int(14 * k)
+    x += 18 * k + pill(base, x, y, "✓ Yes", font(36 * k, "Bold"), s["ink"], int(34 * k), pady, fill=s["needs"], r=corner)
+    for answer in ("Always", "No"):
+        x += 18 * k + pill(base, x, y, answer, font(36 * k, "Semibold"), TEXT, int(30 * k), pady, r=corner)
+
+
+def framed(base, x, y, size, s):
+    """A scene's own picture, edged in its needs-you colour, with its name."""
     w, h = size
-    out = shots[0].convert("RGB").resize(size, Image.LANCZOS)
-    lines = cuts(w, h)
-    pad = FEATHER * 3
-    for shot, (top, bottom) in zip(shots[1:], lines):
-        layer = shot.convert("RGB").resize(size, Image.LANCZOS)
-        # Drawn on a padded canvas so the blur doesn't fade the picture's own edges.
-        mask = Image.new("L", (w + 2 * pad, h + 2 * pad), 0)
-        slope = (top - bottom) / h
-        ImageDraw.Draw(mask).polygon([(top + pad + slope * pad, 0), (w + 2 * pad, 0), (w + 2 * pad, h + 2 * pad),
-                                      (bottom + pad - slope * pad, h + 2 * pad)], fill=255)
-        mask = mask.filter(ImageFilter.GaussianBlur(FEATHER)).crop((pad, pad, pad + w, pad + h))
-        out.paste(layer, (0, 0), mask)
-    return out
+    shadow(base, (x, y, x + w, y + h), 18, blur=16, alpha=150, drop=8)
+    base.paste(wall(s, size), (x, y), rounded(size, 18))
+    d = ImageDraw.Draw(base)
+    d.rounded_rectangle((x, y, x + w - 1, y + h - 1), 18, outline=s["needs"], width=3)
+    f, x, y, th, dot = font(25, "Semibold"), x + 12, y + h - 60, 43, 12
+    left, top, right, bottom = d.textbbox((0, 0), s["label"], font=f)
+    d.rounded_rectangle((x, y, x + right - left + dot + 43, y + th), th // 2, fill=(10, 12, 18, 170))
+    d.ellipse((x + 16, y + th / 2 - dot / 2, x + 16 + dot, y + th / 2 + dot / 2), fill=s["needs"])
+    d.text((x + 16 + dot + 10 - left, y + (th - (bottom - top)) / 2 - top), s["label"], font=f, fill=TEXT)
 
 
-def save(img, path, limit=LIMIT):
-    n = 0
-    for colours in (256, 192, 128):
-        q = img.convert("RGB").quantize(colours, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+def draw(drawn):
+    scenes = drawn["scenes"]
+    s = scenes[FULL]
+    base = wall(s, (W, H), (0.5, 0.45))
+    scrim(base, 30, 120)
+    headline(base, 90, 80, 84)
+    strip_count(base, 90, 300, s)
+    needs_card(base, (90, 430, 900, 790), s, 0.9)
+    w, h, gap = 300, 172, 20
+    x, y = W - 70 - 2 * w - gap, H - 56 - 2 * h - gap
+    for i, key in enumerate(FRAMED):
+        framed(base, x + i % 2 * (w + gap), y + i // 2 * (h + gap), (w, h), scenes[key])
+    ImageDraw.Draw(base).text((W - 70, y - 212), drawn["count"], font=font(34, "Semibold"), fill=TEXT, anchor="rs")
+    return base
+
+
+def png(img):
+    """The picture's bytes, in as many colours as fit the limit."""
+    for colours in (256, 192, 128, 96):
         buf = io.BytesIO()
+        q = img.convert("RGB").quantize(colours, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
         q.save(buf, "PNG", optimize=True)
-        n = buf.tell()
-        if n <= limit:
-            with open(path, "wb") as f:
-                f.write(buf.getvalue())
-            return n
-    raise SystemExit(f"preview.png is {n} bytes, over {limit}")
+        if buf.tell() <= LIMIT:
+            return buf.getvalue()
+    raise SystemExit(f"preview.png is {buf.tell()} bytes, over {LIMIT}")
 
 
 def main(argv):
-    if len(argv) != 4:
-        raise SystemExit("usage: preview.py OUT.png LEFT.png MIDDLE.png RIGHT.png")
-    out, *paths = argv
-    save(compose([Image.open(p) for p in paths]), out)
+    if argv == ["--facts"]:
+        print(json.dumps(facts()))
+        return
+    if len(argv) > 1 or any(a.startswith("-") for a in argv):
+        raise SystemExit("usage: preview.py [OUT.png | --facts]")
+    global Image, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
+    from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
+    drawn = facts()
+    try:
+        data = png(draw(drawn))
+    except OSError as e:
+        raise SystemExit(f"preview.py: can't draw ({e}); it needs macOS's system fonts")
+    with open(argv[0] if argv else PICTURE, "wb") as f:
+        f.write(data)
+    if not argv:
+        with open(RECORD, "w") as f:
+            json.dump({"picture": hashlib.sha256(data).hexdigest(), "drawn": drawn}, f, indent=2)
+            f.write("\n")
 
 
 if __name__ == "__main__":
