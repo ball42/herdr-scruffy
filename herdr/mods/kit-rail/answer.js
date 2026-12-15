@@ -31,15 +31,29 @@ export function parsePermission(screen) {
 const CODEX_PERMISSION = /^Would you like to (?:run the following command|make the following edits)\?$/;
 const CODEX_CONFIRM = /^Press enter to confirm or esc to cancel(?: or .+ to open (?:the )?thread)?$/i;
 const CODEX_OPTION = /^(?:[›❯]\s*)?([1-9])\.\s+(.+)$/;
+const CODEX_WRAP = 4; // the most lines a narrow pane breaks Codex's question or footer into
+
+/** How many lines from `at`, joined, are the sentence `re` matches (the longest such run), or 0. */
+function wrappedLines(lines, at, re) {
+  let text = "", found = 0;
+  for (let n = 1; n <= CODEX_WRAP && lines[at + n - 1]; n++) {
+    text += (n > 1 ? " " : "") + lines[at + n - 1];
+    if (re.test(text)) found = n;
+  }
+  return found;
+}
 
 export function parseCodexPermission(screen) {
   const raw = String(screen || "").split("\n");
   const lines = raw.map((line) => line.trim());
-  const start = lines.findLastIndex((line) => CODEX_PERMISSION.test(line));
+  const start = lines.findLastIndex((_line, index) => wrappedLines(lines, index, CODEX_PERMISSION));
   if (start < 0) return null;
-  const end = lines.findIndex((line, index) => index > start && CODEX_CONFIRM.test(line));
-  if (end < 0 || lines.slice(end + 1).some((line) => line && !/^\[hc\] only its screen:/.test(line))) return null;
-  const body = lines.slice(start + 1, end);
+  const top = start + wrappedLines(lines, start, CODEX_PERMISSION); // the first line under the question
+  const end = lines.findIndex((_line, index) => index >= top && wrappedLines(lines, index, CODEX_CONFIRM));
+  if (end < 0) return null;
+  const after = end + wrappedLines(lines, end, CODEX_CONFIRM);
+  if (lines.slice(after).some((line) => line && !/^\[hc\] only its screen:/.test(line))) return null;
+  const body = lines.slice(top, end);
   const menu = body.findIndex((line) => /^(?:[›❯]\s*)?1\. Yes, proceed\s*\(y\)$/.test(line));
   if (menu < 1) return null;
   const options = [];
@@ -57,10 +71,10 @@ export function parseCodexPermission(screen) {
   const deny = options.at(-1);
   if (options.length < 2 || options.length > 3 || deny.key !== "esc" || !/^No, and tell Codex\b/.test(deny.label)) return null;
   if (options.length === 3 && (!["p", "a"].includes(options[1].key) || !/^Yes, and don.t ask again\b/.test(options[1].label))) return null;
-  const request = raw.slice(start + 1, start + 1 + menu).join("\n");
+  const request = raw.slice(top, top + menu).join("\n");
   const detail = body.slice(0, menu).join("\n").trim();
   if (!detail) return null;
-  return { app: "codex", options, deny: deny.n, question: lines[start], detail, request };
+  return { app: "codex", options, deny: deny.n, question: lines.slice(start, top).join(" "), detail, request };
 }
 
 // Antigravity exposes the active question in the terminal, not the Claude hook.

@@ -1,0 +1,23 @@
+› Run the shell command touch approved.txt in this folder, requesting approval to run it outside the read-
+  only sandbox. Nothing else.
+
+
+• I’ll request approval for touch approved.txt.
+
+• Running touch approved.txt
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Allow touch approved.txt to run in this folder outside the read-only sandbox?
+
+  $ touch approved.txt
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch approved.txt` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
