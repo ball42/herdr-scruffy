@@ -49,7 +49,7 @@ test("toggleSelection adds and removes", () => {
 test("buildQueue: tick order, tick-time key, current key as fallback", () => {
   const agents = [ag("a", "done", "q1"), ag("b", "idle", "q2")];
   const q = buildQueue(["b", "a"], agents, { a: "old" });
-  assert.deepEqual(q, [{ address: "b", key: promptKey(agents[1]) }, { address: "a", key: "old" }]);
+  assert.deepEqual(q, [{ address: "b", name: "b", key: promptKey(agents[1]) }, { address: "a", name: "a", key: "old" }]);
 });
 
 test("resultOf maps sendAnswer results", () => {
@@ -136,7 +136,7 @@ test("multiBar: count, field, quick buttons, send and clear", () => {
   const field = div();
   const sent = [];
   let cleared = 0;
-  const bar = multiBar(T, { n: 3, field, running: null, hasText: true, send: (q) => sent.push(q), clear: () => cleared++ });
+  const bar = multiBar(T, { n: 3, field, hasText: true, send: (q) => sent.push(q), clear: () => cleared++ });
   assert.equal(call(bar, "id")[0], "multi-bar");
   const f = flat(bar);
   assert.match(f, /3 selected/);
@@ -144,12 +144,4 @@ test("multiBar: count, field, quick buttons, send and clear", () => {
   assert.match(f, /send to 3/);
   assert.match(f, /multi-q-continue/);
   assert.match(f, /multi-q-yes/);
-});
-
-test("multiBar: while running, no clear or quick pills", () => {
-  const field = div();
-  const bar = multiBar(T, { n: 2, field, running: { done: 1, total: 2 }, hasText: true, send: () => assert.fail("no"), clear: () => {} });
-  const f = flat(bar);
-  assert.doesNotMatch(f, /multi-clear|multi-q-/);
-  assert.match(f, /sending… 1\/2/);
 });
