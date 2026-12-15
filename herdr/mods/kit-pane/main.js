@@ -6,8 +6,8 @@
 // "open in focus view" buttons.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, setShared, shared, theme, home } from "herdr";
-import { BLUE, Flares, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, visibleRuns, waited, withCard } from "./look.js";
+import { notify, panes, props, run, setShared, shared, theme, home } from "herdr";
+import { BLUE, Flares, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -93,11 +93,17 @@ export default class KitPane extends View {
     const hidden = hiddenRuns(kit, shared("kit.runsDismissed"));
     const showHidden = () => setShared("kit.runsDismissed", showRuns(shared("kit.runsDismissed"), p.terminal));
     const live = runs.find((r) => r.state?.state === "running");
-    const going = Boolean(live);
-    runTick(this, going, cx);
+    const launches = shared("kit.runLaunch");
+    // A press that hasn't shown up as a run yet: on this card, or on the set it belongs to.
+    const launch0 = r0 && !live ? launchStatus(launches, p.terminal, r0) : null;
+    const held = runs.some((r) => r === r0 || (r0?.step && r.step && r.of === r0.of)
+      ? launchStatus(launches, p.terminal, r)?.held : false);
+    const going = Boolean(live) || held;
+    const lost = runs.filter((r) => r.state?.state !== "running").map((r) => undelivered(r.state)).find(Boolean) ?? null;
+    runTick(this, Boolean(live), cx);
     // The header only shows a card that hasn't run clean, so ▶ never needs a
     // confirm here; the gate still drops a second press while the run starts.
-    const go = (gk, steps) => (_e, cx2) => pressRun(this.gate, gk, false, () => runCard(p.terminal, steps, { panes, shared, setShared, run }), cx2);
+    const go = (gk, steps) => (_e, cx2) => pressRun(this.gate, gk, false, () => runCard(p.terminal, steps, { panes, shared, setShared, run, notify }), cx2);
     this.flares.update(kit ? [{ key: pane, kind, since: kit.attention.since, pulse: kit.attention.pulse, snoozed }] : [], cx);
     return h_flex().id(`kit-pane-${pane}`).relative().size_full().px(10).gap(8).items_center()
       .bg(t.background)
@@ -121,7 +127,8 @@ export default class KitPane extends View {
         .when(Boolean(kit.ask), (e) => e.child(div().truncate().max_w(320).text_size(11).text_color(ORANGE).child(withCard(kit.card, kit.ask)))))
       .when(Boolean(r0), (el) => el
         .child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(200).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(r0.step ? `▶ ${r0.step}/${r0.of} ${r0.label}` : `▶ ${r0.label}`))
-        .when(going, (e) => e.child(div().flex_none().text_size(11).text_color(t.foreground).child(runningText(live.state))))
+        .when(Boolean(live), (e) => e.child(div().flex_none().text_size(11).text_color(t.foreground).child(runningText(live.state))))
+        .when(Boolean(launch0), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
         .when(!going && wait0 == null, (e) => e.child(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE)))
         .when(!going && wait0 != null, (e) => e.child(div().flex_none().text_size(11).text_color(ORANGE).child(`⚠ waits on step ${wait0}`)))
         .when(!going && Boolean(seq0), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
@@ -129,6 +136,7 @@ export default class KitPane extends View {
         .child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2)))
         .child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), t.dim))
         .when(runs.length > 1, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
+      .when(Boolean(lost), (el) => el.child(pill(t, `kp-note-${pane}`, this.copied === `note-${pane}` ? "✓ Copied" : "⚠ Copy result", (_e, cx2) => copyCommand(this, `note-${pane}`, lost.message, cx2), ORANGE).tooltip(`${lost.text}\n${lost.tip}`)))
       .when(hidden > 0, (el) => el
         .child(div().id(`kp-hidden-${pane}`).flex_none().text_size(11).text_color(t.dim).child(`▶ ${hiddenText(hidden)}`))
         .child(pill(t, `kp-show-${pane}`, "Show", showHidden, t.dim)))

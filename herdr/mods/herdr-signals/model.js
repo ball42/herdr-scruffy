@@ -219,8 +219,9 @@ const RUN_STATES = new Set(["running", "done", "skipped"]);
 
 /**
  * A run state file (runstate/<address>-<id>.json, written by the ▶ Run
- * script) as {state, exit, terminal, log, since, ended}, or null when it isn't
- * one. `since` is when a running step started and `ended` when a finished or
+ * script) as {state, exit, terminal, log, since, ended, note?}, or null when it isn't
+ * one. `note` is a finished run's result that hasn't reached the agent: {sent: "no" |
+ * "sending", message, batch}; none once it arrived. `since` is when a running step started and `ended` when a finished or
  * skipped one ended (epoch ms, from the file's `at` seconds), else null.
  */
 export function readRunState(d) {
@@ -232,5 +233,7 @@ export function readRunState(d) {
     log: typeof d.log === "string" && d.log ? d.log : null,
     since: d.state === "running" && Number.isFinite(d.at) && d.at > 0 ? d.at * 1000 : null,
     ended: d.state !== "running" && Number.isFinite(d.at) && d.at > 0 ? d.at * 1000 : null,
+    ...(d.state !== "running" && (d.sent === "no" || d.sent === "sending") && typeof d.message === "string" && d.message
+      ? { note: { sent: d.sent, message: d.message, batch: Number.isInteger(d.batch) && d.batch > 0 ? d.batch : 1 } } : {}),
   };
 }

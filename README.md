@@ -231,6 +231,19 @@ command block has no closing fence (a reply cut off mid-block) gets no Run or
 Copy, for Claude and Codex alike, and a numbered set missing that step offers no
 Run all.
 
+A press on ▶ always answers. The card reads `starting…` and holds its button
+until the run shows up; after 20 s without one (45 s for an agent on another
+machine) it reads `? no sign of it`. When nothing could start (the agent's pane
+closed, say), it reads `✗ didn't start` with the reason, a notification says the same, and Copy
+still has the command.
+
+When a run ends, its result is typed to the agent once. If that fails (the agent
+is stopped at a prompt of its own, or gone), the card keeps the exit code and
+log and adds `⚠ Result didn't reach the agent` with **Copy result**, to paste
+yourself; a numbered set has one such line. When the agent left and took its
+cards along, a notification says so, and a click on it copies the result.
+Nothing is run again.
+
 A Claude or Codex on another machine, in a remote space, shows its Run cards on
 this rail too, with its model chip (and a Claude's context meter): the kit reads that
 machine's files over Herdr's connection. ▶ Run opens under its pane, on that
