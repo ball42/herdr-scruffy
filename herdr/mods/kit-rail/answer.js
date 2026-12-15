@@ -169,7 +169,8 @@ export const KEY_GAP_MS = 120;
 export const CONFIRM_MS = 8000;
 const POLL_MS = 400;
 
-async function readStatus(address, h) {
+/** Herdr's status of the terminal, {state, kind, msg, …}, or null when it can't be read. */
+export async function readStatus(address, h) {
   try {
     const r = await h.hc(["get", address, "--json"]);
     if (r.code !== 0) return null;

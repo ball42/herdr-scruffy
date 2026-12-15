@@ -1,19 +1,22 @@
 // The controller behind the multi-reply bar: owns the selection (shared key
-// kit.multi), the reply field and the in-flight run. Pure parts: multi.js.
-import { Input, InputState } from "gpui-base";
+// kit.multi), the reply field and the batches sent from it (kit.multiBatches),
+// each on the rail with its draft and results until dismissed. Pure parts: multi.js.
+import { Input, InputState, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { hcPlain, logDecision } from "./expand.js";
 import { decisionOf } from "./decisions.js";
-import { promptKey, sendReply } from "./answer.js";
-import { buildQueue, canTick, multiBar, pruneSelection, resultChip, runQueue, tickBox, toggleSelection } from "./multi.js";
+import { promptKey } from "./answer.js";
+import { copyCommand } from "./look.js";
+import { BATCHES, batchPanel, buildQueue, canTick, multiBar, newBatch, pruneSelection, resultChip, retryOf, runQueue, sendDraft, settleStale, tally, tickBox, toggleSelection, withResults } from "./multi.js";
 
-const RESULTS_FOR = 8000; // ms the per-card results stay after a run
+const SENT_FOR = 8000; // ms a card keeps its "sent" after a run; the other results stay as long as the batch does
 
 export class MultiReply {
-  constructor() {
-    this.keys = {};      // address -> promptKey when ticked
-    this.results = {};   // address -> "sending" | "sent" | "stuck" | "failed" | "changed"
-    this.running = null; // {done, total} while a run is going
+  /** @param review called with (agent, cx) to open an agent's card */
+  constructor(review) {
+    this.review = review;
+    this.keys = {}; // address -> promptKey when ticked
+    this.copied = null; // the batch whose draft was just copied
     this.field = InputState.new({ placeholder: "Reply to all selected…" });
     this.text = "";
     this.field.on("change", (_e, cx) => { this.text = this.field.value(); cx.notify(); });
@@ -27,6 +30,25 @@ export class MultiReply {
   selected() {
     const s = shared("kit.multi");
     return Array.isArray(s) ? s : [];
+  }
+
+  batches() {
+    const b = shared(BATCHES);
+    return Array.isArray(b) ? b : [];
+  }
+
+  batch(id) {
+    return this.batches().find((b) => b.id === id) ?? null;
+  }
+
+  /** Puts `next` in place of the batch with its id. */
+  put(next) {
+    setShared(BATCHES, this.batches().map((b) => (b.id === next.id ? next : b)));
+  }
+
+  /** Whether a run is going, from this copy of the rail or another. */
+  busy() {
+    return this.batches().some((b) => b.doneAt === null);
   }
 
   has(address) {
@@ -43,12 +65,17 @@ export class MultiReply {
   }
 
   chip(a, t) {
-    const r = this.results[a.address];
-    return r ? resultChip(t, a.address, r) : null;
+    for (const b of this.batches()) {
+      const state = b.items.find((i) => i.address === a.address)?.state;
+      if (!state) continue;
+      if (state === "queued" || (state === "sent" && b.doneAt !== null && Date.now() - b.doneAt >= SENT_FOR)) return null;
+      return resultChip(t, a.address, state);
+    }
+    return null;
   }
 
   toggle(a, cx) {
-    if (this.running || !canTick(a)) return;
+    if (this.busy() || !canTick(a)) return;
     const sel = toggleSelection(this.selected(), a.address);
     if (sel.includes(a.address)) this.keys[a.address] = promptKey(a);
     else delete this.keys[a.address];
@@ -57,7 +84,7 @@ export class MultiReply {
   }
 
   clear(cx) {
-    if (this.running) return;
+    if (this.busy()) return;
     this.keys = {};
     if (this.selected().length) setShared("kit.multi", []);
     this.field.set_value("");
@@ -65,13 +92,21 @@ export class MultiReply {
     cx.notify();
   }
 
-  /** Drops ticked Claudes that left done or idle or vanished (not mid-run). */
+  /** Ends a run that died with a reloaded rail, and drops ticked agents that left done or idle or vanished (not mid-run). */
   sync(agents, cx) {
-    if (this.running) return;
+    if (this.batches().some((b) => settleStale(b, Date.now()) !== b)) {
+      cx.timer.after(0, (acx) => {
+        setShared(BATCHES, this.batches().map((b) => settleStale(b, Date.now())));
+        if (!this.busy()) this.untick();
+        acx.notify();
+      });
+      return;
+    }
+    if (this.busy()) return;
     const p = pruneSelection(shared("kit.multi"), agents);
     if (!p.changed) return;
     cx.timer.after(0, (acx) => {
-      if (this.running) return;
+      if (this.busy()) return;
       const again = pruneSelection(shared("kit.multi"), this.agents());
       if (again.changed) setShared("kit.multi", again.sel);
       for (const k of Object.keys(this.keys)) if (!again.sel.includes(k)) delete this.keys[k];
@@ -81,55 +116,96 @@ export class MultiReply {
 
   /** Esc clears the selection. True when it did. */
   key(e, cx, cardOpen) {
-    if (e.keystroke !== "escape" || cardOpen || this.running || !this.selected().length) return false;
+    if (e.keystroke !== "escape" || cardOpen || this.busy() || !this.selected().length) return false;
     this.clear(cx);
     cx.stop_propagation();
     return true;
   }
 
-  /** Sends `quick` (a button's word) or the typed text to every ticked Claude, one at a time. */
+  untick() {
+    this.keys = {};
+    setShared("kit.multi", []);
+  }
+
+  /** Sends `quick` (a button's word) or the typed text to every ticked agent, one at a time. */
   send(quick, cx) {
     const text = String(quick ?? this.field.value()).trim();
     const sel = this.selected();
-    if (this.running || sel.length < 2 || !text) return;
+    if (this.busy() || sel.length < 2 || !text) return;
     const queue = buildQueue(sel, this.agents(), this.keys);
-    this.results = {};
-    this.running = { done: 0, total: queue.length };
+    const now = Date.now();
+    const batch = newBatch(`b${now}-${this.batches().length}`, text, queue, now);
+    // One that all went has nothing left to say; one that didn't waits for its ✕.
+    setShared(BATCHES, [batch, ...this.batches().filter((b) => tally(b).sent < b.items.length)]);
+    // The draft is the batch's now. The ticks stay until the run ends: they hold a due scene rotation, which reloads the rail.
+    this.field.set_value("");
+    this.text = "";
+    this.go(batch, queue, cx);
+  }
+
+  /** Sends the batch's draft again to the recipients nothing was typed to. */
+  retry(id, cx) {
+    const old = this.batch(id);
+    if (!old || this.busy()) return;
+    const { batch, queue } = retryOf(old, Date.now());
+    if (!queue.length) return;
+    this.put(batch);
+    this.go(batch, queue, cx);
+  }
+
+  dismiss(id, cx) {
+    if (this.batch(id)?.doneAt === null) return;
+    setShared(BATCHES, this.batches().filter((b) => b.id !== id));
     cx.notify();
+  }
+
+  go({ id, text }, queue, cx) {
+    cx.notify();
+    // False once another copy of the rail has called this run dead: what it wrote down stands.
+    const alive = () => this.batch(id)?.doneAt === null;
     cx.spawn(async (acx) => {
       const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
       await runQueue({
-        queue, text, agents: () => this.agents(),
+        queue, text, alive, agents: () => this.agents(),
         send: async (address) => {
-          // The question it answers, read before the send moves the Claude on.
+          // The question it answers, read before the send moves the agent on.
           const a = this.agents().find((x) => x.address === address);
-          const res = await sendReply(address, text, h);
+          const res = await sendDraft(address, text, h);
           if (res === "sent" && a) logDecision(decisionOf("reply", a, {}, text), a.name);
           return res;
         },
         onResult: (r) => {
-          this.results = r;
-          this.running = { done: Object.values(r).filter((v) => v !== "sending").length, total: queue.length };
+          if (!alive()) return;
+          this.put(withResults(this.batch(id), r, Date.now()));
           acx.notify();
         },
       });
-      this.running = null;
-      this.keys = {};
-      setShared("kit.multi", []);
-      this.field.set_value("");
-      this.text = "";
-      const mine = this.results;
-      acx.timer.after(RESULTS_FOR, (bcx) => { if (this.results === mine) { this.results = {}; bcx.notify(); } });
+      if (!alive()) return;
+      this.put({ ...this.batch(id), doneAt: Date.now() });
+      this.untick();
+      acx.timer.after(SENT_FOR, (bcx) => bcx.notify());
       acx.notify();
     });
   }
 
+  /** What the top of the rail shows: the bar while 2 or more are ticked, then each batch. Null for nothing. */
   bar(t) {
     const n = this.selected().length;
-    if (n < 2) return null;
-    return multiBar(t, {
-      n, field: Input.new(this.field), running: this.running, hasText: Boolean(this.text.trim()),
-      send: (q, cx) => this.send(q, cx), clear: (cx) => this.clear(cx),
-    });
+    const busy = this.busy();
+    const out = [];
+    if (n >= 2 && !busy) {
+      out.push(multiBar(t, {
+        n, field: Input.new(this.field), hasText: Boolean(this.text.trim()),
+        send: (q, cx) => this.send(q, cx), clear: (cx) => this.clear(cx),
+      }));
+    }
+    for (const b of this.batches()) {
+      out.push(batchPanel(t, b, {
+        agents: this.agents(), busy, copied: this.copied === b.id,
+        retry: (cx) => this.retry(b.id, cx), review: (a, cx) => this.review(a, cx),
+        copy: (cx) => copyCommand(this, b.id, b.text, cx), dismiss: (cx) => this.dismiss(b.id, cx),
+      }));
+    }
+    return out.length ? v_flex().w_full().gap(6).children(out) : null;
   }
 }
