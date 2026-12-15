@@ -97,8 +97,10 @@ export async function runQueue({ queue, text, agents, send, onResult, alive = ()
 //
 // Shared key kit.multiBatches, newest first, so it outlives a reload of the
 // rail (a jump to another space reloads it and strands its timers):
-//   {id, text, at, beat, doneAt, items: [{address, name, key, state}]}
+//   {id, text, at, run, beat, doneAt, items: [{address, name, key, state}]}
 // `beat` moves with every result and `doneAt` is null while its run goes on.
+// `run` counts up when a retry starts or a run is given up for dead, so an old
+// run that wakes later can tell the batch is no longer its own.
 // An item's state: "queued", "sending", "sent", "changed" (nothing typed: the
 // prompt or the agent isn't the one that was ticked), "failed" (nothing typed:
 // it couldn't be reached) or "stuck" (typed, or may have been; not confirmed).
@@ -109,7 +111,7 @@ export const BATCHES = "kit.multiBatches";
 export const STALE_MS = 90_000;
 
 export function newBatch(id, text, queue, now) {
-  return { id, text, at: now, beat: now, doneAt: null, items: queue.map(({ address, name, key }) => ({ address, name, key, state: "queued" })) };
+  return { id, text, at: now, run: 0, beat: now, doneAt: null, items: queue.map(({ address, name, key }) => ({ address, name, key, state: "queued" })) };
 }
 
 /** The batch with runQueue's `results` in, beating at `now`. */
@@ -120,14 +122,14 @@ export function withResults(batch, results, now) {
 /** The batch with every failed recipient queued again, and the queue to send: never one that got it or may have. */
 export function retryOf(batch, now) {
   const queue = batch.items.filter((i) => i.state === "failed").map((i) => ({ ...i, retry: true }));
-  return { queue, batch: { ...batch, beat: now, doneAt: null, items: batch.items.map((i) => (i.state === "failed" ? { ...i, state: "queued" } : i)) } };
+  return { queue, batch: { ...batch, run: batch.run + 1, beat: now, doneAt: null, items: batch.items.map((i) => (i.state === "failed" ? { ...i, state: "queued" } : i)) } };
 }
 
 /** A batch whose run died (STALE_MS without a result): the one being sent may have arrived, the rest were never tried. Else the batch itself. */
 export function settleStale(batch, now) {
   if (batch.doneAt !== null || now - batch.beat < STALE_MS) return batch;
   const end = { sending: "stuck", queued: "failed" };
-  return { ...batch, doneAt: now, items: batch.items.map((i) => ({ ...i, state: end[i.state] ?? i.state })) };
+  return { ...batch, run: batch.run + 1, doneAt: now, items: batch.items.map((i) => ({ ...i, state: end[i.state] ?? i.state })) };
 }
 
 /** How many recipients are in each state. */

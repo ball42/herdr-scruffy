@@ -15,7 +15,6 @@ export class MultiReply {
   /** @param review called with (agent, cx) to open an agent's card */
   constructor(review) {
     this.review = review;
-    this.keys = {}; // address -> promptKey when ticked
     this.copied = null; // the batch whose draft was just copied
     this.field = InputState.new({ placeholder: "Reply to all selected…" });
     this.text = "";
@@ -30,6 +29,12 @@ export class MultiReply {
   selected() {
     const s = shared("kit.multi");
     return Array.isArray(s) ? s : [];
+  }
+
+  /** {address: its promptKey when ticked}, shared beside the ticks so the check outlives a reload of the rail too. */
+  keys() {
+    const k = shared("kit.multiKeys");
+    return k && typeof k === "object" ? k : {};
   }
 
   batches() {
@@ -77,16 +82,13 @@ export class MultiReply {
   toggle(a, cx) {
     if (this.busy() || !canTick(a)) return;
     const sel = toggleSelection(this.selected(), a.address);
-    if (sel.includes(a.address)) this.keys[a.address] = promptKey(a);
-    else delete this.keys[a.address];
-    setShared("kit.multi", sel);
+    this.tickOnly(sel, sel.includes(a.address) ? { ...this.keys(), [a.address]: promptKey(a) } : this.keys());
     cx.notify();
   }
 
   clear(cx) {
     if (this.busy()) return;
-    this.keys = {};
-    if (this.selected().length) setShared("kit.multi", []);
+    if (this.selected().length) this.tickOnly([]);
     this.field.set_value("");
     this.text = "";
     cx.notify();
@@ -97,7 +99,7 @@ export class MultiReply {
     if (this.batches().some((b) => settleStale(b, Date.now()) !== b)) {
       cx.timer.after(0, (acx) => {
         setShared(BATCHES, this.batches().map((b) => settleStale(b, Date.now())));
-        if (!this.busy()) this.untick();
+        if (!this.busy()) this.tickOnly([]);
         acx.notify();
       });
       return;
@@ -108,8 +110,7 @@ export class MultiReply {
     cx.timer.after(0, (acx) => {
       if (this.busy()) return;
       const again = pruneSelection(shared("kit.multi"), this.agents());
-      if (again.changed) setShared("kit.multi", again.sel);
-      for (const k of Object.keys(this.keys)) if (!again.sel.includes(k)) delete this.keys[k];
+      if (again.changed) this.tickOnly(again.sel);
       acx.notify();
     });
   }
@@ -122,9 +123,10 @@ export class MultiReply {
     return true;
   }
 
-  untick() {
-    this.keys = {};
-    setShared("kit.multi", []);
+  /** Makes `sel` the ticked addresses, with their keys from `keys` and no others. */
+  tickOnly(sel, keys = this.keys()) {
+    setShared("kit.multiKeys", Object.fromEntries(sel.filter((x) => x in keys).map((x) => [x, keys[x]])));
+    setShared("kit.multi", sel);
   }
 
   /** Sends `quick` (a button's word) or the typed text to every ticked agent, one at a time. */
@@ -132,7 +134,7 @@ export class MultiReply {
     const text = String(quick ?? this.field.value()).trim();
     const sel = this.selected();
     if (this.busy() || sel.length < 2 || !text) return;
-    const queue = buildQueue(sel, this.agents(), this.keys);
+    const queue = buildQueue(sel, this.agents(), this.keys());
     const now = Date.now();
     const batch = newBatch(`b${now}-${this.batches().length}`, text, queue, now);
     // One that all went has nothing left to say; one that didn't waits for its ✕.
@@ -159,10 +161,10 @@ export class MultiReply {
     cx.notify();
   }
 
-  go({ id, text }, queue, cx) {
+  go({ id, text, run }, queue, cx) {
     cx.notify();
-    // False once another copy of the rail has called this run dead: what it wrote down stands.
-    const alive = () => this.batch(id)?.doneAt === null;
+    // False once a copy of the rail has given this run up for dead, even if a retry has started since.
+    const alive = () => { const b = this.batch(id); return b?.doneAt === null && b.run === run; };
     cx.spawn(async (acx) => {
       const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
       await runQueue({
@@ -182,7 +184,7 @@ export class MultiReply {
       });
       if (!alive()) return;
       this.put({ ...this.batch(id), doneAt: Date.now() });
-      this.untick();
+      this.tickOnly([]);
       acx.timer.after(SENT_FOR, (bcx) => bcx.notify());
       acx.notify();
     });

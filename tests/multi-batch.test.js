@@ -186,6 +186,33 @@ test("a card's chip: sent goes after a while, the others stay with the batch", a
   assert.equal(words(s.multi.chip(s.agents[1], T)), "sent?");
 });
 
+test("a run given up for dead stays dead when its batch is retried: nobody is sent to twice", async () => {
+  const s = setup(["a", "b", "c"]);
+  s.tick();
+  const frees = [];
+  const exec = host.exec;
+  host.exec = async (cmd, args) => { if (args.includes("send") && args.includes("a")) await new Promise((r) => frees.push(r)); return exec(cmd, args); };
+  s.multi.send("go", s.cx);
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  host.shared[BATCHES] = [settleStale(s.batch(), s.batch().beat + STALE_MS)];
+  s.multi.retry(s.batch().id, s.cx);
+  frees[0](); // the old send answers while the retry is going
+  await s.run();
+  assert.deepEqual(s.sends.map((x) => x[0]).sort(), ["a", "b", "c"]);
+  assert.deepEqual(states(s.batch()), { a: "stuck", b: "sent", c: "sent" }, "and the old run writes nothing");
+});
+
+test("a prompt that changed since its tick gets nothing, even when the rail reloaded in between", async () => {
+  const s = setup(["a", "b"]);
+  s.tick();
+  s.agents[1].ask_text = "delete it?";
+  const fresh = new MultiReply(() => {});
+  fresh.send("yes", s.cx);
+  await s.run();
+  assert.deepEqual(s.sends.map((x) => x[0]), ["a"]);
+  assert.deepEqual(states(s.batch()), { a: "sent", b: "changed" });
+});
+
 test("a new reply drops a batch that all went, and keeps one that didn't", async () => {
   const s = setup(["a", "b", "c", "d"], { b: "down" });
   const [a, b, c, d] = s.agents;
