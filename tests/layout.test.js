@@ -443,6 +443,33 @@ test("make-layout --scenes says to restart Herdr when the scene file it names is
   assert.doesNotMatch(build(h, "--scenes", moved).stdout, RESTART_SCENES);
 });
 
+// The overlay's build when its scene file lists no scene: the props drop the file, but a running
+// strip keeps the props it started with, so the build says to restart and forgets the path it had seen, so
+// listing the same file again later says so too. Core install's own plain build, which the overlay's
+// --scenes build follows, stays quiet.
+const DROP_SCENES = /^restart Herdr to drop the old scenes/m;
+test("make-layout --no-scenes says to restart Herdr when the strip had a scene file, and clears scenes-seen", () => {
+  const h = homes();
+  assert.doesNotMatch(build(h, "--no-scenes").stdout, /^restart Herdr/m, "no scene file seen yet: nothing to say");
+  assert.match(build(h, "--scenes", SCENE_FILE).stdout, RESTART_SCENES);
+  assert.doesNotMatch(build(h).stdout, RESTART_SCENES, "install's plain build stays quiet");
+  const dropped = build(h, "--no-scenes");
+  assert.equal(dropped.status, 0, dropped.stderr);
+  assert.match(dropped.stdout, DROP_SCENES);
+  assert.doesNotMatch(dropped.stdout, RESTART_SCENES);
+  assert.equal(signalsProps(read(join(h.dir, "scruffy.json"))), undefined, "the props name no scene file");
+  assert.ok(!existsSync(join(h.kit, "scenes-seen")), "scenes-seen is cleared");
+  assert.doesNotMatch(build(h, "--no-scenes").stdout, /^restart Herdr/m, "said once");
+  assert.match(build(h, "--scenes", SCENE_FILE).stdout, RESTART_SCENES, "the same file listed again needs a restart too");
+});
+
+test("make-layout refuses --scenes with --no-scenes", () => {
+  const h = homes();
+  const r = build(h, "--scenes", SCENE_FILE, "--no-scenes");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--scenes and --no-scenes/);
+});
+
 test("make-layout without --scenes writes the same layout as before", () => {
   const h = homes();
   assert.equal(build(h).status, 0);

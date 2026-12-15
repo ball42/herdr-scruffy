@@ -7,7 +7,7 @@
 // upstream changes. The undressed focus tree goes to layout-focus-scruffy.json beside
 // the config, for herdr-signals to go back to focus from the grid.
 //   node scripts/make-layout.js <main.json> <layouts dir> [herdr-kit config.json] [--scene <key>] [--from <old layout>]
-//                                [--scenes <scene file>]
+//                                [--scenes <scene file> | --no-scenes]
 //   node scripts/make-layout.js --pick <shown layout> [theme pick] [old layout.json]   prints "<scene> <view>"
 //   node scripts/make-layout.js --view <layout.json>                 prints "focus", "grid" or nothing
 //   node scripts/make-layout.js --list | --legacy | --old
@@ -19,6 +19,9 @@
 // <the file's folder>/themes/<name>.json. A scene that fails a check is dropped
 // with a warning; a file with no good scene still goes in the props, so the strip
 // names the problem, and scruffy builds with the core scenes either way.
+// --no-scenes is the plain build for an overlay whose scene file lists no scene:
+// when the last --scenes build's path is still in scenes-seen, it says to restart
+// Herdr (the running strip keeps the props it started with) and clears it.
 // The scene: --scene, else the existing scruffy.json's, else the default.
 // Panel sizes carry over from the existing file and its .state (read only);
 // on the first migration (no scruffy.json yet), from --from's old layout
@@ -29,7 +32,7 @@
 // The config's optional "look" key overrides the defaults in herdr-signals/dress.js.
 // Its optional "addons" list names add-on mods (docs/addons.md): each one
 // present under <layouts dir>/../mods gets a 0-px block beside the strip.
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_SCENE, KIT_LAYOUT, LEGACY_LAYOUTS, OLD_KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, kitLayouts, legacyView, sceneOfTree, setActiveScenes } from "../herdr/mods/herdr-signals/scenes.js";
@@ -257,6 +260,12 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   let want = flag("--scene");
   let from = flag("--from");
   const scenesFile = flag("--scenes");
+  const noScenes = args.includes("--no-scenes");
+  if (noScenes) args.splice(args.indexOf("--no-scenes"), 1);
+  if (noScenes && scenesFile !== null) {
+    console.error("make-layout.js: --scenes and --no-scenes can't go together");
+    process.exit(2);
+  }
   if (flag("--name") !== null) console.error("warning: --name is gone (there is one kit layout, scruffy); ignored");
   if (from !== null && !LEGACY_LAYOUTS.includes(from)) {
     console.error(`warning: --from ${JSON.stringify(from)} isn't an old kit layout; ignored`);
@@ -264,7 +273,7 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   }
   const [src, dir, cfg] = args;
   if (!src || !dir) {
-    console.error("usage: make-layout.js <main.json> <layouts dir> [config.json] [--scene <key>] [--scenes <scene file>]");
+    console.error("usage: make-layout.js <main.json> <layouts dir> [config.json] [--scene <key>] [--scenes <scene file> | --no-scenes]");
     process.exit(2);
   }
   // A scene file's extras, checked; a theme resolves to <the file's folder>/themes/<name>.json. A bad entry is dropped with a warning, and a bad file leaves the core scenes.
@@ -359,6 +368,12 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
     if (scenesPath !== null && (readText(scenesSeenPath(cfg)) ?? "").trim() !== scenesPath) {
       writeFileSync(scenesSeenPath(cfg), scenesPath + "\n");
       console.log("restart Herdr to load the new scenes (the strip reads its scene file's path at start)");
+    }
+    // The overlay's scene file lists no scene now, but a running strip keeps the props it started with.
+    // Install's own plain build stays quiet: the overlay's --scenes build follows it.
+    if (noScenes && (readText(scenesSeenPath(cfg)) ?? "").trim() !== "") {
+      rmSync(scenesSeenPath(cfg), { force: true });
+      console.log("restart Herdr to drop the old scenes (the strip reads its scene file's path at start)");
     }
   }
 }
