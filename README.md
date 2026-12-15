@@ -325,17 +325,13 @@ bash tests/install.test.sh
 
 ### The gallery picture
 
-`herdr/preview.png` is three real shots of one staged window, in Yavin, Bespin and Asteroid Belt at night, joined with two diagonal cuts. To remake it, open an isolated test window (its own `HOME` and `HERDR_APP_HOME`, never your own Herdr) and stage it:
+`herdr/preview.png` is drawn, not a shot, so it reads at the gallery card's 400 px: Tatooine full size, the headline, the strip's count, one large needs-you card, and Endor, Hoth, Coruscant and Bespin framed. To draw it again (a Mac with node and Pillow):
 
 ```sh
-python3 -I scripts/demo/stage.py --preview
+python3 -I scripts/demo/preview.py
 ```
 
-That stages six agents in one space (four Claudes, a Codex and an Antigravity pane), with two needing you. In that window, open the grid, click the radar overlay card on the rail so it expands, and save one `herdr-app shot` per scene. Then join the three shots, left to right:
-
-```sh
-python3 -I scripts/demo/preview.py herdr/preview.png yavin.png bespin.png asteroid-belt.png
-```
+The scenes' pictures, names, colours and number come from the kit itself, and `scripts/demo/preview.json` records them. Adding a scene, or changing one that's shown, fails `tests/preview.test.js` until the picture is drawn again. The Claude on the card is made up.
 
 ## License
 

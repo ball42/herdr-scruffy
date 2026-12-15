@@ -1,0 +1,45 @@
+{
+  "picture": "a61bd8aec4b3ae860a99dcc414ca5cc4ee6b0954fde764dc8975c8952631d60f",
+  "drawn": {
+    "count": "18 scenes, day and night",
+    "scenes": {
+      "tatooine": {
+        "label": "Tatooine",
+        "wall": "backgrounds/twin-suns.jpg",
+        "needs": "#fd9f01",
+        "panel": "#14111f",
+        "badge": "#5a3815",
+        "ink": "#0d1117",
+        "opus": {
+          "fill": "#7c57db",
+          "ink": "#ffffff"
+        },
+        "sha256": "7d01108c53ec5f89244126c9a52a740ef74b7c8f5b6e80a951dd51cfae62606a"
+      },
+      "endor": {
+        "label": "Endor",
+        "wall": "backgrounds/forest-moon.jpg",
+        "needs": "#c9c510",
+        "sha256": "fb9557e9d141d1a064ef532019161d560374bcb71a9ed0a52321f4c7967751e5"
+      },
+      "hoth": {
+        "label": "Hoth",
+        "wall": "backgrounds/hoth.jpg",
+        "needs": "#ffe5de",
+        "sha256": "3f4e61ff4f955163028667c0af54320a4dc0aa2693b0a8e38d9efa9fbd2f83cf"
+      },
+      "coruscant": {
+        "label": "Coruscant",
+        "wall": "backgrounds/coruscant.jpg",
+        "needs": "#f775ad",
+        "sha256": "edc86ccf56c52cbfa49856c1e2d0d92c0a8dbb4e0870652a89b8f32c4032956c"
+      },
+      "bespin": {
+        "label": "Bespin",
+        "wall": "backgrounds/bespin.jpg",
+        "needs": "#fd8a8f",
+        "sha256": "19aead01ad28fce179cd343bc6788fc81499ffc5ed660b2766a7ef40ee317dbc"
+      }
+    }
+  }
+}
