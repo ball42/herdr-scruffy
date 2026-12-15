@@ -15,7 +15,8 @@ const count = (v) => (/^\d+$/.test(v ?? "") ? Number(v) : null);
 
 /**
  * What `update.sh show` printed: `{root, refuse}`, `{root, none: true}` or
- * `{root, from, to, target, total, changes: [{text, pr}]}`. Null when it is none
+ * `{root, from, to, target, total, changes: [{text, pr}]}`; `none` carries `current`, the version installed
+ * (null when show didn't name it). Null when it is none
  * of them. A subject's trailing " (#80)" becomes `pr: "#80"`.
  */
 export function parseShow(text) {
@@ -23,7 +24,7 @@ export function parseShow(text) {
   const v = Object.fromEntries(lines);
   const root = v.root ?? "";
   if (v.refuse) return { root, refuse: v.refuse };
-  if (v.none === "1") return { root, none: true };
+  if (v.none === "1") return { root, none: true, current: v.current || null };
   if (!/^[0-9a-f]{40}$/.test(v.target ?? "")) return null;
   const changes = lines.filter(([k]) => k === "change").map(([, subject]) => {
     const m = /^(.*\S)\s+\((#\d+)\)$/.exec(subject);
@@ -66,9 +67,12 @@ function stepList(step, total, restart) {
  * in), `state` parseState's (undefined until it is in, null for none).
  * `waiting`: an update was asked for and hasn't reported yet. `followed`: this
  * dialog started the update or saw it run, so how it ended shows even when
- * `show` offers another version or refuses. The last of `buttons` is the main one.
+ * `show` offers another version or refuses. `check`: when the check key opened
+ * it, else null; `{state: "checking"}` until herdr-signals' fresh
+ * check answers, then `{state: "done", offline, problem}`. The last of
+ * `buttons` is the main one.
  */
-export function dialogView({ show, state, waiting = false, followed = false }) {
+export function dialogView({ show, state, waiting = false, followed = false, check = null }) {
   const running = isRunning(state);
   if (running || waiting) {
     const at = running ? state : null;
@@ -77,6 +81,8 @@ export function dialogView({ show, state, waiting = false, followed = false }) {
       steps: stepList(at?.step ?? "download", at?.total ?? show?.total ?? null, null), buttons: [{ id: "close", label: "Hide" }],
     };
   }
+  if (check && check.state !== "done") return { kind: "checking", title: "Checking for updates…", steps: [], buttons: [CLOSE] };
+  if (check?.problem) return { kind: "unchecked", title: "Couldn't check for updates", reason: check.problem, steps: [], buttons: [CLOSE] };
   if (!show || state === undefined) return { kind: "loading", title: "Looking for changes", steps: [], buttons: [CLOSE] };
   if (show.refuse && !(followed && state)) return { kind: "refused", title: "Can't update yet", reason: show.refuse, steps: [], buttons: [CLOSE] };
   if (state?.step === "failed" && (followed || state.target === show.target)) {
@@ -91,7 +97,11 @@ export function dialogView({ show, state, waiting = false, followed = false }) {
       buttons: state.restart ? [{ id: "close", label: "Later" }, { id: "restart", label: "Restart Herdr" }] : [{ id: "close", label: "Done" }],
     };
   }
-  if (show.none) return { kind: "current", title: "You're up to date", steps: [], buttons: [CLOSE] };
+  if (show.none && check?.offline) {
+    const was = show.current ? ` (${show.current})` : "";
+    return { kind: "unchecked", title: "Couldn't check for updates", reason: `Couldn't reach the clone's git remote. At the last check you were up to date${was}.`, steps: [], buttons: [CLOSE] };
+  }
+  if (show.none) return { kind: "current", title: show.current ? `You're up to date (${show.current})` : "You're up to date", steps: [], buttons: [CLOSE] };
   return {
     kind: "ready", title: "A newer version is ready", from: show.from, to: show.to, changes: show.changes, more: Math.max(0, show.total - show.changes.length),
     steps: [], buttons: [{ id: "close", label: "Not now" }, { id: "update", label: "Update" }],

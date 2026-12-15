@@ -327,6 +327,39 @@ test("kit-update: a show that can't run is a reason, not a blank dialog", async 
   assert.ok(none.words().includes("Can't update yet"));
 });
 
+// The check key: herdr-signals runs a fresh check and publishes kit.updateCheck; the dialog says
+// Checking… until that answer for its own ask is in, and only then reads show.
+const ASKED = 5_000;
+const CHECK_PROPS = { root: "/home/test/kit", script: SH, check: ASKED };
+test("kit-update: a check says Checking… until herdr-signals answers, then up to date with the version", async () => {
+  const { words, cx, key } = await open({ show: NONE + "current=v0.1.74\n", props: CHECK_PROPS, shared: { "kit.updateCheck": { asked: ASKED - 1, state: "done", offline: false, problem: null } } });
+  assert.ok(words().includes("Checking for updates…"), words().join(" | "));
+  assert.equal(ran("show").length, 0, "show waits for the fresh fetch");
+  key("enter");
+  assert.equal(host.closed.length, 0, "Enter presses nothing while checking");
+  host.shared["kit.updateCheck"] = { asked: ASKED, state: "done", offline: false, problem: null };
+  await cx.advance(1_000);
+  assert.ok(words().includes("You're up to date (v0.1.74)"), words().join(" | "));
+  assert.equal(ran("show").length, 1);
+});
+
+test("kit-update: a check that couldn't fetch says so; one with no record says why; one that never answers gives up", async () => {
+  const off = await open({ show: NONE + "current=v0.1.74\n", props: CHECK_PROPS });
+  host.shared["kit.updateCheck"] = { asked: ASKED, state: "done", offline: true, problem: null };
+  await off.cx.advance(1_000);
+  assert.ok(off.words().includes("Couldn't check for updates"), off.words().join(" | "));
+
+  const none = await open({ props: { check: ASKED } });
+  host.shared["kit.updateCheck"] = { asked: ASKED, state: "done", offline: false, problem: "No install record yet. Run ./install.sh in the checkout first." };
+  await none.cx.advance(1_000);
+  assert.ok(none.words().includes("No install record yet. Run ./install.sh in the checkout first."), none.words().join(" | "));
+  assert.deepEqual(host.execs, [], "nothing to run without a record");
+
+  const hung = await open({ show: NONE, props: CHECK_PROPS });
+  await hung.cx.advance(120_000);
+  assert.ok(hung.words().includes("Couldn't check for updates"), hung.words().join(" | "));
+});
+
 test("kit-update: Restart Herdr restarts it; Later and Esc only close", async () => {
   const done = { show: NONE, state: st("done", "restart=restart Herdr to load x\n") };
   const a = await open(done);

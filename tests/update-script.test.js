@@ -264,13 +264,33 @@ test("check, main: a core pin's tag that isn't a plain version is passed over", 
   assert.equal(check(fx).out, "count=1\n");
 });
 
-test("check with the origin folder gone: exit 0, and the last fetch's answer", () => {
+test("check with the origin folder gone: exit 0, the last fetch's answer, and fetch=failed", () => {
   const fx = fixture();
   commit(fx, "app.txt", "two\n", "code");
   assert.equal(check(fx).out, "count=1\n");
   rmSync(fx.origin, { recursive: true });
   const r = check(fx);
-  assert.deepEqual([r.status, r.out], [0, "count=1\n"]);
+  assert.deepEqual([r.status, r.out], [0, "count=1\nfetch=failed\n"]);
+  // Up to date as of the last fetch: fetch=failed alone (the dialog says it couldn't check).
+  const fx2 = fixture();
+  rmSync(fx2.origin, { recursive: true });
+  assert.deepEqual([check(fx2).status, check(fx2).out], [0, "fetch=failed\n"]);
+});
+
+test("check with no telling prints problem=, on one line; up to date prints nothing", () => {
+  const fx = fixture();
+  assert.deepEqual([check(fx).status, check(fx).out], [0, ""]);
+  git(fx.env, fx.clone, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/other");
+  git(fx.env, fx.clone, "update-ref", "-d", "refs/remotes/origin/main");
+  const r = check(fx);
+  assert.equal(r.status, 0);
+  assert.match(r.out, /^problem=This checkout has no origin\/main to compare with\. [^\n]*\n$/);
+});
+
+test("show's none=1 names the version installed: the tag, or following main with core, the pin's", () => {
+  assert.equal(pairs(show(fixture({ follow: "release" })).out).current, "v0.1.0");
+  assert.equal(pairs(show(fixture()).out).current, "v0.1.0");
+  assert.equal(pairs(show(fixture({ core: true })).out).current, "v0.0.5");
 });
 
 // Runs check with a short fetch limit, and a longer one while a loaded Mac hasn't let the stub
@@ -309,7 +329,7 @@ for (const core of [false, true]) {
     fx.env.GIT_SSH_COMMAND = ssh;
     const r = checkStuck(fx, started);
     rmSync(hold);
-    assert.deepEqual(r, { status: 0, out: core ? "version=v0.0.6\ncount=1\nkit=1\n" : "count=1\n", err: "" });
+    assert.deepEqual(r, { status: 0, out: (core ? "version=v0.0.6\ncount=1\nkit=1\n" : "count=1\n") + "fetch=failed\n", err: "" });
   });
 }
 
@@ -340,7 +360,7 @@ test("check ends a fetch past its limit with SIGTERM, which git cleans up after,
     git(fx.env, fx.clone, "fetch", "-q");
     const dir = stuckGit(fx, deaf);
     const r = checkStuck(fx, join(dir, "started"));
-    assert.deepEqual(r, { status: 0, out: "count=1\n", err: "" });
+    assert.deepEqual(r, { status: 0, out: "count=1\nfetch=failed\n", err: "" });
     assert.equal(existsSync(join(dir, "term")), !deaf);
     const pid = Number(readFileSync(join(dir, "started"), "utf8"));
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "the fetch is gone when check ends");
@@ -599,7 +619,7 @@ test("check keeps the user's core.sshCommand, adds BatchMode, and sets GIT_ASKPA
   const fx = fixture();
   const seen = fakeSsh(fx);
   const r = check(fx);
-  assert.deepEqual([r.status, r.out], [0, ""]);
+  assert.deepEqual([r.status, r.out], [0, "fetch=failed\n"]);
   assert.match(seen(), /AP=\/usr\/bin\/false /);
   assert.match(seen(), /ARGS=-o BatchMode=yes /);
 });
@@ -731,7 +751,7 @@ test("show lists from, to, target, total and subjects, newest first, without fet
   const fx = fixture({ follow: "release" });
   for (let i = 1; i <= 22; i++) commit(fx, "app.txt", i + "\n", "change " + i);
   git(fx.env, fx.origin, "tag", "v0.2.0");
-  assert.deepEqual(show(fx), { status: 0, out: "root=" + fx.clone + "\nnone=1\n", err: "" });
+  assert.deepEqual(show(fx), { status: 0, out: "root=" + fx.clone + "\nnone=1\ncurrent=v0.1.0\n", err: "" });
   fetched(fx);
   const target = originHead(fx);
   commit(fx, "app.txt", "later\n", "not fetched");

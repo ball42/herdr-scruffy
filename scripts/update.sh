@@ -3,7 +3,9 @@
 #
 #   update.sh record <root> <release|main>   write the install record
 #   update.sh check                          print version=<tag> and/or count=<n> when an update is ready, and
-#                                            following main with a version, kit=<the kit's own commits>
+#                                            following main with a version, kit=<the kit's own commits>; then
+#                                            fetch=failed when a fetch failed (the answer is the last fetch's),
+#                                            or problem=<reason> when there is no telling
 #   update.sh run                            interactive: show what changed, wait for Enter, then update
 #   update.sh show                           print what an update would do, from the last fetch
 #   update.sh apply <sha> [latest]           update to that commit in the background; prints busy when it can't have
@@ -16,7 +18,7 @@
 # statement, so Bash has read the whole file before a pull rewrites it.
 #
 # show, state and the state file are key=value lines; a value is the rest of its line.
-#   show   root=, then refuse=<reason>, or none=1 when up to date, or from=, to=, target=<sha>,
+#   show   root=, then refuse=<reason>, or none=1 and current=<version> when up to date, or from=, to=, target=<sha>,
 #          total=<commits> and up to 20 change=<subject>, newest first. Always exits 0.
 #   state  step=download|install|done|failed, target=, from=, to=, total=, log=, and restart=
 #          (install's own line) on done or reason= on failed. Nothing before the first apply.
@@ -43,7 +45,7 @@ STATE="$CONF_DIR/update-state"
 LOG="$CONF_DIR/logs/update.log"
 MODE=run
 ROOT="" FOLLOW="" COMMIT="" BASE="" TARGET="" VERSION="" COUNT=0 PIN_OLD="" KIT=""
-FROM="" TO="" TOTAL="" REASON="" LOCKED=""
+FROM="" TO="" TOTAL="" REASON="" LOCKED="" FETCH_FAILED=""
 
 script_path() {
   printf '%s/%s\n' "$(cd "$(dirname "$0")" && pwd)" "$(basename "$0")"
@@ -120,7 +122,8 @@ limited() {
 # and answers from the last fetch.
 fetch_in() {
   if [ "$MODE" = check ]; then
-    limited "${HERDR_KIT_FETCH_LIMIT:-20}" git -C "$1" fetch --quiet --tags --no-recurse-submodules origin </dev/null >/dev/null 2>&1
+    limited "${HERDR_KIT_FETCH_LIMIT:-20}" git -C "$1" fetch --quiet --tags --no-recurse-submodules origin </dev/null >/dev/null 2>&1 \
+      || { FETCH_FAILED=1; return 1; }
   else
     git --no-pager -C "$1" fetch --tags --no-recurse-submodules origin 9>&-
   fi
@@ -211,17 +214,33 @@ describe_change() {
 }
 
 do_check() {
+  local rc
   MODE=check
   {
     load_record || return 0
     never_ask
     fetch_in "$ROOT"
-    find_target || return 0
-    [ -n "$VERSION" ] && printf 'version=%s\n' "$VERSION"
-    [ "$FOLLOW" = main ] && printf 'count=%s\n' "$COUNT"
-    [ -n "$VERSION" ] && [ -n "$KIT" ] && printf 'kit=%s\n' "$KIT"
+    find_target
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+      [ -n "$VERSION" ] && printf 'version=%s\n' "$VERSION"
+      [ "$FOLLOW" = main ] && printf 'count=%s\n' "$COUNT"
+      [ -n "$VERSION" ] && [ -n "$KIT" ] && printf 'kit=%s\n' "$KIT"
+    fi
+    [ -n "$FETCH_FAILED" ] && printf 'fetch=failed\n'
+    [ "$rc" -eq 2 ] && printf 'problem=%s\n' "$(one_line "$REASON")"
   } 2>/dev/null
   return 0
+}
+
+# The version installed, for show's none=1: following main with a core, the pin's; else the commit's tag.
+current_version() {
+  local pin v=""
+  if [ "$FOLLOW" = main ] && [ -e core/.git ]; then
+    pin=$(git rev-parse "$BASE:core" 2>/dev/null) && v=$(core_version "$pin")
+  fi
+  [ -n "$v" ] || v=$(git describe --tags --always "$BASE" 2>/dev/null)
+  printf '%s\n' "$v"
 }
 
 # Fails only when another update holds the lock. LOCKED is 1 when this shell now does, and empty
@@ -426,7 +445,7 @@ do_show() {
       find_target
       case $? in
         0) describe_change; can_forward || ready="";;
-        1) printf 'none=1\n'; return 0;;
+        1) printf 'none=1\ncurrent=%s\n' "$(current_version)"; return 0;;
         *) ready="";;
       esac
     fi

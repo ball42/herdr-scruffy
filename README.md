@@ -139,7 +139,9 @@ While it updates, the dialog follows three steps: downloaded, installed, ready. 
 
 The dialog says why it can't update, and changes nothing, when the clone isn't on `main`, has edits to tracked files, has history that has diverged from the remote, or is already past the version on offer. A clone checked out at a tag must switch to `main` first (`git switch main`). The button stays until the new version is installed.
 
-To know about a release, the kit runs `git fetch` against your clone's remote when Herdr starts and every 3 hours. Offline, it answers from the last fetch. Set `update_check` to `false` (see Config) to stop the fetches and hide the button. The button needs an install from a git clone: a gallery install has none to update. To open the dialog with a key, bind `herdr-signals.update` in Herdr's `keys.json`.
+To know about a release, the kit runs `git fetch` against your clone's remote when Herdr starts and every 3 hours. Offline, it answers from the last fetch. Set `update_check` to `false` (see Config) to stop the fetches and hide the button. The button needs an install from a git clone: a gallery install has none to update.
+
+To look now, press `cmd-alt-u` (`herdr-signals.check-update`). It fetches at once, whatever the 3-hour clock says and with `update_check` off too, and always opens the dialog: `Checking…`, then the update on offer, `You're up to date` with the installed version, or why it couldn't check (the remote didn't answer, so the answer is the last fetch's; no install record; a clone with nothing to compare with). `herdr-signals.update` opens the dialog only while the button shows.
 
 To update by hand, run this in the clone:
 
@@ -163,6 +165,7 @@ git pull --ff-only
 | `cmd-shift-k` | scruffy, any pane | Jump to a Claude by typing its name |
 | `cmd-shift-h` | scruffy, any pane | Share mode: hide names for a screen share or screenshot; again to show them |
 | `cmd-.` | any pane | The key sheet: every key the kit and Herdr bind, as keycaps; type to filter; `cmd-.` or `esc` closes |
+| `cmd-alt-u` | scruffy, any pane | Check for updates now and open the update dialog: `Checking…`, then the update on offer, `You're up to date (v0.1.74)`, or why it couldn't check |
 
 A key you already bound stays yours, and install prints a notice for it. Once `keys.json` is edited, Herdr stops upgrading its default shortcuts in that file.
 
