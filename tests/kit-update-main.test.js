@@ -360,6 +360,44 @@ test("kit-update: a check that couldn't fetch says so; one with no record says w
   assert.ok(hung.words().includes("Couldn't check for updates"), hung.words().join(" | "));
 });
 
+// A press that lands on a hung run is answered by the next one, about 130 s later.
+test("kit-update: a late answer to this dialog's own check replaces the one that said it hadn't answered", async () => {
+  const { words, cx } = await open({ show: NONE + "current=v0.1.75\n", props: CHECK_PROPS, shared: { "kit.updateCheck": { asked: ASKED, state: "checking" } } });
+  await cx.advance(95_000);
+  assert.ok(words().includes("Couldn't check for updates"), words().join(" | "));
+  assert.ok(words().some((w) => /hasn't answered yet/.test(w)), "it doesn't call the check dead while one can still answer");
+  host.shared["kit.updateCheck"] = { asked: ASKED + 1, state: "done", offline: false, problem: null };
+  await cx.advance(5_000);
+  assert.ok(words().includes("Couldn't check for updates"), "another ask's answer isn't this one's");
+  host.shared["kit.updateCheck"] = { asked: ASKED, state: "done", offline: false, problem: null };
+  await cx.advance(1_000);
+  assert.ok(words().includes("You're up to date (v0.1.75)"), words().join(" | "));
+  const n = ran("show").length;
+  await cx.advance(10_000);
+  assert.equal(ran("show").length, n, "nothing is watched once it has answered");
+});
+
+test("kit-update: after a late answer, the update it found can be installed", async () => {
+  const { words, cx, press, sh } = await open({ show: NONE, props: CHECK_PROPS });
+  await cx.advance(95_000);
+  sh.show = READY;
+  host.shared["kit.updateCheck"] = { asked: ASKED, state: "done", offline: false, problem: null };
+  await cx.advance(1_000);
+  assert.ok(words().includes("A newer version is ready"), words().join(" | "));
+  await press("update-update");
+  assert.deepEqual(ran("apply"), [env("apply", SHA)]);
+});
+
+test("kit-update: closing the dialog ends the wait for a late answer", async () => {
+  const { cx, key } = await open({ show: NONE, props: CHECK_PROPS });
+  await cx.advance(95_000);
+  key("escape");
+  const n = host.execs.length;
+  host.shared["kit.updateCheck"] = { asked: ASKED, state: "done", offline: false, problem: null };
+  await cx.advance(5_000);
+  assert.equal(host.execs.length, n);
+});
+
 test("kit-update: Restart Herdr restarts it; Later and Esc only close", async () => {
   const done = { show: NONE, state: st("done", "restart=restart Herdr to load x\n") };
   const a = await open(done);

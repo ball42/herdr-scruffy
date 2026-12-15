@@ -28,7 +28,7 @@ import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, changedFiles, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
-import { REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteMachines } from "./remote.js";
+import { REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
@@ -265,7 +265,7 @@ export default class Signals extends View {
     this.dismissedSaved = null;
     this.dismissedWriting = false;
     this.runstate = {};
-    // Claudes on other machines: machine -> {names, files, runs, states, busy} (remote.js).
+    // Claudes on other machines: machine -> {names, files, runs, states, ctx, models, dismissed, busy} (remote.js).
     this.remote = {};
     this.pinsMissing = {}; // address -> first poll its pinned Claude was gone (pins.js)
     this.settleMissing = {}; // the same for a settled Claude (settle.js)
@@ -376,9 +376,11 @@ export default class Signals extends View {
     this.runstate = states;
   }
 
-  // A Claude on another machine writes names/ and runstate/ there. One
-  // sh per machine lists both folders (remote.js REMOTE_LIST); the files whose
-  // stamp moved are read there. A machine that can't be reached keeps its last
+  // A Claude on another machine writes names/, runstate/, ctx/ and model/ there. One
+  // sh per machine lists the first two and prints the others (remote.js REMOTE_LIST); the
+  // names and runstate files whose stamp moved are read there. The same sh takes the cards
+  // dismissed here when they changed, for that machine's card hook, until it says they are
+  // saved. A machine that can't be reached keeps its last
   // good copy; one with no Claude left is dropped. Never two listings at once per machine.
   async reloadRemote(raw) {
     const want = remoteMachines(raw);
@@ -386,13 +388,17 @@ export default class Signals extends View {
     let down = new Set();
     try { down = new Set(machines().filter((x) => x.name && x.layout === "unavailable").map((x) => x.name)); } catch { /* older Herdr */ }
     await Promise.all(want.filter((m) => !down.has(m)).map(async (m) => {
-      const st = this.remote[m] ??= { names: {}, files: {}, runs: {}, states: {}, busy: false };
+      const st = this.remote[m] ??= { names: {}, files: {}, runs: {}, states: {}, ctx: {}, models: {}, dismissed: null, busy: false };
       if (st.busy) return;
       st.busy = true;
       try {
-        const r = await exec("sh", ["-c", REMOTE_LIST], { on: m, timeout: REMOTE_TIMEOUT_MS });
+        const hidden = remoteDismissed(shared("kit.runsDismissed"), m);
+        const r = await exec("sh", ["-c", REMOTE_LIST, ...(hidden === st.dismissed ? [] : ["sh", hidden])], { on: m, timeout: REMOTE_TIMEOUT_MS });
         const list = r.code === 0 ? parseRemoteListing(r.stdout) : null;
         if (!list) return; // a listing that failed would read as "every file gone"
+        if (list.saved) st.dismissed = hidden;
+        st.ctx = list.ctx;
+        st.models = list.model;
         const read = async (dir, f) => {
           try {
             const text = await readTextFile(`${dir}/${f}`, { on: m });
@@ -429,13 +435,9 @@ export default class Signals extends View {
     }));
   }
 
-  /** Every machine's names files and run states, keyed by remote address. */
-  remoteFiles() {
-    return Object.assign({}, ...Object.entries(this.remote).map(([m, st]) => prefixKeys(m, st.files)));
-  }
-
-  remoteRuns() {
-    return Object.assign({}, ...Object.entries(this.remote).map(([m, st]) => prefixKeys(m, st.states)));
+  /** Every machine's `part` (names "files", run "states", "ctx" or "models"), keyed by remote address. */
+  remoteAll(part) {
+    return Object.assign({}, ...Object.entries(this.remote).map(([m, st]) => prefixKeys(m, st[part])));
   }
 
   // A run's result shows while its card is listed, so keep it as long as the
@@ -1552,7 +1554,7 @@ export default class Signals extends View {
       const now = Date.now();
 
       // A background session's file goes to the terminal showing it (folder.js).
-      const files = homeBackground(raw, { ...this.files, ...this.remoteFiles() });
+      const files = homeBackground(raw, { ...this.files, ...this.remoteAll("files") });
       this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
       const noHooks = this.namesLoaded && hooksMissing(raw.filter(isClaude).map((a) => a.address), this.seenAt, files, now);
       if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
@@ -1564,7 +1566,9 @@ export default class Signals extends View {
       const prWanted = this.prWanted(raw, resolved.names);
       this.refreshPrs(cx, prWanted);
       const addon = this.addonData();
-      const modelIndex = indexRecords(this.models);
+      const models = { ...this.models, ...this.remoteAll("models") };
+      const ctx = { ...this.ctx, ...this.remoteAll("ctx") };
+      const modelIndex = indexRecords(models);
       const names = Object.fromEntries(Object.entries(withBadges(this.withPrs(resolved.names, prWanted), addon.badges))
         .map(([addr, n]) => {
           const ra = raw.find((a) => a.address === addr);
@@ -1572,8 +1576,8 @@ export default class Signals extends View {
           const app = ra?.app ?? (ra && isClaude(ra) ? "claude-code" : null);
           const session = files[addr]?.session_id ?? null;
           const live = codexTelemetry(codexFeed, addr, app, session, now);
-          const record = live?.record ?? recordFor(modelIndex, this.models, addr, app, session);
-          const ctxLeft = app === "codex" ? live?.ctxLeft ?? null : this.ctx[addr] ?? null;
+          const record = live?.record ?? recordFor(modelIndex, models, addr, app, session);
+          const ctxLeft = app === "codex" ? live?.ctxLeft ?? null : ctx[addr] ?? null;
           return [addr, { ...n, ctx_left: ctxLeft, session, model: modelChip(record, app, ra?.program), ...this.rollups(n, ra?.status, now) }];
         })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
@@ -1597,7 +1601,7 @@ export default class Signals extends View {
       if (settled.changed) setShared("kit.settle", settled.settle);
       const settle = settled.settle;
       const model = {
-        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, { ...this.runstate, ...this.remoteRuns() }, shared("kit.focus"), settle), this.groupedData()),
+        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, { ...this.runstate, ...this.remoteAll("states") }, shared("kit.focus"), settle), this.groupedData()),
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
         runOpen: this.runOpenData(now),

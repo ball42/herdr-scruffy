@@ -141,7 +141,7 @@ The dialog says why it can't update, and changes nothing, when the clone isn't o
 
 To know about a release, the kit runs `git fetch` against your clone's remote when Herdr starts and every 3 hours. Offline, it answers from the last fetch. Set `update_check` to `false` (see Config) to stop the fetches and hide the button. The button needs an install from a git clone: a gallery install has none to update.
 
-To look now, press `cmd-alt-u` (`herdr-signals.check-update`). It fetches at once, whatever the 3-hour clock says and with `update_check` off too, and always opens the dialog: `Checking…`, then the update on offer, `You're up to date` with the installed version, or why it couldn't check (the remote didn't answer, so the answer is the last fetch's; no install record; a clone with nothing to compare with). `herdr-signals.update` opens the dialog only while the button shows.
+To look now, press `cmd-alt-u` (`herdr-signals.check-update`). It fetches at once, whatever the 3-hour clock says and with `update_check` off too, and always opens the dialog: `Checking…`, then the update on offer, `You're up to date` with the installed version, or why it couldn't check (the remote didn't answer, so the answer is the last fetch's; no install record; a clone with nothing to compare with). After 90 s without an answer it says so, and shows the answer if one still comes. `herdr-signals.update` opens the dialog only while the button shows.
 
 To update by hand, run this in the clone:
 
@@ -222,8 +222,11 @@ Copy, for Claude and Codex alike, and a numbered set missing that step offers no
 Run all.
 
 A Claude or Codex on another machine, in a remote space, shows its Run cards on
-this rail too: the kit reads that machine's card files over Herdr's connection.
-▶ Run opens under its pane, on that machine, and reports back to it there.
+this rail too, with its context meter and model chip: the kit reads that
+machine's files over Herdr's connection. ▶ Run opens under its pane, on that
+machine, reports back to it there, and files its log by that machine's own
+`run_log_pipe`. A card you dismiss here is saved there too
+(`~/.config/herdr-kit/runs-dismissed-remote.json`).
 
 ### Antigravity CLI questions
 
@@ -262,7 +265,7 @@ with multiple pages, open the pane and answer there.
 | `usage_meter` | `false` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Show the 5-hour and weekly usage meter on the strip and the deck. With it on, the kit's status line keeps the readings in `~/.cache/herdr-chat/claude-limits.json`, never lowering one within the same 5-hour or weekly window. The footer draws a meter per provider where it has room: Claude, Codex (from a live Codex session) and, while an Antigravity pane is open, Antigravity's weekly limit ("wk 38%", "Antigravity —" until the first reading). The Antigravity meter runs `agy usage --json` (found on PATH, then `~/.local/bin`, then Homebrew's; it costs no model quota but takes about 5 s of network) when the pane first appears and every 5 minutes after, one run at a time with a 20 s limit. A failed run keeps the last reading, and the tooltip says when it was read. On the narrowest strip (the icons level) the words "Claude", "Codex" and "Antigravity" give way to Herdr's own program icons (Codex's without its white tile), and each meter shows only its tighter reading: a window past its warning (⚠), else the higher % of 5h and wk (a tie goes to 5h), so the figure closest to running out is never hidden. The tooltip keeps both. If the meters still don't fit, the ◍ share (while off) and ▦ grid buttons go first (both have keys), then the meter with the lowest %, never one past its warning and never the last one, its reading moved into the tooltips of those that stay. |
 | `pr_status` | `false` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). Look up each Claude's PR with `gh` and show its state in the hint line. |
 | `run_cards` | `false` | Show Codex Run cards on the rail after configuring the hooks below. Read when Herdr starts. |
-| `run_log_pipe` | `""` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). A command a finished run's record is piped through, given the log's name; it prints the path it filed the log at. Empty writes `~/.config/herdr-kit/runlogs/`. |
+| `run_log_pipe` | `""` | Coming soon: an opt-in extra, not in this repo yet (see Opt-in extras). A command a finished run's record is piped through, given the log's name; it prints the path it filed the log at. Empty writes `~/.config/herdr-kit/runlogs/`. A run on another machine uses that machine's. |
 | `run_popout` | `true` | When another mod offers to open Run cards (`docs/addons.md`, Opening Run cards in another mod), show its button on the rail's `▶ RUNS` line. `false` hides it. Edits apply within 10 s. |
 | `addons` | `[]` | Add-on mods to run (folder names under Herdr's `mods/`), each in a 0-px block beside the strip. Rerun `./install.sh` after changing it. See [docs/addons.md](docs/addons.md). |
 | `jira_url` | `""` | kit-jira: your Jira site, such as `https://acme.atlassian.net`. Empty leaves the badges and rows without a link. |

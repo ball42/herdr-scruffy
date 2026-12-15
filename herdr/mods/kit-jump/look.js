@@ -964,6 +964,9 @@ export const RUN_NOTE = "[herdr-kit] ▶ Run";
 
 const oneLine = (s) => String(s ?? "").replace(/[\r\n]+/g, " ");
 
+// Prints config run_log_pipe of the machine it runs on; nothing when there is none.
+const OWN_PIPE = 'const p = JSON.parse(require("fs").readFileSync(process.env.HOME + "/.config/herdr-kit/config.json", "utf8")).run_log_pipe; if (typeof p === "string") process.stdout.write(p.trim())';
+
 /** A Run card label as a filename word: "run-merge-the-harness". */
 export function runSlug(label) {
   const w = oneLine(label).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
@@ -981,9 +984,11 @@ export function runSlug(label) {
  * (config `run_log_pipe`, a command that takes the log's name and prints the
  * path it filed it at), or into ~/.config/herdr-kit/runlogs/ when that is empty
  * or prints nothing, and the terminal closes.
+ * For a Claude on another machine `note.ownPipe` is true instead: the script
+ * reads `run_log_pipe` from the config of the machine it runs on.
  * Each step with an id writes ~/.config/herdr-kit/runstate/<claude>-<id>.json
  * (running, then done with its exit code, or skipped) for the rail. With
- * `note` ({claude, pipe}) it tells that Claude, via `hc send`, how it ended and
+ * `note` ({claude, pipe, ownPipe}) it tells that Claude, via `hc send`, how it ended and
  * where the log is.
  */
 export function runArgv(steps, cwd, note = null) {
@@ -1050,7 +1055,10 @@ export function runArgv(steps, cwd, note = null) {
   L.push(`__kit_log=`);
   L.push(`if [ -s "$__kit_tmp/raw" ]; then`);
   const pipe = typeof note?.pipe === "string" ? note.pipe.trim() : "";
-  if (pipe) L.push(`__kit_log=$(${pipe} ${slug} < "$__kit_tmp/raw" 2>/dev/null)`);
+  if (note?.ownPipe) {
+    L.push(`__kit_slug=${slug} __kit_pipe=$(node -e ${shellQuote(OWN_PIPE)} 2>/dev/null)`);
+    L.push(`[ -n "$__kit_pipe" ] && __kit_log=$(eval "$__kit_pipe \"\$__kit_slug\"" < "$__kit_tmp/raw" 2>/dev/null)`);
+  } else if (pipe) L.push(`__kit_log=$(${pipe} ${slug} < "$__kit_tmp/raw" 2>/dev/null)`);
   L.push(`if [ -z "$__kit_log" ]; then __kit_log="$HOME/.config/herdr-kit/runlogs/$(date +%Y-%m-%d-%H%M%S)-"${slug}.log; mkdir -p "\${__kit_log:h}" && mv -f "$__kit_tmp/raw" "$__kit_log" || __kit_log=; fi`);
   L.push(`fi`);
   L.push(`rm -rf "$__kit_tmp"`);
@@ -1099,8 +1107,10 @@ export function runCard(address, steps, h) {
   if (!p) return false;
   // On another machine ("studio/t12") the split runs there, where the runstate
   // folder and `hc send` know the Claude by its own id, "t12".
+  // This Mac's run_log_pipe may not exist there, or files by this Mac's rules: the script reads that machine's own.
   const own = String(address).slice(String(address).lastIndexOf("/") + 1);
-  const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, { claude: own, pipe: h.shared("kit.runLogPipe") });
+  const note = own === String(address) ? { claude: own, pipe: h.shared("kit.runLogPipe") } : { claude: own, ownPipe: true };
+  const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, note);
   if (h.shared("kit.view") === "grid") return viewThen(address, argv, h);
   h.run("agent.focus", { terminal: address });
   h.run("pane.split", { direction: "down", pane: p.pane, argv });
