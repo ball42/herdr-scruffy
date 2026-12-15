@@ -1,4 +1,4 @@
-// herdr-signals' main.js and the Discord away card: one copy posts, one card per stretch, shrunk on return.
+// herdr-signals' main.js and the Discord away card: one copy posts, one card per stretch, turned to done on return.
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -313,6 +313,62 @@ test("a card left open hours ago is closed, and a new question gets its own buzz
   await blockedCopy();
   assert.deepEqual(sent.map(([m, u]) => [m, u]), [["PATCH", HOOK + "/messages/old"], ["POST", HOOK + "?wait=true"]]);
   assert.equal(sent[0][2].embeds[0].title, "✓ Earlier · 1 waited on you");
+});
+
+test("the back card keeps who waited on what, and who finished where, with the first line of its reply", async () => {
+  reset();
+  const dir = "/home/test/.config/herdr-kit/names";
+  const names = { t1: { name: "web-app", ask: { text: "Which page?" }, card: "decide" }, t2: { name: "docs" } };
+  const exec = host.exec;
+  host.exec = async (cmd, args) => (cmd === "find" && args[0] === dir
+    ? { code: 0, stdout: Object.entries(names).map(([k, v]) => `1.0 ${JSON.stringify(v).length} ${dir}/${k}.json`).join("\n") + "\n", stderr: "" }
+    : exec(cmd, args));
+  const files = () => { for (const [k, v] of Object.entries(names)) host.files[`${dir}/${k}.json`] = JSON.stringify({ at: 1, ...v }); };
+  files();
+  host.panes = [{ pane: "pt2", branch: "feat/notes", cwd: "/home/test/docs" }, { pane: "pt1", branch: null, cwd: "/home/test/web" }];
+  host.agents = [agent("t1", "working"), agent("t2", "working")];
+  const c = await copy();
+  await pass([c], 4);
+  host.agents = [agent("t1", "blocked"), agent("t2", "working")];
+  await pass([c], 200);
+  names.t2.said = "Rewrote the install notes.\nThen ran the tests.";
+  files();
+  host.agents = [agent("t1", "blocked"), agent("t2", "done")];
+  await pass([c], 70);
+  const away = sent.at(-1)[2].embeds[0];
+  assert.match(away.description, /◆ \*\*web-app\*\* · <t:\d+:R>\n> Which page\?/);
+  assert.match(away.description, /✓ \*\*docs\*\* · \d+m · `feat\/notes`\n> Rewrote the install notes\.$/);
+  idle = 1;
+  await pass([c], 4);
+  const [method, url, body] = sent.at(-1);
+  assert.deepEqual([method, url], ["PATCH", HOOK + "/messages/m1"]);
+  const back = body.embeds[0];
+  assert.match(back.title, /^✓ Back at \d+:\d\d · 1 waited on you · 1 finished$/);
+  assert.equal(back.color, 0x58a6ff, "done's colour: it asks for nobody");
+  assert.match(back.description, /^◆ \*\*web-app\*\* · waited \d+m\n> Which page\?\n\n✓ \*\*docs\*\* · \d+m · `feat\/notes`\n> Rewrote the install notes\.$/);
+  assert.ok(!/<t:/.test(back.description));
+  assert.deepEqual(body.allowed_mentions, { parse: [] });
+  assert.ok(!("username" in body));
+  const claim = host.sets.filter(([k, v]) => k === "kit.awayCard" && v?.owner).at(-1)[1];
+  assert.deepEqual(claim.waited.map((w) => [w.address, w.name, w.ask, w.card]), [["t1", "web-app", "Which page?", "decide"]]);
+  assert.deepEqual(claim.done.map((d) => [d.address, d.place, d.said]), [["t2", "feat/notes", "Rewrote the install notes."]]);
+});
+
+test("a copy that takes over keeps who waited from the dead copy's claim for its back card", async () => {
+  reset();
+  host.shared["kit.awayCard"] = {
+    owner: "gone", at: host.now - 50_000, since: host.now - 600_000, messageId: "m0",
+    waited: [{ address: "t9", name: "gone-one", ask: "Ship it?", card: "ask", since: host.now - 500_000, until: host.now - 380_000 }],
+    done: [{ address: "t8", kind: "done", name: "builder", minutes: 12, place: "main", said: "Built." }],
+  };
+  host.agents = [agent("t1", "idle")];
+  const c = await copy();
+  await pass([c], 10);
+  idle = 1;
+  await pass([c], 4);
+  const back = sent.at(-1)[2].embeds[0];
+  assert.equal(sent.at(-1)[1], HOOK + "/messages/m0");
+  assert.equal(back.description, "? **gone-one** · waited 2m\n> Ship it?\n\n✓ **builder** · 12m · `main`\n> Built.");
 });
 
 test("no webhook: nothing is sent or claimed", async () => {

@@ -15,7 +15,7 @@ import {
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
 import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
-import { initialCardState, cardStep, buildCard, buildBackCard } from "./card.js";
+import { initialCardState, cardStep, buildCard, buildBackCard, mergeWaited } from "./card.js";
 import { cardHold, renewDue, STILL_POLLS, watchClaim } from "./away-claim.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
@@ -1540,6 +1540,9 @@ export default class Signals extends View {
         // What a blocked Claude needs, for the Discord card (same as the rail).
         ask: a.status === "blocked" ? (resolved.names[a.address].ask ?? null) : null,
         card: a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,
+        // Where a finish happened and what the Claude said, for its block on the card.
+        place: a.branch || (a.cwd ? a.cwd.split("/").filter(Boolean).pop() : null) || a.space_name || null,
+        said: resolved.names[a.address].said ?? null,
       }));
       // ioreg only when an answer could change what Discord, the toast or the spotlight does.
       // An open card counts too: the user's return has to shrink it, even with every Claude idle.
@@ -1580,7 +1583,7 @@ export default class Signals extends View {
         });
         this.state = out.state;
         if (out.action) this.cardDue = true;
-        const sending = this.syncCard(away, at);
+        const sending = this.syncCard(away, at, out.ended ?? null);
         this.shrinkCard(at); // never waited for: a hung one would hold this poll past the next stretch's start
         await sending;
       }
@@ -1800,11 +1803,13 @@ export default class Signals extends View {
 
   /**
    * The Discord card, once a poll: the first item of a stretch posts it, later
-   * changes edit it, and the user's return shrinks it. Only the copy holding
-   * shared `kit.awayCard` sends (away-claim.js). Everything up to the request is
-   * synchronous, so two copies can't both take the claim.
+   * changes edit it, and the user's return turns it to the back card. Only the
+   * copy holding shared `kit.awayCard` sends (away-claim.js). Everything up to the
+   * request is synchronous, so two copies can't both take the claim. `ended` is
+   * the stretch the return just closed (cardStep), newer than the claim when a
+   * change hadn't gone out yet.
    */
-  async syncCard(away, now) {
+  async syncCard(away, now, ended = null) {
     if (checking()) return;
     const url = this.cfg.discord_webhook;
     const claim = shared("kit.awayCard") ?? null;
@@ -1822,10 +1827,19 @@ export default class Signals extends View {
     // An embed has one colour, not a pair: it takes the shown scene's night tones.
     const tone = this.alerts(shared("kit.scene") ?? null).tones.dark;
     const colors = { needs: tone.orange, done: tone.blue };
+    const key = this.sceneKey(shared("kit.scene") ?? null);
+    const scene = { key, label: sceneFor(key).label };
     const close = (seen) => {
       // Nobody saw a return (`seen` null): no closed mark, which would bar a stretch still going on.
       setShared("kit.awayCard", seen === null ? null : { closed: seen });
-      if (claim.messageId) this.cardBack = { messageId: claim.messageId, body: buildBackCard({ now: seen, waited: claim.waited.length, finished: claim.done.length }, colors), tries: 0, at: 0 };
+      if (!claim.messageId) return;
+      const ep = hold === "mine" && ended && ended.since === claim.since ? ended : null;
+      const back = {
+        now: seen, at: claim.at, since: claim.since, scene,
+        waited: mergeWaited(claim.waited, ep?.waited),
+        done: ep ? ep.items.filter((i) => i.kind === "done") : Array.isArray(claim.done) ? claim.done : [],
+      };
+      this.cardBack = { messageId: claim.messageId, body: buildBackCard(back, colors), tries: 0, at: 0 };
     };
 
     if (!away) {
@@ -1844,10 +1858,9 @@ export default class Signals extends View {
     const open = hold === "none" ? null : claim;
     const next = {
       owner: this.copyId, at: now, since: open?.since ?? ep.since, messageId: open?.messageId ?? null,
-      waited: [...new Set([...(open?.waited ?? []), ...ep.waited])], done: ep.items.filter((i) => i.kind === "done"),
+      waited: mergeWaited(open?.waited, ep.waited), done: ep.items.filter((i) => i.kind === "done"),
     };
-    const key = this.sceneKey(shared("kit.scene") ?? null);
-    const body = buildCard(ep.items, { since: next.since, scene: { key, label: sceneFor(key).label } }, colors);
+    const body = buildCard(ep.items, { since: next.since, scene }, colors);
     this.cardDue = false;
     setShared("kit.awayCard", next);
     // Everyone was answered before a card got out: nothing to buzz about.
@@ -1886,7 +1899,7 @@ export default class Signals extends View {
     if (mine && held.messageId !== id) setShared("kit.awayCard", { ...held, messageId: id });
   }
 
-  /** Shrinks the last stretch's card; a Mac that just woke may have no network yet, so a failure that passes is tried again. */
+  /** Turns the last stretch's card to its back card; a Mac that just woke may have no network yet, so a failure that passes is tried again. */
   async shrinkCard(now) {
     const b = this.cardBack;
     if (!b || now < b.at || !this.cfg.discord_webhook) return;
