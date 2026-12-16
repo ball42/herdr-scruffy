@@ -70,10 +70,10 @@ const COPY_ICON = [
   'src=$1; dest=$2; old=$3',
   'if [ ! -s "$dest" ]; then',
   '  mkdir -p "${dest%/*}" || exit 1',
-  '  tmp="$dest.part"',
+  '  tmp="$dest.$$.part"', // its own: another mod may copy the same icon at this moment
   '  case "$dest" in *.svg) cp "$src" "$tmp" ;; *) sips -s format png -Z 64 "$src" --out "$tmp" >/dev/null 2>&1 ;; esac',
   '  if [ -s "$tmp" ]; then mv -f "$tmp" "$dest"; else rm -f "$tmp"; exit 1; fi',
-  '  for f in "$old"*; do [ "$f" = "$dest" ] || rm -f "$f"; done',
+  '  for f in "$old"*; do case "$f" in "$dest"|*.part) ;; *) rm -f "$f" ;; esac; done', // never another copy's .part, still being written
   'fi',
   'echo ok',
 ].join("\n");
@@ -200,7 +200,8 @@ export default class KitSpaces extends View {
   // where image() can reach it (it resolves paths there; an absolute path is refused). In order: the
   // one config `space_icons` maps it to, a favicon in the usual folders, any tracked file that looks like one.
   refreshIcons(cx) {
-    if (shared("kit.favicons") !== true || this.findingIcons) return;
+    if (shared("kit.favicons") !== true) return this.publishIcons([]);
+    if (this.findingIcons) return;
     const now = Date.now();
     const mapPath = iconMapPath(shared("kit.spaceIcons"), home());
     // Another map: every repo is looked for again now.
@@ -234,9 +235,18 @@ export default class KitSpaces extends View {
         }
       } finally {
         this.findingIcons = false;
+        this.publishIcons(repos.keys());
         cx.notify();
       }
     });
+  }
+
+  // What was found, for other mods (docs/addons.md): shared `space.icons`, a local repo's
+  // top -> its cached icon under Herdr's home. Written only when it changed.
+  publishIcons(tops) {
+    const icons = {};
+    for (const top of [...tops].sort()) if (this.icons[top]?.file) icons[top] = this.icons[top].file;
+    if (JSON.stringify(icons) !== JSON.stringify(shared("space.icons") ?? {})) setShared("space.icons", icons);
   }
 
   // The first of `paths` that is a file, { path, mtime }, or null.
