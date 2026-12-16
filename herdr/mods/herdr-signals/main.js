@@ -41,7 +41,7 @@ import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { hereTones } from "./colour.js";
 import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes, sceneFor } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { ALERT_SEP, JUMP_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { ALERT_SEP, JUMP_DIALOG, JUMP_PAST_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -71,6 +71,9 @@ const DEFAULTS = {
   favicons: true, // kit-spaces draws a repo's own favicon as its space's avatar (kit.favicons)
   space_icons: "", // a JSON file mapping repo folders to icon files, ahead of their own (kit.spaceIcons)
   activity_command: [], // kit-spaces' 24-hour line: argv printing a day's turns as JSON (kit.activity); empty is off
+  past_sessions_command: [], // the jump picker's past sessions: argv printing recent ones as JSON (kit-jump/past.js); empty is off
+  past_search_command: [], // the same for a full search, with {query}
+  past_page_command: [], // opens the saved page of the session {id}, for one that can't be resumed
   // The extras are opt-in: each is a switch, off until the config turns it on.
   deck: false,
   readme_tabs: false,
@@ -504,15 +507,19 @@ export default class Signals extends View {
     }
   }
 
-  // The jump-to-a-Claude picker (kit-jump): one at a time, like the scene picker.
+  // The jump-to-an-agent picker (kit-jump): one at a time, like the scene picker. It gets the past-sessions commands when the config sets them.
   openJump() {
     if (this.jumpOverlay) {
       try { closeOverlay(this.jumpOverlay); } catch { /* already closed */ }
       this.jumpOverlay = null;
     }
     const msg = "jump: restart Herdr to load kit-jump";
+    // As the config has them: kit-jump checks them (past.js pastCommands). A mod can't import another's file.
+    const { past_sessions_command, past_search_command, past_page_command } = this.cfg ?? {};
+    const past = Array.isArray(past_sessions_command) && past_sessions_command.length > 0 ? { past_sessions_command, past_search_command, past_page_command } : null;
+    const { width, height } = past ? JUMP_PAST_DIALOG : JUMP_DIALOG;
     try {
-      this.jumpOverlay = openOverlay({ mod: "kit-jump", kind: "dialog", width: JUMP_DIALOG.width, height: JUMP_DIALOG.height });
+      this.jumpOverlay = openOverlay({ mod: "kit-jump", kind: "dialog", width, height, ...(past ? { props: { past } } : {}) });
       if (this.problem === msg) this.problem = null;
     } catch (e) {
       console.log(`herdr-signals: jump picker failed to open (${e})`);

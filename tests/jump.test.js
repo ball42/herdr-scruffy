@@ -28,6 +28,8 @@ test("stateOf: settled beats done; unknown reads idle", () => {
   assert.equal(stateOf({ status: "done", settled: true }), "settled");
   assert.equal(stateOf({ status: "working" }), "working");
   assert.equal(stateOf({ status: "???" }), "idle");
+  assert.equal(stateOf({ status: "done", stopped: { since: 1 } }), "stopped", "one that stopped without finishing isn't done");
+  assert.equal(stateOf({ status: "done", stopped: { since: 1 }, settled: true }), "settled");
 });
 
 test("tokenScore: prefix > word start > substring > subsequence > none", () => {
