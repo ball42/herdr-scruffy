@@ -28,7 +28,8 @@ export function mergeCodexLimits(stored, readings, nowSec) {
     if (n.limits) {
       if (n.at <= at && limits.length) continue;
       limits = [...limits.filter((l) => !n.limits.some((x) => x.minutes === l.minutes)), ...n.limits].sort((a, b) => a.minutes - b.minutes);
-      if (n.at > at && n.limits.every((l) => l.used < 100)) hit = null;
+      // Of every window still open, the kept ones too: a reading may carry only one.
+      if (n.at > at && limits.every((l) => l.used < 100 || l.resets <= n.at)) hit = null;
     } else {
       if (n.at < at) continue;
       hit = n.until;

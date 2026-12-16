@@ -78,6 +78,8 @@ test("the merge: a hit stays until its reset or until a later reading has room",
   assert.deepEqual(mergeCodexLimits(null, [hit], T), { limits: [], at: T, hit_until: R5 });
   assert.equal(mergeCodexLimits(held, [nums(T - 30, five(91))], T + 5).hit_until, R5, "a reading from before the hit");
   assert.equal(mergeCodexLimits(held, [nums(T + 9, five(100))], T + 9).hit_until, R5, "still full");
+  const full = { limits: [week(100)], at: T, hit_until: R7 };
+  assert.equal(mergeCodexLimits(full, [nums(T + 9, five(2))], T + 9).hit_until, R7, "the week is still full");
   const room = mergeCodexLimits(held, [nums(T + 9, five(2))], T + 9);
   assert.equal("hit_until" in room, false);
   assert.equal("hit_until" in mergeCodexLimits(room, [hit], T + 20), false, "the old hit, read again from its session");
