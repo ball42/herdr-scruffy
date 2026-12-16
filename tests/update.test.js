@@ -22,10 +22,10 @@ test("parseCheck: a version, a count or both; anything else is no update", () =>
   assert.equal(parseCheck("version=v1.2-rc1\n"), null);
 });
 
-test("parseCheck: a kit count beside the version, from an overlay that follows main", () => {
-  assert.deepEqual(parseCheck("version=v0.1.71\ncount=3\nkit=3\n"), { version: "v0.1.71", count: 3, kit: 3 });
-  assert.deepEqual(parseCheck("version=v0.1.72\ncount=1\nkit=0\n"), { version: "v0.1.72", count: 1, kit: 0 });
-  assert.deepEqual(parseCheck("version=v0.1.72\ncount=1\nkit=x\n"), { version: "v0.1.72", count: 1 });
+test("parseCheck: pin=same is an overlay's own change, at the version already installed", () => {
+  assert.deepEqual(parseCheck("version=v0.1.71\ncount=3\npin=same\n"), { version: "v0.1.71", count: 3, own: true });
+  assert.deepEqual(parseCheck("version=v0.1.72\ncount=1\n"), { version: "v0.1.72", count: 1 });
+  assert.deepEqual(parseCheck("version=v0.1.72\ncount=1\npin=x\n"), { version: "v0.1.72", count: 1 });
 });
 
 test("parseSource: the checkout and its script, only as absolute paths", () => {
@@ -55,9 +55,8 @@ test("updateButton: names the version, else counts the changes", () => {
     id: "update", glyph: "↑", label: "update v0.1.59", short: "↑ update", tip: "A newer version is ready. Click to see what changed.",
   });
   assert.equal(updateButton({ version: null, count: 3 }).label, "update (3)");
-  // An overlay following main: the core version, plus the kit's own commits when there are any.
-  assert.equal(updateButton({ version: "v0.1.71", count: 3, kit: 3 }).label, "update v0.1.71 · kit +3");
-  assert.equal(updateButton({ version: "v0.1.72", count: 1, kit: 0 }).label, "update v0.1.72");
+  // An overlay's own changes alone: the version is the installed one, so the button doesn't name it as new.
+  assert.equal(updateButton({ version: "v0.1.71", count: 3, own: true }).label, "update your kit");
   // A bare ↑ among the strip's other icons was missed, so the word stays at the narrowest level too.
   assert.deepEqual(buttonTexts("icons", "Hoth", false, null, [updateButton({ version: "v0.1.59", count: 2 })]).addons, ["↑ update"]);
 });

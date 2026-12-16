@@ -6,10 +6,10 @@
 // installing reloads every mod, this one too. A copy that starts in the middle
 // of one picks it up from that file. update.js holds what it says.
 import { Background, PathBuilder, View, div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, home, nextCommand, props, readTextFile, run, setShared, shared, theme } from "herdr";
 import { BLUE, MASK_FOLDER, isLight, useTheme } from "./look.js";
-import { dialogSize, dialogView, isRunning, parseShow, parseState, versionPx } from "./update.js";
+import { bodyRows, dialogSize, dialogView, isRunning, parseShow, parseState, rowHeights, scrollTo, versionPx } from "./update.js";
 
 const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
@@ -18,14 +18,14 @@ const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: i
 const CHECK_LOOK_MS = 250; // how often kit.updateCheck is read while the check key's check runs
 const CHECK_WAIT_MS = 90_000; // past update.sh's own 60 s and herdr-signals' 10 s beyond it: then the dialog says it has no answer yet, and goes on looking
 
-const HERO = 196; // the picture's height in the dialog
+const HERO = 150; // the picture's height in the dialog: the rest is for what changed
 const PAD = 26;
 // Every scene's picture is 3024 by 1964. It is drawn at the dialog's width and moved up, so the header shows 62% of the way down.
 const WALL_H = Math.round((dialogSize().width * 1964) / 3024);
 const WALL_TOP = -Math.round((WALL_H - HERO) * 0.62);
 // The picture fades into the panel between these, under the title and the versions.
-const FADE_TOP = 49;
-const FADE_END = 172;
+const FADE_TOP = 20;
+const FADE_END = 132;
 const DOT = 26; // a step's circle
 
 export default class KitUpdate extends View {
@@ -39,10 +39,13 @@ export default class KitUpdate extends View {
     this.watch = null; // the timer reading the state file
     this.kind = null; // the view last drawn, and since when
     this.kindAt = 0;
+    this.scroll = null; // the list's position, so the keys can move it
+    this.scrolled = null; // the last key's answer: {row, offset}
     // `herdr-app check` runs init() for real: do nothing that reaches outside.
     this.closed = checking();
     if (this.closed) return;
     this.handle.focus();
+    this.scroll = ScrollHandle.new();
     this.overlay = props()?.overlay;
     this.root = props()?.root ?? "";
     this.script = props()?.script ?? null;
@@ -74,6 +77,8 @@ export default class KitUpdate extends View {
   async close() {
     this.closed = true;
     this.unwatch();
+    this.scroll?.release();
+    this.scroll = null;
   }
 
   shut() {
@@ -111,7 +116,7 @@ export default class KitUpdate extends View {
   redraw(cx) {
     if (this.closed) return;
     const { kind } = this.view();
-    if (kind !== this.kind) { this.kind = kind; this.kindAt = Date.now(); this.handle.focus(); }
+    if (kind !== this.kind) { this.kind = kind; this.kindAt = Date.now(); this.scrolled = null; this.handle.focus(); this.scroll?.scroll_to_item(0); }
     cx.notify();
   }
 
@@ -221,6 +226,8 @@ export default class KitUpdate extends View {
   act(id, cx) {
     if (this.closed) return;
     if (id === "update" || id === "again") { this.start(cx, id === "again"); return; }
+    // The update shown is over: on to the version that came out since.
+    if (id === "next") { this.followed = false; this.redraw(cx); return; }
     const { log } = this.view();
     this.shut();
     if (id === "restart") run("app.restart");
@@ -231,15 +238,28 @@ export default class KitUpdate extends View {
     }
   }
 
+  /** Scrolls the list for an arrow, page, home or end key; false for any other. */
+  scrollKey(key) {
+    if (this.closed || !this.scroll) return false;
+    const offset = this.scroll.offset().y;
+    const row = scrollTo(key, rowHeights(bodyRows(this.view())), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
+    if (row === null) return false;
+    this.scrolled = { row, offset };
+    this.scroll.scroll_to_item(row);
+    return true;
+  }
+
   press(key, cx) {
     if (this.closed) return;
     if (key === "escape") { this.shut(); return; }
+    if (this.scrollKey(key)) { cx.notify(); return; }
     const { kind, buttons } = this.view();
     if (key === "enter" && kind !== "loading" && kind !== "checking" && Date.now() - this.kindAt >= SETTLE_MS) this.act(buttons.at(-1).id, cx);
   }
 
   key(e, cx) {
     const ks = e.keystroke;
+    if (this.scrollKey(ks)) { cx.notify(); cx.stop_propagation(); return; }
     // With Tab on a button, Enter is that button's.
     if (ks === "enter" && this.handle.is_focused?.() === false) return;
     if (ks !== "enter" && ks !== "escape") return;
@@ -281,12 +301,25 @@ export default class KitUpdate extends View {
         .child(div().min_w(0).truncate().font_bold().text_color(t.foreground).child(v.to))));
   }
 
-  change(t, c, i, last) {
-    return h_flex().id(`update-change-${i}`).flex_none().w_full().items_center().gap(12).py(8).text_size(14)
-      .when(!last, (el) => el.border_b(1).border_color(t.border))
+  /** A reason, or what the dialog is doing, beside its mark. */
+  said(t, { mark, text }) {
+    return h_flex().id("update-said").flex_none().w_full().items_start().gap(16).child(this.dot(t, mark))
+      .child(div().flex_1().min_w(0).pt(2).text_size(14).text_color(t.foreground).child(this.words(text)));
+  }
+
+  /** A group's name over its changes: a version, or the overlay's own. */
+  head(t, r, i) {
+    return h_flex().id(`update-group-${i}`).flex_none().w_full().items_center().gap(10).pt(i === 0 ? 0 : 14).pb(4)
+      .child(div().flex_none().text_size(13).font_semibold().text_color(t.foreground).child(r.name))
+      .child(div().flex_1().h(1).bg(t.border));
+  }
+
+  /** One change, in full: its text wraps. */
+  change(t, c, i) {
+    return h_flex().id(`update-change-${i}`).flex_none().w_full().items_start().gap(10).py(5).text_size(14)
       .child(div().flex_none().text_color(t.accent).child("•"))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(c.text))
-      .when(Boolean(c.pr), (el) => el.child(div().flex_none().text_size(12.5).text_color(t.muted).child(c.pr)));
+      .child(div().flex_1().min_w(0).text_color(t.foreground).child(c.text))
+      .when(Boolean(c.pr), (el) => el.child(div().flex_none().pt(1).text_size(12.5).text_color(t.muted).child(c.pr)));
   }
 
   /** A step's circle: its glyph is a shape, so the colour never stands alone. */
@@ -300,9 +333,9 @@ export default class KitUpdate extends View {
   }
 
   /** One step, joined to the next by a line from its circle down. */
-  step(t, s, i, last) {
+  step(t, s, i, last, tall) {
     const todo = s.mark === "todo";
-    return h_flex().id(`update-step-${i}`).relative().flex_none().w_full().min_h(62).items_start().gap(16)
+    return h_flex().id(`update-step-${i}`).relative().flex_none().w_full().min_h(tall ? 62 : 52).items_start().gap(16)
       .when(!last, (el) => el.child(div().absolute().left((DOT - 1) / 2).top(DOT).bottom(0).w(1).bg(t.border)))
       .child(this.dot(t, s.mark))
       .child(v_flex().flex_1().min_w(0)
@@ -311,18 +344,10 @@ export default class KitUpdate extends View {
   }
 
   body(t, v) {
-    const el = v_flex().id("update-body").flex_1().min_h(0).px(PAD).overflow_y_scrollbar();
-    if (v.kind === "ready") {
-      const n = v.changes.length;
-      el.pt(18).children(v.changes.map((c, i) => this.change(t, c, i, i === n - 1 && !v.more)));
-      return v.more ? el.child(div().flex_none().py(8).text_size(13).text_color(t.muted).child(`and ${v.more} more`)) : el;
-    }
-    el.pt(24).children(v.steps.map((s, i) => this.step(t, s, i, i === v.steps.length - 1)));
-    const said = v.reason ? ["stop", this.words(v.reason)] : v.kind === "current" ? ["done", "Nothing newer to install"]
-      : v.kind === "checking" ? ["now", "Asking the clone's git remote for a newer version"] : null;
-    if (!said) return el;
-    return el.child(h_flex().w_full().items_start().gap(16).child(this.dot(t, said[0]))
-      .child(div().flex_1().min_w(0).pt(2).text_size(14).text_color(t.foreground).child(said[1])));
+    const el = v_flex().id("update-body").flex_1().min_h(0).px(PAD).pt(16).overflow_y_scrollbar().when(this.scroll !== null, (b) => b.track_scroll(this.scroll));
+    // Each row is a child of its own: the scroll handle counts them.
+    return el.children(bodyRows(v).map((r, i) => (r.kind === "said" ? this.said(t, r.said) : r.kind === "step" ? this.step(t, r.step, i, r.last, v.kind === "updating")
+      : r.kind === "head" ? this.head(t, r, i) : this.change(t, r.change, i))));
   }
 
   /** A button: a Tab stop (Enter and Space count as a click) whose focus ring is a shape, not a colour. */

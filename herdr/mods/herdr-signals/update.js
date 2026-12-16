@@ -17,17 +17,16 @@ export function parseSource(text) {
 }
 
 /**
- * What `update.sh check` printed as `{version, count}`, or null when it names no update. An overlay that
- * follows main adds `kit`, its own commits beside the core version (`kit=`), when that is a number.
+ * What `update.sh check` printed as `{version, count}`, or null when it names no update. `own` is true when only
+ * an overlay's own parts change (`pin=same`): the version is then the one already installed.
  */
 export function parseCheck(stdout) {
   const v = lineValue(stdout, "version");
   const n = lineValue(stdout, "count");
-  const k = lineValue(stdout, "kit");
   const version = v !== null && /^v\d+(\.\d+)*$/.test(v) ? v : null;
   const count = n !== null && /^\d+$/.test(n) ? Number(n) : 0;
   if (!version && count === 0) return null;
-  return version && k !== null && /^\d+$/.test(k) ? { version, count, kit: Number(k) } : { version, count };
+  return version && lineValue(stdout, "pin") === "same" ? { version, count, own: true } : { version, count };
 }
 
 /**
@@ -53,7 +52,7 @@ export function updateButton(found) {
   return {
     id: "update",
     glyph: "↑",
-    label: found.version ? `update ${found.version}${found.kit > 0 ? ` · kit +${found.kit}` : ""}` : `update (${found.count})`,
+    label: found.own ? "update your kit" : found.version ? `update ${found.version}` : `update (${found.count})`,
     short: "↑ update", // on a narrow strip: a bare ↑ is too easy to miss
     tip: "A newer version is ready. Click to see what changed.",
   };
