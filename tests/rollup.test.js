@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanPlanPath, parseCheckboxes, planProgress, subagentCount } from "../herdr/mods/herdr-signals/rollup.js";
-import { isPlanPath, planPathOf, subStarted, subStopped } from "../claude/rollup.js";
-import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "../herdr/mods/kit-rail/marks.js";
+import { cacheMinutesOf, isPlanPath, planPathOf, subStarted, subStopped } from "../claude/rollup.js";
+import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "../herdr/mods/kit-rail/marks.js";
 
 test("subagentCount counts only while working or blocked", () => {
   const list = [{ id: "a", at: 1000 }, { id: "b", at: 2000 }];
@@ -74,6 +74,26 @@ test("subStarted and subStopped keep a de-duplicated list", () => {
   let big = [];
   for (let i = 0; i < 80; i++) big = subStarted(big, `s${i}`, i);
   assert.equal(big.length, 50);
+});
+
+test("cacheMinutesOf reads the newest main reply that wrote to the cache", () => {
+  const reply = (m5, h1, extra = {}) => JSON.stringify({ type: "assistant", message: { usage: { cache_creation: { ephemeral_5m_input_tokens: m5, ephemeral_1h_input_tokens: h1 } } }, ...extra });
+  assert.equal(cacheMinutesOf(reply(0, 900)), 60);
+  assert.equal(cacheMinutesOf(reply(900, 0)), 5);
+  assert.equal(cacheMinutesOf(reply(10, 900)), 5, "both: the shorter one");
+  assert.equal(cacheMinutesOf([reply(900, 0), reply(0, 900)].join("\n")), 60, "the newest wins");
+  assert.equal(cacheMinutesOf([reply(0, 900), reply(0, 0)].join("\n")), 60, "a reply that only read says nothing");
+  assert.equal(cacheMinutesOf([reply(0, 900), reply(900, 0, { isSidechain: true })].join("\n")), 60, "a sub-agent's reply is skipped");
+  assert.equal(cacheMinutesOf([reply(0, 900).slice(20), '{"cache_creation" junk'].join("\n")), null);
+  for (const t of ["", null, undefined]) assert.equal(cacheMinutesOf(t), null);
+});
+
+test("cold countdown text: minutes, then under a minute", () => {
+  assert.equal(coldInLabel(8), "cold in 8m");
+  assert.equal(coldInLabel(0), "cold in <1m");
+  for (const n of [null, undefined, -1, 1.5, "8"]) assert.equal(coldInLabel(n), null, String(n));
+  assert.match(coldInTip(8), /expires in about 8 min/);
+  assert.match(coldInTip(0), /expires in under a minute/);
 });
 
 test("mark text: cold tip adds /compact when context is high, sub-agents and plan labels", () => {

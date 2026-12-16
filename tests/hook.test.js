@@ -256,6 +256,24 @@ test("Stop stamps stop_at and resets sub-agents; a new prompt keeps the stamp", 
   assert.equal(h.read().stop_at, f.stop_at);
 });
 
+test("Stop records the cache's lifetime from the transcript; a turn that doesn't say keeps it, a new session drops it", () => {
+  const reply = (m5, h1) => JSON.stringify({ type: "assistant", message: { usage: { cache_creation: { ephemeral_5m_input_tokens: m5, ephemeral_1h_input_tokens: h1 } } } });
+  const h = setup([reply(0, 900)]);
+  h.run("SessionStart");
+  assert.equal(h.read().cache_minutes, null);
+  h.run("Stop", { last_assistant_message: "done" });
+  assert.equal(h.read().cache_minutes, 60);
+  writeFileSync(h.transcript, reply(0, 0) + "\n");
+  h.run("UserPromptSubmit", { prompt: "go" });
+  h.run("Stop", { last_assistant_message: "done" });
+  assert.equal(h.read().cache_minutes, 60);
+  writeFileSync(h.transcript, reply(900, 0) + "\n");
+  h.run("Stop", { last_assistant_message: "done" });
+  assert.equal(h.read().cache_minutes, 5);
+  h.run("SubagentStart", { session_id: "s2", agent_id: "b1" });
+  assert.equal(h.read().cache_minutes, null);
+});
+
 test("SubagentStart and SubagentStop track ids, print nothing and exit 0", () => {
   const h = setup();
   h.run("SessionStart");

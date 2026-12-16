@@ -122,6 +122,7 @@ export function resolveNames(memo, { agents, files, now }) {
     n.perm = f ? cleanPerm(f.perm) : null;
     n.ask_text = f && typeof f.ask_text === "string" ? f.ask_text : null;
     n.stop_at = f && Number.isFinite(f.stop_at) ? f.stop_at : null;
+    n.cache_minutes = f && Number.isFinite(f.cache_minutes) && f.cache_minutes > 0 ? f.cache_minutes : null;
     n.subagents = f && Array.isArray(f.subagents) ? f.subagents : [];
     n.background = f && small(f.background) ? f.background : 0;
     n.plan = f ? cleanPlanPath(f.plan) : null;

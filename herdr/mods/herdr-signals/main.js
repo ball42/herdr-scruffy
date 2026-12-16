@@ -49,7 +49,7 @@ import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignatur
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
 import { QUIT_READ_LINES, bareShell, codexQuit, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
-import { isCold } from "./cold.js";
+import { cacheMinutes, coldIn, isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
@@ -87,7 +87,7 @@ const DEFAULTS = {
   share_mode: false, // start with share mode (names hidden) on; it is always off after a restart otherwise
   rotate_minutes: 0, // a rotation interval of your own, beside the picker's presets (rotate.js); 0 is none
   update_check: true, // ask the checkout's git remote for a newer version, at start and every 3 hours (update.js)
-  cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
+  cache_cold_minutes: 5, // the prompt cache's lifetime when a session's transcript doesn't say; 0 turns the cold mark off
   resume_rows: false, // offer to start an agent that crashed or was killed again, in its own terminal (resume.js)
   addons: [],
 };
@@ -1694,8 +1694,10 @@ export default class Signals extends View {
   /** What a Claude's names file adds to its card: cold mark, sub-agent count, plan progress. */
   rollups(n, status, now) {
     const plan = n.plan ? this.plans[n.plan] ?? null : null;
+    const lives = cacheMinutes(n.cache_minutes, this.cfg.cache_cold_minutes);
     return {
-      cold: isCold(n.stop_at, status, now, this.cfg.cache_cold_minutes) ? Math.floor((now - n.stop_at) / 60_000) : null,
+      cold: isCold(n.stop_at, status, now, lives) ? Math.floor((now - n.stop_at) / 60_000) : null,
+      cold_in: coldIn(n.stop_at, status, now, lives),
       subagents: subagentCount(n.subagents, status, now),
       plan_progress: plan ? { ...plan, file: n.plan.split("/").pop() } : null,
     };
