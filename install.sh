@@ -576,7 +576,7 @@ fi
 mkdir -p "$KIT_HOME"
 if [ ! -f "$KIT_HOME/config.json" ]; then
   (umask 077 && cp "$REPO/config.example.json" "$KIT_HOME/config.json")
-  echo "created $KIT_HOME/config.json (optional settings: README, Config)"
+  echo "created $KIT_HOME/config.json (optional settings: docs/settings.md)"
 fi
 chmod 600 "$KIT_HOME/config.json"
 

@@ -1,0 +1,77 @@
+# Installing and updating
+
+## Requirements
+
+- macOS, the only platform it's tested on.
+- [Herdr](https://herdr.dev) 0.1.21 or newer, below 0.2.0, launched once so `~/.config/herdr-app/layouts/main.json` exists. A later 0.1 patch release counts as tested until one is known to break the kit. Outside that range install prints `warning: tested with Herdr 0.1.21 or newer, below 0.2.0; found <version>` and carries on: the kit may still work, but Herdr's mod API may have moved on, so a broken rail or strip after that line is the first thing to report.
+- Node.js 20 or newer to run it; 22.15 or newer to run the tests.
+- Claude Code, for the names, questions and context meters its hooks feed. Any other agent Herdr tracks works without them (see [Which agents](features.md#which-agents)).
+
+## Install
+
+```sh
+git clone https://github.com/ball42/herdr-scruffy.git
+cd herdr-scruffy
+./install.sh
+```
+
+Then quit and reopen Herdr: new mods, themes and glyph art load only at start. If the window doesn't open on scruffy, open it with `cmd-shift-s`, or Settings > Look > scruffy (install prints the same line when it couldn't switch the window itself).
+
+Install links the files under `herdr/` into `~/.config/herdr-app/`, builds the `scruffy` layout from Herdr's own main layout, and adds its key bindings to Herdr's `keys.json`, touching only its own entries and backing the file up first.
+
+**Claude Code hooks.** The rail learns each Claude's name, question and tool from a hook in `~/.claude/settings.json`. On a terminal, install asks once before adding it and wrapping your status line (below); Enter adds both. `./install.sh --hooks` adds it without asking and `./install.sh --no-hooks` skips it. With no terminal and no flag, install skips it and tells you how to add it later. Restart running Claude sessions to load the hook.
+
+**Code Mode.** With Claude Code's Code Mode on, Claude runs its tool calls from a script, and each call still reaches the hook under its usual name. A script's shell command can start with `cd '<its folder>' && `: the rail's one-line tool and permission summaries leave that off (the full command still shows where you approve it), and a command that brings no description of its own shows the script's on the deck. Its `Poll` tool, which only waits for a script, changes nothing, so a question or a permission prompt the script put up keeps its buttons. The hook runs in the background on every event, and its `PreToolUse` and `PermissionRequest` entries carry a 5 s `timeout` with `onFailure: continue`, so a slow hook never refuses a call (`--check` calls an entry without them drift).
+
+**The plugin (a gallery install).** Installed the layout from Herdr's gallery, without this repo's `./install.sh`? The name hook also ships as a Claude Code plugin. In Claude Code run:
+
+```
+/plugin marketplace add ball42/herdr-scruffy
+/plugin install scruffyherdr@scruffyherdr
+```
+
+The plugin keeps the kit's first name, scruffyherdr, so copies already installed go on working. Then restart your Claude sessions. The plugin brings the name hook only: a plugin can't change the status line, so the context meters still need `./install.sh --hooks` (or your status line command piping its JSON to `claude/ctx-tap.mjs`). When the plugin is enabled, `./install.sh` adds no second copy of the name hook, takes out one it added before, and `--check` says the plugin has it.
+
+**Context meters.** Claude Code tells only the status line how much context a session has used. With the hooks, install wraps your status line so the rail can read it: your old command still runs and its output still shows, and your old line is saved in `~/.config/herdr-kit/statusline-prev.json`. If your status line already feeds the meters (Herdr Chat's line too, when its chain runs the kit's wrapper), or isn't a command, install leaves it alone and says so. An old line that leads back to the wrapper runs once and stops there, never in a loop.
+
+Check the install, or undo it:
+
+```sh
+./install.sh --check
+./install.sh --uninstall
+```
+
+`--check` changes nothing. It prints each link or setting that drifted from what install would write, and warnings that don't count as drift (kit-jira listed without `acli`, or a checkout behind its upstream branch as last fetched: it never fetches, so run `git fetch` first for a fresh answer). It ends on one summary line, `✓ 97 ok · 0 drift` or `! 2 drift: mods/kit-rail, layouts/scruffy.json · 95 ok`, and exits 1 on any drift. A clean run prints only the skips, the checkout line and the summary; `--verbose` lists every ok line as well.
+
+`--hooks` and `--no-hooks` go with either. Any other argument prints the usage and exits 2 without changing anything.
+
+**Backups.** Before install, `--hooks` or `--uninstall` changes a file of yours, it copies it to `~/.config/herdr-kit/backup/<UTC time>/`, under where it came from: `claude/settings.json` for `~/.claude/settings.json`, and `herdr-app/<path>` for a file in Herdr's home (`keys.json`, or a real file or folder where install puts a link). Install keeps the last 10 copies of each file and says so on its last line. To put one back, list each file's newest copy with the command that restores it, then run the line you want:
+
+```sh
+node scripts/backups.mjs list
+```
+
+Uninstall removes the hooks and the kit's key bindings, and puts your old status line back exactly as it was if it's still the kit's wrapper. It leaves the links in `~/.config/herdr-app/` (`mods/`, `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`) and your config in place: remove the links by hand, or delete them before you delete the clone, or Herdr is left with links to nothing.
+
+## Updating
+
+When a newer release is ready, the strip shows `↑ update v0.1.59` (`↑ update` when the strip is narrow). Click it, in the focus view or the grid, and a dialog shows the two versions and what changed, under the shown scene's picture: each version's release notes in full, newest first, or its commits when it has none. Scroll the list with the mouse, or with the arrow, page, home and end keys. **Update** (or Enter) installs exactly the version it shows, and **Not now** (or Esc) leaves things as they are. Nothing is installed without that press.
+
+While it updates, the dialog follows three steps: downloaded, installed, ready. Your agents keep running, and you can hide the dialog: the update goes on without it. An update fast-forwards your clone and runs `./install.sh`, which leaves the Claude Code hooks as they are and doesn't ask about them. At the end it keeps the list of what changed, says you're up to date (or, when a newer version has come out meanwhile, offers to show that one), and offers **Restart Herdr** only when something new loads on a restart. If it didn't finish, it says why, with **Try again**. **Show the log** opens what git and install printed in a terminal tab.
+
+The dialog says why it can't update, and changes nothing, when the clone isn't on `main`, has edits to tracked files, has history that has diverged from the remote, or is already past the version on offer. A clone checked out at a tag must switch to `main` first (`git switch main`). The button stays until the new version is installed.
+
+To know about a release, the kit runs `git fetch` against your clone's remote when Herdr starts and every 3 hours. Offline, it answers from the last fetch. Set `update_check` to `false` (see [Config](settings.md#config)) to stop the fetches and hide the button. The button needs an install from a git clone: a gallery install has none to update.
+
+To look now, press `cmd-alt-u` (`herdr-signals.check-update`). It fetches at once, whatever the 3-hour clock says and with `update_check` off too, and always opens the dialog: `Checking…`, then the update on offer, `You're up to date` with the installed version and what the last update brought, or why it couldn't check (the remote didn't answer, so the answer is the last fetch's; no install record; a clone with nothing to compare with). After 90 s without an answer it says so, and shows the answer if one still comes. `herdr-signals.update` opens the dialog only while the button shows.
+
+<picture><source media="(prefers-color-scheme: light)" srcset="shots/update-day.jpg"><img src="shots/update-night.jpg" width="541" alt="The update dialog: v0.1.79 to v0.1.82, with each version's release notes"></picture>
+
+To hear about updates somewhere else (a chat message, a log), put an executable file of your own at `~/.config/herdr-kit/on-update`. It runs once each time an update from the dialog or `scripts/update.sh run` finishes or fails, with the outcome on its stdin: `step=done` or `step=failed`, the versions, what changed and, for a failure, the step and the reason (the top of `scripts/update.sh` lists every line). The kit never creates this file, the update never waits for it, and nothing it does can fail an update.
+
+To update by hand, run this in the clone:
+
+```sh
+git pull --ff-only
+./install.sh
+```

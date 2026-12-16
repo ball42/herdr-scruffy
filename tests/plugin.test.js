@@ -35,8 +35,8 @@ test("the plugin's hooks are install.sh's name hook: same script, same events, s
   assert.ok(existsSync(join(ROOT, "claude/name-hook.mjs")));
 });
 
-test("the recipe and the README send gallery users to /plugin install", () => {
-  for (const f of ["herdr/RECIPE.md", "README.md"]) {
+test("the recipe and the install page send gallery users to /plugin install", () => {
+  for (const f of ["herdr/RECIPE.md", "docs/install.md"]) {
     const t = readFileSync(join(ROOT, f), "utf8");
     assert.ok(t.includes("/plugin marketplace add ball42/herdr-scruffy"), f);
     assert.match(t, /\/plugin install scruffyherdr@scruffyherdr/, f);
@@ -49,10 +49,10 @@ test("the old name is only where a machine reads it", () => {
   const r = spawnSync("git", ["grep", "--no-color", "-l", "scruffyherdr", "--", ":!tests"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.stdout.trim().split("\n").sort(), [
-    ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "CLAUDE.md", "README.md", "claude/statusline.mjs", "docs/addons.md",
+    ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "CLAUDE.md", "claude/statusline.mjs", "docs/addons.md", "docs/install.md",
     "herdr/RECIPE.md", "herdr/mods/herdr-signals/scenes.js", "install.sh", "scripts/make-layout.js", "scripts/merge-config.js",
   ]);
-  for (const f of ["README.md", "herdr/RECIPE.md", "docs/addons.md"]) {
+  for (const f of ["docs/install.md", "herdr/RECIPE.md", "docs/addons.md"]) {
     for (const line of readFileSync(join(ROOT, f), "utf8").split("\n").filter((l) => l.includes("scruffyherdr"))) assert.match(line, /plugin/, f);
   }
 });

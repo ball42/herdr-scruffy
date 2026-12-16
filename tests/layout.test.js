@@ -641,7 +641,9 @@ test("the certified Herdr range starts at a version with a fixture main.json, an
   assert.ok(existsSync(FIXTURE(tested)), "tests/fixtures/herdr-" + tested + "-main.json");
   const esc = (v) => v.replaceAll(".", "\\.");
   const range = esc(tested) + " or newer, below " + esc(below);
-  assert.match(readFileSync(new URL("README.md", root), "utf8"), new RegExp("\\[Herdr\\]\\(https://herdr.dev\\) " + range + "[,.]"));
+  for (const f of ["README.md", "docs/install.md"]) {
+    assert.match(readFileSync(new URL(f, root), "utf8"), new RegExp("\\[Herdr\\]\\(https://herdr.dev\\) " + range + "[,.]"), f);
+  }
   assert.match(readFileSync(new URL("herdr/RECIPE.md", root), "utf8"), new RegExp("tested with Herdr " + range + "\\."));
 });
 
