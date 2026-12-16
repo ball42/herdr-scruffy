@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, pressCommand, readAddon, readGrouped, readRunOpen, withAddons, withBadges, withGroups } from "../herdr/mods/herdr-signals/addons.js";
+import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withAddons, withBadges, withGroups } from "../herdr/mods/herdr-signals/addons.js";
 import { deckAsks, dockCount, readyNext, summary } from "../herdr/mods/herdr-signals/policy.js";
 
 /** Each key's value as an add-on publishes it: {at, items}. */
@@ -14,7 +14,7 @@ const R = (o, since = 0) => readAddon(fresh(o), since);
 const EMPTY = { badges: {}, rows: [], buttons: [] };
 
 test("the add-on keys", () => {
-  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", grouped: "kit.addon.grouped", press: "kit.addon.press", runOpen: "kit.addon.runOpen" });
+  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", grouped: "kit.addon.grouped", stopped: "kit.addon.stopped", press: "kit.addon.press", runOpen: "kit.addon.runOpen" });
 });
 
 test("readAddon of nothing gives empty values", () => {
@@ -424,4 +424,26 @@ test("readRunOpen: malformed is no offer, and it never throws", () => {
     assert.equal(readRunOpen(v, 0, 1000), null);
   }
   assert.equal(readRunOpen({ at: 1000, get label() { throw new Error("boom"); } }, 0, 1000), null);
+});
+
+test("readStopped keeps good entries from this start and drops the rest", () => {
+  const items = { t1: { since: 500, junk: 1 }, t2: { since: "x" }, t3: null, t4: { since: 0 }, t5: {} };
+  assert.deepEqual(readStopped({ at: 1000, items }, 900), { t1: { since: 500 } });
+  assert.deepEqual(readStopped({ at: 800, items }, 900), {}, "from before this start");
+  for (const bad of [null, undefined, "x", { at: 1000 }, { at: 1000, items: [] }]) assert.deepEqual(readStopped(bad), {});
+});
+
+test("markStopped: only a done or idle agent the user hasn't left alone", () => {
+  const list = ["done", "idle", "working", "blocked"].map((status, i) => ({ address: `t${i}`, status }));
+  const stopped = Object.fromEntries(list.map((a) => [a.address, { since: 5 }]));
+  assert.deepEqual(markStopped(list, stopped).map((a) => Boolean(a.stopped)), [true, true, false, false]);
+  assert.deepEqual(markStopped(list, stopped, { t0: { at: 9 } }).map((a) => Boolean(a.stopped)), [false, true, false, false], "left alone");
+  assert.equal(markStopped(list, {}), list, "nothing published, nothing changed");
+});
+
+test("a grouped agent that stopped counts on the Dock and nowhere else", () => {
+  const a = { address: "t1", name: "n", status: "done", group: "g", stopped: { since: 1, words: null }, attention: { kind: "blocked", since: 1 } };
+  assert.equal(dockCount([a]), 1);
+  assert.equal(summary([a]).blocked, 0);
+  assert.deepEqual([summary([{ ...a, group: undefined }]).blocked, summary([{ ...a, group: undefined }]).done], [1, 0], "ungrouped it needs you, and isn't done");
 });

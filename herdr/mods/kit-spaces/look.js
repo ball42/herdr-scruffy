@@ -1686,6 +1686,7 @@ export function maskRow(a, index, space) {
     ask: a.ask ? "question hidden" : a.ask,
     ask_text: a.ask_text ? "question hidden" : a.ask_text,
     said: typeof a.said === "string" && a.said ? "reply hidden" : a.said,
+    stopped: a.stopped ? { ...a.stopped, words: a.stopped.words ? "reply hidden" : null } : a.stopped,
     asks: (a.asks ?? []).map((_, i) => `Ask ${i + 1}`),
     menu: a.menu ? { questions: a.menu.questions.map((q, i) => ({ header: "", question: `Question ${i + 1}`, multi: q.multi, options: q.options.map((_o, k) => ({ label: `Option ${k + 1}`, description: "" })) })) } : a.menu,
     perm: a.perm ? { tool: "tool", detail: HIDDEN } : a.perm,
@@ -1714,7 +1715,8 @@ export function maskModel(model, share) {
   const byTab = new Map(agents.map((a) => [String(a.tab), a]));
   const tabs = Object.fromEntries(Object.entries(model.tabs ?? {}).map(([id, t]) => [id, { ...t, name: t.name === null ? null : byTab.get(id)?.name ?? null }]));
   const rows = (model.rows ?? []).map((r, i) => ({ ...r, text: `Item ${i + 1}`, sub: r.sub ? HIDDEN : r.sub, url: null }));
-  const out = { ...model, agents, tabs, rows };
+  const resume = (model.resume ?? []).map((r, i) => ({ ...r, name: `agent ${i + 1}`, space_name: order.has(r.space) ? maskSpace(order.get(r.space)) : HIDDEN }));
+  const out = { ...model, agents, tabs, rows, ...(model.resume ? { resume } : {}) };
   masked.set(model, out);
   return out;
 }

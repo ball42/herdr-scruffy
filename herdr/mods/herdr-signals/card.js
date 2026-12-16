@@ -15,7 +15,12 @@ const MAX_ASK = 120;
 const MAX_TITLE_NAME = 120; // Discord refuses a title past 256
 const MAX_PLACE = 60; // a finished Claude's branch
 // The input-kind glyphs the rail uses (kit-rail/look.js CARD_GLYPHS).
-const CARD_GLYPHS = { run: "▶", decide: "◆", ask: "?" };
+const CARD_GLYPHS = { run: "▶", decide: "◆", ask: "?", stopped: "■" };
+
+/** What the card says of an agent that stopped without finishing: that, then its last words (model.js lastWords). */
+export function stoppedAsk(words) {
+  return words ? `Stopped without finishing: ${words}` : "Stopped without finishing";
+}
 
 /** A blocked Claude's question, on one line, cut to MAX_ASK characters. */
 export function askLine(ask) {
@@ -63,7 +68,8 @@ export function initialCardState() {
  * starts while the user is away goes on with it. The episode is
  * {items, since, waited, sig}, `waited` being a record of each Claude that was on
  * it blocked (mergeWaited), its `until` set once it stops waiting. A finish whose
- * reply lands a poll late takes it then, while that Claude is still done.
+ * reply lands a poll late takes it then, while that Claude is still done. A row
+ * with `card` "stopped" stopped without finishing, so its last turn leaves the finishes.
  * @returns {{state: object, action: null | {type: "post"|"edit", items: object[]}, ended?: object | null}}
  * `ended` is the episode the user's return just closed, for the back card.
  */
@@ -123,7 +129,9 @@ export function cardStep(state, snapshot, now, cfg) {
         now - s.blockedSince >= cfg.graceSeconds * 1000;
     })
     .map((a) => ({ address: a.address, kind: "blocked", name: a.name, ask: a.ask ?? null, card: a.card ?? null, since: agents[a.address].blockedSince }));
-  const done = withLateReplies([...(state.episode ? state.episode.items.filter((i) => i.kind === "done") : []), ...finished], snapshot, agents);
+  const stuck = new Set(blocked.filter((i) => i.card === "stopped").map((i) => i.address));
+  const done = withLateReplies([...(state.episode ? state.episode.items.filter((i) => i.kind === "done") : []), ...finished], snapshot, agents)
+    .filter((i) => !stuck.has(i.address));
   const items = [...blocked, ...done];
   if (!state.episode && items.length === 0) return { state: next, action: null };
 

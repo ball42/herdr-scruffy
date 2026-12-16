@@ -221,11 +221,12 @@ test("a first prompt on a long transcript takes the hook under 200 ms of work", 
   assert.ok(r.cpuMs < 200, `took ${Math.round(r.cpuMs)} ms of CPU`);
 });
 
-test("install runs the name hook async on every event, so Claude never waits on it", () => {
+test("install runs the name hook async on every event but SessionEnd, so Claude never waits on it mid-session", () => {
   const sh = readFileSync(join(dirname(HOOK), "..", "install.sh"), "utf8");
   const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",");
-  assert.deepEqual(events.map((e) => e.split(":")[0]), ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop"]);
-  for (const e of events) assert.match(e, /^\w+:async(:|$)/, `${e} is synchronous`);
+  assert.deepEqual(events.map((e) => e.split(":")[0]), ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd"]);
+  // SessionEnd alone waits: an async hook can die with the Claude that is leaving.
+  for (const e of events.filter((x) => x !== "SessionEnd")) assert.match(e, /^\w+:async(:|$)/, `${e} is synchronous`);
 });
 
 // Under Code Mode, a PreToolUse hook that doesn't finish refuses the tool call.
@@ -352,4 +353,55 @@ test("a lock that never frees delays the hook but does not stop it", () => {
   assert.equal(r.status, 0);
   assert.equal(h.read().subagents.length, 1);
   assert.equal(existsSync(lock), true, "another holder's lock is left alone");
+});
+
+const reply = (id, extra = {}) => JSON.stringify({ type: "assistant", ...extra, message: { id, content: [{ type: "text", text: "x" }] } });
+
+test("a session's turns are counted once from its transcript, then added to", () => {
+  // One reply in two parts shares its id; a sub-agent's isn't the session's.
+  const h = setup([reply("msg_1"), reply("msg_1"), reply("msg_2"), reply("msg_9", { isSidechain: true }), JSON.stringify({ type: "user", message: { content: "go" } })]);
+  h.run("SessionStart");
+  assert.equal(h.read().turns, 2);
+  h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } });
+  h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } });
+  assert.equal(h.read().turns, 4, "the same tool twice is two turns");
+  h.run("UserPromptSubmit", { prompt: "go" });
+  assert.equal(h.read().turns, 4);
+  h.run("Stop", { last_assistant_message: "done" });
+  assert.equal(h.read().turns, 5);
+  h.run("SessionStart", { session_id: "s2" });
+  assert.equal(h.read().turns, 2, "another session is counted afresh");
+});
+
+test("Stop records what the turn left running, and the next Stop replaces it", () => {
+  const h = setup();
+  h.run("SessionStart");
+  assert.equal(h.read().background, 0);
+  h.run("Stop", { last_assistant_message: "waiting on CI", background_tasks: [{ id: "b1", type: "shell" }], session_crons: [{ id: "c1" }] });
+  assert.equal(h.read().background, 2);
+  h.run("Notification");
+  assert.equal(h.read().background, 2);
+  h.run("UserPromptSubmit", { prompt: "go" });
+  assert.equal(h.read().background, 0, "a turn that dies without a Stop leaves no old count");
+  h.run("Stop", { last_assistant_message: "waiting", background_tasks: [{ id: "b1" }] });
+  h.run("Stop", { last_assistant_message: "done", background_tasks: [], session_crons: [] });
+  assert.equal(h.read().background, 0);
+  h.run("Stop", { last_assistant_message: "an older Claude Code says nothing of it" });
+  assert.equal(h.read().background, 0);
+});
+
+test("SessionEnd records the user leaving, and nothing else", () => {
+  const h = setup();
+  h.run("SessionStart");
+  h.run("Stop", { last_assistant_message: "bye" });
+  for (const reason of ["clear", "resume", "other"]) { h.run("SessionEnd", { reason }); assert.equal(h.read().ended, null, reason); }
+  h.run("SessionEnd", { reason: "prompt_input_exit", session_id: "older" });
+  assert.equal(h.read().session_id, "s1", "a late exit of another session leaves this one's file alone");
+  const before = Date.now();
+  const r = h.run("SessionEnd", { reason: "prompt_input_exit" });
+  assert.equal(r.status, 0);
+  assert.ok(h.read().ended >= before);
+  assert.equal(h.read().said, "bye");
+  h.run("SessionStart");
+  assert.equal(h.read().ended, null, "going again");
 });

@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { gitBranch } from "./git.js";
 import { acquireLock } from "./lock.js";
-import { askCards, askText, cardKind, dropRan, isHarnessPrompt, lastAssistantText, lastSaid, menuFromInput, namesKey, nextRuns, turnText } from "./cards.js";
+import { askCards, askText, backgroundWork, cardKind, countTurns, dropRan, isHarnessPrompt, lastAssistantText, lastSaid, menuFromInput, namesKey, nextRuns, turnText } from "./cards.js";
 import { planPathOf, subStarted, subStopped } from "./rollup.js";
 import { latestTitles, summarizeAsk, summarizeTool } from "./titles.js";
 
@@ -26,6 +26,9 @@ function readTail(path) {
   }
   return buf.toString("utf8");
 }
+
+/** SessionEnd reasons that mean the user meant to leave. */
+const USER_EXITS = new Set(["prompt_input_exit", "logout"]);
 
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 
@@ -85,7 +88,10 @@ function main() {
   // record, or a subagent's next command wipes the Decide buttons.
   if (event === "PreToolUse" && typeof input.agent_id === "string" && input.agent_id) return;
   // PermissionRequest and PreToolUse fire on every tool call: patch the file, never read the transcript.
-  const fast = event === "PermissionRequest" || event === "PreToolUse" || event === "SubagentStart" || event === "SubagentStop";
+  const fast = event === "PermissionRequest" || event === "PreToolUse" || event === "SubagentStart" || event === "SubagentStop" || event === "SessionEnd";
+  // Only the user leaving a session is kept: after /clear and /resume another one goes on in its place,
+  // and a session that was killed or lost should still be offered again.
+  if (event === "SessionEnd" && !USER_EXITS.has(input.reason)) return;
   if (!fast && !input.transcript_path) return;
 
   const dir = join(homedir(), ".config", "herdr-kit", "names");
@@ -110,9 +116,12 @@ function update(input, terminal, event, fast, dir, file) {
   // A new session in the same terminal starts fresh; the same session keeps
   // its name when the title fell out of the tail we read.
   const same = prev && prev.session_id === input.session_id;
+  // A late exit from the session before this one says nothing about the one here now.
+  if (event === "SessionEnd" && !same) return;
   const now = Date.now();
   const keep = (k) => (same ? (prev[k] ?? null) : null);
   let next;
+  let counted = null;
   let tail = "";
   if (fast) {
     // Hot path (every tool call): no transcript read, just patch the file.
@@ -138,7 +147,17 @@ function update(input, terminal, event, fast, dir, file) {
     const { custom, ai } = latestTitles(tail);
     // First sight of this session (fresh install, or resumed in a new
     // terminal): an old /rename may sit before the tail, so read it all once.
-    const name = custom ?? (same ? prev.name : latestTitles(readFileSync(input.transcript_path, "utf8")).custom);
+    let all = null;
+    const whole = () => (all ??= readFileSync(input.transcript_path, "utf8"));
+    const name = custom ?? (same ? prev.name : latestTitles(whole()).custom);
+    // Its turns so far are counted once too; each event adds its own from then on.
+    if (!same || !Number.isInteger(prev.turns)) {
+      try {
+        counted = countTurns(whole());
+      } catch {
+        // too big to read in one go: the count stays unknown
+      }
+    }
     next = {
       name,
       hint: ai ?? (same ? prev.hint : null),
@@ -162,6 +181,14 @@ function update(input, terminal, event, fast, dir, file) {
   next.stop_at = keep("stop_at");
   next.subagents = keep("subagents") ?? [];
   next.plan = keep("plan");
+  // How much the last turn left running, which will wake the session again (Stop says).
+  // A new turn makes the last one's count stale, even if it ends without a Stop (an API error).
+  next.background = event === "UserPromptSubmit" ? 0 : keep("background") ?? 0;
+  // The session's length in turns: one per tool call and one per reply, near enough.
+  next.turns = counted ?? keep("turns");
+  if (counted === null && next.turns !== null && (event === "PreToolUse" || event === "Stop")) next.turns += 1;
+  // When the user left the session; any other event means it is going again.
+  next.ended = event === "SessionEnd" ? now : null;
   // Code Mode: the description of the latest script (the REPL tool) this turn.
   // Its Bash calls carry no description of their own, so a permission box for
   // one borrows the script's. Kept past Stop for a script left running in the
@@ -238,6 +265,7 @@ function update(input, terminal, event, fast, dir, file) {
     // The turn ended: its prompt cache lifetime starts now, and no sub-agent is still the turn's.
     next.stop_at = now;
     next.subagents = [];
+    next.background = backgroundWork(input);
   }
 
   // When this card first showed, so herdr can fade one left unanswered.

@@ -745,7 +745,9 @@ export default class KitSpaces extends View {
     const now = Date.now();
     const tones = { orange: ORANGE, blue: BLUE, ink: INK };
     const by = {};
-    for (const a of agents()) (by[a.space] ??= []).push(a.status);
+    // One that stopped without finishing waits on you, though Herdr calls it done (docs/addons.md).
+    const stopped = new Set((shared("herdr-kit")?.agents ?? []).filter((a) => a.stopped && !a.snoozed).map((a) => a.address));
+    for (const a of agents()) (by[a.space] ??= []).push(stopped.has(a.address) && a.status !== "working" ? "blocked" : a.status);
     const ps = this.turns ? panes() : [];
     const view = { now, tones, status: {}, rings: {}, sparks: {}, max: 1, icons: shared("kit.favicons") === true };
     const hour = new Date(now).setMinutes(0, 0, 0); // the local hour's start: half-hour zones too

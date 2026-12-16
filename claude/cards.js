@@ -686,6 +686,34 @@ export function turnText(transcript) {
   return out;
 }
 
+/**
+ * How many turns a session's transcript holds: the model's replies, each a
+ * request that read the whole session so far. Parts of one reply share its
+ * id, and a sub-agent's replies aren't the session's. A scan, not a parse:
+ * a long session's transcript is tens of MB.
+ */
+export function countTurns(transcript) {
+  const ids = new Set();
+  let bare = 0;
+  for (const line of String(transcript ?? "").split("\n")) {
+    if (!line.includes('"type":"assistant"') || line.includes('"isSidechain":true')) continue;
+    const id = line.match(/"id":"(msg_[^"]+)"/)?.[1];
+    if (id) ids.add(id);
+    else bare++;
+  }
+  return ids.size + bare;
+}
+
+/**
+ * How much a Stop says is still going: its background tasks and the timers
+ * that will wake the session (`background_tasks`, `session_crons`), at most
+ * 99. 0 when Claude Code is too old to say.
+ */
+export function backgroundWork(input) {
+  const n = (v) => (Array.isArray(v) ? v.length : 0);
+  return Math.min(99, n(input?.background_tasks) + n(input?.session_crons));
+}
+
 const cut = (v, n) => Array.from(String(v ?? "").trim()).slice(0, n).join("");
 
 /**

@@ -1,6 +1,6 @@
 # Add-ons
 
-An add-on is a Herdr mod that adds to the kit without the core knowing what it is. It publishes data through five shared keys. `herdr-signals` and `kit-rail` draw that data when it is there, and draw nothing for it when it isn't. The core holds no add-on's logic, words or tools.
+An add-on is a Herdr mod that adds to the kit without the core knowing what it is. It publishes data through a few shared keys. `herdr-signals` and `kit-rail` draw that data when it is there, and draw nothing for it when it isn't. The core holds no add-on's logic, words or tools.
 
 The pure helpers are in `herdr/mods/herdr-signals/addons.js`. A mod can't import another mod's folder, so an add-on uses the key names as literal strings.
 
@@ -36,6 +36,7 @@ herdr-signals reads add-on data only while `addons` lists at least one add-on, a
 | `kit.addon.rows` | the add-on | `{ at: number, items: Row[] }` (at most 20 kept) |
 | `kit.addon.buttons` | the add-on | `{ at: number, items: Button[] }` (at most 4 kept) |
 | `kit.addon.grouped` | the add-on | `{ at: number, items: { [address]: string } }` |
+| `kit.addon.stopped` | the add-on | `{ at: number, items: { [address]: { since: number } } }` |
 | `kit.addon.press` | herdr-signals and kit-rail | `{ id: string, at: number }` |
 
 Every `at` is epoch ms (`Date.now()`).
@@ -97,6 +98,8 @@ A reload of herdr-signals (a save of one of its files) resets its start stamp to
 - **Buttons:** on the strip, after `◎ focus` and before the scene button. They show `<glyph> <label>`, or when the strip is short `short`, or the glyph alone without one, with `tip` as the tooltip. `alert` follows at every width, in the needs-you colour; give it a glyph, since colour alone says nothing. A click presses `id`.
 - **Grouped agents:** `kit.addon.grouped` names the terminals an add-on already summarises, each with the id of its group (1 to 40 characters). The rail leaves them out, except one that waits on the user, which keeps its card so it can be answered there. The strip's and the Stream Deck's counts leave them all out, so **the add-on must show how many of them need the user**, in a button's `alert` for instance. "Most urgent" goes to one only when nobody else waits. The Dock badge, the Discord card, the grid, the tab glyphs and Herdr's own notifications still include them. In the model, such an agent's row has `group`. An empty `items` puts every agent back.
 
+- **Stopped agents:** `kit.addon.stopped` names the agents that ended their turn without finishing what the add-on expected of them, each with `since`, when the turn ended. Herdr calls such an agent done, so nobody is asked. The core then treats it as one that needs the user, from `since`, wherever it shows that: the rail (a grouped agent's card comes back), the tab glyphs, the grid, the Dock badge, "most urgent" and the Discord card. The rail's card has its own mark and words: `■`, `stopped without finishing, 6 min ago`, its last words, a reply box, **Open** and **Leave it**. Leave it settles the agent (`kit.settle`): it is put away until its next turn. In the model its row has `stopped: { since, words }`, null once it works again or was left alone, so an add-on counts what it shows from that. Only an agent Herdr calls done or idle can be stopped; the core ignores the rest. **The add-on decides, so it must be sure:** wait a few minutes after the turn ended, and leave out an agent whose row has `background` above 0, since what it left running will wake it.
+
 ## Presses
 
 A press sets `kit.addon.press = { id, at: Date.now() }`. It comes from four places:
@@ -132,6 +135,8 @@ The model, `shared("herdr-kit")`, gives each agent in `agents[]`:
 - `rawHint`: the names file's hint, before PR state or a badge replaced it;
 - `pr`: `{ number, url, state, draft, review, checks }` or null, so a badge can fold PR state into its text;
 - `session`: the Claude Code or Codex session id from the names file, or null (any other agent);
+- `background`: how many background tasks and timers a Claude's ended turn left running, which will wake it again (0 while it works, for other agents, and for a Claude Code too old to say);
+- `stopped`: `{ since, words }` while the agent is shown as stopped without finishing (What the core draws), else null;
 - `badge`: what the core drew from this add-on last poll;
 - `runs`: its Run cards, `{ id, label, command, step?, of?, state }`, the dismissed ones included. `step` and `of` are a numbered card's place in its set. `state` is its last run, `{ state: "running" | "done" | "skipped" | "stopped", exit }` and other fields that may change, or null before one; `exit` is the exit code once it's done. `stopped` is a run whose terminal was closed before it ended. Read-only, and it holds the real commands in share mode too, so check `shared("kit.share")` before drawing them.
 

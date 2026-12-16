@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardStale, attentionStep, buildModel, railOrder, urgentHit } from "../herdr/mods/herdr-signals/model.js";
+import { cardStale, attentionStep, buildModel, lastWords, railOrder, urgentHit } from "../herdr/mods/herdr-signals/model.js";
 
 const ag = (address, status, extra = {}) => ({
   address, status, tab: `tab-${address}`, space: "s1", space_name: "code", seq: 0, focused: false, ...extra,
@@ -186,4 +186,34 @@ test("a block answered and asked again between two polls starts a new wait", () 
   let s = attentionStep({}, [ag("t1", "blocked", { since: 1_000 })], 2_000);
   s = attentionStep(s, [ag("t1", "blocked", { since: 3_000 })], 4_000);
   assert.equal(s.t1.since, 3_000);
+});
+
+test("an agent that stopped without finishing needs you from when its turn ended", () => {
+  const a = ag("t1", "done", { since: 90, stopped: { since: 80 } });
+  let s = attentionStep({}, [ag("t1", "done", { since: 90 })], 100);
+  s = attentionStep(s, [a], 200);
+  assert.deepEqual([s.t1.kind, s.t1.since, s.t1.seen], ["blocked", 80, false]);
+  const n = { t1: { name: "n", hint: null, said: "Built it.\n• one\nMay I push?", ask_text: null } };
+  // Focus mode holds finished agents, not one that needs you.
+  const m = buildModel([a], n, s, "s1", {}, 200, [], {}, {}, { since: 1 });
+  const r = m.agents[0];
+  assert.deepEqual([r.status, r.attention.kind, r.attention.pulse, r.snoozed], ["done", "blocked", true, false]);
+  assert.deepEqual(r.stopped, { since: 80, words: "May I push?" });
+  assert.equal(m.tabs["tab-t1"].kind, "blocked");
+  assert.equal(urgentHit([{ ...r, group: "g" }])?.address, "t1");
+  s = attentionStep(s, [ag("t1", "working")], 300);
+  assert.equal(buildModel([ag("t1", "working")], n, s, "s1").agents[0].stopped, null, "it spoke again");
+});
+
+test("what an ended turn left running is in the model only while the agent rests", () => {
+  const n = { t1: { name: "n", hint: null, background: 2 } };
+  const row = (status) => buildModel([ag("t1", status)], n, {}, "s1").agents[0].background;
+  assert.deepEqual(["done", "idle", "working", "blocked"].map(row), [2, 2, 0, 0]);
+});
+
+test("lastWords: the closing question, else the last paragraph", () => {
+  assert.equal(lastWords({ ask_text: " Push? ", said: "x" }), "Push?");
+  assert.equal(lastWords({ said: "One.\n• two" }), "two");
+  assert.equal(lastWords({ said: null }), null);
+  assert.equal(lastWords(undefined), null);
 });

@@ -5,7 +5,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { checking, exec, focused, home, readTextFile, run, setShared, shared, writeTextFile } from "herdr";
-import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock } from "./look.js";
+import { BLUE, INK, ORANGE, canCompact, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
+import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline } from "./here.js";
 import {
   PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
@@ -85,11 +86,13 @@ function goButton(t, id, label, enabled, action) {
 /**
  * The button (or "sending…") and the key hint. After a send that didn't go
  * through there is no button: the terminal may sit mid-answer, so ↗ open.
+ * `more` are the card's other buttons, after the first.
  */
-function actions(t, o, button, hint) {
+function actions(t, o, button, hint, more = []) {
   return h_flex().mt(10).gap(6).items_center()
     .when(o.sending, (el) => el.child(div().text_size(11.5).text_color(t.muted).child("sending…")))
     .when(!o.sending && !o.error && Boolean(button), (el) => el.child(button))
+    .children(more)
     .child(div().flex_1())
     .child(div().flex_none().text_size(10.5).text_color(t.dim).child(hint));
 }
@@ -188,7 +191,8 @@ function replyControls(rail, a, t, hasText) {
   const o = rail.open;
   return [
     box(t, `reply-${a.address}`, Textarea.new(rail.inputs.reply), rail.typing === "reply"),
-    actions(t, o, goButton(t, `reply-go-${a.address}`, "Send ⏎", hasText, (_e, cx) => rail.send(cx)), "⇧⏎ new line · Esc close"),
+    actions(t, o, goButton(t, `reply-go-${a.address}`, "Send ⏎", hasText, (_e, cx) => rail.send(cx)), a.stopped ? "⇧⏎ new line" : "⇧⏎ new line · Esc close",
+      a.stopped ? stoppedPills(a, t, { open: (_e, cx) => rail.jump(a, cx), leave: (_e, cx) => rail.leave(a, cx) }) : []),
   ];
 }
 
@@ -498,6 +502,13 @@ export class OpenCard {
   jump(a, cx) {
     this.collapse(cx, false);
     this.jumpTo(a, cx);
+  }
+
+  /** Leave it: puts an agent that stopped without finishing away until its next turn (kit.settle). */
+  leave(a, cx) {
+    if (this.open?.address === a.address) this.collapse(cx, true);
+    const held = shared("kit.settle");
+    if (!held?.[a.address]) setShared("kit.settle", settleSet(held, a.address, a.status));
   }
 
   openDeny(cx) {

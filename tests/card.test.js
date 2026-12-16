@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initialCardState, cardStep, buildCard, buildBackCard, askLine, saidLine, waitedTag, mergeWaited } from "../herdr/mods/herdr-signals/card.js";
+import { initialCardState, cardStep, buildCard, buildBackCard, askLine, saidLine, waitedTag, mergeWaited, stoppedAsk } from "../herdr/mods/herdr-signals/card.js";
 import { AWAY_LINES, awayLine } from "../herdr/mods/herdr-signals/away-lines.js";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
 
@@ -441,4 +441,18 @@ test("a fresh copy resumes an open card: who still waits is on it, and the finis
   assert.deepEqual(out.action.items.map((i) => i.address), ["t1", "g"]);
   assert.equal(out.state.episode.since, 5_000);
   assert.deepEqual(out.state.episode.waited.map((w) => w.address), ["t1", "t8"]);
+});
+
+test("an agent that stopped without finishing is told as that, not as a finish", () => {
+  const stuck = a("t1", "blocked", { since: 300_000, card: "stopped", ask: stoppedAsk("May I push?") });
+  const { actions } = run([
+    [[a("t1", "working")], 1],
+    [[a("t1", "done", { said: "May I push?" })], 300],
+    [[stuck], 480],
+  ]);
+  assert.deepEqual(actions.map((x) => x.items.map((i) => i.kind)), [["done"], ["blocked"]], "the finish leaves the card");
+  const e = buildCard(actions[1].items).embeds[0];
+  assert.equal(e.title, "name-t1 is waiting on you");
+  assert.equal(e.description, "■ **name-t1** · <t:300:R>\n> Stopped without finishing: May I push?");
+  assert.equal(stoppedAsk(null), "Stopped without finishing");
 });
