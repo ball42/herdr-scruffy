@@ -291,7 +291,7 @@ export class OpenCard {
     this.tailScroll = VirtualListScrollHandle.new();
     this.inputs = {
       deny: InputState.new({ placeholder: "Deny: tell Claude what to do instead (Tab)" }),
-      reply: TextareaState.new({ placeholder: "Reply to Claude…", rows: 3 }),
+      reply: TextareaState.new({ placeholder: "Reply to the agent…", rows: 3 }),
       other: Array.from({ length: MENU_MAX }, () => InputState.new({ placeholder: "Your own answer…" })),
     };
     this.wireInputs();

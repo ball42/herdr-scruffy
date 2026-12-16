@@ -11,7 +11,6 @@ const CLAUDE_ONLY = [
   { file: "herdr-signals/hooks-note.js", text: "Rerun ./install.sh --hooks from the herdr-scruffy checkout to install the Claude Code hooks.", why: "the name hook is Claude Code's, and the note shows only for Claude Code" },
   { file: "herdr-signals/strip-fit.js", text: "Claude", why: "the provider's name on Claude's own usage meter, beside Codex and Antigravity" },
   { file: "kit-rail/expand.js", text: "Deny: tell Claude what to do instead (Tab)", why: "only Claude Code's permission prompt takes a reason with No" },
-  { file: "kit-rail/expand.js", text: "Reply to Claude…", why: "the box opens on a closing question, which only Claude Code's name hook records" },
   { file: "kit-rail/decisions.js", text: "Claude", why: "the name written to the decisions log for an agent with none: stored data, not a label" },
 ];
 
