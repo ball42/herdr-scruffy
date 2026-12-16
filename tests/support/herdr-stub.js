@@ -10,6 +10,7 @@ export const host = {
   sets: [], // [key, value] in setShared order
   agents: [],
   panes: [],
+  terminals: [], // terminals()
   overlays: [],
   closed: [],
   notes: [],
@@ -48,6 +49,7 @@ export const shared = (k) => h.shared[k];
 export const setShared = (k, v) => { h.shared[k] = v; h.sets.push([k, v]); return null; };
 export const agents = () => h.agents;
 export const panes = () => h.panes;
+export const terminals = () => h.terminals;
 export const exec = (cmd, args, options) => { h.execs.push([cmd, args]); return h.exec(cmd, args, options); };
 // With on (another machine), the file is host.files["<machine>:<path>"].
 export const readTextFile = async (p, o) => {
@@ -183,7 +185,7 @@ export function fakeCx() {
 /** Resets the host for a fresh mod start. */
 export function resetHost() {
   Object.assign(host, {
-    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
+    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
     exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }

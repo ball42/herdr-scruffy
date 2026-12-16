@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
-  agents, appHome, checking, exec, focused, home, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, theme, watchFolder, writeTextFile,
+  agents, appHome, checking, exec, focused, home, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
@@ -29,7 +29,8 @@ import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hook
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
-import { NO_SPLIT, launchFailed, launchProblem, lostResults, lostToast, shownRuns } from "./launch.js";
+import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToast, lostResults, lostToast, shownRuns } from "./launch.js";
+import { failedStamps, stopRuns } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
@@ -267,6 +268,8 @@ export default class Signals extends View {
     this.bgHomes = {}; // address -> the background session's names key it shows (folder.js backgroundHomes)
     this.dismissedWriting = false;
     this.runstate = {};
+    this.runstateAt = 0; // when the read behind it began
+    this.runsGone = {}; // the runs whose terminal is gone (stopped.js stopRuns)
     this.lostSeen = null; // the undelivered results already known (launch.js lostResults), null before the first poll
     this.lost = []; // the messages the lost-result toast's click copies
     this.lostCopied = false; // whether a click has copied them
@@ -363,6 +366,7 @@ export default class Signals extends View {
   async reloadRunState() {
     if (!this.cfg.run_cards) return;
     const states = {};
+    const began = Date.now();
     try {
       const r = await exec("ls", ["-1", this.runDir]);
       for (const f of r.stdout.split("\n")) {
@@ -379,6 +383,7 @@ export default class Signals extends View {
       return;
     }
     this.runstate = states;
+    this.runstateAt = began;
   }
 
   // A Claude on another machine writes names/, runstate/, ctx/ and model/ there. One
@@ -402,6 +407,7 @@ export default class Signals extends View {
       const st = this.remote[m] ??= { names: {}, files: {}, runs: {}, states: {}, ctx: {}, models: {}, dismissed: null, busy: false };
       if (st.busy) return;
       st.busy = true;
+      const began = Date.now();
       try {
         const hidden = remoteDismissed(dismissedForHooks(shared("kit.runsDismissed"), this.bgHomes), m);
         const r = await exec("sh", ["-c", REMOTE_LIST, ...(hidden === st.dismissed ? [] : ["sh", hidden])], { on: m, timeout: REMOTE_TIMEOUT_MS });
@@ -421,7 +427,7 @@ export default class Signals extends View {
         const nd = stampDiff(st.names, list.names.stamps);
         const nr = await Promise.all(nd.read.map((f) => read(list.names.dir, f)));
         st.files = applyReads(st.files, [...nd.gone.map((f) => [f, null]), ...nr]);
-        st.names = list.names.stamps;
+        st.names = failedStamps(list.names.stamps, nr);
         if (this.cfg.run_cards) {
           const rd = stampDiff(st.runs, list.runstate.stamps);
           const rr = await Promise.all(rd.read.map((f) => read(list.runstate.dir, f)));
@@ -436,7 +442,9 @@ export default class Signals extends View {
             else delete states[k];
           }
           st.states = states;
-          st.runs = list.runstate.stamps;
+          st.runs = failedStamps(list.runstate.stamps, rr);
+          st.unread = new Set(rr.filter(([, d]) => d === undefined).map(([f]) => `${m}/${f.replace(/\.json$/, "")}`)); // these are older than this listing
+          st.statesAt = began;
         }
       } catch (e) {
         console.log(`herdr-signals: ${m}'s names can't be read (${e})`);
@@ -444,6 +452,16 @@ export default class Signals extends View {
         st.busy = false;
       }
     }));
+  }
+
+  /** Every run's state, with the ones whose terminal was closed as stopped (stopped.js). */
+  runStates() {
+    const all = { ...this.runstate, ...this.remoteAll("states") };
+    const look = { terminals: null, panes: [], machines: [], readAt: (m, key) => (m === null ? this.runstateAt : this.remote[m]?.unread?.has(key) ? 0 : this.remote[m]?.statesAt ?? 0) };
+    try { Object.assign(look, { terminals: terminals(), panes: panes(), machines: machines() }); } catch { /* no list to go by: nothing new is called stopped */ }
+    const r = stopRuns(all, this.runsGone, look, Date.now()); // not the poll's start: a state read since then may be older than this list
+    this.runsGone = r.seen;
+    return r.states;
   }
 
   /** Every machine's `part` (names "files", run "states", "ctx" or "models"), keyed by remote address. */
@@ -1362,7 +1380,7 @@ export default class Signals extends View {
     return Object.hasOwn(activeScenes(), scene) ? scene : defaultScene();
   }
 
-  /** kit.afterView ({view, address, argv?, launch?}): once `view` is shown, focus that Claude and maybe split under it. A Run card's (`launch`) that can't start says why. */
+  /** kit.afterView ({view, address, argv?, launch?, log?}): once `view` is shown, focus that Claude and maybe split under it. A Run card's (`launch`) that can't start says why, and a log's (`log`, where it is) that can't open says that and where. */
   runAfter(view) {
     const after = shared("kit.afterView") ?? null;
     const step = afterStep(after, view, (shared("kit.viewWant") ?? null) !== null);
@@ -1376,13 +1394,16 @@ export default class Signals extends View {
     };
     const why = after.launch ? launchProblem(after, step, p, Date.now()) : null;
     if (why) { failed(why); return; }
+    const noLog = after.log ? logProblem(step, p) : null;
+    if (noLog) { notify(logToast(noLog, after.log)); return; }
     if (step !== "run") return;
     try {
       run("agent.focus", { terminal: after.address });
       if (p) run("pane.split", { direction: "down", pane: p.pane, argv: after.argv });
     } catch (e) {
-      if (!after.launch) throw e;
-      failed(NO_SPLIT);
+      if (after.launch) failed(NO_SPLIT);
+      else if (after.log) notify(logToast(NO_LOG_SPLIT, after.log));
+      else throw e;
     }
   }
 
@@ -1637,7 +1658,7 @@ export default class Signals extends View {
       this.settleMissing = settled.missing;
       if (settled.changed) setShared("kit.settle", settled.settle);
       const settle = settled.settle;
-      const states = { ...this.runstate, ...this.remoteAll("states") };
+      const states = this.runStates();
       const model = {
         ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, states, shared("kit.focus"), settle), this.groupedData()),
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.

@@ -987,7 +987,7 @@ export function runSlug(label) {
  * For a Claude on another machine `note.ownPipe` is true instead: the script
  * reads `run_log_pipe` from the config of the machine it runs on.
  * Each step with an id writes ~/.config/herdr-kit/runstate/<claude>-<id>.json
- * (running, then done with its exit code, or skipped) for the rail. With
+ * (running, with the steps still to come as `rest`, then done with its exit code, or skipped) for the rail. With
  * `note` ({claude, pipe, ownPipe}) it tells that Claude, via `hc send`, how it ended and
  * where the log is. The exit code and the log are written before that send, and
  * the send's outcome after it, as `sent` ("sending", then "yes" or "no"),
@@ -1005,8 +1005,8 @@ export function runArgv(steps, cwd, note = null) {
     I.push(`__kit_claude=${shellQuote(claude)}`);
     I.push(`__kit_dir="$HOME/.config/herdr-kit/runstate"`);
     I.push(`mkdir -p "$__kit_dir" 2>/dev/null`);
-    // __kit_state <id> <state> [exit]: one small JSON file, swapped in whole.
-    I.push(`__kit_state() { local f="$__kit_dir/$__kit_claude-$1.json"; printf '{"state":"%s","exit":%s,"terminal":"%s","at":%s}\\n' "$2" "\${3:-null}" "$__kit_me" "$(date +%s)" > "$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; return 0; }`);
+    // __kit_state <id> <state> [exit] [rest]: one small JSON file, swapped in whole.
+    I.push(`__kit_state() { local f="$__kit_dir/$__kit_claude-$1.json"; printf '{"state":"%s","exit":%s,"terminal":"%s","at":%s%s}\\n' "$2" "\${3:-null}" "$__kit_me" "$(date +%s)" "\${4:+,\\"rest\\":[$4]}" > "$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; return 0; }`);
   } else {
     I.push(`__kit_state() { return 0; }`);
   }
@@ -1018,7 +1018,9 @@ export function runArgv(steps, cwd, note = null) {
     const tag = many ? `${s.step ?? i + 1}/${s.of ?? list.length} "${oneLine(s.label)}"` : `"${oneLine(s.label)}"`;
     const sep = i ? "; " : "";
     I.push(`if [ -z "$__kit_failed" ]; then`);
-    if (s.id) I.push(`__kit_state ${id} running`);
+    // A running step names the ones still to come: closing its terminal ends them too, and nothing is left to say so (herdr-signals/stopped.js).
+    const rest = list.slice(i + 1).filter((x) => x.id).map((x) => JSON.stringify(x.id)).join(",");
+    if (s.id) I.push(`__kit_state ${id} running${rest ? ` "" ${shellQuote(rest)}` : ""}`);
     if (many) I.push(`printf '\\033[90m── step %s ──\\033[0m\\n' ${shellQuote(tag)}`);
     // The block runs in a function under ERR_RETURN, like set -e: the first
     // line that fails ends it with that line's code. A function,
@@ -1102,14 +1104,17 @@ export function runArgv(steps, cwd, note = null) {
  * In the grid: asks herdr-signals for the focus view, then to focus `address`
  * and split `argv` under it. afterView goes first, so it is there when the
  * viewWant is handled. `launch` ({key, label, at}) marks a Run card's press, so
- * herdr-signals can say when it came to nothing. Returns true.
+ * herdr-signals can say when it came to nothing; `log` (logWhere) does the same
+ * for a log. Returns true.
  */
-function viewThen(address, argv, h, launch = null) {
+function viewThen(address, argv, h, launch = null, log = null) {
   // One handoff waits at a time: a press still waiting gives way, and its card says so.
   const was = h.shared("kit.afterView")?.launch;
   const entry = was && was.key !== launch?.key ? h.shared("kit.runLaunch")?.[was.key] : null;
   if (entry) h.setShared("kit.runLaunch", { ...h.shared("kit.runLaunch"), [was.key]: { ...entry, why: "Another press took its place, so it didn't run." } });
-  h.setShared("kit.afterView", { view: "focus", address, argv, ...(launch ? { launch } : {}) });
+  const lostLog = h.shared("kit.afterView")?.log;
+  if (lostLog && lostLog !== log) h.notify?.(logToast("Another press took its place.", lostLog));
+  h.setShared("kit.afterView", { view: "focus", address, argv, ...(launch ? { launch } : {}), ...(log ? { log } : {}) });
   h.setShared("kit.viewWant", "focus");
   return true;
 }
@@ -1215,19 +1220,37 @@ export function runCard(address, steps, h) {
   return true;
 }
 
+/** Why a log didn't open, when Herdr refused its terminal. */
+export const NO_LOG_SPLIT = "Herdr couldn't open a terminal for it.";
+
+/** Where a run's log is, for someone to find it: its path, and the machine it's on when that isn't this one. */
+const logWhere = (address, log) => (String(address).includes("/") ? `${log} on ${String(address).slice(0, String(address).indexOf("/"))}` : log);
+
+/** The toast for a log that didn't open. (A copy is in herdr-signals/launch.js, for one handed over from the grid.) */
+function logToast(why, where) {
+  return { title: "The log didn't open", body: `${why} The log is at ${where}`, level: "warning" };
+}
+
 /**
  * Opens a finished run's log (its `state.log`) in `less -R`, in a split under
  * the Claude's pane: the log keeps the run's colours. Like runCard, it goes to
- * the focus view first. Returns false when there's no log or no pane.
+ * the focus view first. Returns false when there's no log, or when it can't
+ * open: a toast then says why and where the log is.
  */
 export function openRunLog(address, log, h) {
   if (!log) return false;
+  const where = logWhere(address, log);
+  const failed = (why) => { h.notify?.(logToast(why, where)); return false; };
   const p = h.panes().find((x) => x.terminal === address);
-  if (!p) return false;
+  if (!p) return failed("The agent's pane is gone.");
   const argv = ["less", "-R", log];
-  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h);
-  h.run("agent.focus", { terminal: address });
-  h.run("pane.split", { direction: "down", pane: p.pane, argv });
+  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, null, where);
+  try {
+    h.run("agent.focus", { terminal: address });
+    h.run("pane.split", { direction: "down", pane: p.pane, argv });
+  } catch {
+    return failed(NO_LOG_SPLIT);
+  }
   return true;
 }
 
@@ -1246,12 +1269,14 @@ export function runningText(state, now = Date.now()) {
 }
 
 /**
- * How a Run card's last run went, for its row: {text, tone} or null.
- * tone: "run" (going), "ok", "bad", "dim" (skipped).
+ * How a Run card's last run went, for its row: {text, tone, tip?} or null.
+ * tone: "run" (going), "ok", "bad", "dim" (skipped). "stopped" is a run whose
+ * terminal was closed before it ended (herdr-signals/stopped.js); `tip` says so.
  */
 export function runStatus(state, now = Date.now()) {
   if (!state) return null;
   if (state.state === "running") return { text: runningText(state, now), tone: "run" };
+  if (state.state === "stopped") return { text: "✗ stopped", tone: "bad", tip: "Its terminal closed before it finished." };
   if (state.state === "skipped") return { text: "– skipped", tone: "dim" };
   if (state.exit === 0) return { text: "✓ exit 0", tone: "ok" };
   if (state.exit === 130) return { text: "✗ stopped", tone: "bad" };

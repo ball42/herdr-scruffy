@@ -245,6 +245,15 @@ yourself; a numbered set has one such line. When the agent left and took its
 cards along, a notification says so, and a click on it copies the result.
 Nothing is run again.
 
+When you close a run's terminal before it finishes, the card reads `✗ stopped`
+and offers ▶ Retry; the steps of a Run all that were still to come read
+`– skipped`. The kit says so only once it knows the terminal is gone: while a
+machine is asleep or out of reach, its runs stay as they were. A terminal you
+sent back (no pane, still going) counts as running.
+
+A press on **log** that can't open it (the agent's pane closed, say) raises a
+notification with the reason and the log's path.
+
 A Claude or Codex on another machine, in a remote space, shows its Run cards on
 this rail too, with its model chip (and a Claude's context meter): the kit reads that
 machine's files over Herdr's connection. ▶ Run opens under its pane, on that

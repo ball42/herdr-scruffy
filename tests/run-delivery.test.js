@@ -336,6 +336,64 @@ test("a handed-over launch that can't start says why, on the card and in a toast
   }
 });
 
+// --- the log button ---
+
+const LOG = "/r/x.log";
+const logNotes = () => host.notes.map((n) => [n.title, n.body, n.level]);
+
+test("a log that can't open says so and where it is: the pane gone, or Herdr refusing the split", () => {
+  for (const [View, id] of [[Rail, (a) => `run-log-${a}-a`], [Pane, () => "kp-log-p1"]]) {
+    for (const address of View === Pane ? ["t1"] : ["t1", "studio/t12"]) {
+      const state = { ...DONE, exit: 2, log: LOG };
+      const r = shown([card("a", state)], { View, address });
+      const el = byId(r.draw(), id(address));
+      host.panes = [];
+      last(el, "on_click")({}, r.cx);
+      assert.deepEqual(r.splits(), []);
+      const where = address.includes("/") ? `${LOG} on studio` : LOG;
+      assert.deepEqual(logNotes(), [["The log didn't open", `The agent's pane is gone. The log is at ${where}`, "warning"]]);
+      const no = shown([card("a", state)], { View, address });
+      host.onRun = (a) => { if (a === "pane.split") throw new Error("no such pane"); };
+      no.press(id(address));
+      assert.equal(host.notes.length, 1);
+      assert.ok(host.notes[0].body.includes(LOG));
+    }
+  }
+});
+
+test("a log handed over from the grid opens, or says why it didn't and where it is", () => {
+  const go = ({ open = true, view = "focus", refuse = false } = {}) => {
+    const r = shown([card("a", { ...DONE, exit: 2, log: LOG })], { view: "grid" });
+    r.press("run-log-t1-a");
+    assert.deepEqual([r.splits(), host.notes], [[], []]);
+    host.shared["kit.viewWant"] = null;
+    if (!open) host.panes = [];
+    if (refuse) host.onRun = (a) => { if (a === "pane.split") throw new Error("no such pane"); };
+    Signals.prototype.runAfter.call(new Signals(), view);
+    assert.equal(host.shared["kit.afterView"], null);
+    return r.splits();
+  };
+  assert.deepEqual(go()[0][1].argv, ["less", "-R", LOG]);
+  assert.equal(host.notes.length, 0);
+  for (const [o, why] of [[{ open: false }, /pane is gone/], [{ view: "grid" }, /focus view didn't open/], [{ refuse: true }, /couldn't open a terminal/]]) {
+    go(o);
+    assert.equal(host.notes.length, 1);
+    assert.equal(host.notes[0].title, "The log didn't open");
+    assert.match(host.notes[0].body, why);
+    assert.ok(host.notes[0].body.endsWith(`The log is at ${LOG}`));
+  }
+});
+
+test("a log still waiting for the grid to close says so when another press takes its place", () => {
+  const r = shown([card("a", { ...DONE, exit: 2, log: LOG }), card("b")], { view: "grid" });
+  r.press("run-log-t1-a");
+  r.press("run-log-t1-a");
+  assert.equal(host.notes.length, 0, "the same log again is no news");
+  r.press("run-go-t1-b");
+  assert.equal(host.notes.length, 1);
+  assert.ok(host.notes[0].body.includes(LOG));
+});
+
 // --- results whose agent is gone ---
 
 test("lostResults: a new one with no card on the rail, once per run; old, shown and first-seen ones stay quiet", () => {
