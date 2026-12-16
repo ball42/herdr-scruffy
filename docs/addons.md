@@ -35,6 +35,7 @@ herdr-signals reads add-on data only while `addons` lists at least one add-on, a
 | `kit.addon.badges` | the add-on | `{ at: number, items: { [address]: Badge } }` |
 | `kit.addon.rows` | the add-on | `{ at: number, items: Row[] }` (at most 20 kept) |
 | `kit.addon.buttons` | the add-on | `{ at: number, items: Button[] }` (at most 4 kept) |
+| `kit.addon.guestButtons` | a running mod `addons` doesn't list | `{ at: number, items: Button[] }` (see Strip buttons from an unlisted mod) |
 | `kit.addon.grouped` | the add-on | `{ at: number, items: { [address]: string } }` |
 | `kit.addon.stopped` | the add-on | `{ at: number, items: { [address]: { since: number } } }` |
 | `kit.addon.press` | herdr-signals and kit-rail | `{ id: string, at: number }` |
@@ -111,6 +112,12 @@ A press sets `kit.addon.press = { id, at: Date.now() }`. It comes from four plac
 
 The add-on watches the key in `render` (every `setShared` re-renders every mod) and acts on a press whose `at` it hasn't handled yet. Shared state survives a restart, so an add-on should ignore a press from before it started. The ids are the add-on's own: the core only passes them along.
 
+## Strip buttons from an unlisted mod
+
+A mod that runs in a window of its own can put buttons on the strip with no entry in `addons`, no block in the layout and no `./install.sh` rerun. It publishes `kit.addon.guestButtons`, in the shape of `kit.addon.buttons`, every 15 s with a fresh `at`, and empty `items` when it has none or stops. A value from before herdr-signals started, or stamped more than 60 s from now, counts as empty, so a mod that quits loses its buttons within about a minute.
+
+They are drawn after the listed add-on's buttons, up to 4 in all, and one whose `id` is already taken is dropped. Presses arrive in `kit.addon.press` as for any button. The key is separate because a listed add-on owns `kit.addon.buttons`, and each key has one writer: an unlisted mod never writes that one, and a listed one never writes this one. One unlisted mod can use it at a time.
+
 ## Opening Run cards in another mod
 
 A mod that shows commands its own way can offer to open an agent's Run cards. The rail then draws a button, `⤢ <label>`, on that agent's `▶ RUNS` line, and a click asks the mod to open them. The mod needs no block in the layout and no entry in `addons`, only to be running.
@@ -139,6 +146,8 @@ The model, `shared("herdr-kit")`, gives each agent in `agents[]`:
 - `stopped`: `{ since, words }` while the agent is shown as stopped without finishing (What the core draws), else null;
 - `badge`: what the core drew from this add-on last poll;
 - `runs`: its Run cards, `{ id, label, command, step?, of?, state }`, the dismissed ones included. `step` and `of` are a numbered card's place in its set. `state` is its last run, `{ state: "running" | "done" | "skipped" | "stopped", exit }` and other fields that may change, or null before one; `exit` is the exit code once it's done. `stopped` is a run whose terminal was closed before it ended. Read-only, and it holds the real commands in share mode too, so check `shared("kit.share")` before drawing them.
+
+Any mod may read `shared("space.icons")`, which kit-spaces writes beside `space.colors`: `{ [repo folder]: file }`, each local repo's icon as the spaces list draws it, a path under Herdr's home (`favicons/<hash>-<mtime>.svg` or `.png`) that `image()` takes as is. A worktree has its own entry. A repo with no icon isn't listed, and the value is empty while config `favicons` is `false`. It can be missing or a few minutes old, so keep a fallback. Read-only.
 
 An add-on may also read `shared("kit.here")`, which herdr-signals writes for the current theme: `{ here, hereFill }`, the bar colour and card fill the rail gives the agent in the focused terminal. Read it; never write it. `shared("kit.tones")` is the shown scene's alert colours, `{ scene, dark, light }`: `scene` is the scene key they were resolved for (a reader that pairs them with `kit.scene` ignores them while the two differ, as they can for one render after a switch), and each mode is `{ orange, blue, count, badge, ink }`: the needs-you colour (whatever its hue; the key keeps its old name), done, and the tones drawn with them, after config `alert_colors` (README, Config) is applied. For a scene from an overlay's scene file (Overlays, Extra scenes), `kit.tones` also carries `full: { glyph: "layered", dark, light }`, that scene's whole tone set, so a drawing mod uses it instead of falling back to a core scene's. Read-only too. `shared("kit.alertArrow")` is config `alert_arrow` after checking (`"scroll-switch"`, `"scroll"` or `"switch"`): what clicking the rail's alert arrow does. Read-only.
 

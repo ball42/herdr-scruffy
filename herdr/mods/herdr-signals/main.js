@@ -53,7 +53,7 @@ import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
-import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups } from "./addons.js";
+import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups, withGuestButtons } from "./addons.js";
 import { checkNotes, parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
 const DEFAULTS = {
@@ -267,6 +267,7 @@ export default class Signals extends View {
     this.updatePath = `${home()}/.config/herdr-kit/update-source`;
     this.updates = { found: null, source: null, record: null, blank: false, last: null, run: null, failed: false, forced: null };
     this.updateDrawn = undefined; // the update button's label at the last render (poll)
+    this.addonDrawn = undefined; // the add-on buttons at the last render (poll)
     this.runDir = `${home()}/.config/herdr-kit/runstate`;
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
     this.dismissedPath = `${home()}/.config/herdr-kit/runs-dismissed.json`;
@@ -595,6 +596,12 @@ export default class Signals extends View {
     if (!Array.isArray(this.cfg?.addons) || !this.cfg.addons.length) return readAddon(null);
     const keys = only ? [only] : ["badges", "rows", "buttons"];
     return readAddon(Object.fromEntries(keys.map((k) => [k, shared(ADDON_KEYS[k])])), this.started);
+  }
+
+  // The strip's add-on buttons: a listed add-on's, then any other running mod's
+  // (kit.addon.guestButtons), which needs no entry in `addons` and no block.
+  stripButtons(now) {
+    return withGuestButtons(this.addonData("buttons").buttons, shared(ADDON_KEYS.guestButtons), this.started, now);
   }
 
   // The Claudes an add-on shows as a group (kit.addon.grouped), under the same rules.
@@ -1686,6 +1693,8 @@ export default class Signals extends View {
     this.useScenes();
     // Asked again while the old button is drawn: a redraw asked for once was seen to be missed after an install reloaded the mods (cause unknown).
     if (this.updateLabel() !== this.updateDrawn) cx.notify();
+    // A guest mod that quit writes nothing more, so its button's end is seen only here.
+    else if (this.addonDrawn !== undefined && JSON.stringify(this.stripButtons(Date.now())) !== this.addonDrawn) cx.notify();
     cx.spawn(async (cx) => {
       const turn = ++this.polls;
       const reads = [];
@@ -2269,7 +2278,8 @@ export default class Signals extends View {
     const icons = { claude: this.programIcon("claude"), codex: this.programIcon("codex"), agy: this.programIcon("antigravity") };
     const meterArgs = { usage: this.usage, quota, codex, usageMeter: Boolean(this.cfg?.usage_meter), agy, agyPresent, icons: Object.fromEntries(Object.entries(icons).map(([k, v]) => [k, Boolean(v)])) };
     const left = (lvl, o) => leftPx(textsAt(lvl), metersPx(lvl, { ...meterArgs, drop: o?.drop ?? [] })) + (focusOn(focus) ? 60 : 0);
-    const addonButtons = this.addonData("buttons").buttons;
+    const addonButtons = this.stripButtons(now);
+    this.addonDrawn = JSON.stringify(addonButtons);
     const update = updateButton(this.updateFound());
     this.updateDrawn = update?.label;
     const buttons = update ? [update, ...addonButtons] : addonButtons; // what strip-fit.js makes room for

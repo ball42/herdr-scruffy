@@ -9,6 +9,7 @@ export const ADDON_KEYS = {
   badges: "kit.addon.badges",
   rows: "kit.addon.rows",
   buttons: "kit.addon.buttons",
+  guestButtons: "kit.addon.guestButtons",
   grouped: "kit.addon.grouped",
   stopped: "kit.addon.stopped",
   press: "kit.addon.press",
@@ -170,8 +171,26 @@ export function markStopped(agents, stopped, left = {}) {
     ? { ...a, stopped: stopped[a.address] } : a));
 }
 
-/** How long an offer to open Run cards stands without being published again. */
-export const RUN_OPEN_TTL_MS = 60000;
+/** How long a guest's offer (strip buttons, opening Run cards) stands without being published again. */
+export const GUEST_TTL_MS = 60000;
+export const RUN_OPEN_TTL_MS = GUEST_TTL_MS;
+
+/**
+ * The strip's add-on buttons: the listed add-on's `own` first, then those of a
+ * running mod `addons` doesn't list (kit.addon.guestButtons, {at, items}),
+ * MAX_BUTTONS in all, an id already taken dropped. The guest has a key of its own,
+ * since a listed add-on owns kit.addon.buttons and each key has one writer. It is
+ * judged by its age too: a mod that quits leaves its key behind.
+ */
+export function withGuestButtons(own, raw, since, now) {
+  try {
+    if (!isObj(raw) || !(Math.abs(now - raw.at) <= GUEST_TTL_MS)) return own;
+    const guests = keepList(itemsOf(raw, since), button, MAX_BUTTONS);
+    return [...own, ...guests.filter((g) => !own.some((b) => b.id === g.id))].slice(0, MAX_BUTTONS);
+  } catch {
+    return own;
+  }
+}
 
 /**
  * Another mod's offer to open a Claude's Run cards (kit.addon.runOpen, {at,

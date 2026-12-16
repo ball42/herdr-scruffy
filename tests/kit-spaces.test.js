@@ -3,7 +3,10 @@
 // the compact rail shows each space's avatar and status glyph, not its index.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import {
   MARK, NAME_SIZE, RAIL_BELOW, SIDE_MIN, SPARK_BELOW, SPARK_W, TILE_BLEND, barHeight, barHour, barLabel, bestInk, contrast, deepIcons, faviconCandidates, iconMapPath, mappedIcon, parseIconMap,
@@ -702,6 +705,38 @@ test("main.js: no icon, a failed copy, favicons off or another machine: the lett
     assert.ok(texts(out).includes("S"), why);
     if (!on || machine) assert.equal(host.execs.filter(([c]) => c === "/bin/sh").length, 0, `${why}: no lookup at all`);
   }
+});
+
+test("main.js: the icons found are shared as space.icons, and cleared when favicons goes off", async () => {
+  const { view, cx, file } = await drawn({ have: ["/w/site/favicon.svg"] });
+  assert.deepEqual(host.shared["space.icons"], { "/w/site": file });
+  const writes = () => host.sets.filter(([k]) => k === "space.icons").length;
+  const n = writes();
+  view.icons["/w/site"].at = 0;
+  view.refreshIcons(cx);
+  await cx.settle();
+  assert.equal(writes(), n, "nothing changed, nothing written");
+  host.shared["kit.favicons"] = false;
+  view.refreshIcons(cx);
+  assert.deepEqual(host.shared["space.icons"], {});
+  await drawn({ have: [] });
+  assert.deepEqual(host.shared["space.icons"] ?? {}, {}, "a repo with no icon isn't listed");
+});
+
+test("the copy script: a temp file of its own, and another copy's is left alone", async () => {
+  await drawn({ have: ["/w/site/favicon.svg"] });
+  const script = host.execs.find(([c, a]) => c === "/bin/sh" && a[1].includes("sips"))[1][1];
+  const dir = mkdtempSync(join(tmpdir(), "icons-"));
+  const src = join(dir, "src.svg");
+  writeFileSync(src, "<svg/>");
+  const at = (name) => join(dir, "favicons", name);
+  const copy = (dest) => spawnSync("/bin/sh", ["-c", script, "sh", src, at(dest), at("abc-")], { encoding: "utf8" });
+  assert.equal(copy("abc-1.svg").stdout.trim(), "ok");
+  writeFileSync(at("abc-2.svg.part"), "another mod's, half written");
+  writeFileSync(at("abc-2.svg.99999.part"), "another mod's, half written");
+  assert.equal(copy("abc-2.svg").stdout.trim(), "ok");
+  assert.deepEqual(readdirSync(join(dir, "favicons")).sort(), ["abc-2.svg", "abc-2.svg.99999.part", "abc-2.svg.part"], "the older icon goes, the others' temp files stay");
+  assert.equal(readFileSync(at("abc-2.svg"), "utf8"), "<svg/>");
 });
 
 test("the mod carries Herdr's licence and says where it came from", () => {

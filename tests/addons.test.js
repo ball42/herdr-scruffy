@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withAddons, withBadges, withGroups } from "../herdr/mods/herdr-signals/addons.js";
+import { ADDON_KEYS, MAX_BUTTONS, MAX_DECK_URL, MAX_ROWS, addonBlocks, cardName, deckBadge, goodLink, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withAddons, withBadges, withGroups, withGuestButtons } from "../herdr/mods/herdr-signals/addons.js";
 import { deckAsks, dockCount, readyNext, summary } from "../herdr/mods/herdr-signals/policy.js";
 
 /** Each key's value as an add-on publishes it: {at, items}. */
@@ -14,7 +14,7 @@ const R = (o, since = 0) => readAddon(fresh(o), since);
 const EMPTY = { badges: {}, rows: [], buttons: [] };
 
 test("the add-on keys", () => {
-  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", grouped: "kit.addon.grouped", stopped: "kit.addon.stopped", press: "kit.addon.press", runOpen: "kit.addon.runOpen" });
+  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", guestButtons: "kit.addon.guestButtons", grouped: "kit.addon.grouped", stopped: "kit.addon.stopped", press: "kit.addon.press", runOpen: "kit.addon.runOpen" });
 });
 
 test("readAddon of nothing gives empty values", () => {
@@ -417,6 +417,25 @@ test("readRunOpen: from before the start, over 60 s old, or over 60 s ahead is n
   assert.deepEqual(readRunOpen({ at: 1000, label: "demo" }, 0, 61000), { label: "demo" });
   assert.equal(readRunOpen({ at: 1000, label: "demo" }, 0, 61001), null);
   assert.equal(readRunOpen({ at: 999999, label: "demo" }, 0, 1000), null);
+});
+
+const B = (id) => ({ id, glyph: "⬆", label: id, tip: "Open" });
+
+test("withGuestButtons: after the listed add-on's, a taken id dropped, four in all", () => {
+  const ids = (own, items) => withGuestButtons(own.map(B), { at: 1000, items: items.map(B) }, 500, 2000).map((b) => b.id);
+  assert.deepEqual(ids([], ["g"]), ["g"], "with no add-on listed");
+  assert.deepEqual(ids(["a"], ["g", "a"]), ["a", "g"]);
+  assert.deepEqual(ids(["a", "b", "c"], ["g", "h"]), ["a", "b", "c", "g"]);
+});
+
+test("withGuestButtons: an old, early or malformed offer leaves the listed add-on's buttons as they are", () => {
+  const own = [B("a")];
+  const items = [B("g")];
+  assert.equal(withGuestButtons(own, { at: 1000, items }, 500, 61000).length, 2, "60 s old still stands");
+  for (const raw of [{ at: 1000, items }, { at: 200000, items }, { at: "1000", items }, { items }, null, "x", { at: 61001, get items() { throw new Error("boom"); } }]) {
+    assert.deepEqual(withGuestButtons(own, raw, 500, 61001), own);
+  }
+  assert.deepEqual(withGuestButtons(own, { at: 499, items }, 500, 600), own, "from before the start");
 });
 
 test("readRunOpen: malformed is no offer, and it never throws", () => {

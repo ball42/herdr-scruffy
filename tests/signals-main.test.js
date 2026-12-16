@@ -1379,6 +1379,35 @@ test("update: the button sits beside add-on buttons without taking their words o
   setActiveScenes(null);
 });
 
+test("an unlisted mod's button is drawn with no add-on listed, pressed like any other, and goes a minute after the mod stops", async () => {
+  const { cx, view } = await updateStart();
+  view.cfg.addons = [];
+  view.stripPx = 1400;
+  const guest = () => {
+    let hit = null;
+    const walk = (el) => {
+      const own = el?.calls ?? [];
+      if (own.some(([op, a]) => op === "id" && a === "addon-guest")) hit = el;
+      for (const [op, arg] of own) if (op === "child" || op === "children") for (const c of Array.isArray(arg) ? arg : [arg]) walk(c);
+    };
+    walk(view.render(cx));
+    return hit;
+  };
+  assert.equal(guest(), null);
+  host.shared["kit.addon.buttons"] = { at: host.now, items: [{ id: "unlisted", glyph: "x", label: "x", tip: "" }] };
+  host.shared["kit.addon.guestButtons"] = { at: host.now, items: [{ id: "guest", glyph: "⬆", label: "demo", tip: "Update" }] };
+  const button = guest();
+  assert.ok(button);
+  assert.deepEqual(view.stripButtons(host.now).map((b) => b.id), ["guest"], "the listed add-on's key still needs the list");
+  button.calls.find(([op]) => op === "on_click")[1](null, cx);
+  assert.equal(host.shared["kit.addon.press"].id, "guest");
+  const n = cx.notifies;
+  await cx.advance(64_000);
+  assert.ok(cx.notifies > n, "the poll asks for the redraw");
+  assert.equal(guest(), null);
+  setActiveScenes(null);
+});
+
 test("an add-on button's alert is drawn in the needs-you colour and its short form at icons", async () => {
   const { cx, view } = await updateStart();
   view.cfg.addons = ["kit-x"];
