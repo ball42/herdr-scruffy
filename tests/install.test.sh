@@ -1603,7 +1603,7 @@ rm -f "$FAKEBIN/version"
 # the first install names the config it made, with no Discord hint (Discord is an opt-in extra)
 fresh
 OUT="$("$REPO/install.sh" 2>&1)"
-if echo "$OUT" | grep -q "created $HOME/.config/herdr-kit/config.json (optional settings: README, Config)" && ! echo "$OUT" | grep -qi discord; then
+if echo "$OUT" | grep -q "created $HOME/.config/herdr-kit/config.json (optional settings: docs/settings.md)" && ! echo "$OUT" | grep -qi discord; then
   pass "first install names the config, no Discord hint"
 else
   fail "first install names the config, no Discord hint"

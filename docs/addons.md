@@ -164,7 +164,7 @@ The model, `shared("herdr-kit")`, gives each agent in `agents[]`:
 
 Any mod may read `shared("space.icons")`, which kit-spaces writes beside `space.colors`: `{ [repo folder]: file }`, each local repo's icon as the spaces list draws it, a path under Herdr's home (`favicons/<hash>-<mtime>.svg` or `.png`) that `image()` takes as is. A worktree has its own entry. A repo with no icon isn't listed, and the value is empty while config `favicons` is `false`. It can be missing or a few minutes old, so keep a fallback. Read-only.
 
-An add-on may also read `shared("kit.here")`, which herdr-signals writes for the current theme: `{ here, hereFill }`, the bar colour and card fill the rail gives the agent in the focused terminal. Read it; never write it. `shared("kit.tones")` is the shown scene's alert colours, `{ scene, dark, light }`: `scene` is the scene key they were resolved for (a reader that pairs them with `kit.scene` ignores them while the two differ, as they can for one render after a switch), and each mode is `{ orange, blue, count, badge, ink }`: the needs-you colour (whatever its hue; the key keeps its old name), done, and the tones drawn with them, after config `alert_colors` (README, Config) is applied. For a scene from an overlay's scene file (Overlays, Extra scenes), `kit.tones` also carries `full: { glyph: "layered", dark, light }`, that scene's whole tone set, so a drawing mod uses it instead of falling back to a core scene's. Read-only too. `shared("kit.alertArrow")` is config `alert_arrow` after checking (`"scroll-switch"`, `"scroll"` or `"switch"`): what clicking the rail's alert arrow does. Read-only.
+An add-on may also read `shared("kit.here")`, which herdr-signals writes for the current theme: `{ here, hereFill }`, the bar colour and card fill the rail gives the agent in the focused terminal. Read it; never write it. `shared("kit.tones")` is the shown scene's alert colours, `{ scene, dark, light }`: `scene` is the scene key they were resolved for (a reader that pairs them with `kit.scene` ignores them while the two differ, as they can for one render after a switch), and each mode is `{ orange, blue, count, badge, ink }`: the needs-you colour (whatever its hue; the key keeps its old name), done, and the tones drawn with them, after config `alert_colors` ([Config](settings.md#config)) is applied. For a scene from an overlay's scene file (Overlays, Extra scenes), `kit.tones` also carries `full: { glyph: "layered", dark, light }`, that scene's whole tone set, so a drawing mod uses it instead of falling back to a core scene's. Read-only too. `shared("kit.alertArrow")` is config `alert_arrow` after checking (`"scroll-switch"`, `"scroll"` or `"switch"`): what clicking the rail's alert arrow does. Read-only.
 
 Compute badges from the model you read now. A saved agent list can name a terminal address that now belongs to a different agent.
 
@@ -174,7 +174,7 @@ Each key holds one value, so two add-ons writing the same key overwrite each oth
 
 ### kit-jira
 
-`herdr/mods/kit-jira` is the add-on the kit ships (README, Add-ons). It writes `kit.addon.badges` and `kit.addon.rows`, never `buttons`, and it reads no presses. It writes nothing at all unless `addons` lists it.
+`herdr/mods/kit-jira` is the add-on the kit ships ([Jira tickets](jira.md)). It writes `kit.addon.badges` and `kit.addon.rows`, never `buttons`, and it reads no presses. It writes nothing at all unless `addons` lists it.
 
 It also writes its own key, `kit.jira`, on the same cadence:
 

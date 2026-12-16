@@ -45,12 +45,9 @@ test("config.example.json has every DEFAULTS key", () => {
   for (const k of Object.keys(defaults())) assert.ok(k in ex, k);
 });
 
-test("README Config table lists every DEFAULTS key (and the public README's, when public/ is there)", () => {
-  for (const rel of ["README.md", "public/README.md"]) {
-    if (rel !== "README.md" && !existsSync(join(ROOT, rel))) continue;
-    const readme = readFileSync(join(ROOT, rel), "utf8");
-    for (const k of Object.keys(defaults())) assert.match(readme, new RegExp(`\\| \`${k}\` \\|`), `${rel}: ${k}`);
-  }
+test("the Config table in docs/settings.md lists every DEFAULTS key", () => {
+  const settings = readFileSync(join(ROOT, "docs/settings.md"), "utf8");
+  for (const k of Object.keys(defaults())) assert.match(settings, new RegExp(`\\| \`${k}\` \\|`), k);
 });
 
 test("usage_meter off: the limits file is never read", () => {

@@ -281,11 +281,11 @@ test("badgeSig moves only with what badges are built from", () => {
   assert.notEqual(badgeSig(a), badgeSig([{ ...a[0], pr: { number: 1 } }]));
 });
 
-test("every kit-jira config key is in config.example.json and the README Config table", () => {
+test("every kit-jira config key is in config.example.json and the Config table in the docs", () => {
   const ex = JSON.parse(readFileSync(join(ROOT, "config.example.json"), "utf8"));
-  const readme = readFileSync(join(ROOT, "README.md"), "utf8");
+  const docs = ["docs/settings.md", "docs/jira.md"].map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n");
   for (const [k, v] of Object.entries(DEFAULTS)) {
     assert.deepEqual(ex[k], v, `config.example.json: ${k}`);
-    assert.match(readme, new RegExp(`\\| \`${k}\` \\|`), `README: ${k}`);
+    assert.match(docs, new RegExp(`\\| \`${k}\` \\|`), `docs: ${k}`);
   }
 });

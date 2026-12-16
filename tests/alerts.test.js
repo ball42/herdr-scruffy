@@ -120,9 +120,9 @@ test("alertProblems: names a bad value anywhere in alert_colors, once", () => {
   assert.deepEqual(alertProblems({ needs: { dark: "#ffd84d", light: "#8a6a00" }, done: "#58a6ff", scenes: { hoth: { needs: "#ffe5de" } } }), []);
 });
 
-test("README: the alert_colors row's first example passes in every scene, night and day", () => {
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  const row = readme.split("\n").find((l) => l.startsWith("| `alert_colors`"));
+test("docs/settings.md: the alert_colors row's first example passes in every scene, night and day", () => {
+  const settings = readFileSync(new URL("../docs/settings.md", import.meta.url), "utf8");
+  const row = settings.split("\n").find((l) => l.startsWith("| `alert_colors`"));
   const ex = JSON.parse(row.match(/`(\{"needs":.*?\})`/)[1]);
   for (const [k, s] of Object.entries(SCENES)) {
     const { tones } = resolveAlerts(ex, k, s);
