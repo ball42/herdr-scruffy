@@ -131,6 +131,25 @@ test("Code Mode: a Bash permission with no description borrows the script's", ()
   assert.equal(f.script, null);
 });
 
+test("Code Mode: Poll, the wait beside a script, keeps what the script asked", () => {
+  const h = setup();
+  h.run("SessionStart");
+  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "ask()", description: "Ask where" } });
+  const questions = [{ header: "Where", question: "Where?", options: [{ label: "Here" }, { label: "There" }] }];
+  h.run("PreToolUse", { tool_name: "AskUserQuestion", tool_input: { questions } });
+  const asked = h.read();
+  assert.equal(asked.menu.questions[0].options.length, 2);
+  h.run("PreToolUse", { tool_name: "Poll", tool_input: {} });
+  assert.deepEqual(h.read(), asked, "the question keeps its options");
+  // A permission prompt from the script survives it too.
+  h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "touch x" } });
+  assert.equal(h.read().menu, null, "a real tool call still ends the question");
+  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "touch x" } });
+  const blocked = h.read();
+  h.run("PreToolUse", { tool_name: "Poll", tool_input: {} });
+  assert.deepEqual(h.read(), blocked, "the permission prompt keeps its command");
+});
+
 test("Code Mode: a REPL with no description leaves the last one", () => {
   const h = setup();
   h.run("SessionStart");
