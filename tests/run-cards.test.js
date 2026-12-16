@@ -308,7 +308,7 @@ test("openRunLog: opens the log in less under the Claude's pane; nothing without
   openRunLog("t1", "/r/x.log", g);
   assert.deepEqual(g.calls, [], "the grid asks herdr-signals, and splits nothing itself");
   assert.deepEqual(g.sets, [
-    ["kit.afterView", { view: "focus", address: "t1", argv: ["less", "-R", "/r/x.log"] }],
+    ["kit.afterView", { view: "focus", address: "t1", argv: ["less", "-R", "/r/x.log"], log: "/r/x.log" }],
     ["kit.viewWant", "focus"],
   ]);
   assert.equal(h.sets.length, 0);
@@ -760,6 +760,7 @@ test("every runCard/openRunLog call in the kit mods passes setShared", async () 
     for (const [call] of src.matchAll(/\b(?:runCard|openRunLog)\([^;\n]*\{[^}]*\}\)/g)) {
       seen++;
       assert.match(call, /\bsetShared\b/, `${m}: ${call}`);
+      assert.match(call, /\bnotify\b/, `${m}: ${call}`);
     }
   }
   assert.equal(seen, 5);

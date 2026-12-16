@@ -128,11 +128,12 @@ export default class KitPane extends View {
       .when(Boolean(r0), (el) => el
         .child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(200).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(r0.step ? `▶ ${r0.step}/${r0.of} ${r0.label}` : `▶ ${r0.label}`))
         .when(Boolean(live), (e) => e.child(div().flex_none().text_size(11).text_color(t.foreground).child(runningText(live.state))))
+        .when(!going && !launch0 && Boolean(st0?.tip), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(st0.tip).child(st0.text)))
         .when(Boolean(launch0), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
         .when(!going && wait0 == null, (e) => e.child(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE)))
         .when(!going && wait0 != null, (e) => e.child(div().flex_none().text_size(11).text_color(ORANGE).child(`⚠ waits on step ${wait0}`)))
         .when(!going && Boolean(seq0), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
-        .when(!going && Boolean(r0.state?.log), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run }))))
+        .when(!going && Boolean(r0.state?.log), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }))))
         .child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2)))
         .child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), t.dim))
         .when(runs.length > 1, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))

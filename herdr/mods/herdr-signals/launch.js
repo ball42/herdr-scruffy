@@ -23,6 +23,20 @@ export function launchProblem(after, step, pane, now) {
   return pane ? null : "The agent's pane is gone, so nothing ran.";
 }
 
+/** Why the log in `after` (kit.afterView's `log`) doesn't open, or null when it does. `step` and `pane` as for launchProblem. */
+export function logProblem(step, pane) {
+  if (step !== "run") return "The focus view didn't open.";
+  return pane ? null : "The agent's pane is gone.";
+}
+
+/** Why a log didn't open, when Herdr refused its terminal (look.js NO_LOG_SPLIT). */
+export const NO_LOG_SPLIT = "Herdr couldn't open a terminal for it.";
+
+/** The toast for a log that didn't open: `where` is its path, and its machine when that isn't this one (look.js logToast). */
+export function logToast(why, where) {
+  return { title: "The log didn't open", body: `${why} The log is at ${where}`, level: "warning" };
+}
+
 /** The next kit.runLaunch with `why` on the card `launch` ({key}) names, for the rail to draw. */
 export function launchFailed(launches, launch, why, now) {
   return { ...(launches ?? {}), [launch.key]: { was: "", n: 1, ...(launches?.[launch.key] ?? {}), at: now, why } };

@@ -230,7 +230,7 @@ export default class Rail extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child("It already ran clean."));
   }
 
-  /** Why a press came to nothing, under its card or set (look.js launchStatus). */
+  /** Why a press came to nothing (look.js launchStatus), or a run never finished (runStatus), under its card or set. */
   launchLine(t, id, l) {
     return div().id(id).text_size(10.5).text_color(t.muted).child(l.tip);
   }
@@ -267,7 +267,7 @@ export default class Rail extends View {
     const clean = st?.tone === "ok";
     const start = () => runCard(a.address, [r], { panes, shared, setShared, run, notify });
     const armed = !going && this.gate.armed(key, Date.now());
-    const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run }), t.dim) : null;
+    const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }), t.dim) : null;
     const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), t.dim);
     if (clean && !said) {
       const label = r.step ? `${r.step}/${r.of} ${r.label}` : r.label;
@@ -298,6 +298,7 @@ export default class Rail extends View {
         .child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, realRun(r).command, cx)))
         .child(xPill))
       .when(Boolean(said?.tip), (el) => el.child(this.launchLine(t, `run-why-${key}`, said)))
+      .when(Boolean(st?.tip) && !said, (el) => el.child(this.launchLine(t, `run-stop-${key}`, st)))
       .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
       .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start)));
   }
