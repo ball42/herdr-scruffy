@@ -19,11 +19,15 @@ const pane = (shell) => ({ pane: "p1", terminal: "t1", tab: "tab1", cwd: "/work"
 const bare = { status: null, status_ms: null, foreground: { name: "zsh", argv: ["/bin/zsh", "-l"], cwd: "/work" } };
 let terminal; // what hc get answers
 let sendCode;
+let screen; // what hc read answers
+let hcDown;
 
 async function start(config, names = { name: "alpha", session_id: S1, turns: 86, at: 1 }) {
   resetHost();
   terminal = bare;
   sendCode = 0;
+  screen = "";
+  hcDown = false;
   host.shared = { layout: "scruffy" };
   host.layouts = ["scruffy"];
   host.layout = { id: "root", type: "row", children: [] };
@@ -34,7 +38,8 @@ async function start(config, names = { name: "alpha", session_id: S1, turns: 86,
   host.exec = async (cmd, args) => {
     const line = [cmd, ...args].join(" ");
     if (cmd === "find" && args[0].endsWith("/names")) return { code: 0, stdout: `1.0 10 ${KIT}/names/t1.json\n`, stderr: "" };
-    if (cmd === "hc") return { code: 0, stdout: JSON.stringify(terminal), stderr: "" };
+    if (cmd === "hc" && args[0] === "read") return { code: 0, stdout: screen, stderr: "" };
+    if (cmd === "hc") return hcDown ? { code: 1, stdout: "", stderr: "no answer" } : { code: 0, stdout: JSON.stringify(terminal), stderr: "" };
     if (line.includes(" hc send ")) return { code: sendCode, stdout: "", stderr: "" };
     if (cmd === "ioreg") return { code: 0, stdout: '"HIDIdleTime" = 999000000000', stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
@@ -131,4 +136,31 @@ test("an agent an add-on says stopped waits on you in the model and on the away 
   say();
   await cx.advance(4000);
   assert.ok(model().agents[0].stopped, "it spoke again, so it can stop again");
+});
+
+
+test("hc not answering at the press types nothing and keeps the row; an old press does nothing", async () => {
+  const cx = await start({ resume_rows: true });
+  await crash(cx);
+  await press(cx, { at: host.now - 60_000 });
+  assert.equal(hcs("get").length, 1, "nobody waits for that press any more");
+  hcDown = true;
+  await press(cx);
+  assert.equal(hcs("send").length, 0);
+  assert.match(host.notes[0].body, /didn't say/);
+  assert.deepEqual(model().resume.map((r) => r.starting), [false]);
+});
+
+test("a Codex the user quit said goodbye in its terminal and leaves no row; one that died does", async () => {
+  const codex = async (text) => {
+    const cx = await start({ resume_rows: true });
+    host.agents = [{ ...agent(), app: "codex" }];
+    await cx.advance(4000);
+    screen = text;
+    await crash(cx);
+    return model().resume.map((r) => r.app);
+  };
+  assert.deepEqual(await codex(`Token usage: 12\nTo continue this session, run: codex resume ${S1}\n$ `), []);
+  assert.deepEqual(hcs("send"), []);
+  assert.deepEqual(await codex("thread 'main' panicked\n$ "), ["codex"]);
 });

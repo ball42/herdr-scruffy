@@ -58,6 +58,25 @@ export function bareShell(text) {
   return { ended: Number.isFinite(v.status_ms) ? v.status_ms : null, cwd: typeof cwd === "string" && cwd ? cwd : null };
 }
 
+/** Lines of history read with the screen when looking for Codex's own goodbye. */
+export const QUIT_READ_LINES = "40";
+const QUIT_TAIL = 8; // its goodbye with a name in place of the id counts only this near the prompt
+
+/**
+ * Whether `screen` (hc read's text) shows Codex said how to go on with
+ * `session`, which it prints when the user quits it and not when it dies: no
+ * hook says a Codex ended. An older goodbye further up is some other session's.
+ */
+export function codexQuit(screen, session) {
+  // A narrow terminal wraps the line anywhere, so the spaces go.
+  const squeeze = (lines) => lines.join("").replace(/\s+/g, "");
+  const lines = String(screen ?? "").split("\n").filter((l) => l.trim());
+  const bye = /Tocontinuethissession,run:?codexresume/g;
+  const all = squeeze(lines);
+  for (const m of all.matchAll(bye)) if (all.startsWith(session, m.index + m[0].length)) return true;
+  return squeeze(lines.slice(-QUIT_TAIL)).search(bye) >= 0;
+}
+
 /**
  * One poll. `state` is kit.resume: {[address]: {app, session, name, cwd,
  * space, space_name, gone, lost, checked, ended}}, one entry per agent seen

@@ -48,7 +48,7 @@ import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./
 import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
-import { bareShell, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
+import { QUIT_READ_LINES, bareShell, codexQuit, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
@@ -158,6 +158,7 @@ const UPDATE_LIMIT_MS = UPDATE_TIMEOUT_MS + 10_000; // past this a check that ne
 const HC_TIMEOUT_MS = 10_000;
 // hc send waits while someone has half a line typed. Past this it is stopped, so it can't type later into whatever they started.
 const RESUME_SEND_MS = 5_000;
+const RESUME_PRESS_MS = 10_000; // a press found later than this (the kit was reloading) is nobody's any more
 const UPDATE_CHECK_KEY = "kit.updateCheck"; // the check key's answer for kit-update: {asked, state, offline, problem}
 
 // Offline, a rate limit or Discord's own trouble passes; any other refusal would only be refused again.
@@ -1078,10 +1079,10 @@ export default class Signals extends View {
     }
   }
 
-  /** One terminal as hc shows it, when it runs nothing but its shell (resume.js bareShell), else null. */
+  /** One terminal as hc shows it: `found` when it runs nothing but its shell (resume.js bareShell), else null; `answered` false when hc couldn't say. */
   async shellAt(address) {
     const r = await exec("hc", ["get", address, "--json"], { timeout: HC_TIMEOUT_MS }).catch(() => null);
-    return r?.code === 0 ? bareShell(r.stdout) : null;
+    return { answered: r?.code === 0, found: r?.code === 0 ? bareShell(r.stdout) : null };
   }
 
   /** The rail's ↻ Resume rows this poll; looks at each terminal once, when its agent has been gone long enough. */
@@ -1097,23 +1098,33 @@ export default class Signals extends View {
     });
     if (step.changed) setShared("kit.resume", step.state);
     for (const address of step.check) {
-      const { session } = step.state[address];
+      const { app, session } = step.state[address];
       // Marked before the answer, so the next poll doesn't ask again.
       setShared("kit.resume", looked(shared("kit.resume"), address, session, null, now));
       cx.spawn(async () => {
-        const found = await this.shellAt(address);
-        if (found) setShared("kit.resume", looked(shared("kit.resume"), address, session, found, Date.now()));
+        const { found } = await this.shellAt(address);
+        if (!found) return;
+        if (app === "codex") {
+          const r = await exec("hc", ["read", address, "--lines", QUIT_READ_LINES], { timeout: HC_TIMEOUT_MS }).catch(() => null);
+          if (r?.code !== 0) return;
+          if (codexQuit(r.stdout, session)) {
+            if (shared("kit.resume")?.[address]?.session === session) setShared("kit.resume", dropResume(shared("kit.resume"), address));
+            return;
+          }
+        }
+        setShared("kit.resume", looked(shared("kit.resume"), address, session, found, Date.now()));
       });
     }
     for (const a of agents) delete this.resuming[a.address];
     return resumeRows(shared("kit.resume"), files, this.resuming, now);
   }
 
-  /** A press on a ↻ Resume row (kit.resumeWant {address, leave?}): its ✕, or start the agent again. */
+  /** A press on a ↻ Resume row (kit.resumeWant {address, leave, at}): its ✕, or start the agent again. */
   resumePress(cx) {
     if (!this.owns() || checking()) return;
     const want = shared("kit.resumeWant");
     setShared("kit.resumeWant", null);
+    if (!(Math.abs(Date.now() - want?.at) <= RESUME_PRESS_MS)) return;
     const e = shared("kit.resume")?.[want?.address];
     if (!e || e.ended === null) return;
     if (want.leave === true) { setShared("kit.resume", dropResume(shared("kit.resume"), want.address)); return; }
@@ -1130,7 +1141,8 @@ export default class Signals extends View {
 
   /** Types the agent's own resume command into its terminal, if that still runs nothing but a shell. Resolves to what went wrong, or null. */
   async resumeAgent(address, e) {
-    const found = await this.shellAt(address);
+    const { answered, found } = await this.shellAt(address);
+    if (!answered) return "Herdr didn't say what its terminal is running, so nothing was typed. Press it again.";
     // Something else runs there now: the row goes, and comes back once the shell is bare again.
     if (!found || agents().some((a) => a.address === address)) {
       setShared("kit.resume", looked(shared("kit.resume"), address, e.session, null, Date.now()));

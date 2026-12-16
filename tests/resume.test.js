@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PIN_GRACE_MS } from "../herdr/mods/herdr-signals/pins.js";
-import { RECHECK_MS, RESUME_GRACE_MS, RESUME_KEEP_MS, STARTING_MS, bareShell, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "../herdr/mods/herdr-signals/resume.js";
+import { codexQuit, RECHECK_MS, RESUME_GRACE_MS, RESUME_KEEP_MS, STARTING_MS, bareShell, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "../herdr/mods/herdr-signals/resume.js";
 
 const S1 = "11111111-2222-4333-8444-555555555555";
 const S2 = "99999999-2222-4333-8444-555555555555";
@@ -101,4 +101,14 @@ test("a press shows as starting until its time is up", () => {
   const s = looked(step(gone(), { now: due }).state, "t1", S1, { ended: 900, cwd: null }, due);
   assert.equal(resumeRows(s, {}, { t1: due }, due + 1)[0].starting, true);
   assert.equal(resumeRows(s, {}, { t1: due }, due + STARTING_MS)[0].starting, false);
+});
+
+test("codexQuit: Codex's own goodbye for this session, wrapped or named, not an older one", () => {
+  const id = "11111111-2222-4333-8444-555555555555";
+  assert.equal(codexQuit(`x\nTo continue this session, run: codex resume ${id}\n$ ls\na\nb\nc\nd\ne\nf\ng\nh\n$ `, id), true);
+  assert.equal(codexQuit(`To continue this ses\nsion, run codex resu\nme ${id.slice(0, 20)}\n${id.slice(20)}\n`, id), true, "a narrow terminal, the older words");
+  assert.equal(codexQuit("To continue this session, run: codex resume my-thread\n$ ", id), true, "a named one, right above the prompt");
+  assert.equal(codexQuit(`To continue this session, run: codex resume other\n${"line\n".repeat(20)}$ `, id), false);
+  assert.equal(codexQuit(`$ codex resume '${id}'\nthread panicked\n$ `, id), false, "the command the row typed isn't a goodbye");
+  assert.equal(codexQuit(undefined, id), false);
 });
