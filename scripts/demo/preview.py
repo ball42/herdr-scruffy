@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the gallery picture, herdr/preview.png: one scene full size, the
-headline, the strip's count, one large needs-you card and four framed scenes,
-so it still reads at the gallery card's 400 px.
+headline, the strip's count, one large needs-you card, four framed scenes and
+the name with its line, so it still reads at the gallery card's 400 px.
 
   python3 -I scripts/demo/preview.py            herdr/preview.png, and its record
   python3 -I scripts/demo/preview.py OUT.png    a drawing elsewhere, no record
@@ -120,6 +120,13 @@ def headline(base, x, y, size):
         ImageDraw.Draw(base).text((x, ly), line, font=f, fill=TEXT)
 
 
+def signature(base, x, y):
+    """The layout's name and its line, under the card."""
+    d = ImageDraw.Draw(base)
+    d.text((x, y), "scruffy", font=font(76, "Heavy"), fill=TEXT, anchor="ls")
+    d.text((x, y + 54), "The nerf Herdr for your agents", font=font(38, "Semibold"), fill=TEXT, anchor="ls")
+
+
 def strip_count(base, x, y, s):
     """The strip's count, as the kit draws it: the hand and NEEDS YOU on the scene's badge."""
     d = ImageDraw.Draw(base)
@@ -196,6 +203,7 @@ def draw(drawn):
     headline(base, 90, 80, 84)
     strip_count(base, 90, 300, s)
     needs_card(base, (90, 430, 900, 790), s, 0.9)
+    signature(base, 90, 890)
     w, h, gap = 300, 172, 20
     x, y = W - 70 - 2 * w - gap, H - 56 - 2 * h - gap
     for i, key in enumerate(FRAMED):
