@@ -1,5 +1,5 @@
-// kit-jump's pure logic: which Claudes the picker lists, how a typed query
-// matches and ranks them, and the cursor. No herdr globals here; main.js draws
+// kit-jump's pure logic: which agents the picker lists, how a typed query
+// matches and ranks them, and the cursor (past sessions are past.js). No herdr globals here; main.js draws
 // and wires it.
 
 export const ROW_H = 36;
@@ -7,9 +7,11 @@ export const ROWS = 9;
 export const HEADER = 64; // px: the heading and the query line
 export const PAD = 12;
 
-/** The dialog's exact size in px: the header over ROWS rows, so nothing clips. Keep equal to strip-fit.js JUMP_DIALOG. */
-export function dialogSize() {
-  return { width: 560, height: HEADER + ROWS * ROW_H + 2 * PAD + 20 };
+export const PAST_ROWS = 13; // with past sessions listed too
+
+/** The dialog's exact size in px: the header over its rows, so nothing clips. Keep equal to strip-fit.js JUMP_DIALOG and, with `past` sessions listed, JUMP_PAST_DIALOG. */
+export function dialogSize(past = false) {
+  return { width: past ? 620 : 560, height: HEADER + (past ? PAST_ROWS : ROWS) * ROW_H + 2 * PAD + 20 };
 }
 
 /** The word and glyph a state carries (a glyph and a word, never colour alone). */
@@ -19,11 +21,13 @@ export const STATES = {
   working: { glyph: "●", word: "working" },
   idle: { glyph: "·", word: "idle" },
   settled: { glyph: "✓", word: "settled" },
+  stopped: { glyph: "■", word: "stopped" },
 };
 
-/** The state a row shows: settled beats done or idle; anything unknown reads as idle. */
+/** The state a row shows: settled beats the rest, one that stopped without finishing isn't done or idle, and anything unknown reads as idle. */
 export function stateOf(a) {
   if (a.settled) return "settled";
+  if (a.stopped) return "stopped";
   return STATES[a.status] ? a.status : "idle";
 }
 
@@ -109,17 +113,19 @@ export const jumpStart = () => ({ query: "", index: 0 });
  * puts the cursor back on the best match; up and down (or ctrl-p and ctrl-n)
  * move and stop at the ends; backspace deletes; `enter` picks the row under
  * the cursor (`pick` is its address, null when nothing matches); `escape`
- * closes. Unknown keys change nothing.
- * @returns {{state: {query: string, index: number}, pick: string|null, close: boolean, handled: boolean}}
+ * closes. Unknown keys change nothing. `shown` is the list as drawn, when it
+ * holds more than `rows`: Enter on a past session there gives it as `past` and
+ * leaves the picker open, since opening one can fail.
+ * @returns {{state: {query: string, index: number}, pick: string|null, past?: object, close: boolean, handled: boolean}}
  */
-export function jumpStep(state, ev, rows) {
+export function jumpStep(state, ev, rows, shown = jumpFilter(rows, state.query)) {
   const ks = ev?.keystroke ?? "";
-  const shown = jumpFilter(rows, state.query);
   const last = Math.max(0, shown.length - 1);
   const keep = (next) => ({ state: next, pick: null, close: false, handled: true });
   if (ks === "escape") return { state, pick: null, close: true, handled: true };
   if (ks === "enter") {
     const row = shown[Math.min(state.index, last)];
+    if (row?.past) return { state, pick: null, past: row, close: false, handled: true };
     return { state, pick: row?.address ?? null, close: Boolean(row), handled: true };
   }
   if (ks === "down" || ks === "ctrl-n") return keep({ ...state, index: Math.min(state.index + 1, last) });

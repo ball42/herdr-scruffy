@@ -470,6 +470,19 @@ test("an interrupted layout pass expires even when its timer never fires", async
   assert.equal(host.shared["kit.sceneWant"], null);
 });
 
+test("the jump key hands kit-jump the past-sessions commands only when the config lists one", async () => {
+  const config = "/home/test/.config/herdr-kit/config.json";
+  const open = async (cfg) => {
+    const { view } = await start({}, { tree: coreTree(), files: { [config]: JSON.stringify(cfg) } });
+    host.overlays = [];
+    view.command("jump");
+    return host.overlays;
+  };
+  assert.deepEqual(await open({}), [{ mod: "kit-jump", kind: "dialog", width: 560, height: 432 }]);
+  const past = { past_sessions_command: ["tool", "recent"], past_search_command: ["tool", "{query}"], past_page_command: [] };
+  assert.deepEqual(await open(past), [{ mod: "kit-jump", kind: "dialog", width: 620, height: 576, props: { past } }]);
+});
+
 test("cmd-. opens the key sheet, and a second press while it is up closes it", async () => {
   const { view } = await start({ layout: "scruffy" }, { tree: coreTree() });
   host.overlays = [];

@@ -129,6 +129,8 @@ export const KEYS_DIALOG = { width: 660, height: 502 };
 
 /** The jump picker's dialog (kit-jump/jump.js `dialogSize` is the same, a test keeps them equal). */
 export const JUMP_DIALOG = { width: 560, height: 432 };
+/** The same with past sessions listed too (config `past_sessions_command`). */
+export const JUMP_PAST_DIALOG = { width: 620, height: 576 };
 
 /** The update dialog (kit-update/update.js `dialogSize` is the same, a test keeps them equal). */
 export const UPDATE_DIALOG = { width: 513, height: 500 };

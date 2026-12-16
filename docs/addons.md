@@ -118,6 +118,21 @@ A mod that runs in a window of its own can put buttons on the strip with no entr
 
 They are drawn after the listed add-on's buttons, up to 4 in all, and one whose `id` is already taken is dropped. Presses arrive in `kit.addon.press` as for any button. The key is separate because a listed add-on owns `kit.addon.buttons`, and each key has one writer: an unlisted mod never writes that one, and a listed one never writes this one. One unlisted mod can use it at a time.
 
+## Past sessions
+
+Not an add-on: three config commands let the jump picker (`cmd-shift-k`) list closed sessions from any tool that keeps them. `past_sessions_command` prints the recent ones, newest first, and `past_search_command`, whose `{query}` becomes the typed words as one argument, prints what a full search found, best first. Both print
+
+```json
+{ "sessions": [{ "title": "Fix the login page", "project": "site", "project_path": "/home/you/code/site",
+  "session_id": "0f8e2b1c-0000-4000-8000-000000000001", "resume": "cd /home/you/code/site && claude --resume 0f8e2b1c-0000-4000-8000-000000000001",
+  "turns": 41, "last_at": "2026-12-01T15:00:01Z", "fleet": false, "transcript": true }] }
+```
+
+- `resume` is never run. It has to end in `claude --resume <id>` or `codex resume <id>` with a UUID that is `session_id` (a `codex:` before it is fine); the picker then starts that program itself, in a new tab in `project_path`.
+- `transcript`: the session's file is still there. `false` means it can only be read: Enter runs `past_page_command`, whose `{id}` becomes `session_id` and which opens the page itself. Without that command such a session isn't listed.
+- `fleet`: another agent started it. It is left out until the typed words, three letters or more, are in its title.
+- A session whose id an open agent has is left out. A command that fails, takes over 15 s (30 s for a search), or prints anything else is said in the list's heading; the open agents still work.
+
 ## Opening Run cards in another mod
 
 A mod that shows commands its own way can offer to open an agent's Run cards. The rail then draws a button, `⤢ <label>`, on that agent's `▶ RUNS` line, and a click asks the mod to open them. The mod needs no block in the layout and no entry in `addons`, only to be running.
