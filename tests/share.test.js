@@ -171,9 +171,9 @@ test("share mode starts off, even when shared state says on, unless config share
   assert.equal(host.shared["kit.share"], false);
 });
 
-test("share_mode is documented: config.example.json, the README table and the key", () => {
+test("share_mode is documented: config.example.json, the Config table and the key", () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
   assert.equal(JSON.parse(read("config.example.json")).share_mode, false);
-  assert.match(read("README.md"), /\| `share_mode` \| `false` \|/);
-  assert.match(read("README.md"), /\| `cmd-shift-h` \|/);
+  assert.match(read("docs/settings.md"), /\| `share_mode` \| `false` \|/);
+  assert.match(read("docs/keys.md"), /\| `cmd-shift-h` \|/);
 });
