@@ -1,3 +1,4 @@
+import { needStatus } from "./model.js";
 import { prReady } from "./prs.js";
 
 // Counts for the strip and the Stream Deck. Discord rules live in card.js.
@@ -18,8 +19,8 @@ export function summary(snapshot, snoozed = []) {
   const live = snapshot.filter((a) => !a.snoozed && !a.group && !muted.has(a.address));
   // Done Claudes held back by focus mode: counted apart, muted, never alerting.
   const held = snapshot.filter((a) => a.snooze_focus && !a.group && a.status === "done").length;
-  const blocked = live.filter((a) => a.status === "blocked");
-  const done = live.filter((a) => a.status === "done");
+  const blocked = live.filter((a) => needStatus(a) === "blocked");
+  const done = live.filter((a) => needStatus(a) === "done");
   // Done with a merge-ready PR: a subset of `done`, which the strip shows apart.
   const ready = done.filter((a) => prReady(a.pr));
   const first = blocked[0] ?? done[0] ?? null;
@@ -37,17 +38,17 @@ export function summary(snapshot, snoozed = []) {
     agents: live.slice(0, MAX_DECK_AGENTS).map((a) => ({
       address: a.address,
       name: a.name ?? null,
-      kind: a.status === "blocked" || a.status === "done" ? a.status : null,
-      status: a.status,
+      kind: needStatus(a) === "blocked" || needStatus(a) === "done" ? needStatus(a) : null,
+      status: needStatus(a),
       card: a.card ?? null,
-      since: a.status === "blocked" || a.status === "done" ? (a.attention?.since ?? null) : null,
+      since: needStatus(a) === "blocked" || needStatus(a) === "done" ? (a.attention?.since ?? null) : null,
     })),
   };
 }
 
-/** The Dock badge's count: every blocked Claude, grouped ones too, since nothing else shows while Herdr is hidden. */
+/** The Dock badge's count: every agent that needs you, grouped ones too, since nothing else shows while Herdr is hidden. */
 export function dockCount(snapshot) {
-  return snapshot.filter((a) => !a.snoozed && a.status === "blocked").length;
+  return snapshot.filter((a) => !a.snoozed && needStatus(a) === "blocked").length;
 }
 
 /**

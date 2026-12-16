@@ -15,7 +15,18 @@ export function cardStale(at, now) {
   return typeof at === "number" && now - at >= ASKS_STALE_MS;
 }
 // Waiting on a decision ranks between blocked and done: it stops work, a finished Claude doesn't.
-const rowRank = (r) => (r.status !== "working" && r.status !== "blocked" && r.card ? 0.5 : rank(r.status));
+const rowRank = (r) => (r.stopped ? 0 : r.status !== "working" && r.status !== "blocked" && r.card ? 0.5 : rank(r.status));
+
+/** The state the user has to act on: an agent that stopped without finishing (addons.js markStopped) waits on them like a blocked one. */
+export const needStatus = (a) => (a.stopped ? "blocked" : a.status);
+
+/** The last thing an agent said, for one that stopped: its closing question, else the last paragraph of its reply, else null. */
+export function lastWords(n) {
+  const ask = typeof n?.ask_text === "string" ? n.ask_text.trim() : "";
+  if (ask) return ask;
+  const said = typeof n?.said === "string" ? n.said.split("\n").map((l) => l.trim().replace(/^• /, "")).filter(Boolean) : [];
+  return said.at(-1) ?? null;
+}
 
 /** True for a "run" card whose runs all finished with exit 0 and no Ask is left. */
 function allRan(card, runs, asks) {
@@ -28,18 +39,19 @@ function allRan(card, runs, asks) {
  * `since` is Herdr's own time for the change when it has one (since.js), else
  * the poll that first showed it. `saw` is that poll when the two differ, for
  * judging a click made from what was on screen (snooze.js); a first look at a
- * Claude, as after a reload, has no such poll.
+ * Claude, as after a reload, has no such poll. One marked `stopped` is blocked since its turn ended.
  */
 export function attentionStep(prev, agents, now) {
   const next = {};
   for (const a of agents) {
     const p = prev[a.address];
-    if (a.status === "blocked" || a.status === "done") {
-      const same = p && p.kind === a.status;
-      const since = herdrSince(a.since, now) ?? (same ? p.since : now);
+    const status = needStatus(a);
+    if (status === "blocked" || status === "done") {
+      const same = p && p.kind === status;
+      const since = herdrSince(a.stopped?.since ?? a.since, now) ?? (same ? p.since : now);
       const saw = !p ? since : same && since === p.since ? (p.saw ?? since) : now;
-      const seen = a.status === "blocked" && ((same && p.seen) || a.focused);
-      next[a.address] = { kind: a.status, since, seen, ...(saw === since ? {} : { saw }) };
+      const seen = status === "blocked" && ((same && p.seen) || a.focused);
+      next[a.address] = { kind: status, since, seen, ...(saw === since ? {} : { saw }) };
     } else {
       next[a.address] = { kind: null, since: null, seen: false };
     }
@@ -67,7 +79,7 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
     const sz = snoozeInfo(snooze[a.address], now);
     // Focus mode holds a done Claude like a snooze: dimmed, no alert from the kit.
     const settled = settledNow(settle?.[a.address], a.status);
-    const held = focusHolds(focus, a.status) && !settled;
+    const held = focusHolds(focus, needStatus(a)) && !settled;
     const snoozed = sz.snoozed || held || settled;
     // Run cards with the state their run last wrote.
     const runs = (n.runs ?? []).map((r) => ({ ...r, state: (r.id && runstate[`${a.address}-${r.id}`]) || null }));
@@ -108,6 +120,10 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
       // Minutes since its turn ended once its prompt cache is cold, else null; running sub-agents; plan checkbox progress.
       cold: n.cold ?? null,
       subagents: n.subagents ?? 0,
+      // How many tasks and timers its ended turn left running, which will wake it again (the name hook's Stop).
+      background: a.status === "done" || a.status === "idle" ? (n.background ?? 0) : 0,
+      // It stopped without finishing, an add-on says: {since, words}, the words its last ones.
+      stopped: a.stopped ? { since: a.stopped.since, words: lastWords(n) } : null,
       plan_progress: n.plan_progress ?? null,
       snoozed,
       snooze_until: sz.snooze_until,

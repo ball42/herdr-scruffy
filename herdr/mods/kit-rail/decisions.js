@@ -74,7 +74,7 @@ export function decisionOf(kind, a, o, text) {
   }
   if (kind === "reply") {
     const answer = clip(text);
-    return answer ? { kind, question: clip(a.ask_text), answer } : null;
+    return answer ? { kind, question: clip(a.ask_text || a.stopped?.words), answer } : null;
   }
   return null;
 }

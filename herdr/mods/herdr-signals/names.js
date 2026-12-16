@@ -123,6 +123,7 @@ export function resolveNames(memo, { agents, files, now }) {
     n.ask_text = f && typeof f.ask_text === "string" ? f.ask_text : null;
     n.stop_at = f && Number.isFinite(f.stop_at) ? f.stop_at : null;
     n.subagents = f && Array.isArray(f.subagents) ? f.subagents : [];
+    n.background = f && small(f.background) ? f.background : 0;
     n.plan = f ? cleanPlanPath(f.plan) : null;
     n.said = f && typeof f.said === "string" && f.said.trim() ? Array.from(f.said).slice(0, MAX_SAID).join("") : null;
   }

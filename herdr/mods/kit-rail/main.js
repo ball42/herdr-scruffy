@@ -16,7 +16,9 @@ import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railAgen
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
-import { saidGist, saidLines } from "./answer.js";
+import { isRemote, saidGist, saidLines } from "./answer.js";
+import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
+import { resumeRow } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
@@ -29,7 +31,7 @@ const SPINNER = "mods/workspace-chrome/spinner.svg";
  */
 function asksFor(a) {
   const items = openItems(a);
-  if (a.status === "working" || items.length === 0) return null;
+  if (a.status === "working" || a.stopped || items.length === 0) return null;
   const blocked = !a.snoozed && a.attention.kind === "blocked";
   return asksBadge(items, a.card_stale && !blocked, blocked && a.attention.pulse);
 }
@@ -45,6 +47,9 @@ function marks(a, t) {
   if (typeof a.cold === "number") one("cold", COLD_LABEL, coldTip(a), t.dim);
   return out;
 }
+
+/** The glyph for what an agent wants of you: ■ for one that stopped without finishing, else look.js's mark. */
+const needMark = (a) => (a.stopped ? stoppedMark() : mark(a.attention.kind, a.attention.pulse));
 
 function statusGlyph(a, t) {
   if (a.status === "working") return svg(SPINNER).size(11).flex_none().text_color(t.working).spin(900);
@@ -190,9 +195,10 @@ export default class Rail extends View {
 
   /** The open card, drawn by expand.js. */
   expanded(a, t, current = false) {
-    const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
+    const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : needMark(a) ?? statusGlyph(a, t);
     const meta = [
-      a.attention.kind === "blocked" && a.attention.since ? div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`) : null,
+      a.stopped ? stoppedLine(a, t) : null,
+      a.attention.kind === "blocked" && !a.stopped && a.attention.since ? div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`) : null,
       a.attention.kind === "done" && a.attention.since ? div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`) : null,
       a.hint ? hintLine(a, t) : null,
       prLine(a, t),
@@ -200,7 +206,7 @@ export default class Rail extends View {
     ].filter(Boolean);
     return this.answer.draw(a, t, {
       glyph,
-      mark: a.card ? cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE) : null,
+      mark: a.card && !a.stopped ? cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE) : null,
       chip: modelChip(a.model ?? null, t, "full"),
       ctx: ctxBadge(a, t),
       edge: ctxEdge(ctxMeter(a.ctx_left), t, 7),
@@ -417,7 +423,7 @@ export default class Rail extends View {
 
   card(a, t, current, expandable = false) {
     const badge = asksFor(a);
-    const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
+    const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
     const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
@@ -427,7 +433,7 @@ export default class Rail extends View {
       .child(h_flex().gap(7).items_center()
         .when(expandable && this.multi.showTick(a, this.hoverCard), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
-        .when(Boolean(a.card), (el) => el.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE).opacity(a.card_stale ? 0.45 : 1)))
+        .when(Boolean(a.card) && !a.stopped, (el) => el.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE).opacity(a.card_stale ? 0.45 : 1)))
         .when(Boolean(badge), (el) => el.child(badge))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(a.name))
         .children(marks(a, t))
@@ -440,7 +446,12 @@ export default class Rail extends View {
       // A finished Claude's closing question, so it reads without expanding.
       .when(a.attention.kind !== "blocked" && Boolean(a.card) && Boolean(a.ask_text), (el) => el.child(div().id(`ask-${a.address}`).truncate().text_size(11)
         .text_color(a.attention.kind === "done" ? BLUE : t.foreground).opacity(a.card_stale ? 0.6 : 1).tooltip(a.ask_text).child(withCard(a.card, a.ask_text))))
-      .when(a.attention.kind === "blocked" && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`)))
+      .when(Boolean(a.stopped), (el) => el.children(stoppedRows(a, t, {
+        reply: expandable && !isRemote(a.address) ? (cx) => { this.answer.remember(); this.answer.expand(a, cx); } : null,
+        open: (_e, cx) => click(a, cx, true),
+        leave: (_e, cx) => this.answer.leave(a, cx),
+      })))
+      .when(a.attention.kind === "blocked" && !a.stopped && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`)))
       .when(Boolean(saidGist(a)), (el) => el.child(saidPeek(a, t)))
       .when(a.attention.kind === "done" && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`)))
       .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(a.tool)))
@@ -519,13 +530,13 @@ export default class Rail extends View {
 
   chip(a, t, current) {
     const badge = asksFor(a);
-    const glyph = a.snoozed ? snoozeGlyph(t.dim) : badge && a.attention.kind === "blocked" ? null : mark(a.attention.kind, a.attention.pulse) ?? statusGlyph(a, t);
+    const glyph = a.snoozed ? snoozeGlyph(t.dim) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
     const el = h_flex().id(`chip-${a.address}`).relative().h(24).pl(CHIP_PAD.l).pr(CHIP_PAD.r).gap(6).flex_none().items_center().rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => click(a, cx))
       .when(Boolean(glyph), (e) => e.child(glyph))
-      .when(Boolean(a.card), (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
+      .when(Boolean(a.card) && !a.stopped, (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
       .when(Boolean(badge), (e) => e.child(badge))
       .child(div().max_w(160).truncate().text_size(12).text_color(t.foreground).child(a.name))
       .child(modelChip(a.model ?? null, t, "letter"))
@@ -614,7 +625,7 @@ export default class Rail extends View {
     const listed = railAgents(agents, this.answer.open?.address);
     if (!this.share) this.multi.sync(listed, cx);
     const bar = this.share ? null : this.multi.bar(t);
-    const plan = railRows(listed, { bar: Boolean(bar), loose: model?.rows ?? [] });
+    const plan = railRows(listed, { bar: Boolean(bar), loose: model?.rows ?? [], resume: model?.resume ?? [] });
     const rowOf = plan.rowOf;
     const hereRow = rowOf[here] ?? -1;
     const drawClaude = (a) => {
@@ -625,9 +636,10 @@ export default class Rail extends View {
     const rows = plan.rows.map((r, n) => {
       if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
       if (r.kind === "claude") return this.trayRow(r, listed, model?.current_space, t, drawClaude);
+      if (r.kind === "resume") return this.trayRow(r, listed, model?.current_space, t, (a) => resumeRow(a, t));
       if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t));
       if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child(agents.length ? "No other agents" : "No agents yet"));
-      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(plan.rows[n - 1]?.kind === "claude" ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No agent on these"));
+      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(["claude", "resume"].includes(plan.rows[n - 1]?.kind) ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No agent on these"));
       return div().pb(ROW_GAP).child(this.looseRow(r.r, t));
     });
     this.scrollTo(here, hereRow);

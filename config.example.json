@@ -19,6 +19,7 @@
   "rotate_minutes": 0,
   "update_check": true,
   "cache_cold_minutes": 5,
+  "resume_rows": false,
   "addons": [],
   "usage_meter": false,
   "dock_badge": false,

@@ -76,25 +76,26 @@ export function scrollStep(prev, focus, index) {
 
 /**
  * The Claudes the rail lists: all but the ones an add-on shows as a group
- * (`group`, docs/addons.md), keeping a grouped one that waits on the user, so
- * its question can be answered from the rail like any other. `open` is the
+ * (`group`, docs/addons.md), keeping a grouped one that waits on the user
+ * (blocked, or `stopped` without finishing), so it can be answered from the rail like any other. `open` is the
  * Claude whose card is open: it stays until the card closes, whatever its state.
  */
 export function railAgents(agents, open = null) {
-  return (agents ?? []).filter((a) => !a.group || a.status === "blocked" || a.address === open);
+  return (agents ?? []).filter((a) => !a.group || a.status === "blocked" || Boolean(a.stopped) || a.address === open);
 }
 
 /**
  * The rail list's rows in order, as plain records the render draws: the
  * multi-select bar, the add-on rows marked `top`, each Claude (its `tray` says which space's tray it is
  * drawn in and where: the first row carries the heading and the top edge, the
- * last the bottom edge, every row the side edges), the "no Claudes" line, then
- * the loose rows under their heading. `rowOf` is each Claude's own row index,
+ * last the bottom edge, every row the side edges), each ended agent that can be
+ * resumed at the foot of its space's tray (kind "resume"; a space with no agent
+ * left gets a tray for it), the "no Claudes" line, then the loose rows under their heading. `rowOf` is each Claude's own row index,
  * for ScrollHandle.scroll_to_item.
  * @param agents the rail's Claudes, grouped by space in order
- * @param opts {bar: whether the multi bar shows, loose: the add-on rows}
+ * @param opts {bar: whether the multi bar shows, loose: the add-on rows, resume: the model's resume rows}
  */
-export function railRows(agents, { bar = false, loose = [] } = {}) {
+export function railRows(agents, { bar = false, loose = [], resume = [] } = {}) {
   const rows = [];
   const rowOf = {};
   if (bar) rows.push({ kind: "bar" });
@@ -103,16 +104,23 @@ export function railRows(agents, { bar = false, loose = [] } = {}) {
   let prev = null;
   // A tray's last row closes it: "last", or "only" when it is also the first.
   const close = () => { if (prev) prev.tray.pos = prev.tray.pos === "first" ? "only" : "last"; };
-  for (const a of agents) {
+  const add = (kind, a) => {
     const fresh = !prev || a.space !== prev.a.space;
     if (fresh) close();
-    const row = { kind: "claude", a, tray: { a: fresh ? a : prev.tray.a, pos: fresh ? "first" : "mid" } };
-    rowOf[a.address] = rows.length;
+    const row = { kind, a, tray: { a: fresh ? a : prev.tray.a, pos: fresh ? "first" : "mid" } };
+    if (kind === "claude") rowOf[a.address] = rows.length;
     rows.push(row);
     prev = row;
-  }
+  };
+  const ended = [...resume];
+  const endedIn = (space) => { for (let i = 0; i < ended.length;) { if (ended[i].space === space) add("resume", ended.splice(i, 1)[0]); else i++; } };
+  agents.forEach((a, i) => {
+    add("claude", a);
+    if (agents[i + 1]?.space !== a.space) endedIn(a.space);
+  });
+  while (ended.length) endedIn(ended[0].space);
   close();
-  if (!agents.length && !bar) rows.push({ kind: "empty" });
+  if (!agents.length && !resume.length && !bar) rows.push({ kind: "empty" });
   if (under.length) {
     rows.push({ kind: "looseHead" });
     for (const r of under) rows.push({ kind: "loose", r });

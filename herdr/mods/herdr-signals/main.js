@@ -15,12 +15,12 @@ import {
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
 import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
-import { initialCardState, cardStep, buildCard, buildBackCard, mergeWaited } from "./card.js";
+import { initialCardState, cardStep, buildCard, buildBackCard, mergeWaited, stoppedAsk } from "./card.js";
 import { cardHold, renewDue, STILL_POLLS, watchClaim } from "./away-claim.js";
 import { pollerOwner, pollerStep } from "./poller.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
-import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, readRunState, railOrder, urgentHit } from "./model.js";
+import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, lastWords, needStatus, readRunState, railOrder, urgentHit } from "./model.js";
 import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle } from "./focus.js";
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
@@ -48,11 +48,12 @@ import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./
 import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
+import { QUIT_READ_LINES, bareShell, codexQuit, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
 import { isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
-import { ADDON_KEYS, cardName, deckBadge, pressCommand, readAddon, readGrouped, readRunOpen, withBadges, withGroups } from "./addons.js";
+import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups } from "./addons.js";
 import { checkNotes, parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
 const DEFAULTS = {
@@ -84,6 +85,7 @@ const DEFAULTS = {
   rotate_minutes: 0, // a rotation interval of your own, beside the picker's presets (rotate.js); 0 is none
   update_check: true, // ask the checkout's git remote for a newer version, at start and every 3 hours (update.js)
   cache_cold_minutes: 5, // an idle Claude past this many minutes is marked cold; 0 is off
+  resume_rows: false, // offer to start an agent that crashed or was killed again, in its own terminal (resume.js)
   addons: [],
 };
 /** Whether share mode (kit.share) is on. */
@@ -153,6 +155,10 @@ const CARD_BUSY_MS = 60_000; // a Discord request that never answers is given up
 const UPDATE_TICK_MS = 5_000; // how often checkUpdate reads the install record, which clears the button after an update, and looks whether a check is due
 const UPDATE_TIMEOUT_MS = 60_000; // exec's limit on one check: it fetches
 const UPDATE_LIMIT_MS = UPDATE_TIMEOUT_MS + 10_000; // past this a check that never settled is given up on
+const HC_TIMEOUT_MS = 10_000;
+// hc send waits while someone has half a line typed. Past this it is stopped, so it can't type later into whatever they started.
+const RESUME_SEND_MS = 5_000;
+const RESUME_PRESS_MS = 10_000; // a press found later than this (the kit was reloading) is nobody's any more
 const UPDATE_CHECK_KEY = "kit.updateCheck"; // the check key's answer for kit-update: {asked, state, offline, problem}
 
 // Offline, a rate limit or Discord's own trouble passes; any other refusal would only be refused again.
@@ -265,6 +271,7 @@ export default class Signals extends View {
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
     this.dismissedPath = `${home()}/.config/herdr-kit/runs-dismissed.json`;
     this.dismissedSaved = null;
+    this.resuming = {}; // address -> when its ↻ Resume was pressed (resume.js)
     this.bgHomes = {}; // address -> the background session's names key it shows (folder.js backgroundHomes)
     this.dismissedWriting = false;
     this.runstate = {};
@@ -310,7 +317,7 @@ export default class Signals extends View {
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
       if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
         // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
-        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); }
+        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.resumeWant", null); }
       await this.loadRotate();
       cx.notify();
       await this.checkLayout();
@@ -330,6 +337,7 @@ export default class Signals extends View {
         // Its own try: a landing that throws must not take the picker's rows with it.
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
+        if (shared("kit.resumeWant")) this.resumePress(cx);
         if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
       });
       this.every(cx, RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
@@ -593,6 +601,12 @@ export default class Signals extends View {
   groupedData() {
     if (!Array.isArray(this.cfg?.addons) || !this.cfg.addons.length) return {};
     return readGrouped(shared(ADDON_KEYS.grouped), this.started);
+  }
+
+  // The agents an add-on says stopped without finishing (kit.addon.stopped), under the same rules.
+  stoppedData() {
+    if (!Array.isArray(this.cfg?.addons) || !this.cfg.addons.length) return {};
+    return readStopped(shared(ADDON_KEYS.stopped), this.started);
   }
 
   // Another mod's offer to open Run cards (kit.addon.runOpen). Any running mod may
@@ -1063,6 +1077,81 @@ export default class Signals extends View {
     } finally {
       this.rotateWriting = null;
     }
+  }
+
+  /** One terminal as hc shows it: `found` when it runs nothing but its shell (resume.js bareShell), else null; `answered` false when hc couldn't say. */
+  async shellAt(address) {
+    const r = await exec("hc", ["get", address, "--json"], { timeout: HC_TIMEOUT_MS }).catch(() => null);
+    return { answered: r?.code === 0, found: r?.code === 0 ? bareShell(r.stdout) : null };
+  }
+
+  /** The rail's ↻ Resume rows this poll; looks at each terminal once, when its agent has been gone long enough. */
+  resumeRows(cx, agents, names, files, now) {
+    if (this.cfg.resume_rows !== true || !this.owns() || checking()) return [];
+    const step = resumeStep(shared("kit.resume"), {
+      // A background session's file isn't the terminal's own agent.
+      agents: agents.map((a) => ({
+        address: a.address, app: a.app ?? (isClaude(a) ? "claude-code" : null), session: this.bgHomes[a.address] ? null : files[a.address]?.session_id ?? null,
+        name: names[a.address]?.name ?? a.address, cwd: a.cwd, space: a.space, space_name: a.space_name,
+      })),
+      panes: panes(), files, now,
+    });
+    if (step.changed) setShared("kit.resume", step.state);
+    for (const address of step.check) {
+      const { app, session } = step.state[address];
+      // Marked before the answer, so the next poll doesn't ask again.
+      setShared("kit.resume", looked(shared("kit.resume"), address, session, null, now));
+      cx.spawn(async () => {
+        const { found } = await this.shellAt(address);
+        if (!found) return;
+        if (app === "codex") {
+          const r = await exec("hc", ["read", address, "--lines", QUIT_READ_LINES], { timeout: HC_TIMEOUT_MS }).catch(() => null);
+          if (r?.code !== 0) return;
+          if (codexQuit(r.stdout, session)) {
+            if (shared("kit.resume")?.[address]?.session === session) setShared("kit.resume", dropResume(shared("kit.resume"), address));
+            return;
+          }
+        }
+        setShared("kit.resume", looked(shared("kit.resume"), address, session, found, Date.now()));
+      });
+    }
+    for (const a of agents) delete this.resuming[a.address];
+    return resumeRows(shared("kit.resume"), files, this.resuming, now);
+  }
+
+  /** A press on a ↻ Resume row (kit.resumeWant {address, leave, at}): its ✕, or start the agent again. */
+  resumePress(cx) {
+    if (!this.owns() || checking()) return;
+    const want = shared("kit.resumeWant");
+    setShared("kit.resumeWant", null);
+    if (!(Math.abs(Date.now() - want?.at) <= RESUME_PRESS_MS)) return;
+    const e = shared("kit.resume")?.[want?.address];
+    if (!e || e.ended === null) return;
+    if (want.leave === true) { setShared("kit.resume", dropResume(shared("kit.resume"), want.address)); return; }
+    const row = resumeRows({ [want.address]: e }, {}, this.resuming, Date.now())[0];
+    if (!row || row.starting) return;
+    this.resuming[want.address] = Date.now();
+    cx.spawn(async () => {
+      const why = await this.resumeAgent(want.address, e);
+      if (!why) return;
+      delete this.resuming[want.address];
+      notify({ title: shareOn() ? "Not resumed" : `${e.name} wasn't resumed`, body: why, level: "warning" });
+    });
+  }
+
+  /** Types the agent's own resume command into its terminal, if that still runs nothing but a shell. Resolves to what went wrong, or null. */
+  async resumeAgent(address, e) {
+    const { answered, found } = await this.shellAt(address);
+    if (!answered) return "Herdr didn't say what its terminal is running, so nothing was typed. Press it again.";
+    // Something else runs there now: the row goes, and comes back once the shell is bare again.
+    if (!found || agents().some((a) => a.address === address)) {
+      setShared("kit.resume", looked(shared("kit.resume"), address, e.session, null, Date.now()));
+      return "Something is running in its terminal, so nothing was typed.";
+    }
+    const command = resumeCommand(e, found.cwd);
+    if (!command) return "Its folder can't be typed safely. Resume it by hand.";
+    const r = await exec("env", ["-u", "HC_TERMINAL_ID", "hc", "send", address, command], { timeout: RESUME_SEND_MS }).catch(() => null);
+    return r?.code === 0 ? null : "The command couldn't be typed. Is half a line already there?";
   }
 
   /** The picker's Rotate choice (kit.rotateWant). */
@@ -1646,23 +1735,28 @@ export default class Signals extends View {
       if (pinned.changed) setShared("kit.pins", pinned.pins);
       const pins = pinned.pins;
 
-      this.attention = attentionStep(this.attention, raw, now);
+      // Settled Claudes (settle.js) wake on their next turn and go when their terminal does.
+      const settled = pruneSettle(shared("kit.settle"), raw, this.settleMissing, now, files);
+      this.settleMissing = settled.missing;
+      if (settled.changed) setShared("kit.settle", settled.settle);
+      const settle = settled.settle;
+      // From here on an agent that stopped without finishing carries `stopped` (addons.js).
+      const live = markStopped(raw, this.stoppedData(), settle);
+
+      this.attention = attentionStep(this.attention, live, now);
       // Snooze quiets what herdr-kit draws and sends (pulse, strip, rail, deck). Herdr's own
       // toast and sound for a blocked or finished Claude can't be muted per Claude.
       // Pruned after attentionStep: a till-done snooze wakes on a fresh done or question.
       const pruned = pruneSnooze(shared("kit.snooze"), this.attention, now);
       const snooze = pruned.snooze;
       if (pruned.changed) setShared("kit.snooze", snooze);
-      // Settled Claudes (settle.js) wake on their next turn and go when their terminal does.
-      const settled = pruneSettle(shared("kit.settle"), raw, this.settleMissing, now, files);
-      this.settleMissing = settled.missing;
-      if (settled.changed) setShared("kit.settle", settled.settle);
-      const settle = settled.settle;
       const states = this.runStates();
       const model = {
-        ...withGroups(buildModel(raw, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, states, shared("kit.focus"), settle), this.groupedData()),
+        ...withGroups(buildModel(live, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, states, shared("kit.focus"), settle), this.groupedData()),
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
+        // Agents that went without being closed, to start again in their own terminal (resume.js).
+        resume: this.resumeRows(cx, raw, names, files, now),
         runOpen: this.runOpenData(now),
       };
       const json = JSON.stringify(model);
@@ -1692,11 +1786,11 @@ export default class Signals extends View {
       if (usageSig !== this.usageSig) { this.usageSig = usageSig; cx.notify(); }
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
 
-      const snap = raw.map((a) => ({
-        address: a.address, status: a.status, since: a.since, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), a.status) || settledNow(settle[a.address], a.status),
+      const snap = live.map((a) => ({
+        address: a.address, status: needStatus(a), since: a.stopped?.since ?? a.since, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), needStatus(a)) || settledNow(settle[a.address], a.status),
         // What a blocked Claude needs, for the Discord card (same as the rail).
-        ask: a.status === "blocked" ? (resolved.names[a.address].ask ?? null) : null,
-        card: a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,
+        ask: a.stopped ? stoppedAsk(lastWords(resolved.names[a.address])) : a.status === "blocked" ? (resolved.names[a.address].ask ?? null) : null,
+        card: a.stopped ? "stopped" : a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,
         // Where a finish happened and what the Claude said, for its block on the card.
         place: a.branch || (a.cwd ? a.cwd.split("/").filter(Boolean).pop() : null) || a.space_name || null,
         said: resolved.names[a.address].said ?? null,

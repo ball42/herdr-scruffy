@@ -146,7 +146,7 @@ export function fakeCx() {
   const cx = {
     notifies: 0,
     notify() { cx.notifies++; },
-    focus_handle() { return { focused: false, focus() { this.focused = true; }, blur() { this.focused = false; } }; },
+    focus_handle() { return { focused: false, focus() { this.focused = true; }, blur() { this.focused = false; }, is_focused() { return this.focused; } }; },
     spawn(fn, opts) { refuseOwner(opts); tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
     timer: {
       every(ms, fn, opts) { refuseOwner(opts); return add({ due: host.now + ms, every: ms, fn }); },

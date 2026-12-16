@@ -3,12 +3,14 @@
 // runs, and it publishes through these shared keys. herdr-signals reads them
 // each poll and the rail draws them; with nothing published, nothing shows.
 // Pure: no herdr globals, no I/O.
+import { SETTLEABLE, settledNow } from "./settle.js";
 
 export const ADDON_KEYS = {
   badges: "kit.addon.badges",
   rows: "kit.addon.rows",
   buttons: "kit.addon.buttons",
   grouped: "kit.addon.grouped",
+  stopped: "kit.addon.stopped",
   press: "kit.addon.press",
   runOpen: "kit.addon.runOpen",
 };
@@ -135,6 +137,37 @@ export function readGrouped(raw, since = 0) {
     return {};
   }
   return out;
+}
+
+/**
+ * The agents an add-on says stopped without finishing (kit.addon.stopped, {at,
+ * items: {[address]: {since}}}), checked like readAddon: {[address]: {since}},
+ * `since` the epoch ms their turn ended.
+ */
+export function readStopped(raw, since = 0) {
+  const out = {};
+  try {
+    const items = itemsOf(raw, since);
+    if (!isObj(items)) return out;
+    for (const [addr, v] of Object.entries(items)) {
+      if (addr !== "__proto__" && isObj(v) && typeof v.since === "number" && Number.isFinite(v.since) && v.since > 0) out[addr] = { since: v.since };
+    }
+  } catch {
+    return {};
+  }
+  return out;
+}
+
+/**
+ * `agents` with `stopped: {since}` on each one an add-on says stopped without
+ * finishing. Only a done or idle agent can have: one that is working or asking
+ * again isn't stopped, however late the add-on is to say so. One the user
+ * settled (`left`, kit.settle: the card's Leave it) is left alone until its next turn.
+ */
+export function markStopped(agents, stopped, left = {}) {
+  if (!Object.keys(stopped).length) return agents;
+  return agents.map((a) => (Object.hasOwn(stopped, a.address) && SETTLEABLE.has(a.status) && !settledNow(left?.[a.address], a.status)
+    ? { ...a, stopped: stopped[a.address] } : a));
 }
 
 /** How long an offer to open Run cards stands without being published again. */

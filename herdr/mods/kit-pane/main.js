@@ -121,8 +121,8 @@ export default class KitPane extends View {
       .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(kind === "blocked", (el) => el
         .child(mark("blocked", kit.attention.pulse))
-        .when(Boolean(kit.card), (e) => e.child(cardMark(kit.card, ORANGE)))
-        .child(div().flex_none().text_size(10.5).font_semibold().text_color(ORANGE).child("Needs you"))
+        .when(Boolean(kit.card) && !kit.stopped, (e) => e.child(cardMark(kit.card, ORANGE)))
+        .child(div().flex_none().text_size(10.5).font_semibold().text_color(ORANGE).child(kit.stopped ? "■ Stopped without finishing" : "Needs you"))
         .when(Boolean(kit.attention.since), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`· ${waited(kit.attention.since)}`)))
         .when(Boolean(kit.ask), (e) => e.child(div().truncate().max_w(320).text_size(11).text_color(ORANGE).child(withCard(kit.card, kit.ask)))))
       .when(Boolean(r0), (el) => el

@@ -340,7 +340,8 @@ export function blockKind(a, shown) {
     if (shown?.kind === "question") return "menu";
     return null;
   }
-  if ((a.status === "done" || a.status === "idle") && a.ask_text) return "reply";
+  // One that stopped without finishing takes a reply whether or not its last words were a question.
+  if ((a.status === "done" || a.status === "idle") && (a.ask_text || a.stopped)) return "reply";
   return null;
 }
 
@@ -349,7 +350,7 @@ export function canAnswer(kind, a, perm) {
   if (isRemote(a.address)) return false;
   if (kind === "permission") return Boolean(perm);
   if (kind === "menu") return Boolean(a.menu);
-  if (kind === "reply") return Boolean(a.ask_text);
+  if (kind === "reply") return Boolean(a.ask_text || a.stopped);
   return false;
 }
 
@@ -368,7 +369,7 @@ export function kindLabel(kind, a, shown) {
     const n = a.menu?.questions?.length ?? 0;
     return n ? `◆ DECISION · ${n} ${n === 1 ? "question" : "questions"}` : "◆ DECISION";
   }
-  if (kind === "reply") return "? QUESTION";
+  if (kind === "reply") return a.stopped && !a.ask_text ? null : "? QUESTION";
   return null;
 }
 
