@@ -63,6 +63,39 @@ function rateLimits(data, timestamp) {
   return limits.length ? { at, limits } : null;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// "try again at 2:40 PM" (that day) or "... at Jan 20th, 2027 9:05 AM", in this machine's
+// time, as Codex writes it. It leaves the seconds out, so this is the end of that minute.
+function retryAt(message, at) {
+  const m = /try again at (?:([A-Z][a-z]{2}) (\d{1,2})[a-z]{2}, (\d{4}) )?(\d{1,2}):(\d{2}) ([AP])M/i.exec(message);
+  if (!m) return null;
+  const said = new Date(at * 1000);
+  const month = m[1] ? MONTHS.indexOf(m[1]) : said.getMonth();
+  if (month < 0) return null;
+  const hour = (Number(m[4]) % 12) + (m[6].toUpperCase() === "P" ? 12 : 0);
+  return new Date(m[3] ? Number(m[3]) : said.getFullYear(), month, m[2] ? Number(m[2]) : said.getDate(), hour, Number(m[5]), 59).getTime() / 1000;
+}
+
+/**
+ * The account's limit was reached at `at`: `{at, until}`, both epoch seconds. `until` is the
+ * time Codex's message gives, else the latest reset of a window that is full, else null.
+ */
+function limitHit(state, message, timestamp) {
+  const at = Date.parse(timestamp) / 1000;
+  if (!Number.isFinite(at)) return state.hit;
+  const windows = state.limits?.limits ?? [];
+  const told = retryAt(message, at);
+  if (told !== null) return { at, until: windows.find((w) => w.resets <= told && told - w.resets < 60)?.resets ?? told };
+  const full = windows.filter((w) => w.used >= 100 && w.resets > at).map((w) => w.resets);
+  return { at, until: full.length ? Math.max(...full) : null };
+}
+
+// A turn that the usage limit ended. "...usage limit for <a model>" is that model's own
+// limit: the others still have room.
+const isLimitError = (e) => e?.codex_error_info === "usage_limit_exceeded" && typeof e.message === "string" &&
+  !/usage limit for /i.test(e.message);
+
 function reduce(state, row) {
   const data = row?.payload;
   if (row?.type === "turn_context" && str(data?.model)) {
@@ -83,7 +116,14 @@ function reduce(state, row) {
     state.turnProvider = str(settings.model_provider_id) ?? (changed ? null : state.turnProvider);
   } else if (row?.type === "event_msg" && data?.type === "token_count") {
     state.ctxLeft = contextLeft(data.info) ?? state.ctxLeft;
-    state.limits = rateLimits(data.rate_limits, row.timestamp) ?? state.limits;
+    const fresh = rateLimits(data.rate_limits, row.timestamp);
+    if (fresh) {
+      state.limits = fresh;
+      if (data.rate_limits.rate_limit_reached_type === "rate_limit_reached") state.hit = limitHit(state, "", row.timestamp);
+      else if (fresh.limits.every((w) => w.used < 100)) state.hit = null;
+    }
+  } else if (row?.type === "event_msg" && ["task_complete", "turn_complete", "turn_aborted"].includes(data?.type)) {
+    if (isLimitError(data.error)) state.hit = limitHit(state, data.error.message, row.timestamp);
   } else if (row?.type === "compacted" || (row?.type === "event_msg" && data?.type === "context_compacted")) {
     state.ctxLeft = null;
   }
@@ -116,7 +156,7 @@ export function readRollout(path, session, previous) {
     const first = cutsLine ? bytes.indexOf(10) : -1;
     const last = bytes.lastIndexOf(10);
     for (const line of bytes.subarray(first + 1, Math.max(first + 1, last)).toString("utf8").split("\n")) {
-      if (!/"(?:turn_context|thread_settings_applied|token_count|context_compacted|compacted)"/.test(line)) continue;
+      if (!/"(?:turn_context|thread_settings_applied|token_count|context_compacted|compacted|usage_limit_exceeded)"/.test(line)) continue;
       try { reduce(state, JSON.parse(line)); } catch { /* malformed record */ }
     }
     state.offset = start + last + 1;

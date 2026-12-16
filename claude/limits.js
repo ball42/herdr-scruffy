@@ -38,7 +38,8 @@ export function keepPeak(stored, fresh) {
   return out;
 }
 
-function usageMeterOn(home) {
+/** Config `usage_meter`: off means no limits file is written. */
+export function usageMeterOn(home) {
   try {
     return JSON.parse(readFileSync(join(home, ".config", "herdr-kit", "config.json"), "utf8"))?.usage_meter === true;
   } catch {
