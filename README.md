@@ -39,7 +39,7 @@
 </tr>
 </table>
 
-A layout for [Herdr](https://herdr.dev) that makes "this agent needs you" hard to miss, dressed in eighteen Star Wars scenes that follow your Mac from night to day.
+**The nerf Herdr for your agents.** A layout for [Herdr](https://herdr.dev) that makes "this agent needs you" hard to miss, dressed in eighteen Star Wars scenes that follow your Mac from night to day.
 
 Unofficial fan project, not affiliated with Lucasfilm or Disney. The pictures are original art.
 
@@ -367,7 +367,7 @@ bash tests/install.test.sh
 
 ### The gallery picture
 
-`herdr/preview.png` is drawn, not a shot, so it reads at the gallery card's 400 px: Tatooine full size, the headline, the strip's count, one large needs-you card, and Endor, Hoth, Coruscant and Bespin framed. To draw it again (a Mac with node and Pillow):
+`herdr/preview.png` is drawn, not a shot, so it reads at the gallery card's 400 px: Tatooine full size, the headline, the strip's count, one large needs-you card, Endor, Hoth, Coruscant and Bespin framed, and the name with its line. To draw it again (a Mac with node and Pillow):
 
 ```sh
 python3 -I scripts/demo/preview.py
