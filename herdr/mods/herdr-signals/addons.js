@@ -19,6 +19,7 @@ export const ADDON_KEYS = {
 const PRESS = "press-";
 export const MAX_ROWS = 20;
 export const MAX_BUTTONS = 4;
+export const MAX_LINES = 20; // per `top` row, apart from MAX_ROWS
 const MAX_SHORT = 40;
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v) => typeof v === "string" && v.length > 0;
@@ -48,16 +49,28 @@ function badge(v) {
   return out;
 }
 
+/** One line under a `top` row: an agent the add-on groups there. */
+function line(v) {
+  if (!isObj(v) || !text(v.address) || !text(v.text)) return null;
+  if (!optional(v.sub, (s) => typeof s === "string") || !optional(v.since, (n) => Number.isFinite(n) && n > 0)) return null;
+  const out = { address: v.address, text: v.text };
+  if (v.sub) out.sub = v.sub;
+  if (v.since !== undefined) out.since = v.since;
+  return out;
+}
+
 function row(v) {
   if (!isObj(v) || !text(v.id) || !text(v.text)) return null;
   if (!optional(v.sub, (s) => typeof s === "string") || !optional(v.url, link)) return null;
-  if (!optional(v.side, shortText) || !optional(v.press, text) || !optional(v.top, (b) => typeof b === "boolean")) return null;
+  if (!optional(v.side, shortText) || !optional(v.press, text) || !optional(v.top, (b) => typeof b === "boolean") || !optional(v.lines, Array.isArray)) return null;
   const out = { id: v.id, text: v.text };
   if (v.sub !== undefined) out.sub = v.sub;
   if (v.url !== undefined) out.url = v.url;
   if (v.side !== undefined) out.side = v.side;
   if (v.press !== undefined) out.press = v.press;
   if (v.top) out.top = true;
+  const lines = v.top ? keepList(v.lines, line, MAX_LINES, "address") : [];
+  if (lines.length) out.lines = lines;
   return out;
 }
 
@@ -70,8 +83,8 @@ function button(v) {
   return out;
 }
 
-/** Up to `max` good entries of `list`, first id winning; a throwing entry is dropped. */
-function keepList(list, parse, max) {
+/** Up to `max` good entries of `list`, the first with each `key` winning; a throwing entry is dropped. */
+function keepList(list, parse, max, key = "id") {
   if (!Array.isArray(list)) return [];
   const out = [];
   const seen = new Set();
@@ -79,7 +92,7 @@ function keepList(list, parse, max) {
     if (out.length >= max) break;
     let e = null;
     try { e = parse(v); } catch { e = null; }
-    if (e && !seen.has(e.id)) { seen.add(e.id); out.push(e); }
+    if (e && !seen.has(e[key])) { seen.add(e[key]); out.push(e); }
   }
   return out;
 }

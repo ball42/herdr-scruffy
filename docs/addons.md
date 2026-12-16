@@ -57,6 +57,13 @@ type Row = {                          // work no agent is on, or a summary of th
   press?: string;                     // a click presses this id instead
   side?: string;                      // 1 to 40 characters on the right of a `top` row, such as "1h 5m"
   top?: boolean;                      // true: a card above the rail's agents
+  lines?: Line[];                     // under a `top` row, one slim line per agent (at most 20 kept)
+};
+type Line = {                         // an agent the row stands for
+  address: string;                    // its terminal; a click opens that tab
+  text: string;                       // its name
+  sub?: string;                       // where it works, such as a repo
+  since?: number;                     // epoch ms it started; the rail keeps the time running
 };
 type Button = {                       // a strip button
   id: string; glyph: string; label: string; tip: string;
@@ -74,7 +81,9 @@ herdr-signals checks each value with `readAddon` every poll. A malformed entry i
 - a `url` that isn't `http(s)://`;
 - an `action` without both `id` and `tip`;
 - a badge's or button's `short`, a button's `alert` or a row's `side` that is empty, not a string, or over 40 characters;
-- a `press` that is empty or not a string, or a `top` that isn't a boolean.
+- a `press` that is empty or not a string, a `top` that isn't a boolean, or `lines` that isn't a list.
+
+A malformed line is dropped alone and its row stays: one without an `address` or `text`, with a `sub` that isn't a string, or a `since` that isn't a number above 0. A second line for the same `address` is dropped too, and so are the lines of a row without `top`.
 
 A url must start `http://` or `https://` and hold no whitespace or control characters. The Stream Deck server applies the same rule, and both are tested against `tests/support/addon-urls.json`.
 
@@ -96,6 +105,7 @@ A reload of herdr-signals (a save of one of its files) resets its start stamp to
 
 - **Badge:** the Discord away card names the agent `name (short)` when the badge has a `short`. The agent's hint line shows `badge.text`, in the foreground colour when `tone` is `"bright"` and dim otherwise. With a `url`, a click on the line opens it. With an `action`, a right-click presses `action.id`, and the tooltip reads `Right-click: <tip>`. The grid places a new tile next to a placed tile whose badge has the same `url`. The Stream Deck's badge key shows the focused agent's badge and opens its `url` on a press. The deck gets at most 200 code points of `text`; a longer one is cut to 199 and ends in `…`. A `url` over 2,048 bytes (UTF-8) goes to the deck as none, so the key shows the badge but opens nothing. If the whole report would still be over the deck's 4,096 bytes, herdr-signals drops the badge's `url`, then the badge, before it clips agent names or the approve key's text; the counts always land. The key shows `short` on top and the text's first ` · ` part below it, or, without a `short`, the text's first two parts.
 - **Rows:** under the rail's agents, under the heading `No agent on these`: `text`, then `sub` dimmed. A click presses `press`, or opens `url` when there is no `press`. A row with `top` is a card above the rail's agents instead, with `side` on its right. Put `top` rows first in `items`, so the limit of 20 never drops them. Rows are in the model as `rows`.
+- **Lines under a `top` row:** `lines` names the agents the row stands for, usually the ones it groups (below), in the add-on's order. Each is one slim line: the agent's mark (the spinner while it works; `·` and the word `quiet` when it doesn't), `text`, `sub` and the time since `since`. A click, or Enter on the focused line, opens that agent's tab; in the grid it does what a chip does. The core leaves out a line whose agent isn't up, and one whose agent has a card on the rail (it needs the user, stopped without finishing, its card is open, or it isn't grouped), so list every live agent and let the core choose. Lines are no rows: they take no place in the limit of 20 and count toward nothing. Send `since`, not a time in words, so a line changes only when the agent does. Share mode shows `Agent 2` in place of `text` and no `sub`.
 - **Buttons:** on the strip, after `◎ focus` and before the scene button. They show `<glyph> <label>`, or when the strip is short `short`, or the glyph alone without one, with `tip` as the tooltip. `alert` follows at every width, in the needs-you colour; give it a glyph, since colour alone says nothing. A click presses `id`.
 - **Grouped agents:** `kit.addon.grouped` names the terminals an add-on already summarises, each with the id of its group (1 to 40 characters). The rail leaves them out, except one that waits on the user, which keeps its card so it can be answered there. The strip's and the Stream Deck's counts leave them all out, so **the add-on must show how many of them need the user**, in a button's `alert` for instance. "Most urgent" goes to one only when nobody else waits. The Dock badge, the Discord card, the grid, the tab glyphs and Herdr's own notifications still include them. In the model, such an agent's row has `group`. An empty `items` puts every agent back.
 
