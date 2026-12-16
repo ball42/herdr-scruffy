@@ -77,6 +77,9 @@ function main() {
   const terminal = namesKey(process.env, input?.session_id);
   if (!terminal) return;
   const event = input.hook_event_name;
+  // Code Mode: Poll only waits for the scripts beside it. One of them may have just
+  // put up a question or a permission prompt, which another tool call would clear.
+  if (event === "PreToolUse" && input.tool_name === "Poll") return;
   // A background subagent's tool calls carry the parent's session_id and an
   // agent_id (set only inside a subagent). They must not touch the parent's
   // record, or a subagent's next command wipes the Decide buttons.
