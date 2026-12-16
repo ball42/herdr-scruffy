@@ -13,9 +13,10 @@ const SHA = "a".repeat(40);
 const SH = "/kit dir/scripts/update.sh";
 const STATE = "/home/test/.config/herdr-kit/update-state";
 const LOG = "/home/test/.config/herdr-kit/logs/update.log";
-const READY = `root=/home/test/kit\nfrom=v0.1.59\nto=v0.1.60\ntarget=${SHA}\ntotal=25\nchange=An update button (#80)\nchange=Plain\n`;
+const LONG = "A change that takes far more than one line of the dialog to say, " + "and goes on ".repeat(20) + "to the end.";
+const READY = `root=/home/test/kit\nfrom=v0.1.59\nto=v0.1.60\ntarget=${SHA}\ntotal=3\ngroup=v0.1.60\nchange=An update button (#80)\nchange=${LONG}\ngroup=Your kit's own changes\nchange=Plain\n`;
 const NONE = "root=/home/test/kit\nnone=1\n";
-const st = (step, extra = "") => `step=${step}\ntarget=${SHA}\nfrom=v0.1.59\nto=v0.1.60\ntotal=25\nlog=${LOG}\n${extra}`;
+const st = (step, extra = "") => `step=${step}\ntarget=${SHA}\nfrom=v0.1.59\nto=v0.1.60\ntotal=3\nlog=${LOG}\ngroup=v0.1.60\nchange=An update button (#80)\nchange=${LONG}\n${extra}`;
 const THEME = { background: "#101010", foreground: "#eeeeee", muted: "#999999", border: "#333333", hover: "#222222", dim: "#777777", accent: "#b9a0f0", raised: "#181818" };
 const out = (stdout, code = 0, stderr = "") => ({ code, stdout, stderr });
 const env = (...args) => ["env", ["HERDR_APP_HOME=/app", "bash", SH, ...args]];
@@ -84,7 +85,7 @@ test("kit-update: it asks show and state once at start, and lists the changes", 
   const { words } = await open();
   assert.deepEqual(host.execs.map(([c, a]) => [c, a]).sort((a, b) => a[1][3].localeCompare(b[1][3])), [env("show"), env("state")]);
   const w = words();
-  for (const t of ["A newer version is ready", "v0.1.59", "→", "v0.1.60", "An update button", "#80", "Plain", "and 23 more", "~/kit", "Not now", "Update"]) assert.ok(w.includes(t), t);
+  for (const t of ["A newer version is ready", "v0.1.59", "→", "v0.1.60", "An update button", "#80", LONG, "Your kit's own changes", "Plain", "~/kit", "Not now", "Update"]) assert.ok(w.includes(t), t);
 });
 
 test("kit-update: Update applies the version shown, once, however often it is pressed", async () => {
@@ -124,7 +125,7 @@ test("kit-update: it follows the state file to done, and asks show again at the 
   host.files[STATE] = st("done");
   await cx.advance(500);
   const w = words();
-  for (const t of ["You're up to date", "Installed", "Ready", "Done", "Show the log"]) assert.ok(w.includes(t), t);
+  for (const t of ["You're up to date", "v0.1.59", "v0.1.60", "Installed", "An update button", LONG, "Done", "Show the log"]) assert.ok(w.includes(t), t);
   assert.equal(ran("show").length, 2);
   const n = cx.notifies;
   await cx.advance(20_000);
@@ -552,4 +553,53 @@ test("kit-update: closed by Herdr, it stops watching", async () => {
   await view.close();
   await cx.advance(20_000);
   assert.equal(host.execs.length, n);
+});
+
+test("kit-update: every change is drawn whole: its text wraps, and the list scrolls inside the dialog", async () => {
+  for (const o of [{}, { show: NONE, state: st("done") }]) {
+    const { render } = await open(o);
+    const el = walk(render()).find((e) => e.calls.some(([k, c]) => k === "child" && c === LONG));
+    assert.ok(el, "the whole text");
+    assert.equal(Boolean(call(el, "truncate") ?? call(el, "line_clamp")), false, "not cut to a line");
+    const body = byId(render(), "update-body");
+    for (const k of ["overflow_y_scrollbar", "track_scroll", "min_h"]) assert.ok(call(body, k), k);
+  }
+});
+
+test("kit-update: the done list is there again in a new copy, after a reload or a reopen", async () => {
+  const { words } = await open({ show: NONE + `commit=${SHA}\n`, state: st("done") });
+  for (const t of ["You're up to date", "v0.1.60", "An update button", LONG]) assert.ok(words().includes(t), t);
+});
+
+test("kit-update: arrow, page, home and end keys scroll the list, with Tab on a button too, and press nothing", async () => {
+  const { view, key } = await open();
+  const sc = view.scroll;
+  sc.size = 600;
+  sc.scrolled.length = 0;
+  key("end");
+  key("home");
+  view.handle.is_focused = () => false;
+  key("down");
+  assert.deepEqual(sc.scrolled.slice(0, 2), [4, 0]);
+  assert.equal(sc.scrolled.length, 3);
+  assert.equal(ran("apply").length, 0);
+  key("escape");
+  await view.close();
+  assert.equal(sc.released, true);
+  key("down"); // after the handle is gone
+});
+
+test("kit-update: a newer version out since is offered from the done screen, and shown before it can be installed", async () => {
+  const next = "c".repeat(40);
+  const { cx, sh, press, words } = await open({ state: st("install") });
+  sh.show = READY.replace(SHA, next).replace("to=v0.1.60", "to=v0.1.61");
+  host.files[STATE] = st("done");
+  await cx.advance(500);
+  assert.ok(words().includes("Update installed"), words().join(" | "));
+  assert.equal(words().some((w) => w.includes("up to date")), false);
+  await press("update-next");
+  assert.ok(words().includes("A newer version is ready"));
+  assert.equal(ran("apply").length, 0);
+  await press("update-update");
+  assert.deepEqual(ran("apply"), [env("apply", next)]);
 });

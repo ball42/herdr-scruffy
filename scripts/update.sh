@@ -3,7 +3,7 @@
 #
 #   update.sh record <root> <release|main>   write the install record
 #   update.sh check                          print version=<tag> and/or count=<n> when an update is ready, and
-#                                            following main with a version, kit=<the kit's own commits>; then
+#                                            pin=same when it changes an overlay's own parts alone; then
 #                                            fetch=failed when a fetch failed (the answer is the last fetch's),
 #                                            or problem=<reason> when there is no telling
 #   update.sh run                            interactive: show what changed, wait for Enter, then update
@@ -11,6 +11,8 @@
 #   update.sh apply <sha> [latest]           update to that commit in the background; prints busy when it can't have
 #                                            the lock, and with latest, changed when <sha> isn't what show offers now
 #   update.sh state                          print how the last apply went, or where it is now
+#   update.sh changes <root> <from> <to>     print from=, to=, total= and what changed between two commits of an
+#                                            overlay's checkout, from what is already fetched; pin=same as check's
 #
 # The record is $HOME/.config/herdr-kit/update-source: root, follow, the
 # installed commit and this script's path. Updates only fast-forward.
@@ -18,10 +20,13 @@
 # statement, so Bash has read the whole file before a pull rewrites it.
 #
 # show, state and the state file are key=value lines; a value is the rest of its line.
-#   show   root=, then refuse=<reason>, or none=1 and current=<version> when up to date, or from=, to=, target=<sha>,
-#          total=<commits> and up to 20 change=<subject>, newest first. Always exits 0.
-#   state  step=download|install|done|failed, target=, from=, to=, total=, log=, and restart=
+#   show   root=, then refuse=<reason>, or none=1, current=<version> and commit=<sha> when up to date, or from=, to=,
+#          target=<sha>, total=<changes> and what changed. Always exits 0.
+#   state  step=download|install|done|failed, target=, from=, to=, total=, log=, what changed, and restart=
 #          (install's own line) on done or reason= on failed. Nothing before the first apply.
+# What changed is one group=<name> line per version, newest first, each followed by its change=<text> lines: the
+# version's release notes, from its annotated tag's message, or with none there its commits' subjects. An
+# overlay's own commits are the last group. All of it comes from the last fetch.
 # apply writes them to update-state beside the record, and its output to logs/update.log. An apply that
 # prints busy or changed has started nothing and written to neither.
 #
@@ -31,6 +36,12 @@
 # perl that keeps fd 9 until install ends (locked_install), so a killed update never frees the lock early.
 # apply hands fd 9, lock held, to the worker it starts. With no perl there is no lock.
 # apply waits for a held lock, unless the state says an update is running; run and state only try it.
+#
+# When an update has finished or failed, by run or apply, $HOME/.config/herdr-kit/on-update runs once if it is an
+# executable file: yours to write, the kit never makes or removes it. It gets key=value lines on stdin: step=done|failed, at=
+# (the step a failed one had reached: start, download or install), from=, to=, target=, total=, seconds= when known,
+# log= for an apply, restart= or reason=, and what changed. It runs on its own, after the result is written and
+# without the lock: the update never waits for it, and its exit code is ignored. Its output goes to logs/update.log.
 #
 # HERDR_KIT_FETCH_LIMIT: seconds the check gives each fetch (default 20).
 # HERDR_KIT_LOCK_WAIT: whole seconds apply waits for a held lock (default 3). The dialog gives all of apply 60 s.
@@ -43,9 +54,12 @@ RECORD="$CONF_DIR/update-source"
 LOCK="$CONF_DIR/update.lock"
 STATE="$CONF_DIR/update-state"
 LOG="$CONF_DIR/logs/update.log"
+HOOK="$CONF_DIR/on-update"
+OWN_CHANGES="Your kit's own changes"
+UNRELEASED="Not in a release yet"
 MODE=run
-ROOT="" FOLLOW="" COMMIT="" BASE="" TARGET="" VERSION="" COUNT=0 PIN_OLD="" KIT=""
-FROM="" TO="" TOTAL="" REASON="" LOCKED="" FETCH_FAILED=""
+ROOT="" FOLLOW="" COMMIT="" BASE="" TARGET="" VERSION="" COUNT=0 PIN_OLD="" PIN_SAME=""
+FROM="" TO="" TOTAL="" CHANGES="" AT="" REASON="" LOCKED="" FETCH_FAILED=""
 
 script_path() {
   printf '%s/%s\n' "$(cd "$(dirname "$0")" && pwd)" "$(basename "$0")"
@@ -149,12 +163,11 @@ core_version() {
 }
 
 # Sets VERSION, the plain version tag TARGET goes by: its own, or following main that of the core pin.
-# Following main, PIN_OLD is then the pin it moves from (the same pin for a move of the kit alone), and
-# KIT counts the kit's own commits, those that change more than the pin, docs and Markdown. A pin moved
+# Following main, PIN_OLD is then the pin it moves from, and PIN_SAME is 1 for a move of the kit alone. A pin moved
 # to a commit with no tag of its own names no version. show and apply name it from the tags already here.
 name_target() {
   local old new
-  VERSION="" PIN_OLD="" KIT=""
+  VERSION="" PIN_OLD="" PIN_SAME=""
   if [ "$FOLLOW" = release ]; then
     VERSION=$(git tag --points-at "$TARGET" --sort=-v:refname | first_version)
     return 0
@@ -167,18 +180,17 @@ name_target() {
     VERSION=$(git -C core tag --points-at "$new" --sort=-v:refname 2>/dev/null | first_version)
   else
     VERSION=$(core_version "$new")
+    PIN_SAME=1
   fi
   [ -n "$VERSION" ] || return 0
   PIN_OLD=$old
-  KIT=$(git rev-list --count "$BASE..$TARGET" -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)core' 2>/dev/null) || KIT=""
-  return 0
 }
 
 # Sets BASE, TARGET, VERSION, COUNT, PIN_OLD. Returns 1 when there is nothing newer, and 2, with
 # REASON, when there is no telling.
 find_target() {
   local tags tag
-  TARGET="" VERSION="" COUNT=0 PIN_OLD="" KIT=""
+  TARGET="" VERSION="" COUNT=0 PIN_OLD="" PIN_SAME=""
   REASON="git could not compare this checkout with origin/main."
   cd "$ROOT" || return 2
   git rev-parse --verify -q origin/main >/dev/null || {
@@ -199,8 +211,66 @@ find_target() {
   name_target
 }
 
-# Sets FROM, TO and TOTAL, the words for the move from BASE to TARGET. Following main, both name a core
-# version, and TO adds the kit's own commits: v0.1.71 → v0.1.71 · kit +3.
+# A version's release notes as change= lines: its annotated tag's message, one line for each bullet or paragraph,
+# without the version it opens with. Nothing for a lightweight tag, or a message that is only the version.
+release_notes() {
+  [ "$(git -C "$1" cat-file -t "refs/tags/$2" 2>/dev/null)" = tag ] || return 0
+  git -C "$1" for-each-ref --format='%(contents)' "refs/tags/$2" 2>/dev/null | awk -v tag="$2" '
+    function flush() { if (item != "") print "change=" item; item = "" }
+    /^-----BEGIN [A-Z]+ SIGNATURE-----/ { exit }
+    { sub(/\r$/, "") }
+    NR == 1 && index($0, tag) == 1 { $0 = substr($0, length(tag) + 1); sub(/^[ \t:-]+/, "") }
+    /^[ \t]*$/ { flush(); next }
+    /^[ \t]*[-*][ \t]/ { flush(); sub(/^[ \t]*[-*][ \t]+/, "") }
+    { sub(/^[ \t]+/, ""); item = item (item == "" ? "" : " ") $0 }
+    END { flush() }
+  '
+}
+
+# Prints a group= line and the change= lines on stdin, or nothing when there are none.
+group() {
+  local lines
+  lines=$(cat)
+  [ -z "$lines" ] || printf 'group=%s\n%s\n' "$1" "$lines"
+}
+
+# version_groups <repo> <old> <new>: a group for each plain version in new and not in old, newest first, after
+# one for the commits past the newest.
+version_groups() {
+  local repo=$1 old=$2 new=$3 v next notes
+  set -- $(git -C "$repo" tag --merged "$new" --no-merged "$old" --sort=-v:refname 2>/dev/null | grep -E '^v[0-9]+(\.[0-9]+)*$')
+  git -C "$repo" log --no-merges --format='change=%s' "$new" --not "$old" ${1+"refs/tags/$1"} 2>/dev/null | group "$UNRELEASED"
+  while [ $# -gt 0 ]; do
+    v=$1 next=${2-}
+    shift
+    notes=$(release_notes "$repo" "$v")
+    [ -n "$notes" ] || notes=$(git -C "$repo" log --no-merges --format='change=%s' "refs/tags/$v" --not "$old" ${next:+"refs/tags/$next"} 2>/dev/null)
+    printf '%s\n' "$notes" | group "$v"
+  done
+}
+
+# What changed from BASE to TARGET, as group= and change= lines.
+list_changes() {
+  local old="" new="" found
+  if [ "$FOLLOW" = main ] && [ -e core/.git ]; then
+    old=$(git rev-parse -q --verify "$BASE:core" 2>/dev/null)
+    new=$(git rev-parse -q --verify "$TARGET:core" 2>/dev/null)
+  fi
+  found=$(
+    if [ -z "$new" ]; then
+      version_groups . "$BASE" "$TARGET"
+    elif [ "$old" = "$new" ] || { git -C core cat-file -e "$old^{commit}" && git -C core cat-file -e "$new^{commit}"; } 2>/dev/null; then
+      [ "$old" = "$new" ] || version_groups core "$old" "$new"
+      git log --no-merges --format='change=%s' "$BASE..$TARGET" -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)core' | group "$OWN_CHANGES"
+    fi
+  )
+  # A pin not fetched yet or moved back, or commits that are all docs or merges: the commits as they are.
+  [ -n "$found" ] || found=$(git log --format='change=%s' "$BASE..$TARGET" | group "$OWN_CHANGES")
+  printf '%s\n' "$found"
+}
+
+# Sets FROM, TO, CHANGES and TOTAL, the words for the move from BASE to TARGET. Following main, FROM and TO name
+# a core version, the same one when only the kit's own parts change.
 describe_change() {
   if [ -n "$PIN_OLD" ]; then
     FROM=$(core_version "$PIN_OLD")
@@ -209,8 +279,9 @@ describe_change() {
     FROM=$(git describe --tags --always "$BASE")
   fi
   TO=${VERSION:-$(git rev-parse --short "$TARGET")}
-  [ -n "$VERSION" ] && [ "${KIT:-0}" -gt 0 ] && TO="$TO · kit +$KIT"
-  TOTAL=$(git rev-list --count "$BASE..$TARGET")
+  CHANGES=$(list_changes)
+  TOTAL=$(printf '%s\n' "$CHANGES" | grep -c '^change=')
+  return 0
 }
 
 do_check() {
@@ -225,7 +296,7 @@ do_check() {
     if [ "$rc" -eq 0 ]; then
       [ -n "$VERSION" ] && printf 'version=%s\n' "$VERSION"
       [ "$FOLLOW" = main ] && printf 'count=%s\n' "$COUNT"
-      [ -n "$VERSION" ] && [ -n "$KIT" ] && printf 'kit=%s\n' "$KIT"
+      [ -n "$VERSION" ] && [ -n "$PIN_SAME" ] && printf 'pin=same\n'
     fi
     [ -n "$FETCH_FAILED" ] && printf 'fetch=failed\n'
     [ "$rc" -eq 2 ] && printf 'problem=%s\n' "$(one_line "$REASON")"
@@ -385,6 +456,7 @@ install_target() {
     REASON="Update failed: something else moved the checkout. Look for updates again."
     return 1
   }
+  AT=install
   if [ "$MODE" = apply ]; then
     write_state install || echo "Could not write the install step to $STATE. The update goes on."
   fi
@@ -420,16 +492,17 @@ do_run() {
   describe_change
   can_forward || refuse "$REASON" || return 1
 
-  printf '%s\n%s → %s\n\n' "$ROOT" "$FROM" "$TO"
-  git --no-pager log --format='  · %s' -n 20 "$BASE..$TARGET"
-  [ "$TOTAL" -le 20 ] || printf '  and %s more\n' $((TOTAL - 20))
+  if [ "$FROM" = "$TO" ]; then printf '%s\n%s\n' "$ROOT" "$TO"; else printf '%s\n%s → %s\n' "$ROOT" "$FROM" "$TO"; fi
+  printf '%s\n' "$CHANGES" | awk '/^group=/ { print "\n" substr($0, 7) } /^change=/ { print "  · " substr($0, 8) }'
   # An Enter typed during the fetch must not accept the prompt unread.
   if [ -t 0 ] && command -v perl >/dev/null 2>&1; then
     perl -MPOSIX -e 'POSIX::tcflush(0, TCIFLUSH)' 2>/dev/null
   fi
   printf '\nPress Enter to update, or Ctrl-C to leave things as they are.\n'
   read -r _ || return 130
-  { preflight && can_forward && install_target; } || refuse "$REASON" || return 1
+  AT=download SECONDS=0
+  { preflight && can_forward && install_target; } || { run_event failed | tell_hook; refuse "$REASON"; return 1; }
+  run_event done | tell_hook
   printf 'Updated to %s.\n' "$TO"
 }
 
@@ -445,15 +518,26 @@ do_show() {
       find_target
       case $? in
         0) describe_change; can_forward || ready="";;
-        1) printf 'none=1\ncurrent=%s\n' "$(current_version)"; return 0;;
+        1) printf 'none=1\ncurrent=%s\ncommit=%s\n' "$(current_version)" "$BASE"; return 0;;
         *) ready="";;
       esac
     fi
     [ -n "$ready" ] || { printf 'refuse=%s\n' "$(one_line "$REASON")"; return 0; }
-    printf 'from=%s\nto=%s\ntarget=%s\ntotal=%s\n' "$FROM" "$TO" "$TARGET" "$TOTAL"
-    git --no-pager log --format='change=%s' -n 20 "$BASE..$TARGET"
+    printf 'from=%s\nto=%s\ntarget=%s\ntotal=%s\n%s\n' "$FROM" "$TO" "$TARGET" "$TOTAL" "$CHANGES"
   } 2>/dev/null
   return 0
+}
+
+# The same words for two commits of any checkout of an overlay: for a release note of its own.
+do_changes() {
+  [ $# -eq 3 ] && cd "$1" 2>/dev/null && BASE=$(git rev-parse -q --verify "$2^{commit}") && TARGET=$(git rev-parse -q --verify "$3^{commit}") \
+    || { echo "usage: update.sh changes <root> <from commit> <to commit>" >&2; return 2; }
+  MODE=show FOLLOW=main
+  name_target
+  describe_change
+  printf 'from=%s\nto=%s\ntotal=%s\n' "$FROM" "$TO" "$TOTAL"
+  [ -z "$PIN_SAME" ] || printf 'pin=same\n'
+  printf '%s\n' "$CHANGES"
 }
 
 # Replaces the state file with stdin, in one rename: a reader never sees half of it.
@@ -467,6 +551,7 @@ put_state() {
 write_state() {
   {
     printf 'step=%s\ntarget=%s\nfrom=%s\nto=%s\ntotal=%s\nlog=%s\n' "$1" "$TARGET" "$FROM" "$TO" "$TOTAL" "$LOG"
+    [ -z "$CHANGES" ] || printf '%s\n' "$CHANGES"
     [ -z "${3-}" ] || printf '%s=%s\n' "$2" "$(one_line "$3")"
   } | put_state
 }
@@ -474,13 +559,34 @@ write_state() {
 # Ends an apply on REASON, whole in the log and on one line in the state.
 fail_apply() {
   printf '%s\n' "$REASON" >>"$LOG"
-  write_state failed reason "$REASON"
+  write_state failed reason "$REASON" || return 1
+  { cat "$STATE"; printf 'at=%s\nseconds=%s\n' "$AT" "$SECONDS"; } | tell_hook
+}
+
+# A run's outcome as the hook's lines: a run writes no state and no log.
+run_event() {
+  printf 'step=%s\nat=%s\ntarget=%s\nfrom=%s\nto=%s\ntotal=%s\nseconds=%s\n%s\n' "$1" "$AT" "$TARGET" "$FROM" "$TO" "$TOTAL" "$SECONDS" "$CHANGES"
+  [ "$1" != failed ] || printf 'reason=%s\n' "$(one_line "$REASON")"
+}
+
+# Starts the on-update hook, if there is one, with stdin as its stdin. Called once for each outcome, under the
+# lock and after the state says it; the hook itself gets no lock, and nothing waits for it.
+tell_hook() {
+  local event
+  { [ -f "$HOOK" ] && [ -x "$HOOK" ]; } || { cat >/dev/null; return 0; }
+  event=$(umask 077; mktemp "$CONF_DIR/.update-event.XXXXXX") || { cat >/dev/null; return 0; }
+  cat >"$event"
+  mkdir -p "${LOG%/*}"
+  (exec 9>&- 8<"$event"; DETACH_IN=/dev/fd/8 detach "$HOOK")
+  rm -f "$event"
+  return 0
 }
 
 # Runs a command in a session of its own, writing to the log: installing reloads the Herdr mod that
 # started the update, and Herdr's exec waits for every process that holds its pipes. With no perl it
-# gets a process group of its own and ignores the hangup.
+# gets a process group of its own and ignores the hangup. DETACH_IN is its stdin, else nothing.
 detach() {
+  local in=${DETACH_IN:-/dev/null}
   if command -v perl >/dev/null 2>&1; then
     perl -MPOSIX -e '
       $SIG{CHLD} = "DEFAULT";
@@ -488,10 +594,10 @@ detach() {
       exit 0 if $pid;
       POSIX::setsid();
       exec @ARGV or exit 127;
-    ' "$@" </dev/null >>"$LOG" 2>&1
+    ' "$@" <"$in" >>"$LOG" 2>&1
   else
     set -m
-    (trap '' HUP; exec "$@") </dev/null >>"$LOG" 2>&1 &
+    (trap '' HUP; exec "$@") <"$in" >>"$LOG" 2>&1 &
     set +m
   fi
 }
@@ -503,7 +609,7 @@ do_apply() {
   case $sha in *[!0123456789abcdef]*) sha="";; esac
   [ $# -le 1 ] || { [ $# -eq 2 ] && [ "$2" = latest ]; } || sha=""
   [ "${#sha}" -eq 40 ] || { echo "usage: update.sh apply <full commit sha> [latest]" >&2; return 2; }
-  MODE=apply TARGET=$sha
+  MODE=apply TARGET=$sha AT=start
   self=$(script_path)
   wait_lock || { echo busy; return 0; }
   if [ $# -eq 2 ] && [ "$(do_show | sed -n 's/^target=//p')" != "$sha" ]; then echo changed; return 0; fi
@@ -526,10 +632,12 @@ do_apply() {
 # The detached half of an apply, started in the checkout with the lock held on fd 9. Its own Bash
 # reads this file whole before the merge rewrites it.
 do_worker() {
-  MODE=apply TARGET=$1 FROM=$2 TO=$3 TOTAL=$4
+  MODE=apply TARGET=$1 FROM=$2 TO=$3 TOTAL=$4 AT=download
+  CHANGES=$(grep -E '^(group|change)=' "$STATE") # do_apply's, in the state it wrote
   # The shell can take seconds, so the checkout is looked at again.
   { find_node && preflight && can_forward && install_target; } || { fail_apply; return 1; }
-  write_state done restart "$(grep '^restart Herdr' "$LOG")"
+  write_state done restart "$(grep '^restart Herdr' "$LOG")" || return 1
+  { cat "$STATE"; printf 'seconds=%s\n' "$SECONDS"; } | tell_hook
 }
 
 unfinished() {
@@ -538,8 +646,11 @@ unfinished() {
 
 # Once this shell has the lock (LOCKED), an unfinished state is an update that died: says so in the state file.
 fail_dead() {
+  local at
   { [ -n "$LOCKED" ] && unfinished; } || return 0
-  { sed 's/^step=.*/step=failed/' "$STATE"; printf 'reason=The update stopped before it finished.\n'; } | put_state
+  at=$(sed -n 's/^step=//p' "$STATE")
+  { sed 's/^step=.*/step=failed/' "$STATE"; printf 'reason=The update stopped before it finished.\n'; } | put_state || return 1
+  { cat "$STATE"; printf 'at=%s\n' "$at"; } | tell_hook
 }
 
 # fail_dead reads the file again once the lock is held: the update can end in between.
@@ -558,7 +669,8 @@ main() {
     apply) shift; do_apply "$@";;
     worker) shift; do_worker "$@";;
     state) do_state;;
-    *) echo "usage: update.sh record <root> <release|main> | check | run | show | apply <sha> [latest] | state" >&2; return 2;;
+    changes) shift; do_changes "$@";;
+    *) echo "usage: update.sh record <root> <release|main> | check | run | show | apply <sha> [latest] | state | changes <root> <from> <to>" >&2; return 2;;
   esac
 }
 

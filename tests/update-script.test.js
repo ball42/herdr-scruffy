@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -224,22 +224,22 @@ test("check, main: a moved core pin prints its tag as version", () => {
   const fx = fixture({ core: true });
   movePin(fx);
   const r = check(fx);
-  assert.deepEqual([r.status, r.out], [0, "version=v0.1.1\ncount=1\nkit=0\n"]);
+  assert.deepEqual([r.status, r.out], [0, "version=v0.1.1\ncount=1\n"]);
 });
 
-test("check, main: a kit-only move names the pin's version and counts the kit's own commits", () => {
+test("check, main: a kit-only move names the pin's version and says the pin is the same", () => {
   const fx = fixture({ core: true });
   commit(fx, "app.txt", "two\n", "kit two");
   commit(fx, "README.md", "hi\n", "docs only");
   commit(fx, "app.txt", "three\n", "kit three");
-  assert.deepEqual(check(fx), { status: 0, out: "version=v0.0.5\ncount=2\nkit=2\n", err: "" });
+  assert.deepEqual(check(fx), { status: 0, out: "version=v0.0.5\ncount=2\npin=same\n", err: "" });
 });
 
-test("check, main: a pin move with kit commits beside it counts only the kit's own", () => {
+test("check, main: a pin move with kit commits beside it names the new version alone", () => {
   const fx = fixture({ core: true });
   commit(fx, "app.txt", "two\n", "kit two");
   movePin(fx);
-  assert.deepEqual(check(fx), { status: 0, out: "version=v0.1.1\ncount=2\nkit=1\n", err: "" });
+  assert.deepEqual(check(fx), { status: 0, out: "version=v0.1.1\ncount=2\n", err: "" });
 });
 
 test("check, main: a pin on an untagged commit is named by the newest version under it", () => {
@@ -251,14 +251,14 @@ test("check, main: a pin on an untagged commit is named by the newest version un
   git(fx.env, fx.origin, "commit", "-q", "-m", "pin core past v0.0.5");
   run(fx);
   commit(fx, "app.txt", "two\n", "kit two");
-  assert.equal(check(fx).out, "version=v0.0.5\ncount=1\nkit=1\n");
+  assert.equal(check(fx).out, "version=v0.0.5\ncount=1\npin=same\n");
 });
 
 test("check, main: a core pin's tag that isn't a plain version is passed over", () => {
   const fx = fixture({ core: true });
   movePin(fx);
   git(fx.env, fx.corerepo, "tag", "-a", "-m", "rc", "v0.1.1-rc1"); // git describe prefers an annotated tag
-  assert.equal(check(fx).out, "version=v0.1.1\ncount=1\nkit=0\n");
+  assert.equal(check(fx).out, "version=v0.1.1\ncount=1\n");
   git(fx.env, fx.corerepo, "tag", "-d", "v0.1.1");
   git(fx.env, join(fx.clone, "core"), "tag", "-d", "v0.1.1");
   assert.equal(check(fx).out, "count=1\n");
@@ -329,7 +329,7 @@ for (const core of [false, true]) {
     fx.env.GIT_SSH_COMMAND = ssh;
     const r = checkStuck(fx, started);
     rmSync(hold);
-    assert.deepEqual(r, { status: 0, out: (core ? "version=v0.0.6\ncount=1\nkit=1\n" : "count=1\n") + "fetch=failed\n", err: "" });
+    assert.deepEqual(r, { status: 0, out: (core ? "version=v0.0.6\ncount=1\n" : "count=1\n") + "fetch=failed\n", err: "" });
   });
 }
 
@@ -423,12 +423,12 @@ test("run lists the commit subjects, and closed stdin exits 130 with HEAD unchan
   assert.equal(installs(fx), 0);
 });
 
-test("run caps the list at 20 subjects and says how many more", () => {
+test("run lists every change under its version", () => {
   const fx = fixture();
   for (let i = 1; i <= 22; i++) commit(fx, "app.txt", i + "\n", "change " + i);
   const r = run(fx, "");
-  assert.match(r.out, /and 2 more/);
-  assert.equal(r.out.split("\n").filter((l) => l.startsWith("  · ")).length, 20);
+  assert.match(r.out, /\n\nNot in a release yet\n  · change 22\n/);
+  assert.equal(r.out.split("\n").filter((l) => l.startsWith("  · ")).length, 22);
 });
 
 test("run with Enter: HEAD is the tag's commit, installed has one line, and check then prints nothing", () => {
@@ -707,6 +707,7 @@ function pairs(text) {
     assert.ok(at > 0, "not a key=value line: " + line);
     const [key, value] = [line.slice(0, at), line.slice(at + 1)];
     if (key === "change") out.changes.push(value);
+    else if (key === "group") (out.groups ??= []).push(value);
     else {
       assert.equal(key in out, false, "twice: " + key);
       out[key] = value;
@@ -751,7 +752,7 @@ test("show lists from, to, target, total and subjects, newest first, without fet
   const fx = fixture({ follow: "release" });
   for (let i = 1; i <= 22; i++) commit(fx, "app.txt", i + "\n", "change " + i);
   git(fx.env, fx.origin, "tag", "v0.2.0");
-  assert.deepEqual(show(fx), { status: 0, out: "root=" + fx.clone + "\nnone=1\ncurrent=v0.1.0\n", err: "" });
+  assert.deepEqual(show(fx), { status: 0, out: "root=" + fx.clone + "\nnone=1\ncurrent=v0.1.0\ncommit=" + head(fx) + "\n", err: "" });
   fetched(fx);
   const target = originHead(fx);
   commit(fx, "app.txt", "later\n", "not fetched");
@@ -759,8 +760,8 @@ test("show lists from, to, target, total and subjects, newest first, without fet
   const r = show(fx);
   assert.deepEqual([r.status, r.err], [0, ""]);
   assert.deepEqual(pairs(r.out), {
-    root: fx.clone, from: "v0.1.0", to: "v0.2.0", target, total: "22",
-    changes: Array.from({ length: 20 }, (_, i) => "change " + (22 - i)),
+    root: fx.clone, from: "v0.1.0", to: "v0.2.0", target, total: "22", groups: ["v0.2.0"],
+    changes: Array.from({ length: 22 }, (_, i) => "change " + (22 - i)),
   });
 });
 
@@ -778,26 +779,27 @@ test("show, main: a moved core pin is named without fetching core, by its tag on
   assert.deepEqual([named.from, named.to], ["v0.0.5", "v0.1.1"]);
 });
 
-test("show and run, main: a kit-only move goes from the pin's version to it plus the kit count", () => {
+test("show and run, main: a kit-only move names the pin's version once, and its changes as the kit's own", () => {
   const fx = fixture({ core: true });
   commit(fx, "app.txt", "two\n", "kit two");
   commit(fx, "app.txt", "three\n", "kit three");
   fetched(fx);
   const s = pairs(show(fx).out);
-  assert.deepEqual([s.from, s.to, s.total], ["v0.0.5", "v0.0.5 · kit +2", "2"]);
-  assert.match(run(fx, "").out, /v0\.0\.5 → v0\.0\.5 · kit \+2\n/);
+  assert.deepEqual([s.from, s.to, s.total], ["v0.0.5", "v0.0.5", "2"]);
+  assert.deepEqual([s.groups, s.changes], [["Your kit's own changes"], ["kit three", "kit two"]]);
+  assert.ok(run(fx, "").out.includes(fx.clone + "\nv0.0.5\n\nYour kit's own changes\n  · kit three\n  · kit two\n"));
 });
 
-test("show and apply, main: a pin move with a kit commit names the new version plus the kit count", async () => {
+test("show and apply, main: a pin move with a kit commit names the new version, and the kit's own changes apart", async () => {
   const fx = fixture({ core: true });
   commit(fx, "app.txt", "two\n", "kit two");
   movePin(fx);
   check(fx);
   const s = pairs(show(fx).out);
-  assert.deepEqual([s.from, s.to], ["v0.0.5", "v0.1.1 · kit +1"]);
+  assert.deepEqual([s.from, s.to, s.total, s.groups, s.changes], ["v0.0.5", "v0.1.1", "2", ["v0.1.1", "Your kit's own changes"], ["core two", "kit two"]]);
   apply(fx);
   await reach(fx, "done");
-  assert.deepEqual([stateNow(fx).from, stateNow(fx).to], ["v0.0.5", "v0.1.1 · kit +1"]);
+  assert.deepEqual(stateNow(fx), { ...stateNow(fx), step: "done", from: "v0.0.5", to: "v0.1.1", groups: s.groups, changes: s.changes });
 });
 
 test('show keeps a subject with "=", emoji and 200 characters whole', () => {
@@ -861,7 +863,7 @@ test("apply fast-forwards to the given commit, not a newer one fetched since, in
   assert.equal(installs(fx), 1);
   assert.equal(readFileSync(join(fx.home, "update-env"), "utf8").trim(), "1");
   const log = kitFile(fx, "logs/update.log");
-  assert.deepEqual(stateNow(fx), { step: "done", target: sha, from: "v0.1.0", to: "v0.2.0", total: "1", log, changes: [] });
+  assert.deepEqual(stateNow(fx), { step: "done", target: sha, from: "v0.1.0", to: "v0.2.0", total: "1", log, groups: ["v0.2.0"], changes: ["second"] });
   assert.equal(statSync(log).mode & 0o777, 0o600);
   assert.equal(statSync(kitFile(fx, "update-state")).mode & 0o777, 0o600);
 });
@@ -880,7 +882,7 @@ test("apply passes through download, then install, then done, with the target at
   fx.env.PATH = bin + ":" + fx.env.PATH;
   const release = holdInstall(fx);
   const target = apply(fx);
-  const same = { target, from: "v0.0.5", to: "v0.1.1", total: "1", log: kitFile(fx, "logs/update.log"), changes: [] };
+  const same = { target, from: "v0.0.5", to: "v0.1.1", total: "1", log: kitFile(fx, "logs/update.log"), groups: ["v0.1.1"], changes: ["core two"] };
   assert.deepEqual(stateNow(fx), { step: "download", ...same });
   rmSync(hold);
   await reach(fx, "install");
@@ -1661,4 +1663,226 @@ test("only nothing newer is none=1: no origin/main, or a git that fails, is a re
     const r2 = run(fx);
     assert.deepEqual([r2.status, /no origin\/main/.test(r2.out)], [1, true], r2.out);
   }
+});
+
+// --- What changed, in words ---
+
+const tagNotes = (fx, repo, tag, message) => git(fx.env, repo, "tag", "-a", tag, "-m", message);
+// The core pin moved to its newest commit, fetched in the origin's core but not in the clone's.
+function pinHead(fx, subject) {
+  const core = join(fx.origin, "core");
+  git(fx.env, core, "fetch", "-q", "--tags");
+  git(fx.env, core, "checkout", "-q", "origin/main");
+  git(fx.env, fx.origin, "add", "core");
+  git(fx.env, fx.origin, "commit", "-q", "-m", subject);
+}
+// group= and change= lines, as printed.
+const listed = (text) => text.split("\n").filter((l) => /^(group|change)=/.test(l));
+
+test("what changed is each version's release notes, newest first; with none, its commits; offline, from the last fetch", () => {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "the second subject");
+  tagNotes(fx, fx.origin, "v0.2.0", "v0.2.0\n\n- The rail says `why`,\n  on two lines.\n- Another = one.\n\nA closing paragraph.");
+  commit(fx, "app.txt", "three\n", "third, no notes (#7)");
+  git(fx.env, fx.origin, "tag", "v0.3.0"); // a lightweight tag
+  commit(fx, "app.txt", "four\n", "fourth, a bare tag");
+  tagNotes(fx, fx.origin, "v0.4.0", "v0.4.0"); // annotated, with only its name
+  commit(fx, "app.txt", "five\n", "the fifth subject");
+  tagNotes(fx, fx.origin, "v0.10.0", "v0.10.0: One line of notes.");
+  fetched(fx);
+  rmSync(fx.origin, { recursive: true });
+  const r = show(fx);
+  assert.equal(r.err, "");
+  assert.deepEqual(listed(r.out), [
+    "group=v0.10.0", "change=One line of notes.",
+    "group=v0.4.0", "change=fourth, a bare tag",
+    "group=v0.3.0", "change=third, no notes (#7)",
+    "group=v0.2.0", "change=The rail says `why`, on two lines.", "change=Another = one.", "change=A closing paragraph.",
+  ]);
+  assert.equal(pairs(r.out).total, "6");
+  assert.equal(pairs(r.out).from, "v0.1.0");
+});
+
+test("what changed, with an overlay: core's versions between the two pins, then the overlay's own commits", () => {
+  const fx = fixture({ core: true });
+  commit(fx, "core.txt", "c2\n", "core two", fx.corerepo);
+  tagNotes(fx, fx.corerepo, "v0.0.6", "v0.0.6\n\n- Six.");
+  commit(fx, "core.txt", "c3\n", "core three", fx.corerepo);
+  tagNotes(fx, fx.corerepo, "v0.0.7", "v0.0.7\n\n- Seven.");
+  pinHead(fx, "pin v0.0.7");
+  commit(fx, "app.txt", "two\n", "kit two");
+  commit(fx, "README.md", "hi\n", "docs only");
+  check(fx);
+  const s = pairs(show(fx).out);
+  assert.deepEqual([s.from, s.to, s.total], ["v0.0.5", "v0.0.7", "3"]);
+  const want = ["group=v0.0.7", "change=Seven.", "group=v0.0.6", "change=Six.", "group=Your kit's own changes", "change=kit two"];
+  assert.deepEqual(listed(show(fx).out), want);
+  // The same words for any two commits, for an overlay's own release note.
+  const r = script(fx, ["changes", fx.clone, "HEAD", "origin/main"], "");
+  assert.deepEqual([r.status, r.err], [0, ""]);
+  assert.equal(r.out, ["from=v0.0.5", "to=v0.0.7", "total=3", ...want, ""].join("\n"));
+  const own = script(fx, ["changes", fx.clone, "origin/main~2", "origin/main"], "");
+  assert.equal(own.out, ["from=v0.0.7", "to=v0.0.7", "total=1", "pin=same", "group=Your kit's own changes", "change=kit two", ""].join("\n"));
+  assert.equal(script(fx, ["changes", fx.clone, "HEAD", "nope"], "").status, 2);
+});
+
+test("what changed is never empty: a pin past the last tag, one not fetched yet, and one moved back", () => {
+  const fx = fixture({ core: true });
+  commit(fx, "core.txt", "c2\n", "core two, untagged", fx.corerepo);
+  pinHead(fx, "pin core past v0.0.5");
+  fetched(fx);
+  assert.deepEqual(listed(show(fx).out), ["group=Your kit's own changes", "change=pin core past v0.0.5"], "core isn't fetched");
+  check(fx);
+  assert.deepEqual(listed(show(fx).out), ["group=Not in a release yet", "change=core two, untagged"]);
+  assert.equal(run(fx).status, 0);
+  git(fx.env, join(fx.origin, "core"), "checkout", "-q", "v0.0.5");
+  git(fx.env, fx.origin, "commit", "-q", "-am", "pin core back");
+  check(fx);
+  assert.deepEqual(listed(show(fx).out), ["group=Your kit's own changes", "change=pin core back"]);
+});
+
+test("the state keeps what changed through every step, a failure and a dead update", { skip: !HAS_PERL }, async () => {
+  const fx = fixture({ follow: "release" });
+  commit(fx, "app.txt", "two\n", "second");
+  tagNotes(fx, fx.origin, "v0.2.0", "v0.2.0\n\n- step=done is not a step.\n- reason=Nor this.");
+  fetched(fx);
+  const want = listed(show(fx).out);
+  assert.equal(want.length, 3);
+  const now = () => listed(readFileSync(kitFile(fx, "update-state"), "utf8"));
+  const release = holdInstall(fx);
+  apply(fx);
+  assert.deepEqual(now(), want);
+  await reach(fx, "install");
+  assert.deepEqual(now(), want);
+  const worker = await updaterPid(fx);
+  process.kill(worker, "SIGKILL");
+  release();
+  await lockFree(fx);
+  assert.equal(pairs(script(fx, ["state"], "").out).step, "failed");
+  assert.deepEqual(now(), want);
+});
+
+// --- The on-update hook ---
+
+// An executable on-update that files each call's stdin under calls/, and waits while hook-hold is there.
+function hook(fx, { end = "exit 0" } = {}) {
+  const calls = join(fx.home, "calls");
+  mkdirSync(calls, { recursive: true });
+  const f = kitFile(fx, "on-update");
+  writeFileSync(f, `#!/bin/bash\nt=$(mktemp "${calls}/.XXXXXX")\ncat > "$t"\necho "hook: $#" \nmv "$t" "${calls}/$$"\nwhile [ -e "${fx.home}/hook-hold" ]; do sleep 0.1; done\n${end}\n`);
+  chmodSync(f, 0o755);
+  return () => readdirSync(calls).filter((n) => !n.startsWith(".")).map((n) => pairs(readFileSync(join(calls, n), "utf8")));
+}
+const fired = (calls, n = 1) => until(() => calls().length >= n, () => "the hook");
+// Time for a second call that shouldn't come: the lock is free, so nothing is left to make one.
+const settled = async (fx) => { if (HAS_PERL) await lockFree(fx); await new Promise((r) => setTimeout(r, 300)); };
+
+test("on-update hears once that an apply finished, with what changed, and holds neither the lock nor the result", async () => {
+  const fx = fixture({ core: true });
+  movePin(fx);
+  check(fx);
+  const calls = hook(fx, { end: "exit 7" });
+  writeFileSync(join(fx.home, "hook-hold"), "");
+  const target = apply(fx);
+  await reach(fx, "done");
+  await fired(calls);
+  await settled(fx); // the hook is still running
+  const [got] = calls();
+  assert.match(got.seconds, /^\d+$/);
+  assert.deepEqual(got, { ...stateNow(fx), seconds: got.seconds });
+  assert.deepEqual([got.step, got.target, got.from, got.to, got.groups, got.changes], ["done", target, "v0.0.5", "v0.1.1", ["v0.1.1"], ["core two"]]);
+  script(fx, ["state"], "");
+  script(fx, ["show"], "");
+  rmSync(join(fx.home, "hook-hold"));
+  await settled(fx);
+  assert.equal(calls().length, 1);
+  assert.equal(stateNow(fx).step, "done", "its exit code changes nothing");
+  assert.deepEqual(readdirSync(join(fx.home, ".config", "herdr-kit")).filter((n) => n.startsWith(".")), [], "no file left behind");
+});
+
+test("on-update hears once of an update that replaces update.sh, and runs the hook as the update left it", async () => {
+  const fx = fixture();
+  writeFileSync(join(fx.origin, "scripts", "update.sh"), "echo replaced; exit 9\n");
+  const calls = hook(fx);
+  // The hook is a link into the checkout, as an overlay's is, and the update replaces it too.
+  writeFileSync(join(fx.origin, "hook.sh"), readFileSync(kitFile(fx, "on-update"), "utf8").replace("cat >", "echo new=1 > \"$t\"; cat >>"));
+  chmodSync(join(fx.origin, "hook.sh"), 0o755);
+  git(fx.env, fx.origin, "add", "-A");
+  git(fx.env, fx.origin, "commit", "-q", "-m", "a new updater and a new hook");
+  rmSync(kitFile(fx, "on-update"));
+  symlinkSync(join(fx.clone, "hook.sh"), kitFile(fx, "on-update"));
+  fetched(fx);
+  apply(fx);
+  await reach(fx, "done");
+  await fired(calls);
+  await settled(fx);
+  assert.deepEqual(calls().map((c) => [c.step, c.new]), [["done", "1"]]);
+});
+
+test("on-update hears once that an apply failed, with the step and the reason", async () => {
+  const fx = fixture();
+  commit(fx, "app.txt", "two\n", "second");
+  fetched(fx);
+  const calls = hook(fx);
+  writeFileSync(join(fx.home, "fail-install"), "");
+  apply(fx);
+  await reach(fx, "failed");
+  await fired(calls);
+  await settled(fx);
+  assert.deepEqual(calls().map((c) => [c.step, c.at, c.reason, c.changes]), [["failed", "install", "Update failed: install.", ["second"]]]);
+  // One refused before it began.
+  writeFileSync(join(fx.clone, "app.txt"), "edited\n");
+  apply(fx);
+  await fired(calls, 2);
+  await settled(fx);
+  assert.deepEqual(calls().map((c) => c.at).sort(), ["install", "start"]);
+});
+
+test("on-update hears once of an update that died, from whoever finds it", { skip: !HAS_PERL }, async () => {
+  const fx = fixture();
+  const calls = hook(fx);
+  writeFileSync(kitFile(fx, "update-state"), "step=install\ntarget=abc\nfrom=v1\nto=v2\ntotal=1\ngroup=v2\nchange=one\n");
+  for (let i = 0; i < 3; i++) assert.equal(pairs(script(fx, ["state"], "").out).step, "failed");
+  await fired(calls);
+  await settled(fx);
+  assert.deepEqual(calls(), [{ step: "failed", at: "install", target: "abc", from: "v1", to: "v2", total: "1", groups: ["v2"], changes: ["one"], reason: "The update stopped before it finished." }]);
+});
+
+test("on-update hears of a run in a terminal too, but not of one that never began", async () => {
+  const fx = fixture();
+  const calls = hook(fx);
+  assert.match(run(fx).out, /Already up to date/);
+  commit(fx, "app.txt", "two\n", "second");
+  assert.equal(run(fx, "").status, 130);
+  writeFileSync(join(fx.home, "fail-install"), "");
+  assert.equal(run(fx).status, 1);
+  await fired(calls);
+  rmSync(join(fx.home, "fail-install"));
+  assert.equal(run(fx).status, 0);
+  await fired(calls, 2);
+  await settled(fx);
+  const got = calls().sort((a, b) => b.step.localeCompare(a.step));
+  assert.deepEqual(got.map((c) => [c.step, c.at, c.reason, c.changes, c.log]), [["failed", "install", "Update failed: install.", ["second"], undefined], ["done", "install", undefined, ["second"], undefined]]);
+});
+
+test("no on-update, or one that isn't an executable file, changes nothing", async () => {
+  for (const make of [() => {}, (f) => writeFileSync(f, "exit 1\n"), (f) => mkdirSync(f), (f) => symlinkSync("/nowhere/on-update", f)]) {
+    const fx = fixture();
+    make(kitFile(fx, "on-update"));
+    commit(fx, "app.txt", "two\n", "second");
+    assert.deepEqual([run(fx).status, installs(fx)], [0, 1]);
+  }
+});
+
+test("busy, changed and a usage error are no outcome: on-update hears nothing", { skip: !HAS_PERL }, async () => {
+  const { fx, sha } = await failedOnce();
+  const calls = hook(fx);
+  const free = await holdLock(fx);
+  assert.equal(script(fx, ["apply", sha], "").out, "busy\n");
+  free();
+  await lockFree(fx);
+  assert.equal(script(fx, ["apply", "0".repeat(40), "latest"], "").out, "changed\n");
+  assert.equal(script(fx, ["apply", "main"], "").status, 2);
+  await settled(fx);
+  assert.deepEqual(calls(), []);
 });
