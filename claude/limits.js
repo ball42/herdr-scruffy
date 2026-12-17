@@ -5,7 +5,7 @@
 // a busy one's. Use within a window never goes down, so the file keeps the peak:
 // a lower reading for the same reset epoch is dropped, and a new epoch replaces it.
 // Plain node only (never loaded by a Herdr mod).
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -47,6 +47,23 @@ export function usageMeterOn(home) {
   }
 }
 
+// A killed writer cannot clean up. Leave recent files to concurrent writers.
+function sweepTemps(dir, nowSec) {
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!/^claude-limits\.json\.\d+\.tmp$/.test(name)) continue;
+      const path = join(dir, name);
+      try {
+        if (statSync(path).mtimeMs < (nowSec - 3600) * 1000) unlinkSync(path);
+      } catch {
+        // Another writer may already have moved it.
+      }
+    }
+  } catch {
+    // Cleanup is optional even when the directory cannot be listed.
+  }
+}
+
 /**
  * Merges the status line's reading into claude-limits.json (keepPeak), only
  * with config `usage_meter` on. `at` (seconds) is when a status line last
@@ -65,7 +82,13 @@ export function writeLimits(input, home = homedir(), nowSec = Date.now() / 1000)
     // first reading, or a malformed file: start fresh
   }
   mkdirSync(dir, { recursive: true });
+  sweepTemps(dir, nowSec);
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ limits: keepPeak(stored, fresh), at: nowSec }));
-  renameSync(tmp, file);
+  try {
+    writeFileSync(tmp, JSON.stringify({ limits: keepPeak(stored, fresh), at: nowSec }));
+    renameSync(tmp, file);
+  } catch (error) {
+    try { unlinkSync(tmp); } catch { /* preserve the original error */ }
+    throw error;
+  }
 }

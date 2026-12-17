@@ -596,9 +596,13 @@ detach() {
       exec @ARGV or exit 127;
     ' "$@" <"$in" >>"$LOG" 2>&1
   else
-    set -m
-    (trap '' HUP; exec "$@") <"$in" >>"$LOG" 2>&1 &
-    set +m
+    # Bash can report setpgid before the child's redirections take effect.
+    # Capture job-control diagnostics at the launcher too.
+    {
+      set -m
+      (trap '' HUP; exec "$@") <"$in" >>"$LOG" 2>&1 &
+      set +m
+    } 2>>"$LOG"
   fi
 }
 

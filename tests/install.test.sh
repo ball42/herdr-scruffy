@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Tests for install.sh. Runs in throwaway HOME / HERDR_APP_HOME dirs.
 set -u
+# Keep hidden installer prompts off the terminal in every case.
+exec </dev/null
+[ ! -t 0 ] || { echo "unexpected terminal input" >&2; exit 1; }
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # Every throwaway dir (each case's HOME and HERDR_APP_HOME, the stub bins) is made by tmpd under
 # one root, which the exit trap removes, failing and interrupted runs included. macOS mktemp
