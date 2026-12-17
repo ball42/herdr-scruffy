@@ -161,6 +161,22 @@ A mod that shows commands its own way can offer to open an agent's Run cards. Th
 
 One mod can offer at a time (One writer per key).
 
+## Running a command from an add-on
+
+An add-on that runs a command of its own (a step it lists, a button of its own) can use the same script as `▶ Run`, from its copy of `look.js`, and read how it went from the same files. Nothing is sent to an agent, and nothing shows on the rail.
+
+```js
+import { runArgv } from "./look.js";
+const argv = runArgv([{ id: "a1b2c3d4e5", label: "Install the notes check", command: "bash install.sh" }], folder, { record: "notes-r12", pipe: shared("kit.runLogPipe") });
+run("tab.new", { name: "Install the notes check", argv, focus: false });
+```
+
+- `record` names the run's files: `~/.config/herdr-kit/runstate/<record>-<id>.json`, one per step with an `id` (1 to 16 of `a-z0-9`). It must start with a letter and hold a dash (`RECORD_NAME` in `look.js`), so it is never an agent's terminal id: a name that isn't one writes no files. Pick one per thing you run, such as your mod's word and the item's.
+- Each file is `{state, exit, terminal, at, label, rest?, log?}`: `running` (its `at` is when it began, in seconds), then `done` with its exit code or `skipped`, with the step's whole `label`. `terminal` is the Herdr terminal the run is in, so a file that still says `running` once that terminal is gone is a run that was stopped: the add-on decides that, since the core never does for a record name. `log` names the kept output once it ends. Read a file with `readRunState`'s rules: a torn or odd one is "not known".
+- Steps run in order in one shell and stop at the first failure, as a numbered set of Run cards does. `pipe` is config `run_log_pipe` (`kit.runLogPipe`); without one the output goes to `~/.config/herdr-kit/runlogs/`.
+- Where it runs is the add-on's choice: a tab of its own (`tab.new` with `argv`), or a split under a pane. To run under an agent and tell it how it went, use `runCard` instead.
+- These records never show as Run cards, never raise the toast for a result that reached no agent, and are never marked stopped by the core (`tests/run-cards.test.js`).
+
 ## What an add-on reads
 
 The model, `shared("herdr-kit")`, gives each agent in `agents[]`:

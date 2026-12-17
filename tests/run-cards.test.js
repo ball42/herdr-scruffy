@@ -260,6 +260,52 @@ test("runArgv: each step's state carries its card's whole label", { skip: !HAS_Z
   assert.ok(!("label" in runScript([{ id: "n", label: "", command: "echo" }]).states["t9-n.json"]));
 });
 
+test("runArgv with a record name: runstate files under that name, the log in them, and nothing sent", { skip: !HAS_ZSH }, () => {
+  const steps = [
+    { id: "a1b2c3d4e5", label: "Install the notes check", command: "echo one", step: 1, of: 2 },
+    { id: "f6a7b8c9d0", label: "Get it running", command: "echo two; false", step: 2, of: 2 },
+  ];
+  const { r, sent, states, home } = runScript(steps, { record: "deploy-a12" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(sent, [], "no agent is told");
+  assert.deepEqual(Object.keys(states).sort(), ["deploy-a12-a1b2c3d4e5.json", "deploy-a12-f6a7b8c9d0.json"]);
+  const [one, two] = ["deploy-a12-a1b2c3d4e5.json", "deploy-a12-f6a7b8c9d0.json"].map((f) => states[f]);
+  assert.deepEqual([one.state, one.exit, one.label, one.terminal], ["done", 0, "Install the notes check", "t42"]);
+  assert.deepEqual([two.state, two.exit, two.label], ["done", 1, "Get it running"]);
+  for (const s of [one, two]) {
+    assert.match(s.log, /runlogs\/.*run-install-the-notes-check-all\.log$/, "the log is named in each record");
+    assert.ok(!("sent" in s) && !("message" in s), "no delivery fields");
+  }
+  // A name that could be an agent's terminal, or isn't a name, writes nothing.
+  for (const record of ["t12", "studio/t12", "deploy a1", "-x", "", null]) {
+    const got = runScript([{ id: "k", label: "x", command: "echo" }], { record });
+    assert.deepEqual([got.states, got.sent], [{}, []], String(record));
+  }
+  // With a Claude too, the Claude's name wins and it is told.
+  const both = runScript([{ id: "k", label: "x", command: "echo" }], { claude: "t9", record: "deploy-a12" });
+  assert.deepEqual([Object.keys(both.states), both.sent.length], [["t9-k.json"], 1]);
+});
+
+test("a record name's runs never show as Run cards: no agent's card, no lost result, never called stopped", async () => {
+  const { stopRuns } = await import("../herdr/mods/herdr-signals/stopped.js");
+  const { lostResults } = await import("../herdr/mods/herdr-signals/launch.js");
+  const id = "a1b2c3d4e5";
+  const states = {
+    [`deploy-a12-${id}`]: readRunState({ state: "running", exit: null, terminal: "t77", at: 100, label: "Deploy it" }),
+    [`deploy-a12-f6a7b8c9d0`]: readRunState({ state: "done", exit: 1, terminal: "t77", at: 200, label: "Deploy more" }),
+  };
+  // An agent whose card has the same id still gets only its own state.
+  const agents = [ag("t1", "done")];
+  const m = buildModel(agents, { t1: { name: "n", runs: [{ id, label: "Deploy it", command: "ls" }] } }, attentionStep({}, agents, 1), "s1", {}, 0, [], {}, states);
+  assert.equal(m.agents[0].runs[0].state, null);
+  assert.deepEqual(lostResults(states, new Set(), [], 1_000_000).lost, []);
+  // Its terminal gone, with every machine ready: the page that ran it decides, not the rail.
+  const look = { terminals: [{ address: "t1" }], panes: [], machines: [{ name: null, layout: "ready" }], readAt: () => 9e15 };
+  const once = stopRuns(states, {}, look, 1000);
+  const twice = stopRuns(states, once.seen, look, 2000);
+  assert.equal(twice.states[`deploy-a12-${id}`].state, "running");
+});
+
 test("runArgv: a sequence that passes runs every step", { skip: !HAS_ZSH }, () => {
   const steps = [1, 2].map((n) => ({ id: `p${n}`, label: `p${n}`, command: `echo step-${n}`, step: n, of: 2 }));
   const { sent, states, relics } = runScript(steps);
