@@ -205,6 +205,10 @@ test("Claude reads the open set, with each card's last run", () => {
     "Your next action items section replaces this set: list each card still needed, unchanged to keep its result. A card you leave out leaves the rail.",
   ].join("\n"));
   assert.match(CARD_SPEC, /Your Run cards on the rail/);
+  // One whose terminal was closed isn't still going.
+  const closed = openRunsNote([{ id: "a", label: "deploy", command: "x" }, { id: "b", label: "check", command: "y" }, { id: "c", label: "ship", command: "z" }],
+    { a: { state: "running", exit: null }, b: { state: "stopped", exit: null }, c: { state: "skipped", exit: null } }).split("\n");
+  assert.deepEqual(closed.slice(1, 4), ['- "deploy" · running', '- "check" · ✗ stopped, its terminal was closed before it finished', '- "ship" · skipped']);
 });
 
 test("namesKey: the terminal, a background session's bg-<id>, or null", () => {
