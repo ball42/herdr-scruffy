@@ -6,6 +6,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { hereBar, hereFill } from "./here.js";
 import { cardClick, snoozeGlyph, snoozeLabel, waited } from "./look.js";
+import { focusRing } from "./ring.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -37,8 +38,7 @@ export function agentLine({ line, a }, t, { current, tones, open }) {
     : working ? svg(SPINNER).size(11).flex_none().text_color(t.working).spin(900)
       : div().w(11).flex_none().text_center().text_color(t.muted).child("·");
   const said = [line.text, line.sub, state, age].filter(Boolean);
-  return h_flex().id(`top-line-${a.address}`).relative().w_full().pl(10).pr(7).py(2).gap(6).items_center().rounded(5)
-    .border(1).border_color("#00000000").focus((s) => s.border_color(t.foreground))
+  return focusRing(h_flex().id(`top-line-${a.address}`).relative().w_full().pl(10).pr(7).py(2).gap(6).items_center().rounded(5), t)
     .when(current, (e) => e.bg(hereFill(tones, t)))
     .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(said.join(" · ")).on_click(open)
     .role("button").accessibility_label(said.join(", ")).tab_index(0)

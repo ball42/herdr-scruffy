@@ -281,13 +281,14 @@ test("an add-on's top row is a button above the trays that presses its id; group
   const draw = () => r.render({ ...fakeCx(), focus_handle: () => ({ focus() {} }) });
   const root = draw();
   const ids = walk(root).map((x) => last(x, "id")).filter((i) => /^(top|tray|loose)-/.test(i ?? ""));
-  assert.deepEqual(ids, ["top-batch", "tray-a", "tray-b", "tray-c", "tray-w", "loose-x"]);
+  assert.deepEqual(ids, ["top-batch", "top-head-batch", "tray-a", "tray-b", "tray-c", "tray-w", "loose-x"]);
   const el = byId(root, "top-batch");
   for (const w of ["Batch 4 · 2 of 6 done", "3 working", "1h 5m"]) assert.ok(text(el).includes(w), w);
-  assert.equal(last(el, "role"), "button");
-  assert.equal(last(el, "accessibility_label"), "Batch 4 · 2 of 6 done, 3 working, 1h 5m");
-  assert.equal(last(el, "tab_index"), 0);
-  last(el, "on_click")(null, {});
+  const button = byId(el, "top-head-batch");
+  assert.equal(last(button, "role"), "button");
+  assert.equal(last(button, "accessibility_label"), "Batch 4 · 2 of 6 done, 3 working, 1h 5m");
+  assert.equal(last(button, "tab_index"), 0);
+  last(button, "on_click")(null, {});
   assert.equal(host.shared["kit.addon.press"].id, "batch:4");
   // Every Claude grouped and none waiting: the rail doesn't claim there are none.
   host.shared["herdr-kit"] = { agents: [grouped], current_space: "s2", rows: [top] };

@@ -371,6 +371,13 @@ test("a row can press instead of opening a link, sit at the top, and carry a sid
   assert.deepEqual(out.rows, [top, { id: "e", text: "t" }], "a bad press, top or side drops the row; top: false is an ordinary row");
 });
 
+test("a top row can ask for the needs-you look with a mark of its own", () => {
+  const down = { id: "d", text: "Tide Table down", sub: "failing for 2 h", top: true, needs: "✕" };
+  const bad = [true, "", "  ", 4, null, "xxxxx"].map((needs, i) => ({ ...down, id: `b${i}`, needs }));
+  assert.deepEqual(R({ rows: [down, ...bad] }).rows, [down], "a mark is 1 to 4 characters, never a bare flag: colour alone says nothing");
+  assert.deepEqual(R({ rows: [{ id: "l", text: "t", needs: "✕" }] }).rows, [{ id: "l", text: "t" }], "only a top row has the look");
+});
+
 test("a button can carry a short form for the icons level and an alert", () => {
   const b = { id: "g", glyph: "⚑", label: "batch 4 · 2 of 6 done", tip: "Open it", short: "⚑ 2/6", alert: "✋ 2" };
   const out = R({ buttons: [b, { ...b, id: "x", short: "" }, { ...b, id: "y", alert: 3 }, { ...b, id: "z", short: "s".repeat(41) }] });
