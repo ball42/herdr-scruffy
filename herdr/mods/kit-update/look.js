@@ -959,6 +959,12 @@ export function commandPreview(command) {
   return shown.trim() + (more ? " …" : "");
 }
 
+/**
+ * A record name runArgv takes in place of a Claude (note.record): letters first, and a
+ * dash, so it can't be an agent's terminal id ("t12") or another machine's ("studio/t12").
+ */
+export const RECORD_NAME = /^[a-z][a-z0-9]*-[A-Za-z0-9_-]{1,60}$/;
+
 /** What the Run terminal types into its Claude when it ends. */
 export const RUN_NOTE = "[herdr-kit] ▶ Run";
 
@@ -990,7 +996,12 @@ export function runSlug(label) {
  * (running, with the steps still to come as `rest`, then done with its exit code, or skipped; its card's
  * `label` in each) for the rail, and for a script that asks which card ran. With
  * `note` ({claude, pipe, ownPipe}) it tells that Claude, via `hc send`, how it ended and
- * where the log is. The exit code and the log are written before that send, and
+ * where the log is. With `note.record` in place of `claude` (a name with a dash in it, such
+ * as "deploy-a12", so it is never an agent's terminal id) the runstate files are
+ * runstate/<record>-<id>.json and nothing is sent: an add-on runs a command
+ * of its own and reads how it went from those files (RECORD_NAME, docs/addons.md).
+ * Such records never show as Run cards, since no agent has that address.
+ * The exit code and the log are written before that send, and
  * the send's outcome after it, as `sent` ("sending", then "yes" or "no"),
  * `message` (the text it sent) and `batch` (how many steps the run had): a
  * result that didn't arrive never changes how the run itself went, and the rail
@@ -1000,10 +1011,12 @@ export function runArgv(steps, cwd, note = null) {
   const list = Array.isArray(steps) ? steps : [{ label: "", command: String(steps) }];
   const many = list.length > 1;
   const claude = note?.claude ?? null;
+  // Whose runstate files these are: the Claude's, or a record name of an add-on's own.
+  const owner = claude ?? (RECORD_NAME.test(String(note?.record ?? "")) ? note.record : null);
   // The inner script: the steps themselves, run under `script`.
   const I = [];
-  if (claude) {
-    I.push(`__kit_claude=${shellQuote(claude)}`);
+  if (owner) {
+    I.push(`__kit_claude=${shellQuote(owner)}`);
     I.push(`__kit_dir="$HOME/.config/herdr-kit/runstate"`);
     I.push(`mkdir -p "$__kit_dir" 2>/dev/null`);
     // __kit_state <id> <state> [exit] [rest] [label]: one small JSON file, swapped in whole.
@@ -1071,7 +1084,7 @@ export function runArgv(steps, cwd, note = null) {
   L.push(`if [ -z "$__kit_log" ]; then __kit_log="$HOME/.config/herdr-kit/runlogs/$(date +%Y-%m-%d-%H%M%S)-"${slug}.log; mkdir -p "\${__kit_log:h}" && mv -f "$__kit_tmp/raw" "$__kit_log" || __kit_log=; fi`);
   L.push(`fi`);
   L.push(`rm -rf "$__kit_tmp"`);
-  if (claude) {
+  if (owner) {
     const ids = list.filter((s) => s.id).map((s) => shellQuote(s.id));
     // __kit_esc <text>: as the inside of a JSON string.
     L.push(`__kit_esc() { local s=\${1//\\\\/\\\\\\\\}; s=\${s//\\"/\\\\\\"}; printf '%s' "$s" | LC_ALL=C tr '\\001-\\037' ' '; }`);
@@ -1080,7 +1093,7 @@ export function runArgv(steps, cwd, note = null) {
     L.push(`__kit_add() {`);
     L.push(`local id f c`);
     L.push(`for id in ${ids.join(" ")}; do`);
-    L.push(`f="$HOME/.config/herdr-kit/runstate/"${shellQuote(claude)}"-$id.json"`);
+    L.push(`f="$HOME/.config/herdr-kit/runstate/"${shellQuote(owner)}"-$id.json"`);
     L.push(`[ -r "$f" ] || continue`);
     L.push(`c=$(<"$f")`);
     L.push(`[[ "$c" == *"\\"terminal\\":\\"$__kit_me\\""* ]] || continue`);
@@ -1091,6 +1104,8 @@ export function runArgv(steps, cwd, note = null) {
     L.push(`}`);
     // The log's path goes in each step's runstate file, so its row can open it.
     L.push(`[ -n "$__kit_log" ] && __kit_add "\\"log\\":\\"$(__kit_esc "$__kit_log")\\""`);
+  }
+  if (claude) {
     const head = many ? `${RUN_NOTE} all finished: ` : `${RUN_NOTE} finished: `;
     L.push(`if [ -n "$__kit_log" ]; then __kit_where="Output: $__kit_log"; else __kit_where="No output."; fi`);
     // One send and one outcome for the whole run. "sending" goes first: a terminal closed mid-send leaves it behind.
