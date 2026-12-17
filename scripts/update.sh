@@ -26,7 +26,8 @@
 #          (install's own line) on done or reason= on failed. Nothing before the first apply.
 # What changed is one group=<name> line per version, newest first, each followed by its change=<text> lines: the
 # version's release notes, from its annotated tag's message, or with none there its commits' subjects. An
-# overlay's own commits are the last group. All of it comes from the last fetch.
+# overlay's own commits are the last group, without one that only moves the core pin and copies core's files.
+# All of it comes from the last fetch.
 # apply writes them to update-state beside the record, and its output to logs/update.log. An apply that
 # prints busy or changed has started nothing and written to neither.
 #
@@ -249,6 +250,26 @@ version_groups() {
   done
 }
 
+# Whether an overlay's commit moves the core pin and brings nothing of its own beside it: every other file it
+# changes, docs aside, is then one of the new core's, byte for byte, such as a module the overlay keeps a copy of.
+only_moves_pin() {
+  local pin
+  pin=$(git rev-parse -q --verify "$1:core" 2>/dev/null) || return 1
+  [ "$pin" != "$(git rev-parse -q --verify "$1^:core" 2>/dev/null)" ] || return 1
+  {
+    git -C core ls-tree -r "$pin"
+    git diff-tree -r --no-commit-id --no-renames "$1" -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)core'
+  } 2>/dev/null | awk '/^:/ { n++; if (!($4 in core)) own = 1; next } { core[$3] = 1 } END { exit !(n && !own) }'
+}
+
+# An overlay's own commits from BASE to TARGET as change= lines, without those the core versions' notes cover.
+own_changes() {
+  local sha subject
+  git log --no-merges --format='%H %s' "$BASE..$TARGET" -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)core' | while read -r sha subject; do
+    only_moves_pin "$sha" || printf 'change=%s\n' "$subject"
+  done
+}
+
 # What changed from BASE to TARGET, as group= and change= lines.
 list_changes() {
   local old="" new="" found
@@ -261,7 +282,7 @@ list_changes() {
       version_groups . "$BASE" "$TARGET"
     elif [ "$old" = "$new" ] || { git -C core cat-file -e "$old^{commit}" && git -C core cat-file -e "$new^{commit}"; } 2>/dev/null; then
       [ "$old" = "$new" ] || version_groups core "$old" "$new"
-      git log --no-merges --format='change=%s' "$BASE..$TARGET" -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)core' | group "$OWN_CHANGES"
+      own_changes | group "$OWN_CHANGES"
     fi
   )
   # A pin not fetched yet or moved back, or commits that are all docs or merges: the commits as they are.

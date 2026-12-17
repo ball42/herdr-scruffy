@@ -42,7 +42,7 @@ import { hereTones } from "./colour.js";
 import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes, sceneFor } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
 import { ALERT_SEP, JUMP_DIALOG, JUMP_PAST_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
-import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
+import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyLimits, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
 import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
@@ -1942,7 +1942,8 @@ export default class Signals extends View {
   }
 
   // `agy usage --json` while an Antigravity pane exists and usage_meter is on: at once when the first pane
-  // appears, then every AGY_POLL_MS, one run at a time. A failed run keeps the last reading.
+  // appears, then every AGY_POLL_MS, one run at a time. A failed run keeps the last reading. Each reading
+  // also goes to disk, so a script or an add-on can tell how much room is left.
   pollAgy(cx, raw, now) {
     if (checking()) return;
     const st = this.agy;
@@ -1958,8 +1959,22 @@ export default class Signals extends View {
         const r = await this.runAgy();
         const reading = r && r.code === 0 ? parseAgyUsage(r.stdout) : null;
         if (reading) { st.reading = { ...reading, at: Date.now() }; st.failed = false; } else st.failed = true;
+        if (reading) await this.saveAgy(st.reading);
       } catch { st.failed = true; } finally { st.busy = false; cx2.notify(); }
     });
+  }
+
+  // The reading as ~/.cache/herdr-chat/antigravity-limits.json (agyLimits). A failure is logged, never thrown.
+  async saveAgy(reading) {
+    const dir = `${home()}/.cache/herdr-chat`;
+    const path = `${dir}/antigravity-limits.json`;
+    try {
+      const prev = await readTextFile(path).catch(() => null);
+      if (prev === null) await exec("mkdir", ["-p", dir]);
+      await writeTextFile(path, JSON.stringify(agyLimits(reading)), prev);
+    } catch (e) {
+      console.log(`herdr-signals: antigravity-limits.json not saved: ${e}`);
+    }
   }
 
   // Runs agy: PATH first, then ~/.local/bin and Homebrew's. The first that starts is kept; none is a failed poll.

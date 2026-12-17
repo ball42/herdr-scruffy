@@ -45,6 +45,12 @@ export function parseAgyUsage(stdout) {
   return best;
 }
 
+/** A reading `{used, resets, at}` (ms) as antigravity-limits.json holds it: claude-limits.json's shape, in epoch seconds. */
+export const agyLimits = ({ used, resets, at }) => ({
+  limits: [{ minutes: 10080, used, resets: resets === null ? null : Math.floor(resets / 1000) }],
+  at: Math.floor(at / 1000),
+});
+
 /**
  * What the footer draws for a reading `{used, resets, at}` (`at` ms when it was read), or null for
  * none: the shape usage.js usageView gives, with only a week window ("wk 99%", "⚠ wk 99%" at

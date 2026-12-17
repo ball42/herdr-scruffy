@@ -1735,6 +1735,29 @@ test("what changed, with an overlay: core's versions between the two pins, then 
   assert.equal(script(fx, ["changes", fx.clone, "HEAD", "nope"], "").status, 2);
 });
 
+test("what changed, with an overlay: a pin commit that only copies core's files says nothing beyond the version", () => {
+  const fx = fixture({ core: true });
+  const pin = (tag, look, subject, own = {}) => {
+    commit(fx, "core.txt", look, "core work", fx.corerepo);
+    tagNotes(fx, fx.corerepo, tag, tag + "\n\n- Notes of " + tag + ".");
+    mkdirSync(join(fx.origin, "mods"), { recursive: true });
+    writeFileSync(join(fx.origin, "mods/copy one.txt"), look);
+    writeFileSync(join(fx.origin, "mods/copy-two.txt"), look);
+    for (const [name, text] of Object.entries(own)) writeFileSync(join(fx.origin, name), text);
+    git(fx.env, fx.origin, "add", "mods", ...Object.keys(own));
+    pinHead(fx, subject);
+  };
+  pin("v0.0.6", "look six\n", "Pin v0.0.6, with its copies", { "NOTES.md": "docs go along\n" });
+  pin("v0.0.7", "look seven\n", "Pin v0.0.7, and the board is wider", { "app.txt": "wider\n" });
+  pin("v0.0.8", "look eight\n", "Pin v0.0.8, with its copies");
+  commit(fx, "mods/copy-two.txt", "look six\n", "a core file copied with no pin move");
+  check(fx);
+  assert.deepEqual(listed(show(fx).out), [
+    "group=v0.0.8", "change=Notes of v0.0.8.", "group=v0.0.7", "change=Notes of v0.0.7.", "group=v0.0.6", "change=Notes of v0.0.6.",
+    "group=Your kit's own changes", "change=a core file copied with no pin move", "change=Pin v0.0.7, and the board is wider",
+  ]);
+});
+
 test("what changed is never empty: a pin past the last tag, one not fetched yet, and one moved back", () => {
   const fx = fixture({ core: true });
   commit(fx, "core.txt", "c2\n", "core two, untagged", fx.corerepo);
