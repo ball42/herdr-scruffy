@@ -44,7 +44,7 @@ const HUNG_MS = 600_000;
 
 // An origin with scripts/update.sh and an install.sh that logs, plus a clone
 // that has been installed once. opts.core adds a submodule pinned at v0.1.0.
-function fixture({ follow = "main", core = false } = {}) {
+function fixture({ follow = "main", core = false, probeGroups = false } = {}) {
   const tmp = mkdtempSync(join(realpathSync(tmpdir()), "kit-upd-"));
   made.push(tmp);
   const home = join(tmp, "home");
@@ -57,6 +57,12 @@ function fixture({ follow = "main", core = false } = {}) {
   git(env, origin, "init", "-q", "-b", "main");
   mkdirSync(join(origin, "scripts"));
   copyFileSync(SCRIPT, join(origin, "scripts", "update.sh"));
+  if (probeGroups) {
+    const file = join(origin, "scripts", "update.sh");
+    // Sample both shells before the worker exits, even on a missing-node failure.
+    const probe = 'case "$1" in apply|worker) /bin/ps -o pgid= -p $$ > "$HOME/$1.group";; esac\n';
+    writeFileSync(file, readFileSync(file, "utf8").replace("\n", () => "\n" + probe));
+  }
   const installer = [
     "#!/bin/bash",
     'ROOT=$(cd "$(dirname "$0")" && pwd)',
@@ -1433,7 +1439,7 @@ for (const deaf of [false, true]) {
 
 // The command a reason ends on, run by a shell as a person would paste it.
 test("the command a failed apply names is the checkout's own, and runs as it is, with a space and a quote in the path", async () => {
-  const fx = fixture();
+  const fx = fixture({ probeGroups: true });
   const moved = join(fx.tmp, "my kit's clone");
   spawnSync("mv", [fx.clone, moved]);
   fx.clone = moved;
@@ -1445,6 +1451,9 @@ test("the command a failed apply names is the checkout's own, and runs as it is,
   pathWithout(fx, "node", "perl");
   apply(fx);
   await reach(fx, "failed");
+  const group = (name) => Number(readFileSync(join(fx.env.HOME, name + ".group"), "utf8"));
+  assert.ok(group("apply") > 0 && group("worker") > 0);
+  assert.notEqual(group("worker"), group("apply"));
   const { reason } = stateNow(fx);
   fx.env.PATH = whole;
   const r = spawnSync("/bin/sh", ["-c", reason.slice(reason.indexOf("terminal: ") + 10)], { env: fx.env, input: "\n", encoding: "utf8", cwd: fx.tmp });

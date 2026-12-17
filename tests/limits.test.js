@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,3 +103,28 @@ for (const script of ["ctx-tap.mjs", "statusline.mjs"]) {
     assert.equal(used(home, 300), 86);
   });
 }
+
+test("a failed limits rename removes the partial file and preserves the destination", () => {
+  const home = homeWith();
+  const file = limitsFile(home);
+  mkdirSync(file, { recursive: true });
+  assert.throws(() => writeLimits(reading(42), home));
+  assert.ok(existsSync(file));
+  assert.equal(existsSync(`${file}.${process.pid}.tmp`), false);
+});
+
+test("a later reading removes only limits temp files older than an hour", () => {
+  const home = homeWith();
+  const file = limitsFile(home);
+  mkdirSync(dirname(file), { recursive: true });
+  const now = Math.floor(Date.now() / 1000);
+  for (const [suffix, age] of [[".100001.tmp", 3601], [".100002.tmp", 3600], [".other.tmp", 7200]]) {
+    writeFileSync(file + suffix, "");
+    utimesSync(file + suffix, now - age, now - age);
+  }
+  writeLimits(reading(42), home, now);
+  assert.equal(existsSync(file + ".100001.tmp"), false);
+  assert.ok(existsSync(file + ".100002.tmp"));
+  assert.ok(existsSync(file + ".other.tmp"));
+  assert.equal(used(home, 300), 42);
+});
