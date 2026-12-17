@@ -20,6 +20,7 @@ import { isRemote, saidGist, saidLines } from "./answer.js";
 import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
 import { resumeRow } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
+import { agentLine, linesFor, tabClick } from "./lines.js";
 import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -105,11 +106,12 @@ function saidPeek(a, t) {
 /**
  * A card or chip was clicked: jump to the Claude, then, when `cx` is given, put the
  * keyboard on its terminal (land.js). The alert arrow passes no `cx`: it switches
- * but leaves the keyboard where it is. `spot` always spotlights it (land.js spotClick).
+ * but leaves the keyboard where it is. `spot` always spotlights it (land.js spotClick),
+ * and `tab` opens its own tab (lines.js tabClick).
  */
-function click(a, cx = null, spot = false) {
+function click(a, cx = null, spot = false, tab = false) {
   const g = { ...(shared("kit.grid") ?? {}), view: shared("kit.view") };
-  const act = (spot ? spotClick : cardClick)(a.address, a.space, g);
+  const act = (spot ? spotClick : tab ? tabClick : cardClick)(a.address, a.space, g);
   const land = cx ? keyboardLanding(act, a.space) : null;
   if (land?.request) setShared("kit.land", { ...land.request, at: Date.now() });
   if (act.spotlight) setShared("kit.spotlight", act.spotlight);
@@ -507,16 +509,24 @@ export default class Rail extends View {
     return div().w_full().when(bottom, (el) => el.pb(TRAY_GAP)).child(chrome);
   }
 
-  /** An add-on's `top` row, a card above the trays: its text, `side` on the right, a sub-line, and a click that presses it (or opens its link). */
-  topRow(r, t) {
+  /**
+   * An add-on's `top` row, a card above the trays: its text, `side` on the right, a sub-line, and a click that presses it (or opens its link).
+   * `lines` (lines.js linesFor) go under that, each a button of its own beside the card's, never inside it.
+   */
+  topRow(r, t, lines = [], here = null) {
     const go = r.press ? () => press(r.press) : r.url ? (_e, cx) => cx.open_url(r.url) : null;
-    return v_flex().id(`top-${r.id}`).w_full().px(10).py(8).gap(3).rounded(8).bg(t.raised).border(1).border_color(t.border)
+    const card = (el) => el.rounded(8).bg(t.raised).border(1).border_color(t.border);
+    const head = v_flex().id(`top-${lines.length ? "head-" : ""}${r.id}`).w_full().px(10).py(8).gap(3)
       .when(Boolean(go), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(go)
         .role("button").accessibility_label([r.text, r.sub, r.side].filter(Boolean).join(", ")).tab_index(0))
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(r.text))
         .when(Boolean(r.side), (e) => e.child(div().flex_none().text_size(11).text_color(t.muted).child(r.side))))
       .when(Boolean(r.sub), (e) => e.child(div().text_size(12).text_color(t.muted).child(r.sub)));
+    if (!lines.length) return card(head);
+    const tones = shared("kit.here");
+    return card(v_flex().id(`top-${r.id}`).w_full()).child(head.rounded(7))
+      .child(v_flex().w_full().px(3).pb(5).children(lines.map((l) => agentLine(l, t, { current: l.a.address === here, tones, open: (_e, cx) => click(l.a, cx, false, true) }))));
   }
 
   /** An add-on's row for work no Claude is on: its text, a dim sub-line, and a click that presses it or opens its link. */
@@ -637,7 +647,7 @@ export default class Rail extends View {
       if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
       if (r.kind === "claude") return this.trayRow(r, listed, model?.current_space, t, drawClaude);
       if (r.kind === "resume") return this.trayRow(r, listed, model?.current_space, t, (a) => resumeRow(a, t));
-      if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t));
+      if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t, linesFor(r.r, agents, listed), here));
       if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child(agents.length ? "No other agents" : "No agents yet"));
       if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(["claude", "resume"].includes(plan.rows[n - 1]?.kind) ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No agent on these"));
       return div().pb(ROW_GAP).child(this.looseRow(r.r, t));

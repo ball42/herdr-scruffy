@@ -1701,7 +1701,8 @@ export function maskRow(a, index, space) {
  * Claudes are numbered in model order and spaces lettered by first appearance,
  * so the placeholders stay put from one render to the next. A one-Claude tab
  * takes its Claude's placeholder; a split tab keeps null (kit-tabs says "Tab N").
- * Add-on rows for work no Claude is on lose their text and link.
+ * Add-on rows for work no Claude is on lose their text and link, and a top row's lines
+ * take their agents' placeholders and lose where they work.
  */
 const masked = new WeakMap();
 export function maskModel(model, share) {
@@ -1714,7 +1715,9 @@ export function maskModel(model, share) {
   });
   const byTab = new Map(agents.map((a) => [String(a.tab), a]));
   const tabs = Object.fromEntries(Object.entries(model.tabs ?? {}).map(([id, t]) => [id, { ...t, name: t.name === null ? null : byTab.get(id)?.name ?? null }]));
-  const rows = (model.rows ?? []).map((r, i) => ({ ...r, text: `Item ${i + 1}`, sub: r.sub ? HIDDEN : r.sub, url: null }));
+  const names = new Map(agents.map((a) => [a.address, a.name]));
+  const maskLine = ({ sub: _where, ...l }) => ({ ...l, text: names.get(l.address) ?? "agent" });
+  const rows = (model.rows ?? []).map((r, i) => ({ ...r, text: `Item ${i + 1}`, sub: r.sub ? HIDDEN : r.sub, url: null, ...(r.lines ? { lines: r.lines.map(maskLine) } : {}) }));
   const resume = (model.resume ?? []).map((r, i) => ({ ...r, name: `agent ${i + 1}`, space_name: order.has(r.space) ? maskSpace(order.get(r.space)) : HIDDEN }));
   const out = { ...model, agents, tabs, rows, ...(model.resume ? { resume } : {}) };
   masked.set(model, out);
