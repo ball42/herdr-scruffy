@@ -344,8 +344,8 @@ test("name-hook: a subagent's tool call keeps the parent's question", () => {
   assert.deepEqual(after.menu, before.menu);
   assert.equal(after.card, "decide");
   assert.deepEqual(after.tool, before.tool);
-  // The parent's own next tool call still clears the menu.
-  h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } });
+  // The parent's answer clears the menu.
+  h.run("PostToolUse", { tool_name: "AskUserQuestion", tool_input });
   assert.equal(h.read().menu, null);
 });
 

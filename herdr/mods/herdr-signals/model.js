@@ -231,13 +231,13 @@ export function awayToast(report, hideNames = false) {
   return { title: "While you were away", body: parts.join(" · ") };
 }
 
-const RUN_STATES = new Set(["running", "done", "skipped"]);
+const RUN_STATES = new Set(["running", "done", "skipped", "stopped"]);
 
 /**
  * A run state file (runstate/<address>-<id>.json, written by the ▶ Run
  * script) as {state, exit, terminal, log, since, ended, note?}, or null when it isn't
  * one. `note` is a finished run's result that hasn't reached the agent: {sent: "no" |
- * "sending", message, batch}; none once it arrived. `since` is when a running step started and `ended` when a finished or
+ * "sending", message, batch}; none once it arrived. `since` is when a running or stopped step started and `ended` when a finished or
  * skipped one ended (epoch ms, from the file's `at` seconds), else null. `rest` is on a
  * running step of a Run all: the ids of the steps still to come.
  */
@@ -245,12 +245,13 @@ export function readRunState(d) {
   if (!d || typeof d !== "object" || !RUN_STATES.has(d.state)) return null;
   const exit = Number.isInteger(d.exit) ? d.exit : null;
   if (d.state === "done" && exit === null) return null;
+  const begun = d.state === "running" || d.state === "stopped"; // its `at` is when it started
   const rest = d.state === "running" && Array.isArray(d.rest) ? d.rest.filter((id) => typeof id === "string" && /^[a-z0-9]{1,16}$/.test(id)) : [];
   return {
     state: d.state, exit, terminal: typeof d.terminal === "string" ? d.terminal : null,
     log: typeof d.log === "string" && d.log ? d.log : null,
-    since: d.state === "running" && Number.isFinite(d.at) && d.at > 0 ? d.at * 1000 : null,
-    ended: d.state !== "running" && Number.isFinite(d.at) && d.at > 0 ? d.at * 1000 : null,
+    since: begun && Number.isFinite(d.at) && d.at > 0 ? d.at * 1000 : null,
+    ended: !begun && Number.isFinite(d.at) && d.at > 0 ? d.at * 1000 : null,
     ...(rest.length ? { rest } : {}),
     ...(d.state !== "running" && (d.sent === "no" || d.sent === "sending") && typeof d.message === "string" && d.message
       ? { note: { sent: d.sent, message: d.message, batch: Number.isInteger(d.batch) && d.batch > 0 ? d.batch : 1 } } : {}),

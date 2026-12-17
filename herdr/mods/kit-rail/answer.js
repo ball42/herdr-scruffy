@@ -324,7 +324,8 @@ export function pickOption(answers, menu, qi, n) {
  * not) by its question; anything else by its status.
  */
 export function promptKey(a) {
-  if (a.status === "blocked") return `blocked␟${a.ask ?? ""}␟${JSON.stringify(a.menu ?? null)}␟${JSON.stringify(a.perm ?? null)}`;
+  // A permission that queues behind a menu changes nothing on screen, so the picks made so far stay.
+  if (a.status === "blocked") return `blocked␟${a.ask ?? ""}␟${JSON.stringify(a.menu ?? null)}␟${JSON.stringify(a.menu ? null : a.perm ?? null)}`;
   if (a.status === "done" || a.status === "idle") return `answered␟${a.ask_text ?? ""}`;
   return String(a.status ?? "");
 }

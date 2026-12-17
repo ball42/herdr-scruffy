@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { gitBranch } from "./git.js";
 import { acquireLock } from "./lock.js";
 import { askCards, askText, backgroundWork, cardKind, countTurns, dropRan, isHarnessPrompt, lastAssistantText, lastSaid, menuFromInput, namesKey, nextRuns, turnText } from "./cards.js";
+import { questionDone, questionUp } from "./questions.js";
 import { planPathOf, subStarted, subStopped } from "./rollup.js";
 import { latestTitles, summarizeAsk, summarizeTool } from "./titles.js";
 
@@ -83,12 +84,14 @@ function main() {
   // Code Mode: Poll only waits for the scripts beside it. One of them may have just
   // put up a question or a permission prompt, which another tool call would clear.
   if (event === "PreToolUse" && input.tool_name === "Poll") return;
+  // Only a question's end matters there (install's matcher asks for no other tool).
+  if (event === "PostToolUse" && input.tool_name !== "AskUserQuestion") return;
   // A background subagent's tool calls carry the parent's session_id and an
   // agent_id (set only inside a subagent). They must not touch the parent's
   // record, or a subagent's next command wipes the Decide buttons.
-  if (event === "PreToolUse" && typeof input.agent_id === "string" && input.agent_id) return;
+  if ((event === "PreToolUse" || event === "PostToolUse") && typeof input.agent_id === "string" && input.agent_id) return;
   // PermissionRequest and PreToolUse fire on every tool call: patch the file, never read the transcript.
-  const fast = event === "PermissionRequest" || event === "PreToolUse" || event === "SubagentStart" || event === "SubagentStop" || event === "SessionEnd";
+  const fast = event === "PermissionRequest" || event === "PreToolUse" || event === "PostToolUse" || event === "Interrupt" || event === "SubagentStart" || event === "SubagentStop" || event === "SessionEnd";
   // Only the user leaving a session is kept: after /clear and /resume another one goes on in its place,
   // and a session that was killed or lost should still be offered again.
   if (event === "SessionEnd" && !USER_EXITS.has(input.reason)) return;
@@ -116,8 +119,8 @@ function update(input, terminal, event, fast, dir, file) {
   // A new session in the same terminal starts fresh; the same session keeps
   // its name when the title fell out of the tail we read.
   const same = prev && prev.session_id === input.session_id;
-  // A late exit from the session before this one says nothing about the one here now.
-  if (event === "SessionEnd" && !same) return;
+  // A late exit from the session before this one says nothing about the one here now; nor does the end of its question.
+  if ((event === "SessionEnd" || event === "PostToolUse" || event === "Interrupt") && !same) return;
   const now = Date.now();
   const keep = (k) => (same ? (prev[k] ?? null) : null);
   let next;
@@ -177,6 +180,10 @@ function update(input, terminal, event, fast, dir, file) {
     };
   }
 
+  // The questions up, the one on screen first (questions.js), and the words of a permission waiting behind them.
+  next.questions = keep("questions") ?? (next.menu ? [{ id: null, menu: next.menu, ask: next.ask }] : []);
+  next.held_ask = keep("held_ask");
+
   // Cold-cache stamp, running sub-agents and the plan being worked from: carried across every event.
   next.stop_at = keep("stop_at");
   next.subagents = keep("subagents") ?? [];
@@ -200,13 +207,25 @@ function update(input, terminal, event, fast, dir, file) {
   // open; a new prompt clears all but that.
   if ((event === "PreToolUse" || event === "PermissionRequest") && input.tool_name === "AskUserQuestion") {
     next.card = "decide";
-    next.menu = menuFromInput(input.tool_input);
+    next.questions = questionUp(next.questions, {
+      id: event === "PreToolUse" && typeof input.tool_use_id === "string" ? input.tool_use_id : null,
+      menu: menuFromInput(input.tool_input),
+      ask: { text: summarizeAsk(input.tool_name, input.tool_input), at: now },
+    });
     // The message before the menu ended the reply's text, but no Stop has read
     // it: take its Run cards now, and let the Stop after the answer add to them.
     if (input.transcript_path) {
       next.runs = nextRuns(next.runs, turnText(readTail(input.transcript_path)), ranClean(next.runs));
       next.ask_turn = true;
     }
+  } else if (event === "PostToolUse") {
+    // Answered. A permission that waited behind it, or the next question, is on screen now.
+    next.questions = questionDone(next.questions, typeof input.tool_use_id === "string" ? input.tool_use_id : null, menuFromInput(input.tool_input));
+  } else if (event === "Interrupt") {
+    // Esc on a question or a permission ends the turn with no Stop: nothing is asked any more.
+    if (next.card === "decide") next.card = next.runs.length ? "run" : null;
+    next.questions = [];
+    next.perm = null;
   } else if (event === "UserPromptSubmit" && isHarnessPrompt(input.prompt)) {
     // The ▶ Run terminal reporting back, or a subagent or background task
     // finishing (even while a menu is up), not the user: the cards stay.
@@ -219,7 +238,7 @@ function update(input, terminal, event, fast, dir, file) {
     next.asks = [];
     next.note_turn = false;
     next.ask_turn = false;
-    next.menu = null;
+    next.questions = [];
     next.perm = null;
     next.ask_text = null;
     next.said = null;
@@ -239,7 +258,7 @@ function update(input, terminal, event, fast, dir, file) {
     }
     next.note_turn = false;
     next.ask_turn = false;
-    next.menu = null;
+    next.questions = [];
     next.perm = null;
     next.ask_text = askText(text);
     next.said = lastSaid(text);
@@ -251,8 +270,8 @@ function update(input, terminal, event, fast, dir, file) {
     if (input.tool_name === "Bash" && typeof ti?.description === "string" && ti.description.trim()) next.perm.description = ti.description;
     else if (input.tool_name === "Bash" && next.script) next.perm.description = next.script;
   } else if (event === "PreToolUse") {
-    next.menu = null;
-    next.perm = null;
+    // Another script's call says nothing about a question that is up, or about a permission waiting behind it.
+    if (!next.questions.length) next.perm = null;
     next.plan = planPathOf(input.tool_name, input.tool_input, input.cwd) ?? next.plan;
     const d = input.tool_input?.description;
     if (input.tool_name === "REPL" && typeof d === "string" && d.trim()) next.script = d;
@@ -271,8 +290,13 @@ function update(input, terminal, event, fast, dir, file) {
   // When this card first showed, so herdr can fade one left unanswered.
   next.card_at = next.card && same && prev.card === next.card ? (prev.card_at ?? now) : next.card ? now : null;
 
+  const waiting = next.questions[0] ?? null;
+  next.menu = waiting?.menu ?? null;
   if (event === "PermissionRequest") {
     next.ask = { text: summarizeAsk(input.tool_name, input.tool_input), at: now };
+    if (waiting && input.tool_name !== "AskUserQuestion") next.held_ask = next.ask;
+  } else if (event === "PostToolUse" || event === "Interrupt") {
+    next.ask = next.perm ? next.held_ask : null;
   } else if (event === "PreToolUse") {
     next.tool = { text: summarizeTool(input.tool_name, input.tool_input), at: now };
     next.ask = null;
@@ -280,6 +304,8 @@ function update(input, terminal, event, fast, dir, file) {
     next.ask = null;
     next.tool = null;
   }
+  if (waiting) next.ask = waiting.ask;
+  else next.held_ask = null;
 
   if (event === "SessionStart") {
     try {

@@ -403,11 +403,12 @@ export function namesKey(env, sessionId) {
   return typeof sessionId === "string" && /^[A-Za-z0-9-]{1,64}$/.test(sessionId) ? `bg-${sessionId}` : null;
 }
 
-/** How a card's last run went, in words: "not run", "✓ exit 0", "✗ exit 2", "running"... */
+/** How a card's last run went, in words: "not run", "✓ exit 0", "✗ exit 2", "running"... "stopped" is a run whose terminal was closed (herdr-signals/stopped.js writes it down). */
 function lastRun(st) {
   if (!st) return "not run";
   if (st.state === "running") return "running";
   if (st.state === "skipped") return "skipped";
+  if (st.state === "stopped") return "✗ stopped, its terminal was closed before it finished";
   if (st.state !== "done") return "not run";
   if (st.exit === 0) return "✓ exit 0";
   return st.exit === 130 ? "✗ stopped (exit 130)" : `✗ exit ${st.exit}`;

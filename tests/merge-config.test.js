@@ -149,10 +149,23 @@ test("an event written Name:async gets async: true, and a bare name clears it", 
   assert.deepEqual(removeHooks(out, CMD), existing);
 });
 
+test("a matcher goes on the kit's own entry, is put back when it's gone, and never on an entry the user shares", () => {
+  const cmd = 'node "/k/claude/name-hook.mjs"';
+  const ev = ["PostToolUse:async:matcher=AskUserQuestion"];
+  const want = { hooks: { PostToolUse: [{ matcher: "AskUserQuestion", hooks: [{ type: "command", command: cmd, async: true }] }] } };
+  assert.deepEqual(addHooks({}, cmd, ev), want);
+  assert.deepEqual(addHooks(want, cmd, ev), want);
+  assert.deepEqual(addHooks({ hooks: { PostToolUse: [{ hooks: [{ type: "command", command: cmd }] }] } }, cmd, ev).hooks.PostToolUse[0].matcher, "AskUserQuestion");
+  const shared = { hooks: { PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "mine.sh" }, { type: "command", command: cmd, async: true }] }] } };
+  assert.deepEqual(addHooks(shared, cmd, ev), shared);
+  assert.deepEqual(removeHooks(want, cmd), {});
+});
+
 test("parseEvent reads async, timeout and onFailure; junk flags are ignored", () => {
-  assert.deepEqual(parseEvent("Stop"), { ev: "Stop", async: false, timeout: null, onFailure: null });
-  assert.deepEqual(parseEvent("PreToolUse:async:timeout=5:onFailure=continue"), { ev: "PreToolUse", async: true, timeout: 5, onFailure: "continue" });
-  assert.deepEqual(parseEvent("Stop:timeout=0:onFailure=maybe:x"), { ev: "Stop", async: false, timeout: null, onFailure: null });
+  assert.deepEqual(parseEvent("Stop"), { ev: "Stop", async: false, timeout: null, onFailure: null, matcher: null });
+  assert.deepEqual(parseEvent("PreToolUse:async:timeout=5:onFailure=continue"), { ev: "PreToolUse", async: true, timeout: 5, onFailure: "continue", matcher: null });
+  assert.deepEqual(parseEvent("Stop:timeout=0:onFailure=maybe:matcher=:x"), { ev: "Stop", async: false, timeout: null, onFailure: null, matcher: null });
+  assert.equal(parseEvent("PostToolUse:matcher=AskUserQuestion").matcher, "AskUserQuestion");
 });
 
 test("timeout and onFailure are written, checked and left alone when a token doesn't give them", () => {

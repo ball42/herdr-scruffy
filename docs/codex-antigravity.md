@@ -51,7 +51,8 @@ Nothing is run again.
 
 When you close a run's terminal before it finishes, the card reads `✗ stopped`
 and offers ▶ Retry; the steps of a Run all that were still to come read
-`– skipped`. The kit says so only once it knows the terminal is gone: while a
+`– skipped`. The run's own file says it too, on the machine it ran on, so a hook that
+reads it doesn't take the run for one still going. The kit says so only once it knows the terminal is gone: while a
 machine is asleep or out of reach, its runs stay as they were. A terminal you
 sent back (no pane, still going) counts as running.
 

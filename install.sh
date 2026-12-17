@@ -89,7 +89,9 @@ CARD_CMD="node \"$REPO/claude/card-hook.mjs\""
 # hook that doesn't finish refuses the tool call, so should one ever run in the
 # foreground, a stuck name hook lets the call go ahead within 5 s
 # (the lock waits 1.5 s at most, node's start the rest) instead of refusing it.
-NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:async,PermissionRequest:async:timeout=5:onFailure=continue,PreToolUse:async:timeout=5:onFailure=continue,SubagentStart:async,SubagentStop:async,SessionEnd
+# PostToolUse, for the AskUserQuestion tool alone, says a question was answered, and
+# Interrupt that it was dismissed (Claude Code 2.1.335 on; it ignores async there).
+NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:async,PermissionRequest:async:timeout=5:onFailure=continue,PreToolUse:async:timeout=5:onFailure=continue,PostToolUse:async:timeout=5:matcher=AskUserQuestion,Interrupt:timeout=5,SubagentStart:async,SubagentStop:async,SessionEnd
 CARD_EVENTS=SessionStart,UserPromptSubmit,Stop
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 # The status line install replaced, kept for statusline.mjs and for --uninstall.

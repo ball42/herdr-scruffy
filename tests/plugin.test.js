@@ -26,11 +26,11 @@ test("the plugin's hooks are install.sh's name hook: same script, same events, s
   const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",").map(parseEvent);
   const { hooks } = json("hooks/hooks.json");
   assert.deepEqual(Object.keys(hooks).sort(), events.map(({ ev }) => ev).sort());
-  for (const { ev, async, timeout, onFailure } of events) {
+  for (const { ev, async, timeout, onFailure, matcher } of events) {
     const h = { type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs"', async };
     if (timeout !== null) h.timeout = timeout;
     if (onFailure !== null) h.onFailure = onFailure;
-    assert.deepEqual(hooks[ev], [{ hooks: [h] }], ev);
+    assert.deepEqual(hooks[ev], [{ ...(matcher ? { matcher } : {}), hooks: [h] }], ev);
   }
   assert.ok(existsSync(join(ROOT, "claude/name-hook.mjs")));
 });

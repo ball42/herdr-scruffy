@@ -1,6 +1,6 @@
 // A run whose terminal was closed before it finished: its script never got to
-// write how it ended, so its state file says "running" for good. Pure: no herdr
-// globals, no I/O.
+// write how it ended, so its state file says "running" until herdr-signals works
+// out that it stopped and writes that there. Pure: no herdr globals, no I/O.
 import { splitAddress } from "./remote.js";
 
 /**
@@ -48,11 +48,56 @@ export function stopRuns(states, seen, look, now) {
       const was = states[k];
       // One run by itself since keeps its own result.
       if (was && (was.state === "running" || !((was.ended ?? 0) <= (s.since ?? 0)))) continue;
-      out[k] = { state: "skipped", exit: null, terminal: s.terminal, log: null, since: null, ended: null };
+      out[k] = { state: "skipped", exit: null, terminal: s.terminal, log: null, since: null, ended: s.since ?? null };
     }
   }
   return { states: out, seen: next };
 }
+
+/**
+ * The runs stopRuns found stopped whose own file still says "running", as
+ * SAVE_STOPPED's arguments by machine (null is this Mac): Map {machine: ["<terminal>-<id>",
+ * the run's terminal, its start (epoch s), "<the ids of the steps after it>", ...]}.
+ * `states` is what stopRuns was given, `out` its answer.
+ */
+export function stoppedArgs(states, out) {
+  const by = new Map();
+  for (const [key, s] of Object.entries(states ?? {})) {
+    if (s?.state !== "running" || out[key]?.state !== "stopped" || !Number.isInteger(s.since / 1000)) continue;
+    const { machine, terminal } = splitAddress(key);
+    by.set(machine, [...(by.get(machine) ?? []), terminal, splitAddress(s.terminal).terminal, String(s.since / 1000), (s.rest ?? []).join(" ")]);
+  }
+  return by;
+}
+
+/**
+ * Writes that down in the runstate files, on the machine that has them: the
+ * agent's own hook reads a card's last run there, and would go on calling a closed one
+ * running. Plain sh, so a Linux machine works too. A run that ended or started
+ * again since is left alone, and so is a later step that has its own newer result. The
+ * stopped run goes last: until it is written, the next poll tries the lot again.
+ */
+export const SAVE_STOPPED = [
+  'd="$HOME/.config/herdr-kit/runstate"',
+  `run='{"state":"running",'`,
+  'put() { { printf "%s\\n" "$2" > "$1.$$" && mv -f "$1.$$" "$1"; } 2>/dev/null || rm -f "$1.$$"; }',
+  'while [ $# -ge 4 ]; do',
+  '  f="$d/$1.json" own=${1%-*} t=$2 at=$3 rest=$4',
+  "  shift 4",
+  '  c=$(cat "$f" 2>/dev/null) || continue',
+  '  case "$c" in "$run"*",\\"terminal\\":\\"$t\\",\\"at\\":$at"[,}]*) ;; *) continue ;; esac',
+  "  for id in $rest; do",
+  '    g="$d/$own-$id.json"',
+  '    s=$(cat "$g" 2>/dev/null)',
+  '    case "$s" in "$run"*) continue ;; esac',
+  `    was=$(printf '%s\\n' "$s" | sed -n 's/^{"state":"[a-z]*","exit":[^,]*,"terminal":"[^"]*","at":\\([0-9][0-9]*\\).*/\\1/p')`,
+  '    [ "${was:-0}" -le "$at" ] || continue',
+  '    put "$g" "{\\"state\\":\\"skipped\\",\\"exit\\":null,\\"terminal\\":\\"$t\\",\\"at\\":$at}"',
+  "  done",
+  '  put "$f" "{\\"state\\":\\"stopped\\",${c#"$run"}"',
+  "done",
+  "exit 0",
+].join("\n");
 
 /** `stamps` without the files whose read failed (`reads`: [file, undefined]), so the next listing reads them again. */
 export function failedStamps(stamps, reads) {
