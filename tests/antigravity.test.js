@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AGY_POLL_MS, agyCandidates, agyDue, agyView, isAntigravity, parseAgyUsage } from "../herdr/mods/herdr-signals/antigravity.js";
+import { AGY_POLL_MS, agyCandidates, agyDue, agyLimits, agyView, isAntigravity, parseAgyUsage } from "../herdr/mods/herdr-signals/antigravity.js";
 
 const envelope = (groups) => JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups } } });
 const weekly = (rf, extra = {}) => ({ id: "gemini-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: rf, reset_time: "2026-12-12T22:46:35Z", ...extra });
@@ -98,4 +98,9 @@ test("agy: where to look besides PATH, and what is an Antigravity pane", () => {
   assert.equal(isAntigravity({ app: null, program: { key: "antigravity" } }), true);
   assert.equal(isAntigravity({ app: "codex", program: { key: "codex" } }), false);
   assert.equal(isAntigravity(null), false);
+});
+
+test("agy usage: a reading as a limits file, in the shape of claude-limits.json", () => {
+  assert.deepEqual(agyLimits({ used: 38, resets: 1_800_000_000_500, name: "g", at: 1_799_000_000_900 }), { limits: [{ minutes: 10080, used: 38, resets: 1_800_000_000 }], at: 1_799_000_000 });
+  assert.equal(agyLimits({ used: 38, resets: null, at: 1_799_000_000_000 }).limits[0].resets, null);
 });

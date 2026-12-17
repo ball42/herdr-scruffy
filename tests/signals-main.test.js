@@ -921,6 +921,24 @@ test("Antigravity: a failed poll keeps the last reading and the tooltip says so"
   assert.ok(!calls(view.render(cx)).some(([o, a]) => o === "tooltip" && /latest check failed/.test(a)));
 });
 
+test("Antigravity: each reading is kept in antigravity-limits.json, and a failed poll leaves the last one", async () => {
+  const path = "/home/test/.cache/herdr-chat/antigravity-limits.json";
+  const { cx, view } = await agyStart();
+  await cx.advance(2_000);
+  const saved = JSON.parse(host.files[path]);
+  assert.deepEqual(saved, { limits: [{ minutes: 10080, used: 38, resets: Math.floor(view.agy.reading.resets / 1000) }], at: Math.floor(view.agy.reading.at / 1000) });
+  host.exec = async () => ({ code: 1, stdout: "", stderr: "" });
+  await cx.advance(5 * 60_000);
+  assert.deepEqual(JSON.parse(host.files[path]), saved);
+  host.exec = async () => ({ code: 0, stdout: SAMPLE_AGY, stderr: "" });
+  await cx.advance(5 * 60_000);
+  assert.ok(JSON.parse(host.files[path]).at > saved.at, "the next reading replaces it");
+  // A file that can't be written costs the footer nothing.
+  host.beforeWrite = (p) => { if (p === path) throw new Error("disk full"); };
+  await cx.advance(5 * 60_000);
+  assert.deepEqual([view.agy.failed, view.agy.busy], [false, false]);
+});
+
 test("Antigravity: agy is looked for on PATH, then in ~/.local/bin, and the one that starts is kept", async () => {
   const tried = [];
   const { cx, view } = await agyStart({ exec: async (c) => {
