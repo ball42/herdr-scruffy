@@ -20,6 +20,28 @@ export function planPathOf(tool, input, cwd) {
   return typeof cwd === "string" && isAbsolute(cwd) ? resolve(cwd, f) : null;
 }
 
+/**
+ * How many minutes the session's prompt cache lives, from the newest reply in
+ * `transcript` that wrote to it: 60, 5, or null when none did. A reply that wrote
+ * both counts as 5, since the shorter part is the end of the conversation.
+ */
+export function cacheMinutesOf(transcript) {
+  const lines = String(transcript ?? "").split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"cache_creation"')) continue; // cheap filter before parsing
+    try {
+      const rec = JSON.parse(lines[i]);
+      if (rec?.type !== "assistant" || rec.isSidechain) continue;
+      const wrote = rec.message?.usage?.cache_creation;
+      if (wrote?.ephemeral_5m_input_tokens > 0) return 5;
+      if (wrote?.ephemeral_1h_input_tokens > 0) return 60;
+    } catch {
+      // a partial first line from reading the tail, or junk: skip it
+    }
+  }
+  return null;
+}
+
 /** The running sub-agent list after one starts: [{id, at}], deduplicated, capped at the newest 50. */
 export function subStarted(list, id, now) {
   if (typeof id !== "string" || !id) return list ?? [];

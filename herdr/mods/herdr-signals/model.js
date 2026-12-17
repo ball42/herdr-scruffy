@@ -119,6 +119,8 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
       model: n.model ?? null, // the chip (models.js modelChip), set by main.js
       // Minutes since its turn ended once its prompt cache is cold, else null; running sub-agents; plan checkbox progress.
       cold: n.cold ?? null,
+      // Minutes until it goes cold, only once that is near (cold.js coldIn).
+      cold_in: n.cold_in ?? null,
       subagents: n.subagents ?? 0,
       // How many tasks and timers its ended turn left running, which will wake it again (the name hook's Stop).
       background: a.status === "done" || a.status === "idle" ? (n.background ?? 0) : 0,

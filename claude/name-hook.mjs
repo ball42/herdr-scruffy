@@ -10,7 +10,7 @@ import { gitBranch } from "./git.js";
 import { acquireLock } from "./lock.js";
 import { askCards, askText, backgroundWork, cardKind, countTurns, dropRan, isHarnessPrompt, lastAssistantText, lastSaid, menuFromInput, namesKey, nextRuns, turnText } from "./cards.js";
 import { questionDone, questionUp } from "./questions.js";
-import { planPathOf, subStarted, subStopped } from "./rollup.js";
+import { cacheMinutesOf, planPathOf, subStarted, subStopped } from "./rollup.js";
 import { latestTitles, summarizeAsk, summarizeTool } from "./titles.js";
 
 const TAIL_BYTES = 512 * 1024;
@@ -186,6 +186,7 @@ function update(input, terminal, event, fast, dir, file) {
 
   // Cold-cache stamp, running sub-agents and the plan being worked from: carried across every event.
   next.stop_at = keep("stop_at");
+  next.cache_minutes = keep("cache_minutes");
   next.subagents = keep("subagents") ?? [];
   next.plan = keep("plan");
   // How much the last turn left running, which will wake the session again (Stop says).
@@ -283,6 +284,7 @@ function update(input, terminal, event, fast, dir, file) {
   if (event === "Stop") {
     // The turn ended: its prompt cache lifetime starts now, and no sub-agent is still the turn's.
     next.stop_at = now;
+    next.cache_minutes = cacheMinutesOf(tail) ?? next.cache_minutes;
     next.subagents = [];
     next.background = backgroundWork(input);
   }

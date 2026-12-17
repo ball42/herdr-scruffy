@@ -68,6 +68,10 @@ It also has [a grid, a name search, focus mode and share mode](docs/features.md#
 
 Unofficial fan project, not affiliated with Lucasfilm or Disney. The pictures are original art.
 
+## Credits
+
+The cold countdown was inspired by `cache-gauge` in Petr Vanek's [claude-code-mods](https://github.com/petrvnk/claude-code-mods), and by a fork of it that adds Herdr support. No code is copied from either. Its `cache-keepalive` keeps an idle session's cache warm; the kit doesn't see those pings, so a card can read cold while that cache is still warm.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). `herdr/mods/kit-spaces` is adapted from Herdr's own `spaces` mod and stays under its Apache License 2.0 (`herdr/mods/kit-spaces/LICENSE`); its `main.js` header says what changed. `herdr/mods/herdr-signals/codex.svg` is the Codex glyph from [lobe-icons](https://github.com/lobehub/lobe-icons) (MIT, LobeHub), as shipped in Herdr's `icons/codex.svg` minus its white tile (the MIT text is in `herdr/mods/herdr-signals/LICENSE-lobe-icons`); the Claude and Antigravity icons are Herdr's own and are not copied here.

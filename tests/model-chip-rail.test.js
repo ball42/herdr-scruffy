@@ -16,6 +16,12 @@ test("chipSize: full on a wide rail, short in the middle, letter at the narrowes
   assert.equal(chipSize(300, undefined), "full");
 });
 
+test("chipSize: a cold countdown takes its room from the chip, not the name", () => {
+  assert.equal(chipSize(300, 14), "full");
+  assert.equal(chipSize(300, 14, { coldIn: true }), "short");
+  assert.equal(chipSize(250, 14, { coldIn: true }), "letter");
+});
+
 /** Every string and number in an element's builder calls, in order, children included. */
 function words(el, out = []) {
   const calls = el?.calls;
@@ -121,4 +127,15 @@ test("the expanded Antigravity question shows choices and clears a selection whe
   assert.equal(r.answer.open.agyPick, 1);
   assert.equal(r.answer.takeScreen(r.answer.open, { code: 0, stdout: stdout.replace("Pear", "Plum") }), true);
   assert.equal(r.answer.open.agyPick, null);
+});
+
+test("card and quiet count down to cold, then say cold, and say nothing before", () => {
+  const { r, t } = rail();
+  for (const draw of [(a) => r.card(a, t, false), (a) => r.quiet(a, t, false)]) {
+    assert.ok(words(draw(agent({ cold: null, cold_in: 8 }))).includes("cold in 8m"));
+    assert.ok(words(draw(agent({ cold: null, cold_in: 0 }))).includes("cold in <1m"));
+    const gone = words(draw(agent({ cold: 72, cold_in: null })));
+    assert.ok(gone.includes("cold") && !gone.some((w) => w.startsWith("cold in")));
+    assert.ok(!words(draw(agent({ cold: null, cold_in: null }))).some((w) => w.startsWith("cold")));
+  }
 });

@@ -44,7 +44,7 @@ Everything here is off by default. Turn them on in `~/.config/herdr-kit/config.j
 | `share_mode` | `false` | `true` starts Herdr with share mode on (names hidden). Otherwise it is off after every restart. |
 | `rotate_minutes` | `0` | A scene rotation interval of your own, in whole minutes from 5. The scene picker's Rotate row then offers it beside Hourly, Every 4 hours and Daily. Changing it turns it on; a later choice in the picker wins. `0` is none. |
 | `update_check` | `true` | Look for a newer version when Herdr starts and every 3 hours, by fetching from the clone's git remote, and show the strip's update button when there is one (see [Updating](install.md#updating)). `false` stops the fetches and hides the button. Edits apply within 10 s. |
-| `cache_cold_minutes` | `5` | Minutes after a Claude's turn ends before its card shows the "cold" mark (its prompt cache has expired). `0` turns the mark off. |
+| `cache_cold_minutes` | `5` | How many minutes the prompt cache lives after a Claude's turn ends, for a session whose transcript doesn't say; otherwise the recorded lifetime (1 hour or 5 minutes) is used. Sets when its card shows "cold". `0` turns the mark and its countdown off. |
 | `resume_rows` | `false` | Offer to start a Claude or Codex that crashed or was killed again, with a `↻ Resume` row in its space's tray on the rail. Needs the Claude Code hooks (and the Codex hook for Codex). Edits apply within 10 s. |
 | `readme_tabs` | `false` | Keep a README tab first in every space whose repo has a README. |
 | `dock_badge` | `false` | Put the number of blocked agents (snoozed ones aside) on Herdr's Dock icon badge, cleared when none is blocked. Turning it off clears the badge. macOS only; edits apply within 10 s. |

@@ -1755,3 +1755,18 @@ test("config run_popout false: an offer never reaches the model", async () => {
   assert.equal(host.shared["herdr-kit"].runOpen, null);
   setActiveScenes(null);
 });
+
+test("rollups: the cold mark and its countdown follow the session's own cache lifetime", () => {
+  const MIN = 60_000;
+  const at = (minutes, cache_minutes, cache_cold_minutes = 5) => {
+    const { cold, cold_in } = Signals.prototype.rollups.call({ plans: {}, cfg: { cache_cold_minutes } }, { stop_at: 1, cache_minutes }, "idle", 1 + minutes * MIN);
+    return [cold, cold_in];
+  };
+  assert.deepEqual(at(6, 60), [null, null]);
+  assert.deepEqual(at(52, 60), [null, 8]);
+  assert.deepEqual(at(60, 60), [60, null]);
+  assert.deepEqual(at(6, 5), [6, null]);
+  assert.deepEqual(at(6, null), [6, null], "no recorded lifetime: config's");
+  assert.deepEqual(at(6, null, 30), [null, null]);
+  assert.deepEqual(at(90, 60, 0), [null, null], "0 is off");
+});

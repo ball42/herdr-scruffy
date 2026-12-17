@@ -14,7 +14,7 @@ import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railAgents, railRows, scrollStep } from "./here.js";
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
-import { COLD_LABEL, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
+import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { isRemote, saidGist, saidLines } from "./answer.js";
 import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
@@ -46,7 +46,9 @@ function marks(a, t) {
   if (subs) one("subs", subs, subsTip(a.subagents), t.muted);
   const plan = planLabel(a.plan_progress);
   if (plan) one("plan", plan, planTip(a.plan_progress), t.muted);
+  const soon = coldInLabel(a.cold_in);
   if (typeof a.cold === "number") one("cold", COLD_LABEL, coldTip(a), t.dim);
+  else if (soon) one("cold", soon, coldInTip(a.cold_in), t.dim);
   return out;
 }
 
@@ -193,7 +195,7 @@ export default class Rail extends View {
   modelChip(a, t) {
     const width = props()?.strip ? 220 : this.width;
     // The rail's rows sit in a tray (it takes TRAY_H_PAD of the width); the strip's cards don't.
-    return modelChip(a.model ?? null, t, chipSize(width, a.name.length, { pad: props()?.strip ? 0 : TRAY_H_PAD, icon: Boolean(a.model?.icon) }));
+    return modelChip(a.model ?? null, t, chipSize(width, a.name.length, { pad: props()?.strip ? 0 : TRAY_H_PAD, icon: Boolean(a.model?.icon), coldIn: coldInLabel(a.cold_in) !== null }));
   }
 
   /** The open card, drawn by expand.js. */
