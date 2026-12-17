@@ -108,7 +108,7 @@ test("the ↻ Resume row says when it ended and how long it is; a press asks for
   const el = draw();
   assert.ok(words(el).includes("↻ Resume beta"));
   assert.ok(words(el).includes("ended 4 min ago · 86 turns"));
-  assert.ok(call(byId(el, "resume-t8"), "border_dashed"));
+  assert.ok(walk(byId(el, "resume-t8")).some((e) => call(e, "border_dashed")));
   click(byId(el, "resume-t8"), cx);
   assert.deepEqual(host.shared["kit.resumeWant"], { address: "t8", leave: false, at: host.now });
   click(byId(el, "resume-x-t8"), cx);

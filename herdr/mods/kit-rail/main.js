@@ -21,6 +21,7 @@ import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
 import { resumeRow } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
+import { focusRing } from "./ring.js";
 import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -512,20 +513,24 @@ export default class Rail extends View {
   /**
    * An add-on's `top` row, a card above the trays: its text, `side` on the right, a sub-line, and a click that presses it (or opens its link).
    * `lines` (lines.js linesFor) go under that, each a button of its own beside the card's, never inside it.
+   * `needs` is the mark of a row that asks for the needs-you look: drawn before the text, in a card with a blocked agent's border.
+   * The button is always `top-head-<id>` inside `top-<id>`: Herdr knows an element by its path, and one whose path changes loses the keyboard.
    */
   topRow(r, t, lines = [], here = null) {
     const go = r.press ? () => press(r.press) : r.url ? (_e, cx) => cx.open_url(r.url) : null;
-    const card = (el) => el.rounded(8).bg(t.raised).border(1).border_color(t.border);
-    const head = v_flex().id(`top-${lines.length ? "head-" : ""}${r.id}`).w_full().px(10).py(8).gap(3)
+    const edge = r.needs ? 2 : 1; // taken from the padding, so the words sit where they do in a plain row
+    const card = outline(v_flex().id(`top-${r.id}`).w_full().rounded(8).bg(t.raised), r.needs ? "blocked" : null, t);
+    const head = focusRing(v_flex().id(`top-head-${r.id}`).w_full().px(10 - edge).py(8 - edge).gap(3).rounded(8 - edge), t)
       .when(Boolean(go), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(go)
-        .role("button").accessibility_label([r.text, r.sub, r.side].filter(Boolean).join(", ")).tab_index(0))
+        .role("button").accessibility_label([r.needs ? `${r.needs} ${r.text}` : r.text, r.sub, r.side].filter(Boolean).join(", ")).tab_index(0))
       .child(h_flex().gap(8).items_center()
+        .when(Boolean(r.needs), (e) => e.child(div().flex_none().text_size(13).font_semibold().text_color(ORANGE).child(r.needs)))
         .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(r.text))
         .when(Boolean(r.side), (e) => e.child(div().flex_none().text_size(11).text_color(t.muted).child(r.side))))
       .when(Boolean(r.sub), (e) => e.child(div().text_size(12).text_color(t.muted).child(r.sub)));
-    if (!lines.length) return card(head);
+    if (!lines.length) return card.child(head);
     const tones = shared("kit.here");
-    return card(v_flex().id(`top-${r.id}`).w_full()).child(head.rounded(7))
+    return card.child(head)
       .child(v_flex().w_full().px(3).pb(5).children(lines.map((l) => agentLine(l, t, { current: l.a.address === here, tones, open: (_e, cx) => click(l.a, cx, false, true) }))));
   }
 

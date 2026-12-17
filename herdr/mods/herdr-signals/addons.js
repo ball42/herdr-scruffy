@@ -21,6 +21,7 @@ export const MAX_ROWS = 20;
 export const MAX_BUTTONS = 4;
 export const MAX_LINES = 20; // per `top` row, apart from MAX_ROWS
 const MAX_SHORT = 40;
+const MAX_MARK = 4;
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const text = (v) => typeof v === "string" && v.length > 0;
 /**
@@ -33,6 +34,7 @@ export function goodLink(v) {
 }
 const link = goodLink;
 const shortText = (v) => typeof v === "string" && v.length > 0 && [...v].length <= MAX_SHORT;
+const mark = (v) => typeof v === "string" && v.trim().length > 0 && [...v].length <= MAX_MARK;
 const optional = (v, ok) => v === undefined || ok(v);
 
 /** A Badge copy, or null when malformed. */
@@ -62,13 +64,14 @@ function line(v) {
 function row(v) {
   if (!isObj(v) || !text(v.id) || !text(v.text)) return null;
   if (!optional(v.sub, (s) => typeof s === "string") || !optional(v.url, link)) return null;
-  if (!optional(v.side, shortText) || !optional(v.press, text) || !optional(v.top, (b) => typeof b === "boolean") || !optional(v.lines, Array.isArray)) return null;
+  if (!optional(v.side, shortText) || !optional(v.press, text) || !optional(v.top, (b) => typeof b === "boolean") || !optional(v.lines, Array.isArray) || !optional(v.needs, mark)) return null;
   const out = { id: v.id, text: v.text };
   if (v.sub !== undefined) out.sub = v.sub;
   if (v.url !== undefined) out.url = v.url;
   if (v.side !== undefined) out.side = v.side;
   if (v.press !== undefined) out.press = v.press;
   if (v.top) out.top = true;
+  if (v.top && v.needs !== undefined) out.needs = v.needs;
   const lines = v.top ? keepList(v.lines, line, MAX_LINES, "address") : [];
   if (lines.length) out.lines = lines;
   return out;
