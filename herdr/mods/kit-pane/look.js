@@ -987,7 +987,8 @@ export function runSlug(label) {
  * For a Claude on another machine `note.ownPipe` is true instead: the script
  * reads `run_log_pipe` from the config of the machine it runs on.
  * Each step with an id writes ~/.config/herdr-kit/runstate/<claude>-<id>.json
- * (running, with the steps still to come as `rest`, then done with its exit code, or skipped) for the rail. With
+ * (running, with the steps still to come as `rest`, then done with its exit code, or skipped; its card's
+ * `label` in each) for the rail, and for a script that asks which card ran. With
  * `note` ({claude, pipe, ownPipe}) it tells that Claude, via `hc send`, how it ended and
  * where the log is. The exit code and the log are written before that send, and
  * the send's outcome after it, as `sent` ("sending", then "yes" or "no"),
@@ -1005,8 +1006,8 @@ export function runArgv(steps, cwd, note = null) {
     I.push(`__kit_claude=${shellQuote(claude)}`);
     I.push(`__kit_dir="$HOME/.config/herdr-kit/runstate"`);
     I.push(`mkdir -p "$__kit_dir" 2>/dev/null`);
-    // __kit_state <id> <state> [exit] [rest]: one small JSON file, swapped in whole.
-    I.push(`__kit_state() { local f="$__kit_dir/$__kit_claude-$1.json"; printf '{"state":"%s","exit":%s,"terminal":"%s","at":%s%s}\\n' "$2" "\${3:-null}" "$__kit_me" "$(date +%s)" "\${4:+,\\"rest\\":[$4]}" > "$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; return 0; }`);
+    // __kit_state <id> <state> [exit] [rest] [label]: one small JSON file, swapped in whole.
+    I.push(`__kit_state() { local f="$__kit_dir/$__kit_claude-$1.json"; printf '{"state":"%s","exit":%s,"terminal":"%s","at":%s%s}\\n' "$2" "\${3:-null}" "$__kit_me" "$(date +%s)" "\${4:+,\\"rest\\":[$4]}\${5:+,\\"label\\":$5}" > "$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f" 2>/dev/null; return 0; }`);
   } else {
     I.push(`__kit_state() { return 0; }`);
   }
@@ -1015,12 +1016,14 @@ export function runArgv(steps, cwd, note = null) {
   I.push(`__kit_sum=`);
   list.forEach((s, i) => {
     const id = shellQuote(s.id ?? "");
+    // Which card it was, in full: the log's name is cut, and a run that only opens something has no log.
+    const label = oneLine(s.label) ? shellQuote(JSON.stringify(oneLine(s.label))) : "";
     const tag = many ? `${s.step ?? i + 1}/${s.of ?? list.length} "${oneLine(s.label)}"` : `"${oneLine(s.label)}"`;
     const sep = i ? "; " : "";
     I.push(`if [ -z "$__kit_failed" ]; then`);
     // A running step names the ones still to come: closing its terminal ends them too, and nothing is left to say so (herdr-signals/stopped.js).
     const rest = list.slice(i + 1).filter((x) => x.id).map((x) => JSON.stringify(x.id)).join(",");
-    if (s.id) I.push(`__kit_state ${id} running${rest ? ` "" ${shellQuote(rest)}` : ""}`);
+    if (s.id) I.push(`__kit_state ${id} running "" ${shellQuote(rest)} ${label}`);
     if (many) I.push(`printf '\\033[90m── step %s ──\\033[0m\\n' ${shellQuote(tag)}`);
     // The block runs in a function under ERR_RETURN, like set -e: the first
     // line that fails ends it with that line's code. A function,
@@ -1034,11 +1037,11 @@ export function runArgv(steps, cwd, note = null) {
     I.push("__kit_rc=$?");
     I.push("trap - INT");
     I.push("unfunction __kit_step 2>/dev/null");
-    if (s.id) I.push(`__kit_state ${id} done "$__kit_rc"`);
+    if (s.id) I.push(`__kit_state ${id} done "$__kit_rc" "" ${label}`);
     I.push(many ? `__kit_sum="$__kit_sum"${shellQuote(`${sep}${tag} exit `)}"$__kit_rc"` : `__kit_sum=${shellQuote(`${tag} exited `)}"$__kit_rc"`);
     I.push(`[ "$__kit_rc" -ne 0 ] && __kit_failed=1`);
     I.push("else");
-    if (s.id) I.push(`__kit_state ${id} skipped`);
+    if (s.id) I.push(`__kit_state ${id} skipped "" "" ${label}`);
     I.push(`__kit_sum="$__kit_sum"${shellQuote(`${sep}${tag} skipped`)}`);
     I.push("fi");
   });

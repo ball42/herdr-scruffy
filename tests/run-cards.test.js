@@ -245,6 +245,21 @@ test("runArgv: a sequence runs in order in one shell and stops at the first fail
   assert.equal(sent[0][2], `${RUN_NOTE} all finished: 1/3 "make dir" exit 0; 2/3 "fail here" exit 3; 3/3 "never" skipped. Output: ${home}/relics/run-make-dir-all.log`);
 });
 
+test("runArgv: each step's state carries its card's whole label", { skip: !HAS_ZSH }, () => {
+  const labels = [`Ship "it" to \\ 'the server', with a name longer than the log file's forty characters`, `then ,"sent":"no" and "terminal":"t1" ✓ %s $(touch PWNED)`, "never\nrun"];
+  const steps = labels.map((label, i) => ({ id: `s${i}`, label, command: i === 1 ? "echo out; false" : "echo out", step: i + 1, of: 3 }));
+  const { r, states, home } = runScript(steps);
+  assert.equal(r.status, 0, r.stderr);
+  const s = [0, 1, 2].map((i) => states[`t9-s${i}.json`]);
+  assert.deepEqual(s.map((x) => [x.label, x.state, x.sent]), [[labels[0], "done", "yes"], [labels[1], "done", "yes"], ["never run", "skipped", "yes"]]);
+  assert.ok(!existsSync(join(home, "PWNED")));
+  // One that only opens something keeps no log, so its record is all there is.
+  const quiet = runScript([{ id: "q", label: "look at it", command: "open ." }], undefined, "#!/bin/sh\n").states["t9-q.json"];
+  assert.deepEqual([quiet.label, quiet.state, quiet.exit, quiet.log], ["look at it", "done", 0, undefined]);
+  // No label, and a file from before labels, still read.
+  assert.ok(!("label" in runScript([{ id: "n", label: "", command: "echo" }]).states["t9-n.json"]));
+});
+
 test("runArgv: a sequence that passes runs every step", { skip: !HAS_ZSH }, () => {
   const steps = [1, 2].map((n) => ({ id: `p${n}`, label: `p${n}`, command: `echo step-${n}`, step: n, of: 2 }));
   const { sent, states, relics } = runScript(steps);
@@ -695,12 +710,13 @@ test("runKey: printable, per card, and survives a JSON round trip", () => {
   assert.deepEqual(visibleRuns({ address: "t1p", runs: [a, b] }, stored), [b]);
 });
 
-test("name hook: AskUserQuestion records the menu; the next tool clears it", () => {
+test("name hook: AskUserQuestion records the menu; its answer clears it", () => {
   const { hook, read, say } = hookRig();
   say(user("go"), asks());
   hook({ hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: { questions: [{ header: "H", question: "Q?", multiSelect: false, options: [{ label: "A" }, { label: "B" }] }] } });
   assert.equal(read().menu.questions[0].question, "Q?");
-  hook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } });
+  const { menu } = read();
+  hook({ hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: { questions: menu.questions } });
   assert.equal(read().menu, null);
 });
 test("name hook: PermissionRequest records tool and detail; Stop clears it and stores the Ask text", () => {

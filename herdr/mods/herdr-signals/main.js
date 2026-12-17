@@ -30,7 +30,7 @@ import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, s
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToast, lostResults, lostToast, shownRuns } from "./launch.js";
-import { failedStamps, stopRuns } from "./stopped.js";
+import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
@@ -147,6 +147,7 @@ const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
 const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
 const LAYOUT_CHECK_MS = 3_600_000; // Herdr updates are rare; an hour late is fine
 const RUNSTATE_KEEP_MIN = 7 * 24 * 60;
+const SAVE_STOPPED_MS = 10_000; // between tries to write down, on one machine, the runs that were stopped
 // Herdr's codex.svg sits on a white tile; this copy (mods/herdr-signals/codex.svg) is the glyph alone, in its own gradient.
 const CODEX_ICON = "mods/herdr-signals/codex.svg";
 // How exec words a program that isn't there (or can't be started): the next place to look is worth trying.
@@ -281,6 +282,7 @@ export default class Signals extends View {
     this.runstate = {};
     this.runstateAt = 0; // when the read behind it began
     this.runsGone = {}; // the runs whose terminal is gone (stopped.js stopRuns)
+    this.stopsSaved = {}; // when each machine was last asked to write that down
     this.lostSeen = null; // the undelivered results already known (launch.js lostResults), null before the first poll
     this.lost = []; // the messages the lost-result toast's click copies
     this.lostCopied = false; // whether a click has copied them
@@ -473,7 +475,21 @@ export default class Signals extends View {
     try { Object.assign(look, { terminals: terminals(), panes: panes(), machines: machines() }); } catch { /* no list to go by: nothing new is called stopped */ }
     const r = stopRuns(all, this.runsGone, look, Date.now()); // not the poll's start: a state read since then may be older than this list
     this.runsGone = r.seen;
+    this.saveStopped(all, r.states);
     return r.states;
+  }
+
+  // The stopped runs in their own files, on the machine that has them (stopped.js SAVE_STOPPED), so the
+  // agent's hook doesn't call one running. Once written, a run reads back as stopped and isn't
+  // in the list again; until then each machine is asked every SAVE_STOPPED_MS at most.
+  saveStopped(states, out) {
+    if (!this.cfg.run_cards) return;
+    for (const [m, args] of stoppedArgs(states, out)) {
+      if (Date.now() - (this.stopsSaved[m] ?? 0) < SAVE_STOPPED_MS) continue;
+      this.stopsSaved[m] = Date.now();
+      exec("sh", ["-c", SAVE_STOPPED, "sh", ...args], { ...(m === null ? {} : { on: m }), timeout: REMOTE_TIMEOUT_MS })
+        .catch((e) => console.log(`herdr-signals: stopped runs not saved: ${e}`));
+    }
   }
 
   /** Every machine's `part` (names "files", run "states", "ctx" or "models"), keyed by remote address. */

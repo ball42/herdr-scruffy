@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { failedStamps, stopRuns } from "../herdr/mods/herdr-signals/stopped.js";
+import { SAVE_STOPPED, failedStamps, stopRuns } from "../herdr/mods/herdr-signals/stopped.js";
 import { readRunState } from "../herdr/mods/herdr-signals/model.js";
 
 const { goLabel, launchSet, launchStatus, runArgv, runStatus } = await import("../herdr/mods/kit-rail/look.js");
@@ -203,7 +203,9 @@ async function signals(remote) {
   set({ state: "running", exit: null, terminal: "t40", at: host.now / 1000, rest: ["s3"] });
   let down = false;
   host.files[`${on}${dir}/runstate/t12-junk.json`] = "{";
+  const saves = [];
   host.exec = async (cmd, args, o) => {
+    if (args[1] === SAVE_STOPPED) { saves.push({ on: o?.on ?? null, args: args.slice(3) }); return { code: 0, stdout: "", stderr: "" }; }
     if (o?.on === "studio") {
       if (down) throw new Error("unreachable");
       return { code: 0, stderr: "", stdout: `@names ${dir}/names\n1797000000.1 10 ${dir}/names/t12.json\n@runstate ${dir}/runstate\n1797000000.${stamp} 10 ${dir}/runstate/t12-s2.json\n1797000000.1 1 ${dir}/runstate/t12-junk.json\n@ctx ${dir}/ctx\n@model ${dir}/model\n` };
@@ -224,7 +226,7 @@ async function signals(remote) {
   await cx.settle();
   await cx.advance(20_000);
   const runs = () => host.shared["herdr-kit"].agents.find((a) => a.address === `${at}t12`).runs.map((r) => r.state?.state ?? null);
-  return { cx, set, open, runs, bump() { stamp++; }, down: (v) => { down = v; host.machines[1].layout = v ? "unavailable" : "ready"; } };
+  return { cx, set, open, runs, saves, bump() { stamp++; }, down: (v) => { down = v; host.machines[1].layout = v ? "unavailable" : "ready"; } };
 }
 
 for (const remote of [false, true]) {
@@ -232,9 +234,18 @@ for (const remote of [false, true]) {
   test(`a run ${where} whose terminal is closed turns stopped, and its later steps skipped`, async () => {
     const s = await signals(remote);
     assert.deepEqual(s.runs(), [null, "running", null], "no pane, but its terminal is open");
+    assert.deepEqual(s.saves, []);
     s.open();
     await s.cx.advance(30_000);
     assert.deepEqual(s.runs(), [null, "stopped", "skipped"]);
+    // It is written down where the run was, for the note its agent's hook reads there.
+    assert.ok(s.saves.length >= 1 && s.saves.length <= 4, `${s.saves.length} tries in 30 s`);
+    assert.deepEqual(s.saves[0], { on: remote ? "studio" : null, args: ["t12-s2", "t40", "1797000000", "s3"] });
+    const tries = s.saves.length;
+    s.set({ state: "stopped", exit: null, terminal: "t40", at: 1_797_000_000, rest: ["s3"] });
+    await s.cx.advance(30_000);
+    assert.equal(s.runs()[1], "stopped");
+    assert.ok(s.saves.length <= tries + 1, "once it is written, nothing more is");
   });
 
   test(`a run ${where} that ends as its terminal closes never shows as stopped`, async () => {
@@ -244,6 +255,7 @@ for (const remote of [false, true]) {
     s.open();
     for (let i = 0; i < 30; i++) { await s.cx.advance(1000); seen.add(s.runs()[1]); }
     assert.deepEqual([...seen].filter((x) => x !== "running"), ["done"]);
+    assert.deepEqual(s.saves, []);
   });
 }
 

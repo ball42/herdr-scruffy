@@ -1,5 +1,5 @@
 {
-  "description": "The name hook, as ./install.sh adds it: every event async, since it tells Claude nothing; PermissionRequest and PreToolUse also carry install's 5 s timeout and onFailure continue.",
+  "description": "The name hook, as ./install.sh adds it: every event async but Interrupt and SessionEnd, since it tells Claude nothing; PostToolUse is for AskUserQuestion alone; PermissionRequest and PreToolUse also carry install's 5 s timeout and onFailure continue.",
   "hooks": {
     "SessionStart": [
       {
@@ -67,6 +67,31 @@
             "async": true,
             "timeout": 5,
             "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs\"",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs\"",
+            "async": false,
+            "timeout": 5
           }
         ]
       }

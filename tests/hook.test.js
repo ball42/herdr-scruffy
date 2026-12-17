@@ -142,8 +142,9 @@ test("Code Mode: Poll, the wait beside a script, keeps what the script asked", (
   h.run("PreToolUse", { tool_name: "Poll", tool_input: {} });
   assert.deepEqual(h.read(), asked, "the question keeps its options");
   // A permission prompt from the script survives it too.
+  h.run("PostToolUse", { tool_name: "AskUserQuestion", tool_input: { questions } });
+  assert.equal(h.read().menu, null, "its answer ends the question");
   h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "touch x" } });
-  assert.equal(h.read().menu, null, "a real tool call still ends the question");
   h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "touch x" } });
   const blocked = h.read();
   h.run("PreToolUse", { tool_name: "Poll", tool_input: {} });
@@ -221,12 +222,15 @@ test("a first prompt on a long transcript takes the hook under 200 ms of work", 
   assert.ok(r.cpuMs < 200, `took ${Math.round(r.cpuMs)} ms of CPU`);
 });
 
-test("install runs the name hook async on every event but SessionEnd, so Claude never waits on it mid-session", () => {
+test("install runs the name hook async on every event but SessionEnd and Interrupt, so Claude never waits on it mid-session", () => {
   const sh = readFileSync(join(dirname(HOOK), "..", "install.sh"), "utf8");
   const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",");
-  assert.deepEqual(events.map((e) => e.split(":")[0]), ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "SubagentStart", "SubagentStop", "SessionEnd"]);
-  // SessionEnd alone waits: an async hook can die with the Claude that is leaving.
-  for (const e of events.filter((x) => x !== "SessionEnd")) assert.match(e, /^\w+:async(:|$)/, `${e} is synchronous`);
+  assert.deepEqual(events.map((e) => e.split(":")[0]), ["SessionStart", "UserPromptSubmit", "Stop", "Notification", "PermissionRequest", "PreToolUse", "PostToolUse", "Interrupt", "SubagentStart", "SubagentStop", "SessionEnd"]);
+  // After a tool, only a question's answer matters: any other tool would start node for nothing.
+  assert.ok(events.includes("PostToolUse:async:timeout=5:matcher=AskUserQuestion"));
+  // SessionEnd waits: an async hook can die with the Claude that is leaving. Claude Code ignores async on
+  // Interrupt, and the next prompt can be sent while it runs.
+  for (const e of events.filter((x) => !/^(SessionEnd|Interrupt)\b/.test(x))) assert.match(e, /^\w+:async(:|$)/, `${e} is synchronous`);
 });
 
 // Under Code Mode, a PreToolUse hook that doesn't finish refuses the tool call.
