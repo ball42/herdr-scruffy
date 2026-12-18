@@ -25,7 +25,7 @@ function method(name) {
 
 test("DEFAULTS: every extra is off", () => {
   const d = defaults();
-  for (const k of ["deck", "readme_tabs", "usage_meter", "dock_badge", "run_cards", "pr_status"]) assert.strictEqual(d[k], false, k);
+  for (const k of ["deck", "readme_tabs", "usage_meter", "dock_badge", "run_cards", "pr_status", "machine_strain"]) assert.strictEqual(d[k], false, k);
   assert.deepEqual(d.addons, []);
   assert.strictEqual(d.run_log_pipe, "");
   assert.strictEqual(d.discord_webhook, "");
@@ -52,6 +52,10 @@ test("the Config table in docs/settings.md lists every DEFAULTS key", () => {
 
 test("usage_meter off: the limits file is never read", () => {
   assert.match(method("reloadUsage"), /^\s*if \(!this\.cfg\.usage_meter\) return;[\s\S]*readTextFile/);
+});
+
+test("machine_strain off: no sh runs, and nothing is drawn", () => {
+  assert.match(method("readStrain"), /^\s*if \(!this\.cfg\.machine_strain\) \{ this\.strain = \{\}; this\.publishStrain\(\); return; \}[\s\S]*exec\("sh", \["-c", STRAIN_SH\]/);
 });
 
 test("pr_status off: no gh exec", () => {

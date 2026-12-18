@@ -12,6 +12,49 @@ const PACE_STEP_MS = 60_000;
 
 const WINDOWS = { five: 300, week: 10080 };
 
+export const WEEK_MS = 7 * 86_400_000;
+/** The week's first day says nothing about pace: one busy morning isn't a trend. */
+export const PACE_QUIET_MS = 86_400_000;
+
+/**
+ * The weekly window against an even line, 0% at its start to 100% at its reset. Pure; the
+ * same for every provider whose weekly reading has a reset time. `used` is the % used,
+ * `resetsMs` the reset and `now` the clock, both in ms. Null without a reading or a reset
+ * still to come. `even` is the share of the week gone (0 to 100). `ahead` is the whole
+ * points over the line, 0 on or under it, in the week's first day, or on a `stale` reading.
+ * `out` (ms, to the nearest hour) is when the average rate since the reset reaches 100%,
+ * only while ahead and only when that is before the reset.
+ */
+export function weekPace(used, resetsMs, now, stale = false) {
+  if (!Number.isFinite(used) || !Number.isFinite(resetsMs) || !Number.isFinite(now) || resetsMs <= now) return null;
+  const start = resetsMs - WEEK_MS;
+  const gone = Math.min(WEEK_MS, Math.max(0, now - start));
+  const even = (gone / WEEK_MS) * 100;
+  const over = Math.round(used - even);
+  if (stale || gone < PACE_QUIET_MS || over < 1) return { even, ahead: 0, out: null };
+  let out = null;
+  if (used > 0 && used < 100) {
+    const d = new Date(start + (gone * 100) / used);
+    d.setMinutes(d.getMinutes() >= 30 ? 60 : 0, 0, 0);
+    if (d.getTime() < resetsMs && d.getTime() > now) out = d.getTime();
+  }
+  return { even, ahead: over, out };
+}
+
+/**
+ * A week window's pace parts for the view: `even` for the bar's mark, `note` ("5 ahead, out
+ * Sat 11a") and `short` (the figure with the out time, for a narrow strip) while ahead, else
+ * null, and its tooltip line. `text` is the window's own figure ("wk 72%").
+ */
+export function paceParts(pace, text) {
+  if (!pace) return { even: null, note: null, short: null, tip: null };
+  if (!pace.ahead) return { even: pace.even, note: null, short: null, tip: `week: an even pace is ${Math.round(pace.even)}% by now` };
+  const out = pace.out === null ? null : clockTime(pace.out / 1000, true);
+  const note = `${pace.ahead} ahead${out ? `, out ${out}` : ""}`;
+  const tip = `week: ${pace.ahead} ahead of an even week (${Math.round(pace.even)}% by now)${out ? `; at the average rate since the reset it runs out about ${out}` : ""}`;
+  return { even: pace.even, note, short: out ? `⚠ ${text}, out ${out}` : `⚠ ${text}`, tip };
+}
+
 /**
  * The file's text as `{five, week, at}` (`at` in seconds; a window is
  * `{used, resets}` or null). Null for missing or malformed text: no meter.
@@ -96,7 +139,9 @@ export function usageView(limits, hist, now) {
     return { text: `${over ? "⚠ " : ""}${tag} ${pct}%`, over, used: pct, reset: clockTime(w.resets, day) };
   };
   const five = win(limits.five, "5h", WARN_5H, false);
-  const week = win(limits.week, "wk", WARN_WEEK, true);
+  let week = win(limits.week, "wk", WARN_WEEK, true);
+  const pace = week && week.used !== null ? paceParts(weekPace(limits.week.used, limits.week.resets * 1000, now, stale), `wk ${week.used}%`) : null;
+  if (week) week = withPace(week, pace);
   let outTime = null;
   if (five && five.used !== null && !stale && hist && hist.resets === limits.five.resets) {
     const ms = projectOut(hist.points, limits.five.resets);
@@ -105,8 +150,22 @@ export function usageView(limits, hist, now) {
   const tips = [];
   if (five) tips.push(five.used === null ? "5h window: reset, waiting for a fresh reading" : `5h window: ${five.used}% used, resets ${five.reset}`);
   if (week) tips.push(week.used === null ? "week: reset, waiting for a fresh reading" : `week: ${week.used}% used, resets ${week.reset}`);
+  if (pace?.tip) tips.push(pace.tip);
   if (outTime) tips.push(`at this pace the 5h window runs out ~${outTime}`);
   const asOf = clockTime(limits.at);
   if (stale) tips.push(`as of ${asOf}`);
   return { five, week, out: outTime ? `⚠ out ~${outTime}` : null, outTime, stale, asOf, tip: tips.join("\n") };
+}
+
+/**
+ * A week window with its pace (paceParts): `even` (the mark), `note` and `short`. Ahead of
+ * the line counts as over, so the figure takes the warning glyph and colour and a narrow strip
+ * keeps it (strip-fit.js tighterReading, stripPlan).
+ */
+export function withPace(week, pace) {
+  if (!pace || pace.even === null) return { ...week, even: null, note: null, short: null };
+  const ahead = pace.note !== null;
+  const over = week.over || ahead;
+  const text = over && !week.text.startsWith("⚠") ? `⚠ ${week.text}` : week.text;
+  return { ...week, over, text, even: pace.even, note: pace.note, short: pace.short };
 }

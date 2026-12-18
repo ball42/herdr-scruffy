@@ -157,7 +157,7 @@ const ITEM_SLACK = 6;
 /**
  * Approximate px for the usage item (null view gives 0), from the children
  * strip.js usageItem draws: the provider `label` (or null), the 5h text and its
- * bar, "out ~", the dot and the week text, with the item's gap between them
+ * bar, "out ~", the dot and the week text (with its pace bar and words), with the item's gap between them
  * (4, or 6 in full) and its px(4) in full. `compact` is any level but full: no
  * bar, no "out ~" text, no dot. `tight` (icons) counts only the tighter reading.
  */
@@ -173,7 +173,13 @@ export function usagePx(view, { compact = false, label = null, tight = false, ic
   }
   if (view.out && !compact) parts.push(view.out.length * METRICS.CHAR_PX);
   if (view.five && view.week && !compact) parts.push(METRICS.CHAR_PX);
-  if (view.week) parts.push(view.week.text.length * METRICS.CHAR_PX);
+  if (view.week) {
+    // The week's pace (usage.js withPace): compact draws `short` in place of the figure; full adds the bar and `note`.
+    const w = view.week;
+    parts.push((compact && w.short ? w.short : w.text).length * METRICS.CHAR_PX);
+    if (!compact && w.used !== null && w.used !== undefined && Number.isFinite(w.even)) parts.push(METRICS.BAR_W);
+    if (!compact && w.note) parts.push(w.note.length * METRICS.CHAR_PX);
+  }
   if (parts.length === 0) return 0;
   return parts.reduce((s, x) => s + x, 0) + (compact ? 4 : 6) * (parts.length - 1) + (compact ? 0 : 8) + ITEM_SLACK;
 }

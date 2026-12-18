@@ -452,3 +452,19 @@ export function turnsBySlug(day) {
 export function activityCommand(v) {
   return Array.isArray(v) && v.length > 0 && v.every((a) => typeof a === "string" && a !== "") ? v : null;
 }
+
+/**
+ * herdr-signals' kit.strain line for a machine (null: this computer), or null: the reason a
+ * machine is strained, in words ("disk 96% full"). Anything odd in the feed is no line.
+ */
+export function strainFor(feed, machine) {
+  if (!Array.isArray(feed)) return null;
+  const e = feed.find((x) => x && typeof x === "object" && (x.machine ?? null) === (machine ?? null) && typeof x.text === "string" && x.text.trim());
+  return e ? e.text : null;
+}
+
+/** The strain line's words: under a machine's header "⚠ disk 96% full"; with no headers it names the machine too. */
+export const strainLabel = (text, machine, headed) => (headed ? `⚠ ${text}` : `⚠ ${strainTip(text, machine)}`);
+
+/** "mini: disk 96% full", the tooltip and the narrow rail's words. */
+export const strainTip = (text, machine) => `${machine ?? "This computer"}: ${text}`;

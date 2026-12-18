@@ -141,11 +141,19 @@ export function asksLabel(t, asks, scene = null, short = false) {
 
 const BAR_W = 36;
 
-/** A 4px rounded track with a fill `used` percent wide, in text tokens: muted, or the needs-you orange over the threshold. */
-function usageBar(t, used, over) {
+/**
+ * A 4px rounded track with a fill `used` percent wide, in text tokens: muted, or the needs-you orange over the threshold.
+ * `mark` (0 to 100) draws a tick across the track there, in the foreground colour: the week's even line (usage.js weekPace).
+ */
+function usageBar(t, used, over, mark = null, markId = "strip-usage-pace") {
   const track = div().relative().flex_none().w(BAR_W).h(4).rounded(2)
     .child(div().absolute().inset_0().rounded(2).bg(t.muted).opacity(0.2));
-  return used > 0 ? track.child(div().absolute().left_0().top_0().bottom_0().w(`${used}%`).rounded(2).bg(over ? t.blocked : t.muted)) : track;
+  if (used > 0) track.child(div().absolute().left_0().top_0().bottom_0().w(`${used}%`).rounded(2).bg(over ? t.blocked : t.muted));
+  if (Number.isFinite(mark)) {
+    const at = Math.round(Math.min(100, Math.max(0, mark)));
+    track.child(div().id(markId).absolute().left(`${at}%`).top(-3).w(2).h(10).rounded(1).bg(t.foreground));
+  }
+  return track;
 }
 
 /**
@@ -171,7 +179,14 @@ export function usageItem(t, view, compact = false, provider = null, labelled = 
   }
   if (view.out && !compact) el.child(div().text_color(t.blocked).child(view.out));
   if (shown.five && shown.week && !compact) el.child(div().text_color(t.muted).child("·"));
-  if (shown.week) el.child(part(shown.week));
+  if (shown.week) {
+    // The week's pace (usage.js withPace): a bar with the even line's mark, and while ahead "5 ahead, out Sat 11a";
+    // compact, the out time rides on the figure ("⚠ wk 72%, out Sat 11a").
+    const w = shown.week;
+    el.child(part(compact && w.short ? { ...w, text: w.short } : w));
+    if (!compact && w.used !== null && Number.isFinite(w.even)) el.child(usageBar(t, w.used, w.over, w.even, `${opts.id ?? "strip-usage"}-pace`));
+    if (!compact && w.note) el.child(div().text_color(t.blocked).child(w.note));
+  }
   return view.stale ? el.opacity(0.5) : el;
 }
 

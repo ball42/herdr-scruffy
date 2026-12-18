@@ -1,7 +1,7 @@
 // The Antigravity weekly meter for the footer. Pure: no herdr globals, no I/O.
 // main.js runs `agy usage --json` (no model quota, about 5 s of network) while an
 // Antigravity pane exists, and hands its stdout to parseAgyUsage.
-import { WARN_WEEK, STALE_MS, clockTime } from "./usage.js";
+import { WARN_WEEK, STALE_MS, clockTime, paceParts, weekPace, withPace } from "./usage.js";
 
 export const AGY_POLL_MS = 5 * 60_000; // between readings
 export const AGY_TIMEOUT_MS = 20_000; // one run's deadline
@@ -63,10 +63,14 @@ export function agyView(reading, now, failed = false) {
   const reset = reading.resets === null ? null : clockTime(reading.resets / 1000, true);
   const gone = reading.resets !== null && reading.resets <= now;
   const over = !gone && reading.used >= WARN_WEEK;
-  const week = gone ? { text: "wk —", over: false, used: null, reset: null } : { text: `${over ? "⚠ " : ""}wk ${reading.used}%`, over, used: reading.used, reset };
+  const stale = now - reading.at > STALE_MS;
+  // The even line and pace words, as Claude's week (usage.js weekPace); none without a reset time.
+  const pace = gone || reading.resets === null ? null : paceParts(weekPace(reading.used, reading.resets, now, stale), `wk ${reading.used}%`);
+  const week = gone ? { text: "wk —", over: false, used: null, reset: null } : withPace({ text: `${over ? "⚠ " : ""}wk ${reading.used}%`, over, used: reading.used, reset }, pace);
   const tips = [gone ? "week: reset, waiting for a fresh reading" : `week: ${reading.used}% used${reset ? `, resets ${reset}` : ""}`];
+  if (pace?.tip) tips.push(pace.tip);
   tips.push(failed ? `read ${asOf}; the latest check failed` : `read ${asOf}`);
-  return { five: null, week, out: null, outTime: null, stale: now - reading.at > STALE_MS, asOf, tip: tips.join("\n") };
+  return { five: null, week, out: null, outTime: null, stale, asOf, tip: tips.join("\n") };
 }
 
 /**
