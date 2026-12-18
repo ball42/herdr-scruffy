@@ -1306,7 +1306,8 @@ export default class Signals extends View {
       // Its prompt is read last, just before typing: text typed there would be lost.
       const r = await exec("hc", ["read", address, "--lines", PROMPT_READ_LINES], { timeout: HC_TIMEOUT_MS }).catch(() => null);
       const row = rowNow();
-      const why = sleepRefusal(row, { draft: r?.code === 0 ? promptDraft(r.stdout) : null });
+      // A terminal showing a background session has that session's file, not its own agent's (folder.js).
+      const why = this.bgHomes[address] ? "Its session isn't known, so it couldn't be woken again." : sleepRefusal(row, { draft: r?.code === 0 ? promptDraft(r.stdout) : null });
       if (why) { refuse(why, row?.name); return; }
       if (shared("kit.sleep")?.[address]) return;
       const cwd = agents().find((a) => a.address === address)?.cwd ?? null;
