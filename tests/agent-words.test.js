@@ -12,6 +12,7 @@ const CLAUDE_ONLY = [
   { file: "herdr-signals/strip-fit.js", text: "Claude", why: "the provider's name on Claude's own usage meter, beside Codex and Antigravity" },
   { file: "kit-rail/expand.js", text: "Deny: tell Claude what to do instead (Tab)", why: "only Claude Code's permission prompt takes a reason with No" },
   { file: "kit-rail/decisions.js", text: "Claude", why: "the name written to the decisions log for an agent with none: stored data, not a label" },
+  { file: "herdr-signals/sleep.js", text: "Only a Claude Code agent on this computer can sleep.", why: "Sleep ends and resumes the session with Claude Code's own /exit and --resume, so it refuses any other agent" },
 ];
 
 test("what the mods show says agent, and names Claude only where it is Claude's alone", () => {

@@ -18,7 +18,7 @@ import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLa
 import { MultiReply } from "./multi-ui.js";
 import { isRemote, saidGist, saidLines } from "./answer.js";
 import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
-import { resumeRow } from "./resume.js";
+import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
 import { focusRing } from "./ring.js";
@@ -408,7 +408,8 @@ export default class Rail extends View {
         .child(this.modelChip(a, t))
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
-      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))))
+      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).gap(5).items_center().child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))
+        .when(Boolean(a.can_sleep) && !this.share, (r) => r.child(sleepPill(a, t)))))
       .when(Boolean(m), (el) => el.child(ctxEdge(m, t)))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .border(1).border_color(t.chrome);
@@ -463,7 +464,8 @@ export default class Rail extends View {
       .children(this.runRows(a, t))
       .when(Boolean(ctxMeter(a.ctx_left)), (el) => el.child(ctxEdge(ctxMeter(a.ctx_left), t)))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
-      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))))
+      .when(this.hoverCard === a.address, (el) => el.child(h_flex().pt(3).gap(5).items_center().child(snoozeControls(t, `rail-zz-${a.address}`, a, (c) => snooze(a.address, c, a.status)))
+        .when(Boolean(a.can_sleep) && !this.share, (r) => r.child(sleepPill(a, t)))))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address));
     const out = outline(body, a.attention.kind, t);

@@ -23,6 +23,7 @@
   "update_check": true,
   "cache_cold_minutes": 5,
   "resume_rows": false,
+  "sleep_wake": false,
   "machine_strain": false,
   "strain_load_per_core": 4,
   "strain_swap_percent": 85,
