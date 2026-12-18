@@ -2069,5 +2069,33 @@ else
   fail "update record: a failing overlay script leaves an older record unchanged (rc $URC)"
 fi
 
+# The prompt tap: --hooks links it into ~/.claude/skills (Claude Code loads a plugin folder there),
+# --check reports it, a link to another place is drift, a folder of the person's own is left alone,
+# and --uninstall takes out only its own link.
+fresh
+TAP="$HOME/.claude/skills/herdr-prompt-tap"
+"$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+if [ -L "$TAP" ] && [ "$(readlink "$TAP")" = "$REPO/claude/prompt-tap" ]; then pass "prompt tap: --hooks links it"; else fail "prompt tap: --hooks links it"; fi
+if "$REPO/install.sh" --check --verbose </dev/null 2>&1 | grep -q "^ok    .*herdr-prompt-tap (prompt tap)"; then pass "prompt tap: --check says ok"; else fail "prompt tap: --check says ok"; fi
+ln -sfn /nonexistent/prompt-tap "$TAP"
+OUT="$("$REPO/install.sh" --check </dev/null 2>&1)"
+if echo "$OUT" | grep -q "^DRIFT .*herdr-prompt-tap (not this checkout's prompt tap"; then pass "prompt tap: a link elsewhere is drift"; else fail "prompt tap: a link elsewhere is drift"; fi
+"$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+if [ "$(readlink "$TAP")" = "$REPO/claude/prompt-tap" ]; then pass "prompt tap: install puts a stray link right"; else fail "prompt tap: install puts a stray link right"; fi
+"$REPO/install.sh" --uninstall </dev/null >/dev/null 2>&1
+if [ ! -e "$TAP" ] && [ ! -L "$TAP" ]; then pass "prompt tap: --uninstall removes its link"; else fail "prompt tap: --uninstall removes its link"; fi
+fresh
+TAP="$HOME/.claude/skills/herdr-prompt-tap"
+mkdir -p "$TAP"
+echo mine > "$TAP/note"
+OUT="$("$REPO/install.sh" --hooks </dev/null 2>&1)"
+"$REPO/install.sh" --uninstall </dev/null >/dev/null 2>&1
+if [ -f "$TAP/note" ] && [ ! -L "$TAP" ] && echo "$OUT" | grep -q "skipped the prompt tap"; then pass "prompt tap: a folder of the person's own stays"; else fail "prompt tap: a folder of the person's own stays"; fi
+fresh
+TAP="$HOME/.claude/skills/herdr-prompt-tap"
+"$REPO/install.sh" --no-hooks </dev/null >/dev/null 2>&1
+OUT="$("$REPO/install.sh" --check </dev/null 2>&1)"
+if [ ! -e "$TAP" ] && ! echo "$OUT" | grep -q "prompt tap"; then pass "prompt tap: --no-hooks adds none and --check says nothing"; else fail "prompt tap: --no-hooks adds none and --check says nothing"; fi
+
 echo
 if [ $FAILS -eq 0 ]; then echo "all passed"; exit 0; else echo "$FAILS failed"; exit 1; fi

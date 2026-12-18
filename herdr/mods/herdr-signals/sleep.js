@@ -46,11 +46,33 @@ export function promptDraft(screen) {
 }
 
 /**
+ * The prompt tap's record (claude/prompt-tap, ~/.cache/herdr-chat/prompt/<terminal>.json)
+ * read back: {session, typed, suggestion, at}, or null for a missing, torn or odd one.
+ * `typed` is whether a person has text in the box; `suggestion` the dim text
+ * Claude Code shows in an empty box, which the screen can't tell from typed text.
+ */
+export function readPromptTap(text) {
+  let v;
+  try { v = JSON.parse(text); } catch { return null; }
+  if (!isObj(v) || v.v !== 1 || !str(v.session) || typeof v.typed !== "boolean") return null;
+  if (v.suggestion !== null && typeof v.suggestion !== "string") return null;
+  return { session: v.session, typed: v.typed, suggestion: v.suggestion, at: num(v.at) };
+}
+
+/** Whether `draft` is only the session's suggestion: nothing typed, and the same words (lines wrap anywhere). */
+function onlySuggestion(draft, tap, session) {
+  if (!isObj(tap) || tap.session !== session || tap.typed !== false || !str(tap.suggestion)) return false;
+  const bare = (s) => s.replace(/\s+/g, "");
+  return bare(draft) !== "" && bare(draft) === bare(tap.suggestion);
+}
+
+/**
  * Why `row` (the model's row for the agent) mustn't sleep, in words, or null
  * when it may. `draft` is promptDraft's answer; undefined leaves that check
- * for later (the screen hasn't been read yet).
+ * for later (the screen hasn't been read yet). `tap` is readPromptTap's: a
+ * draft that is only Claude Code's suggestion is no draft.
  */
-export function sleepRefusal(row, { draft, session } = {}) {
+export function sleepRefusal(row, { draft, session, tap } = {}) {
   if (!isObj(row)) return "It isn't on the rail any more.";
   if (row.app !== "claude-code" || !local(row.address)) return "Only a Claude Code agent on this computer can sleep.";
   if (resumeCommand({ app: row.app, session: session ?? row.session }) === null) return "Its session isn't known, so it couldn't be woken again.";
@@ -62,7 +84,7 @@ export function sleepRefusal(row, { draft, session } = {}) {
   if (row.card) return "It has open Run or Ask cards.";
   if (draft === undefined) return null;
   if (draft === null) return "Its prompt couldn't be read, so it was left running.";
-  if (draft !== "") return "Something is typed in its prompt. Send it or clear it first.";
+  if (draft !== "" && !onlySuggestion(draft, tap, session ?? row.session)) return "Something is typed in its prompt. Send it or clear it first.";
   return null;
 }
 

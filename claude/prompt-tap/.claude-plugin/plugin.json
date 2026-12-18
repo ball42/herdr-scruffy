@@ -1,0 +1,8 @@
+{
+  "name": "herdr-prompt-tap",
+  "version": "0.1.0",
+  "description": "Records whether a person has typed in the prompt box, and the dim suggestion it shows, so the rail can tell the two apart.",
+  "author": {
+    "name": "herdr-scruffy"
+  }
+}
