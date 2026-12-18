@@ -49,7 +49,8 @@ import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./
 import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
-import { QUIT_READ_LINES, bareShell, codexQuit, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
+import { QUIT_READ_LINES, STARTING_MS, bareShell, codexQuit, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
+import { EXIT_COMMAND, PROMPT_READ_LINES, canOffer, dropSleep, promptDraft, readSleeping, sleepRefusal, sleepStart, sleepStep, wakeCommand, wakeRows } from "./sleep.js";
 import { cacheMinutes, coldIn, isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
@@ -90,6 +91,7 @@ const DEFAULTS = {
   update_check: true, // ask the checkout's git remote for a newer version, at start and every 3 hours (update.js)
   cache_cold_minutes: 5, // the prompt cache's lifetime when a session's transcript doesn't say; 0 turns the cold mark off
   resume_rows: false, // offer to start an agent that crashed or was killed again, in its own terminal (resume.js)
+  sleep_wake: false, // a Sleep pill on a finished Claude Code's card, and a Wake row that brings it back in its own terminal (sleep.js)
   machine_strain: false, // a line under a strained machine's name in the spaces list (strain.js, kit.strain)
   strain_load_per_core: 4, // the 5-minute load average per core that counts as strained
   strain_swap_percent: 85, // swap in use, as a % of the memory, that counts as strained
@@ -283,7 +285,10 @@ export default class Signals extends View {
     // kit.runsDismissed mirrored for the card hook, which can't read the shared store.
     this.dismissedPath = `${home()}/.config/herdr-kit/runs-dismissed.json`;
     this.dismissedSaved = null;
-    this.resuming = {}; // address -> when its ↻ Resume was pressed (resume.js)
+    this.resuming = {}; // address -> when its ↻ Resume or ☾ Wake was pressed (resume.js, sleep.js)
+    this.sleepPath = `${home()}/.config/herdr-kit/sleeping.json`; // kit.sleep, kept for a Herdr restart (sleep.js)
+    this.sleepSaved = null; // sleeping.json's text as last read or written
+    this.sleepWriting = null;
     this.bgHomes = {}; // address -> the background session's names key it shows (folder.js backgroundHomes)
     this.dismissedWriting = false;
     this.runstate = {};
@@ -330,8 +335,9 @@ export default class Signals extends View {
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
       if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.strain", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
         // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
-        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.resumeWant", null); }
+        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
       await this.loadRotate();
+      await this.loadSleep();
       cx.notify();
       await this.checkLayout();
       await this.loadSizes();
@@ -351,6 +357,7 @@ export default class Signals extends View {
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.resumeWant")) this.resumePress(cx);
+        if (shared("kit.sleepWant")) this.sleepPress(cx);
         if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
       });
       this.every(cx, RUNSTATE_PRUNE_MS, (cx) => cx.spawn(async () => {
@@ -1191,7 +1198,9 @@ export default class Signals extends View {
       });
     }
     for (const a of agents) delete this.resuming[a.address];
-    return resumeRows(shared("kit.resume"), files, this.resuming, now);
+    // A Claude put to sleep has its Wake row instead.
+    const asleep = shared("kit.sleep") ?? {};
+    return resumeRows(shared("kit.resume"), files, this.resuming, now).filter((r) => !Object.hasOwn(asleep, r.address));
   }
 
   /** A press on a ↻ Resume row (kit.resumeWant {address, leave, at}): its ✕, or start the agent again. */
@@ -1200,6 +1209,8 @@ export default class Signals extends View {
     const want = shared("kit.resumeWant");
     setShared("kit.resumeWant", null);
     if (!(Math.abs(Date.now() - want?.at) <= RESUME_PRESS_MS)) return;
+    const sleeping = shared("kit.sleep")?.[want?.address];
+    if (sleeping && sleeping.asleep !== null) { this.wakePress(cx, want, sleeping); return; }
     const e = shared("kit.resume")?.[want?.address];
     if (!e || e.ended === null) return;
     if (want.leave === true) { setShared("kit.resume", dropResume(shared("kit.resume"), want.address)); return; }
@@ -1224,6 +1235,111 @@ export default class Signals extends View {
       return "Something is running in its terminal, so nothing was typed.";
     }
     const command = resumeCommand(e, found.cwd);
+    if (!command) return "Its folder can't be typed safely. Resume it by hand.";
+    const r = await exec("env", ["-u", "HC_TERMINAL_ID", "hc", "send", address, command], { timeout: RESUME_SEND_MS }).catch(() => null);
+    return r?.code === 0 ? null : "The command couldn't be typed. Is half a line already there?";
+  }
+
+  /** sleeping.json at start: what was asleep when Herdr last quit, unless a reload kept kit.sleep. */
+  async loadSleep() {
+    if (!this.owns() || checking()) return;
+    const text = await readTextFile(this.sleepPath).catch(() => null);
+    this.sleepSaved = text;
+    if (shared("kit.sleep") == null) setShared("kit.sleep", readSleeping(text));
+  }
+
+  /** Sets kit.sleep and keeps it in sleeping.json. */
+  setSleep(state) {
+    setShared("kit.sleep", state);
+    this.saveSleep().catch((e) => console.log(`herdr-signals: sleeping.json not saved: ${e}`));
+  }
+
+  /** One writer at a time; a state set while it writes goes next. */
+  async saveSleep() {
+    if (checking()) return;
+    if (this.sleepWriting) { this.sleepWriting.again = true; return; }
+    const job = { again: true };
+    this.sleepWriting = job;
+    try {
+      while (job.again) {
+        job.again = false;
+        const text = JSON.stringify(shared("kit.sleep") ?? {}) + "\n";
+        if (text === this.sleepSaved) continue;
+        const prev = await readTextFile(this.sleepPath).catch(() => null);
+        if (prev !== text) await writeTextFile(this.sleepPath, text, prev);
+        this.sleepSaved = text;
+      }
+    } finally {
+      this.sleepWriting = null;
+    }
+  }
+
+  /** The rail's ☾ Wake rows this poll, after moving each Claude going to sleep along (sleep.js sleepStep). */
+  wakeRowsNow(raw, files, now) {
+    if (this.cfg.sleep_wake !== true || !this.owns() || checking()) return [];
+    const state = shared("kit.sleep") ?? {};
+    const step = sleepStep(state, {
+      agents: raw.map((a) => ({ address: a.address, session: this.bgHomes[a.address] ? null : files[a.address]?.session_id ?? null })),
+      panes: panes(), now,
+    });
+    if (step.changed) this.setSleep(step.state);
+    for (const address of step.failed) {
+      notify({ title: shareOn() ? "Didn't go to sleep" : `${state[address].name} didn't go to sleep`, body: "It was still running a minute after /exit was typed.", level: "warning" });
+    }
+    for (const a of raw) delete this.resuming[a.address];
+    return wakeRows(step.state, files, this.resuming, now, STARTING_MS);
+  }
+
+  /** A press on a card's ☾ Sleep (kit.sleepWant {address, at}): ends the Claude with /exit when nothing would be lost, else says why not. */
+  sleepPress(cx) {
+    if (!this.owns() || checking()) return;
+    const want = shared("kit.sleepWant");
+    setShared("kit.sleepWant", null);
+    if (this.cfg.sleep_wake !== true || !(Math.abs(Date.now() - want?.at) <= RESUME_PRESS_MS)) return;
+    const address = want?.address;
+    if (typeof address !== "string" || shared("kit.sleep")?.[address]) return;
+    const rowNow = () => shared("herdr-kit")?.agents?.find((a) => a.address === address);
+    const refuse = (why, name) => notify({ title: shareOn() || !name ? "Not put to sleep" : `${name} wasn't put to sleep`, body: why, level: "warning" });
+    const first = sleepRefusal(rowNow());
+    if (first) { refuse(first, rowNow()?.name); return; }
+    cx.spawn(async () => {
+      // Its prompt is read last, just before typing: text typed there would be lost.
+      const r = await exec("hc", ["read", address, "--lines", PROMPT_READ_LINES], { timeout: HC_TIMEOUT_MS }).catch(() => null);
+      const row = rowNow();
+      // A terminal showing a background session has that session's file, not its own agent's (folder.js).
+      const why = this.bgHomes[address] ? "Its session isn't known, so it couldn't be woken again." : sleepRefusal(row, { draft: r?.code === 0 ? promptDraft(r.stdout) : null });
+      if (why) { refuse(why, row?.name); return; }
+      if (shared("kit.sleep")?.[address]) return;
+      const cwd = agents().find((a) => a.address === address)?.cwd ?? null;
+      this.setSleep(sleepStart(shared("kit.sleep"), address, { session: row.session, name: row.name, cwd, space: row.space, space_name: row.space_name }, Date.now()));
+      const sent = await exec("env", ["-u", "HC_TERMINAL_ID", "hc", "send", address, EXIT_COMMAND], { timeout: RESUME_SEND_MS }).catch(() => null);
+      if (sent?.code === 0) return;
+      this.setSleep(dropSleep(shared("kit.sleep"), address));
+      refuse("/exit couldn't be typed into its terminal.", row.name);
+    });
+  }
+
+  /** A press on a ☾ Wake row (through kit.resumeWant): its ✕ forgets it, else the same conversation starts again there. */
+  wakePress(cx, want, e) {
+    if (want.leave === true) { this.setSleep(dropSleep(shared("kit.sleep"), want.address)); return; }
+    if (this.cfg.sleep_wake !== true) return;
+    const row = wakeRows({ [want.address]: e }, {}, this.resuming, Date.now(), STARTING_MS)[0];
+    if (!row || row.starting) return;
+    this.resuming[want.address] = Date.now();
+    cx.spawn(async () => {
+      const why = await this.wakeAgent(want.address, e);
+      if (!why) return;
+      delete this.resuming[want.address];
+      notify({ title: shareOn() ? "Not woken" : `${e.name} wasn't woken`, body: why, level: "warning" });
+    });
+  }
+
+  /** Types `claude --resume` for the sleeping session, if its terminal still runs nothing but a shell. Resolves to what went wrong, or null. */
+  async wakeAgent(address, e) {
+    const { answered, found } = await this.shellAt(address);
+    if (!answered) return "Herdr didn't say what its terminal is running, so nothing was typed. Press it again.";
+    if (!found || agents().some((a) => a.address === address)) return "Its terminal is running something else now, so nothing was typed. Wake it once that terminal is back at its prompt.";
+    const command = wakeCommand(e, found.cwd);
     if (!command) return "Its folder can't be typed safely. Resume it by hand.";
     const r = await exec("env", ["-u", "HC_TERMINAL_ID", "hc", "send", address, command], { timeout: RESUME_SEND_MS }).catch(() => null);
     return r?.code === 0 ? null : "The command couldn't be typed. Is half a line already there?";
@@ -1836,9 +1952,12 @@ export default class Signals extends View {
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
         // Agents that went without being closed, to start again in their own terminal (resume.js).
-        resume: this.resumeRows(cx, raw, names, files, now),
+        // and finished Claudes put to sleep, to wake there (sleep.js).
+        resume: [...this.resumeRows(cx, raw, names, files, now), ...this.wakeRowsNow(raw, files, now)],
         runOpen: this.runOpenData(now),
       };
+      // Sleep is offered on a finished Claude Code here; a press checks the rest (sleep.js sleepRefusal).
+      if (this.cfg.sleep_wake === true) model.agents = model.agents.map((a) => (canOffer(a) && !shared("kit.sleep")?.[a.address] ? { ...a, can_sleep: true } : a));
       const json = JSON.stringify(model);
       if (json !== this.lastModel) {
         this.lastModel = json;

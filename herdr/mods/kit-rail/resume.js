@@ -1,7 +1,8 @@
 // The "↻ Resume" row: an agent that went without being closed, in its space's
 // tray, dashed like the space it left. One press starts it again in its own
 // terminal. herdr-signals' resume.js decides which there are and does the typing;
-// this draws them and passes the press on.
+// this draws them and passes the press on. A Claude put to sleep (sleep.js) gets
+// the same row as "☾ Wake", and its card the "☾ Sleep" pill that asks for it.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
@@ -10,11 +11,28 @@ import { focusRing } from "./ring.js";
 import { agoText } from "./stuck.js";
 
 const TIP = "Starts it again in the same terminal. A long session may re-read a lot against your plan limit, so check its length first.";
+const SLEEP_TIP = "Ends it to give its memory back, and keeps its tab. ☾ Wake starts the same conversation again there.";
 
-/** "ended 4 min ago · 86 turns", without the length when it isn't known. */
+/** "ended 4 min ago · 86 turns" (or "went to sleep …"), without the length when it isn't known. */
 export function endedText(r, now = Date.now()) {
   const turns = typeof r.turns === "number" ? ` · ${r.turns} ${r.turns === 1 ? "turn" : "turns"}` : "";
-  return `ended ${agoText(r.ended, now)}${turns}`;
+  return `${r.asleep ? "went to sleep" : "ended"} ${agoText(r.ended, now)}${turns}`;
+}
+
+/** The row's words: "↻ Resume alpha", "☾ Wake alpha", and their pressed forms. */
+export function resumeLabel(r) {
+  if (r.asleep) return r.starting ? `☾ Waking ${r.name}…` : `☾ Wake ${r.name}`;
+  return r.starting ? `↻ Resuming ${r.name}…` : `↻ Resume ${r.name}`;
+}
+
+/** Asks herdr-signals to put the agent of `address` to sleep; it says why when it won't. */
+export function askSleep(address) {
+  setShared("kit.sleepWant", { address, at: Date.now() });
+}
+
+/** The card's ☾ Sleep pill, beside its snooze buttons. */
+export function sleepPill(a, t) {
+  return pill(t, `rail-sleep-${a.address}`, "☾ Sleep", () => askSleep(a.address), t.muted).tooltip(SLEEP_TIP);
 }
 
 /** Asks herdr-signals to resume the agent of `address`, or with `leave` to drop its row. */
@@ -23,16 +41,16 @@ export function askResume(address, leave = false) {
 }
 
 export function resumeRow(r, t) {
-  const label = r.starting ? `↻ Resuming ${r.name}…` : `↻ Resume ${r.name}`;
+  const label = resumeLabel(r);
   // The dashed box sits inside the button, so the keyboard's solid ring goes around it.
   const box = v_flex().w_full().px(9).py(4).gap(1).rounded(5).border(1).border_dashed().border_color(t.muted)
     .child(h_flex().gap(6).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(label))
-      .when(!r.starting, (e) => e.child(pill(t, `resume-x-${r.address}`, "✕", () => askResume(r.address, true), t.muted).tooltip("Leave it ended"))))
+      .when(!r.starting, (e) => e.child(pill(t, `resume-x-${r.address}`, "✕", () => askResume(r.address, true), t.muted).tooltip(r.asleep ? "Forget it: its session stays saved" : "Leave it ended"))))
     .child(div().truncate().text_size(11).text_color(t.muted).child(endedText(r)));
   const el = focusRing(v_flex().id(`resume-${r.address}`).w_full().rounded(6), t).child(box);
   if (r.starting) return el;
-  return el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(TIP)
+  return el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(r.asleep ? "Starts the same conversation again in this terminal." : TIP)
     .role("button").accessibility_label(`${label}, ${endedText(r)}`).tab_index(0)
     .on_click(() => askResume(r.address));
 }
