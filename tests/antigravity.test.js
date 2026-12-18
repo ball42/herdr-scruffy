@@ -52,14 +52,15 @@ test("agy usage: bad JSON gives no reading, and a banner before the JSON is skip
 });
 
 test("agy view: wk N%, the warning glyph at 90%, the reset and read time in the tooltip", () => {
-  const now = Date.parse("2026-12-08T12:00:00Z");
+  // Half a day before the reset, so every reading here is under the week's even line.
+  const now = Date.parse("2026-12-12T12:00:00Z");
   const r = (used, resets = Date.parse("2026-12-12T22:46:35Z")) => ({ used, resets, at: now - 60_000 });
   const v = agyView(r(47), now);
   assert.equal(v.five, null);
   assert.equal(v.week.text, "wk 47%");
   assert.equal(v.week.over, false);
   assert.equal(v.stale, false);
-  assert.match(v.tip, /^week: 47% used, resets \w{3} \d+(:\d\d)?[ap]\nread \d+(:\d\d)?[ap]$/);
+  assert.match(v.tip, /^week: 47% used, resets \w{3} \d+(:\d\d)?[ap]\nweek: an even pace is 94% by now\nread \d+(:\d\d)?[ap]$/);
   assert.equal(agyView(r(89), now).week.over, false);
   const hot = agyView(r(90), now);
   assert.equal(hot.week.text, "⚠ wk 90%");
@@ -103,4 +104,23 @@ test("agy: where to look besides PATH, and what is an Antigravity pane", () => {
 test("agy usage: a reading as a limits file, in the shape of claude-limits.json", () => {
   assert.deepEqual(agyLimits({ used: 38, resets: 1_800_000_000_500, name: "g", at: 1_799_000_000_900 }), { limits: [{ minutes: 10080, used: 38, resets: 1_800_000_000 }], at: 1_799_000_000 });
   assert.equal(agyLimits({ used: 38, resets: null, at: 1_799_000_000_000 }).limits[0].resets, null);
+});
+
+test("agy view: the week's even line and pace words, as Claude's", () => {
+  const reset = new Date(2026, 11, 19, 23, 0).getTime();
+  const now = reset - 0.33 * 7 * 86_400_000;
+  const v = agyView({ used: 72, resets: reset, at: now }, now);
+  assert.equal(Math.round(v.week.even), 67);
+  assert.equal(v.week.text, "⚠ wk 72%");
+  assert.equal(v.week.over, true);
+  assert.equal(v.week.note, "5 ahead, out Sat 11a");
+  assert.match(v.tip, /5 ahead of an even week/);
+  const calm = agyView({ used: 60, resets: reset, at: now }, now);
+  assert.equal(calm.week.note, null);
+  assert.equal(calm.week.over, false);
+  // No reset time: no line to mark.
+  const none = agyView({ used: 72, resets: null, at: now }, now);
+  assert.equal(none.week.even, null);
+  assert.equal(none.week.note, null);
+  assert.equal(none.week.text, "wk 72%");
 });

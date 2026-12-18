@@ -114,7 +114,8 @@ test("usageView: over the thresholds gets the warning glyph", () => {
   assert.equal(v.five.text, "⚠ 5h 80%");
   assert.equal(v.five.over, true);
   assert.equal(v.week.text, "⚠ wk 90%");
-  const calm = U.usageView(lim({ used: 79, resets: at(14) }, { used: 89, resets: at(14) + 86400 }, NOW / 1000), null, NOW);
+  // The week resets in 2 hours, so 89% is under the even line as well as the warning.
+  const calm = U.usageView(lim({ used: 79, resets: at(14) }, { used: 89, resets: at(14) }, NOW / 1000), null, NOW);
   assert.equal(calm.five.over, false);
   assert.equal(calm.week.over, false);
 });
@@ -234,7 +235,8 @@ test("paceAdd keeps one reading a minute, so a busy hour still has 30+ minutes o
 });
 
 test("compact footer keeps both quota figures and moves the bar and forecast out of the row", () => {
-  const v = U.usageView(lim({ used: 40, resets: at(15) }, { used: 92, resets: at(15) + 86400 }, NOW / 1000), null, NOW);
+  // The week resets in 3 hours, so 92% is under the even line and has no pace words.
+  const v = U.usageView(lim({ used: 40, resets: at(15) }, { used: 92, resets: at(15) }, NOW / 1000), null, NOW);
   const el = usageItem(DARK, { ...v, out: "forecast" }, true, "Codex");
   const children = bar(el);
   assert.deepEqual(children.map((c) => call(c, "child")?.[0]), ["Codex", "5h 40%", "⚠ wk 92%"]);
@@ -244,4 +246,109 @@ test("compact footer keeps both quota figures and moves the bar and forecast out
   assert.equal(call(bar(context)[0], "text_color")[0], DARK.blocked);
   assert.notEqual(codexContextItem(DARK, 0, false), null);
   assert.equal(call(codexContextItem(DARK, null, false), "child")[0], "ctx —");
+});
+
+// --- week pace: the even line, 0 to 100% by the reset
+const DAY = 86_400_000;
+const SAT_RESET = new Date(2026, 11, 19, 23, 0).getTime(); // a Saturday, 23:00
+const weekAt = (share) => SAT_RESET - (1 - share) * 7 * DAY; // when `share` of the week has gone
+
+test("weekPace: the even line is the share of the week gone", () => {
+  const p = U.weekPace(40, SAT_RESET, weekAt(0.5));
+  assert.equal(Math.round(p.even), 50);
+  assert.equal(p.ahead, 0);
+  assert.equal(p.out, null);
+});
+
+test("weekPace: 72% used with 67% gone reads 5 ahead, out about Sat 11a", () => {
+  const now = weekAt(0.67);
+  const p = U.weekPace(72, SAT_RESET, now);
+  assert.equal(p.ahead, 5);
+  assert.equal(U.clockTime(p.out / 1000, true), "Sat 11a");
+  const v = U.usageView(lim(null, { used: 72, resets: SAT_RESET / 1000 }, now / 1000), null, now);
+  assert.equal(v.week.text, "⚠ wk 72%");
+  assert.equal(v.week.over, true);
+  assert.equal(Math.round(v.week.even), 67);
+  assert.equal(v.week.note, "5 ahead, out Sat 11a");
+  assert.equal(v.week.short, "⚠ wk 72%, out Sat 11a");
+  assert.match(v.tip, /5 ahead of an even week/);
+  assert.match(v.tip, /runs out about Sat 11a/);
+});
+
+test("weekPace: nothing extra on or under the line", () => {
+  for (const used of [67, 60, 67.4]) {
+    const now = weekAt(0.67);
+    const v = U.usageView(lim(null, { used, resets: SAT_RESET / 1000 }, now / 1000), null, now);
+    assert.equal(v.week.note, null, String(used));
+    assert.equal(v.week.text, `wk ${Math.round(used)}%`);
+    assert.equal(v.week.over, false);
+    assert.equal(Math.round(v.week.even), 67, "the mark still shows");
+  }
+});
+
+test("weekPace: nothing extra in the week's first day, on a stale reading, or after the reset", () => {
+  const early = weekAt(0.1); // 16.8 hours in
+  const e = U.usageView(lim(null, { used: 50, resets: SAT_RESET / 1000 }, early / 1000), null, early);
+  assert.equal(e.week.note, null);
+  assert.equal(e.week.over, false);
+  const now = weekAt(0.67);
+  const s = U.usageView(lim(null, { used: 72, resets: SAT_RESET / 1000 }, now / 1000 - 11 * 60), null, now);
+  assert.equal(s.stale, true);
+  assert.equal(s.week.note, null);
+  assert.equal(s.week.text, "wk 72%");
+  const after = SAT_RESET + 60_000;
+  const a = U.usageView(lim(null, { used: 72, resets: SAT_RESET / 1000 }, after / 1000), null, after);
+  assert.equal(a.week.text, "wk —");
+  assert.equal(a.week.note ?? null, null);
+  assert.equal(a.week.even ?? null, null);
+  assert.equal(U.weekPace(72, SAT_RESET, after), null);
+});
+
+test("weekPace: odd input is no pace, never a throw", () => {
+  for (const [u, r, n] of [[NaN, SAT_RESET, weekAt(0.5)], [50, null, weekAt(0.5)], [50, NaN, 1], [undefined, SAT_RESET, weekAt(0.5)], [50, SAT_RESET, SAT_RESET + 1]]) {
+    assert.equal(U.weekPace(u, r, n), null);
+  }
+  // A reading from before the week began has the line at 0.
+  assert.equal(U.weekPace(5, SAT_RESET, SAT_RESET - 8 * DAY).even, 0);
+});
+
+test("weekPace: a week already used up is ahead, with no out time left to name", () => {
+  const now = weekAt(0.9);
+  const p = U.weekPace(100, SAT_RESET, now);
+  assert.equal(p.ahead, 10);
+  assert.equal(p.out, null);
+  const v = U.usageView(lim(null, { used: 100, resets: SAT_RESET / 1000 }, now / 1000), null, now);
+  assert.equal(v.week.note, "10 ahead");
+  assert.equal(v.week.short, "⚠ wk 100%");
+});
+
+test("weekPace: Codex's weekly reading gets the same line (normalizeLimits, as main.js reads it)", () => {
+  const now = weekAt(0.67);
+  const codex = U.normalizeLimits({ limits: [{ minutes: 300, used: 20, resets: now / 1000 + 3600 }, { minutes: 10080, used: 72, resets: SAT_RESET / 1000 }], at: now / 1000 });
+  const v = U.usageView(codex, null, now);
+  assert.equal(v.week.note, "5 ahead, out Sat 11a");
+  assert.equal(Math.round(v.week.even), 67);
+});
+
+test("usageItem: the week bar carries the even mark; ahead its words follow in the needs-you colour", () => {
+  const now = weekAt(0.67);
+  const v = U.usageView(lim({ used: 10, resets: now / 1000 + 3600 }, { used: 72, resets: SAT_RESET / 1000 }, now / 1000), null, now);
+  const el = usageItem(DARK, v);
+  const els = bar(el);
+  const mark = els.find((e) => call(e, "id")?.[0] === "strip-usage-pace");
+  assert.ok(mark, "a pace mark");
+  assert.equal(call(mark, "left")[0], "67%");
+  const fill = els.find((e) => call(e, "w")?.[0] === "72%");
+  assert.equal(call(fill, "bg")[0], DARK.blocked);
+  const note = els.find((e) => call(e, "child")?.[0] === "5 ahead, out Sat 11a");
+  assert.equal(call(note, "text_color")[0], DARK.blocked);
+  // Narrow: no bar, the out time rides on the figure.
+  const tight = usageItem(DARK, v, true, null, true, true);
+  const texts = bar(tight).map((c) => call(c, "child")?.[0]);
+  assert.deepEqual(texts, ["⚠ wk 72%, out Sat 11a"]);
+  // On pace: the bar and its mark, no words.
+  const calm = U.usageView(lim(null, { used: 64, resets: SAT_RESET / 1000 }, now / 1000), null, now);
+  const ce = bar(usageItem(DARK, calm));
+  assert.ok(ce.find((e) => call(e, "id")?.[0] === "strip-usage-pace"));
+  assert.equal(ce.filter((e) => typeof call(e, "child")?.[0] === "string").map((e) => call(e, "child")[0]).join("|"), "wk 64%");
 });

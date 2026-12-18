@@ -135,6 +135,8 @@ const CASES = {
   "Claude + Codex 5h + wk + ctx": { usage: BOTH_CLAUDE, codex: { present: true, focused: true, ctxLeft: 83 }, quota: BOTH_CODEX },
   "Claude with out and week": { usage: { five: { text: "5h 12%", used: 12 }, week: { text: "wk 40%" }, out: "out ~3:40p", tip: "" }, codex: { present: false, focused: false, ctxLeft: null }, quota: null },
 };
+CASES["Claude ahead of the week's pace"] = { usage: { five: { text: "5h 10%", used: 10 }, week: { text: "⚠ wk 72%", used: 72, over: true, even: 67, note: "5 ahead, out Sat 11a", short: "⚠ wk 72%, out Sat 11a" }, out: null, tip: "" }, codex: { present: false, focused: false, ctxLeft: null }, quota: null };
+CASES["Claude on the week's pace + Codex"] = { usage: { five: { text: "5h 10%", used: 10 }, week: { text: "wk 64%", used: 64, over: false, even: 67, note: null, short: null }, out: null, tip: "" }, codex: { present: true, focused: false, ctxLeft: null }, quota };
 const ICON = { path: "icons/x.svg", tint: true };
 const agyView = { five: null, week: { text: "wk 47%", used: 47, over: false }, out: null, tip: "" };
 CASES["Claude + Antigravity"] = { usage: claude, codex: { present: false, focused: false, ctxLeft: null }, quota: null, agy: agyView, agyPresent: true };
