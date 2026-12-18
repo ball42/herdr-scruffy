@@ -151,3 +151,21 @@ test("its ✕ drops the Wake row and types nothing", async () => {
   assert.deepEqual(model().resume, []);
   assert.deepEqual(sends(), ["/exit"]);
 });
+
+test("a prompt showing only Claude Code's suggestion sleeps; one with typed text is refused", async () => {
+  const TAP = "/home/test/.cache/herdr-chat/prompt/t1.json";
+  const record = (typed) => JSON.stringify({ v: 1, session: S1, typed, suggestion: "post the release notes", at: 1 });
+  let cx = await start({ sleep_wake: true }, { files: { [TAP]: record(false) } });
+  screen = prompt("post the release notes");
+  await sleepPress(cx);
+  assert.deepEqual(sends(), ["/exit"], "the dim suggestion is no draft");
+  cx = await start({ sleep_wake: true }, { files: { [TAP]: record(true) } });
+  screen = prompt("post the release notes");
+  await sleepPress(cx);
+  assert.deepEqual(sends(), [], "the same words, typed");
+  assert.equal(host.notes.at(-1)?.body, "Something is typed in its prompt. Send it or clear it first.");
+  cx = await start({ sleep_wake: true });
+  screen = prompt("post the release notes");
+  await sleepPress(cx);
+  assert.deepEqual(sends(), [], "no record: it can't be told, so it is refused as before");
+});

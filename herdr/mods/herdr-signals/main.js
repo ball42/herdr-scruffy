@@ -50,7 +50,7 @@ import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignatur
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
 import { QUIT_READ_LINES, STARTING_MS, bareShell, codexQuit, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
-import { EXIT_COMMAND, PROMPT_READ_LINES, canOffer, dropSleep, promptDraft, readSleeping, sleepRefusal, sleepStart, sleepStep, wakeCommand, wakeRows } from "./sleep.js";
+import { EXIT_COMMAND, PROMPT_READ_LINES, canOffer, dropSleep, promptDraft, readPromptTap, readSleeping, sleepRefusal, sleepStart, sleepStep, wakeCommand, wakeRows } from "./sleep.js";
 import { cacheMinutes, coldIn, isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
@@ -1305,9 +1305,11 @@ export default class Signals extends View {
     cx.spawn(async () => {
       // Its prompt is read last, just before typing: text typed there would be lost.
       const r = await exec("hc", ["read", address, "--lines", PROMPT_READ_LINES], { timeout: HC_TIMEOUT_MS }).catch(() => null);
+      // The screen can't tell Claude Code's dim suggestion from typed text; the prompt tap's record can (claude/prompt-tap).
+      const tap = readPromptTap(await readTextFile(`${home()}/.cache/herdr-chat/prompt/${address}.json`).catch(() => null));
       const row = rowNow();
       // A terminal showing a background session has that session's file, not its own agent's (folder.js).
-      const why = this.bgHomes[address] ? "Its session isn't known, so it couldn't be woken again." : sleepRefusal(row, { draft: r?.code === 0 ? promptDraft(r.stdout) : null });
+      const why = this.bgHomes[address] ? "Its session isn't known, so it couldn't be woken again." : sleepRefusal(row, { draft: r?.code === 0 ? promptDraft(r.stdout) : null, tap });
       if (why) { refuse(why, row?.name); return; }
       if (shared("kit.sleep")?.[address]) return;
       const cwd = agents().find((a) => a.address === address)?.cwd ?? null;

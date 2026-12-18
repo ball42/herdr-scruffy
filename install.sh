@@ -3,7 +3,7 @@
 #   ./install.sh          link everything (backs up any regular file it replaces)
 #   ./install.sh --check  report links that drifted (exit 1 on any), ending on one summary line;
 #                         --verbose lists every ok line too
-#   ./install.sh --uninstall  remove the Claude hooks (name and card), our keys and the kit layout,
+#   ./install.sh --uninstall  remove the Claude hooks (name and card) and the prompt tap, our keys and the kit layout,
 #                             and restore the status line install wrapped
 #   --hooks / --no-hooks  add the Claude Code hooks without asking / skip them. With neither, install
 #                         asks once on a terminal and skips without one. When an overlay script
@@ -128,6 +128,14 @@ name_hook_on() {
 # The card hook ships only where Run cards do (not yet in the public cut).
 CARD_HOOK_FILE="$REPO/claude/card-hook.mjs"
 
+# The prompt tap (claude/prompt-tap): a Claude Code hooks module that records whether a person
+# typed in a session's prompt box or it shows Claude Code's dim suggestion, which the screen can't
+# tell apart (Sleep reads it). Claude Code loads a plugin folder it finds in ~/.claude/skills, so
+# the hooks step links it there; --uninstall takes out only that link.
+TAP_SRC="$REPO/claude/prompt-tap"
+TAP_LINK="$HOME/.claude/skills/herdr-prompt-tap"
+tap_ours() { [ -L "$TAP_LINK" ] && [ "$(readlink "$TAP_LINK")" = "$TAP_SRC" ]; }
+
 # "yes" when the card hook goes in: run_cards is on and the hook is in this checkout.
 cards_hook_on() {
   [ -f "$CARD_HOOK_FILE" ] && [ "$(run_cards_on)" = "yes" ] && echo yes
@@ -226,6 +234,7 @@ tidy_backups() {
 if [ "$MODE" = "--uninstall" ]; then
   node "$REPO/scripts/merge-config.js" unwrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" || true
   node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$CARD_CMD" || true
+  if tap_ours; then rm -f "$TAP_LINK" || true; fi
   [ -f "$APP_HOME/keys.json" ] && { node "$REPO/scripts/merge-config.js" unkeys "$APP_HOME/keys.json" || true; }
   [ -f "$PRIVATE" ] && { bash "$PRIVATE" --uninstall || true; }
   if [ -z "${HERDR_KIT_NO_SWITCH:-}" ] && command -v herdr-app >/dev/null 2>&1; then
@@ -233,7 +242,7 @@ if [ "$MODE" = "--uninstall" ]; then
   fi
   for name in $KIT_LAYOUTS $LEGACY_LAYOUTS; do rm -f "$APP_HOME/layouts/$name.json"; done
   rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"
-  echo "removed the Claude name and card hooks, the kit keys and the kit layout (links and config stay; delete them by hand if you want)"
+  echo "removed the Claude name and card hooks, the prompt tap, the kit keys and the kit layout (links and config stay; delete them by hand if you want)"
   tidy_backups
   exit 0
 fi
@@ -333,6 +342,14 @@ if [ "$MODE" = "--check" ]; then
     ok_line "$CLAUDE_SETTINGS (name hook)"
   else
     drift_line "$settings_name" "$CLAUDE_SETTINGS (name hook missing or out of date: rerun ./install.sh)"
+  fi
+  # The prompt tap rides on the hooks: with none, it isn't looked for.
+  if tap_ours; then
+    ok_line "$TAP_LINK (prompt tap)"
+  elif [ -e "$TAP_LINK" ] || [ -L "$TAP_LINK" ]; then
+    drift_line "prompt tap" "$TAP_LINK (not this checkout's prompt tap: move it away if it isn't yours, then rerun ./install.sh)"
+  elif grep -qF "name-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null || [ "$(name_plugin_on)" = "yes" ]; then
+    drift_line "prompt tap" "$TAP_LINK (missing: rerun ./install.sh)"
   fi
   # The status line wrap is reported, never drift: declining the hooks declines it too.
   if [ -f "$CLAUDE_SETTINGS" ] && command -v node >/dev/null 2>&1; then
@@ -789,6 +806,17 @@ if [ "$HOOKS" = "yes" ]; then
     else
       echo "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
     fi
+  fi
+  # The prompt tap: a link of install's own (or a stray one to another place) is put right; a
+  # folder or file the person put there is left alone.
+  if tap_ours; then
+    :
+  elif [ -e "$TAP_LINK" ] && [ ! -L "$TAP_LINK" ]; then
+    echo "skipped the prompt tap: $TAP_LINK is there and isn't a link (move it away, then rerun ./install.sh)"
+  elif mkdir -p "$(dirname "$TAP_LINK")" 2>/dev/null && ln -sfn "$TAP_SRC" "$TAP_LINK" 2>/dev/null; then
+    echo "prompt tap linked at $TAP_LINK (restart Claude sessions to load it)"
+  else
+    echo "skipped the prompt tap: couldn't link $TAP_LINK"
   fi
   # Claude Code gives context use only to the status line command, so the rail's
   # context meters need the status line to feed ctx-tap. Wrap it (statusline.mjs runs

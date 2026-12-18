@@ -32,6 +32,8 @@ Install links the files under `herdr/` into `~/.config/herdr-app/`, builds the `
 
 The plugin keeps the kit's first name, scruffyherdr, so copies already installed go on working. Then restart your Claude sessions. The plugin brings the name hook only: a plugin can't change the status line, so the context meters still need `./install.sh --hooks` (or your status line command piping its JSON to `claude/ctx-tap.mjs`). When the plugin is enabled, `./install.sh` adds no second copy of the name hook, takes out one it added before, and `--check` says the plugin has it.
 
+**Prompt tap.** With the hooks, install also links `claude/prompt-tap` to `~/.claude/skills/herdr-prompt-tap`, where Claude Code loads it as a plugin: it records whether you've typed in a session's prompt or it shows Claude Code's dim suggestion, so Sleep can tell the two apart. A folder of your own at that path is left alone. The gallery plugin doesn't bring it.
+
 **Context meters.** Claude Code tells only the status line how much context a session has used. With the hooks, install wraps your status line so the rail can read it: your old command still runs and its output still shows, and your old line is saved in `~/.config/herdr-kit/statusline-prev.json`. If your status line already feeds the meters (Herdr Chat's line too, when its chain runs the kit's wrapper), or isn't a command, install leaves it alone and says so. An old line that leads back to the wrapper runs once and stops there, never in a loop.
 
 Check the install, or undo it:

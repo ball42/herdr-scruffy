@@ -1,7 +1,7 @@
 // ☾ Sleep and ☾ Wake (herdr-signals/sleep.js): when a finished Claude may be ended, what its prompt holds, and how a sleeping one is kept.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EXIT_COMMAND, SLEEP_SETTLE_MS, canOffer, dropSleep, promptDraft, readSleeping, sleepRefusal, sleepStart, sleepStep, wakeCommand, wakeRows } from "../herdr/mods/herdr-signals/sleep.js";
+import { EXIT_COMMAND, SLEEP_SETTLE_MS, canOffer, dropSleep, promptDraft, readPromptTap, readSleeping, sleepRefusal, sleepStart, sleepStep, wakeCommand, wakeRows } from "../herdr/mods/herdr-signals/sleep.js";
 import { PIN_GRACE_MS } from "../herdr/mods/herdr-signals/pins.js";
 import { RESUME_KEEP_MS } from "../herdr/mods/herdr-signals/resume.js";
 
@@ -111,4 +111,41 @@ test("sleeping.json: a torn or odd file is no entries, an odd entry is left out"
   assert.deepEqual(readSleeping("[]"), {});
   assert.deepEqual(readSleeping(JSON.stringify({ t1: { ...good, session: "x" }, "m/t2": good, t3: { ...good, at: "soon" } })), {});
   assert.equal(readSleeping(JSON.stringify({ t1: { ...good, name: 7 } })).t1.name, "t1");
+});
+
+// The prompt tap (claude/prompt-tap) records whether text is typed in the box and the dim suggestion it shows.
+const tap = (over = {}) => ({ session: S1, typed: false, suggestion: "post the release 3 announcement to discord", at: 1, ...over });
+const SUGGESTED = screen("❯ post the release 3 announcement to discord");
+
+test("a prompt that shows only Claude Code's suggestion may sleep", () => {
+  const draft = promptDraft(SUGGESTED);
+  assert.equal(draft, "post the release 3 announcement to discord", "the screen alone can't tell it from typed text");
+  assert.equal(sleepRefusal(row(), { draft, tap: tap() }), null);
+  // Wrapped across lines on a narrow pane, it is still the same suggestion.
+  const wrapped = promptDraft(screen("❯ post the release 3 announce", ["  ment to discord"]));
+  assert.equal(sleepRefusal(row(), { draft: wrapped, tap: tap() }), null);
+});
+
+test("text the person typed is still refused, whatever the suggestion was", () => {
+  const typed = "Something is typed in its prompt. Send it or clear it first.";
+  const draft = promptDraft(SUGGESTED);
+  assert.equal(sleepRefusal(row(), { draft, tap: tap({ typed: true }) }), typed, "taken with Tab, or typed out word for word");
+  assert.equal(sleepRefusal(row(), { draft: "half a thought", tap: tap() }), typed, "not the suggestion on record");
+  assert.equal(sleepRefusal(row(), { draft, tap: tap({ suggestion: null }) }), typed, "no suggestion on record");
+  assert.equal(sleepRefusal(row(), { draft, tap: tap({ session: S2 }) }), typed, "another session's record");
+  assert.equal(sleepRefusal(row(), { draft }), typed, "no record at all: as before");
+  assert.equal(sleepRefusal(row(), { draft, tap: null }), typed);
+});
+
+test("the tap's record is read back, and an odd one is none", () => {
+  const rec = { v: 1, session: S1, typed: false, suggestion: "go on", at: 5 };
+  assert.deepEqual(readPromptTap(JSON.stringify(rec)), { session: S1, typed: false, suggestion: "go on", at: 5 });
+  assert.deepEqual(readPromptTap(JSON.stringify({ ...rec, suggestion: null })), { session: S1, typed: false, suggestion: null, at: 5 });
+  assert.equal(readPromptTap(JSON.stringify({ ...rec, v: 2 })), null, "a newer shape");
+  assert.equal(readPromptTap(JSON.stringify({ ...rec, typed: "no" })), null);
+  assert.equal(readPromptTap(JSON.stringify({ ...rec, session: "" })), null);
+  assert.equal(readPromptTap(JSON.stringify({ ...rec, suggestion: 3 })), null);
+  assert.equal(readPromptTap('{"v":1,"sess'), null, "caught half written");
+  assert.equal(readPromptTap(null), null);
+  assert.equal(readPromptTap("[]"), null);
 });
