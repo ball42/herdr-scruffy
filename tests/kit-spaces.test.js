@@ -11,7 +11,7 @@ import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import {
   MARK, NAME_SIZE, RAIL_BELOW, SIDE_MIN, SPARK_BELOW, SPARK_W, TILE_BLEND, barHeight, barHour, barLabel, bestInk, contrast, deepIcons, faviconCandidates, iconMapPath, mappedIcon, parseIconMap,
   activityCommand, faviconFile, glyph, hourBars, isRail, mix, mostUrgent, nameRoom, quietInk, railCell, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar,
-  sparkFits, spacing, tailText, textWidth, tileFill, turnsBySlug, turnsToday,
+  sparkFits, spacing, tailText, textWidth, tileFill, turnsBySlug, turnsToday, strainFor, strainLabel, strainTip,
 } from "../herdr/mods/kit-spaces/fit.js";
 // look.js imports gpui-kit, which resolves only once the stub has registered: import it after.
 const look = await import("../herdr/mods/kit-spaces/look.js");
@@ -744,4 +744,40 @@ test("the mod carries Herdr's licence and says where it came from", () => {
   assert.match(readFileSync(new URL("LICENSE", MOD), "utf8"), /Apache License\s+Version 2\.0/);
   assert.match(readFileSync(new URL("main.js", MOD), "utf8"), /derived from Herdr's shipped `spaces` mod/);
   assert.deepEqual(JSON.parse(readFileSync(new URL("mod.json", MOD), "utf8")).cloned_from.name, "spaces");
+});
+
+test("a strained machine's line: its reason from kit.strain, the machine named when there's no header", () => {
+  const feed = [{ machine: null, text: "load 41 on 10 cores" }, { machine: "mini", text: "disk 94% full" }];
+  assert.equal(strainFor(feed, "mini"), "disk 94% full");
+  assert.equal(strainFor(feed, null), "load 41 on 10 cores");
+  assert.equal(strainFor(feed, "studio"), null);
+  for (const bad of [null, undefined, "x", {}, [null, 3, { machine: "mini" }, { machine: "mini", text: "" }, { machine: "mini", text: 5 }]]) assert.equal(strainFor(bad, "mini"), null);
+  assert.equal(strainLabel("disk 94% full", "mini", true), "⚠ disk 94% full");
+  assert.equal(strainLabel("disk 94% full", null, false), "⚠ This computer: disk 94% full");
+  assert.equal(strainTip("disk 94% full", "mini"), "mini: disk 94% full");
+});
+
+test("main.js: a strained machine shows its reason under its name; all well draws nothing", async () => {
+  const one = [{ id: "a", name: "herdr", status: "idle", active: true, tabs: [] }];
+  // This computer alone: no header, so the line names it, at the top.
+  let { view } = await start({ width: 300, spaces: one, shared: { "kit.strain": [{ machine: null, text: "disk 96% full" }] } });
+  let out = view.render();
+  assert.ok(texts(out).includes("⚠ This computer: disk 96% full"), String(texts(out)));
+  const line = withCall(out, "id", "machine-strain-local")[0];
+  assert.ok(line.calls.some(([k, a]) => k === "tooltip" && a === "This computer: disk 96% full"));
+  // The narrow rail: a ⚠ cell that says it on hover.
+  ({ view } = await start({ width: 120, spaces: one, shared: { "kit.strain": [{ machine: null, text: "disk 96% full" }] } }));
+  out = view.render();
+  const cell = withCall(out, "id", "machine-strain-local")[0];
+  assert.deepEqual(texts(cell), ["⚠"]);
+  assert.ok(cell.calls.some(([k, a]) => k === "tooltip" && a === "This computer: disk 96% full"));
+  // Two machines: under the other one's header, in its own words.
+  ({ view } = await start({ width: 300, spaces: [...one, { id: "m", name: "garden", status: "idle", active: false, tabs: [], machine: "mini" }], shared: { "kit.strain": [{ machine: "mini", text: "disk 94% full" }] } }));
+  out = view.render();
+  const all = texts(out);
+  assert.ok(all.includes("⚠ disk 94% full"), String(all));
+  assert.ok(all.indexOf("mini") < all.indexOf("⚠ disk 94% full") && all.indexOf("⚠ disk 94% full") < all.indexOf("garden"), String(all));
+  // Nothing strained: no line at all.
+  ({ view } = await start({ width: 300, spaces: one }));
+  assert.ok(!texts(view.render()).some((s) => s.startsWith("⚠")));
 });

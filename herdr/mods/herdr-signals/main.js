@@ -28,6 +28,7 @@ import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
+import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToast, lostResults, lostToast, shownRuns } from "./launch.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
@@ -89,6 +90,10 @@ const DEFAULTS = {
   update_check: true, // ask the checkout's git remote for a newer version, at start and every 3 hours (update.js)
   cache_cold_minutes: 5, // the prompt cache's lifetime when a session's transcript doesn't say; 0 turns the cold mark off
   resume_rows: false, // offer to start an agent that crashed or was killed again, in its own terminal (resume.js)
+  machine_strain: false, // a line under a strained machine's name in the spaces list (strain.js, kit.strain)
+  strain_load_per_core: 4, // the 5-minute load average per core that counts as strained
+  strain_swap_percent: 85, // swap in use, as a % of the memory, that counts as strained
+  strain_disk_percent: 95, // the home volume's % used that counts as strained
   addons: [],
 };
 /** Whether share mode (kit.share) is on. */
@@ -265,6 +270,8 @@ export default class Signals extends View {
     this.usageSig = "";
     // The Antigravity weekly meter: agy's latest reading, and the poll's own state (antigravity.js).
     this.agy = { reading: null, failed: false, busy: false, last: 0, was: false, present: false, path: null };
+    // Each machine's strain (strain.js): "" for this one, else the machine's name -> {busy, last, token, state}.
+    this.strain = {};
     this.programs = {}; // Herdr's program table by key (knownAgents), for the footer's icons
     this.programsAt = 0;
     // The update button (update.js): install's record, what the latest check found and which record it answered for.
@@ -321,7 +328,7 @@ export default class Signals extends View {
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
-      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
+      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.strain", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
         // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
         setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.resumeWant", null); }
       await this.loadRotate();
@@ -490,6 +497,44 @@ export default class Signals extends View {
       exec("sh", ["-c", SAVE_STOPPED, "sh", ...args], { ...(m === null ? {} : { on: m }), timeout: REMOTE_TIMEOUT_MS })
         .catch((e) => console.log(`herdr-signals: stopped runs not saved: ${e}`));
     }
+  }
+
+  // Whether a machine is strained (strain.js): this one, and each other machine with an agent on it, one
+  // short sh each every 30 s, never two at once per machine. A failed, odd or stuck reading is not known.
+  // What shows is published as kit.strain, [{machine (null: this one), text}], for kit-spaces to draw.
+  async readStrain(raw) {
+    if (!this.cfg.machine_strain) { this.strain = {}; this.publishStrain(); return; }
+    const now = Date.now();
+    const want = ["", ...remoteMachines(raw)];
+    for (const m of Object.keys(this.strain)) if (!want.includes(m)) delete this.strain[m];
+    let down = new Set();
+    try { down = new Set(machines().filter((x) => x.name && x.layout === "unavailable").map((x) => x.name)); } catch { /* older Herdr */ }
+    const lim = strainLimits(this.cfg);
+    await Promise.all(want.map(async (m) => {
+      const st = this.strain[m] ??= { busy: false, last: 0, token: 0, state: null };
+      if (!strainDue(st, now)) return;
+      if (st.busy) st.state = strainStep(st.state, null); // the last one never answered
+      const token = ++st.token;
+      st.busy = true;
+      st.last = now;
+      let reasons = null;
+      try {
+        if (!down.has(m)) {
+          const r = await exec("sh", ["-c", STRAIN_SH], m ? { on: m, timeout: STRAIN_TIMEOUT_MS } : { timeout: STRAIN_TIMEOUT_MS });
+          reasons = r.code === 0 ? strainReasons(parseVitals(r.stdout), lim) : null;
+        }
+      } catch { reasons = null; }
+      if (token !== st.token) return; // given up on already
+      st.busy = false;
+      st.state = strainStep(st.state, reasons);
+    }));
+    this.publishStrain();
+  }
+
+  publishStrain() {
+    const list = Object.entries(this.strain).map(([m, st]) => ({ machine: m || null, text: strainShown(st.state) })).filter((x) => x.text);
+    const want = list.length ? list : null;
+    if (JSON.stringify(want) !== JSON.stringify(shared("kit.strain") ?? null)) setShared("kit.strain", want);
   }
 
   /** Every machine's `part` (names "files", run "states", "ctx" or "models"), keyed by remote address. */
@@ -1729,6 +1774,7 @@ export default class Signals extends View {
       const raw = rawAgents();
       // Not awaited: a slow machine mustn't hold the rail; the next poll draws what it read.
       if ((this.polls - 1) % REMOTE_POLLS === 0) cx.spawn(async (cx) => { await this.reloadRemote(raw); });
+      cx.spawn(async () => { await this.readStrain(raw); });
       const codexFeed = shared("kit.codexTelemetry");
       const now = Date.now();
 

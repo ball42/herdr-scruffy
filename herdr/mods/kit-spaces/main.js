@@ -20,6 +20,7 @@ import {
   AVATAR, BADGE, BAR_GAP, BAR_W, RAIL_CELL, RING_GAP, RING_WIDTH, SPARK_H, TAIL_GAP, TAIL_SIZE,
   barHeight, barHour, barLabel, bestInk, faviconCandidates, faviconFile, fnv, hourBars, isRail, mostUrgent, quietInk,
   activityCommand, deepIcons, iconMapPath, ICON_PATHSPECS, mappedIcon, parseIconMap, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
+  strainFor, strainLabel, strainTip,
 } from "./fit.js";
 import { BLUE, INK, ORANGE, useTheme } from "./look.js";
 
@@ -506,6 +507,20 @@ export default class KitSpaces extends View {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
+  // A strained machine's line (herdr-signals' kit.strain, strain.js): under its header, or with no headers
+  // at the top naming the machine; on the narrow rail a ⚠ cell whose tooltip says it. [] when all is well.
+  strainLine(t, collapsed, m, headed) {
+    const text = strainFor(shared("kit.strain"), m);
+    if (!text) return [];
+    const id = `machine-strain-${m ?? "local"}`;
+    if (collapsed) {
+      return [railCell(div().id(id).w(RAIL_CELL).h(20).flex().items_center().justify_center().text_size(12).text_color(ORANGE)
+        .tooltip(strainTip(text, m)).child("⚠"))];
+    }
+    return [div().id(id).flex_none().pl(headed ? 28 : 8).pr(8).pb(4).text_size(11).text_color(ORANGE).truncate()
+      .tooltip(strainTip(text, m)).child(strainLabel(text, m, headed))];
+  }
+
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed, sidebar) {
     const rows = this.ordered();
@@ -522,9 +537,11 @@ export default class KitSpaces extends View {
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
-      if (loading(null) && !rows.length) return [loadingRow(null)];
-      this.activeAt = rows.findIndex(r => r.w.active);
-      return rows.map(draw);
+      const strain = this.strainLine(t, collapsed, null, false);
+      if (loading(null) && !rows.length) return [...strain, loadingRow(null)];
+      const active = rows.findIndex(r => r.w.active);
+      this.activeAt = active < 0 ? -1 : active + strain.length;
+      return [...strain, ...rows.map(draw)];
     }
     const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
@@ -581,9 +598,10 @@ export default class KitSpaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const strain = this.strainLine(t, collapsed, m, true);
+      const items = [cell(head), ...strain, ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = folded ? -1 : mine.findIndex(r => r.w.active);
-      if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
+      if (first >= 0) this.activeAt = before + 1 + strain.length + guidance.length + first;
       before += items.length;
       return items;
     });
