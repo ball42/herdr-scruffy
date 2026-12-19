@@ -343,8 +343,15 @@ if [ "$MODE" = "--check" ]; then
   else
     drift_line "$settings_name" "$CLAUDE_SETTINGS (name hook missing or out of date: rerun ./install.sh)"
   fi
-  # The prompt tap rides on the hooks: with none, it isn't looked for.
-  if tap_ours; then
+  # The prompt tap rides on the hooks: with none, it isn't looked for. The enabled plugin loads
+  # it, so a link of install's beside it would load it twice.
+  if [ "$(name_plugin_on)" = "yes" ]; then
+    if tap_ours; then
+      drift_line "prompt tap" "$TAP_LINK (the prompt tap loads twice: the scruffyherdr plugin's and install's link; rerun ./install.sh)"
+    else
+      ok_line "prompt tap from the scruffyherdr plugin"
+    fi
+  elif tap_ours; then
     ok_line "$TAP_LINK (prompt tap)"
   elif [ -e "$TAP_LINK" ] || [ -L "$TAP_LINK" ]; then
     drift_line "prompt tap" "$TAP_LINK (not this checkout's prompt tap: move it away if it isn't yours, then rerun ./install.sh)"
@@ -808,8 +815,12 @@ if [ "$HOOKS" = "yes" ]; then
     fi
   fi
   # The prompt tap: a link of install's own (or a stray one to another place) is put right; a
-  # folder or file the person put there is left alone.
-  if tap_ours; then
+  # folder or file the person put there is left alone. The enabled plugin loads the tap itself
+  # (hooks/hooks.json's modules), so then install's own link goes and none is made.
+  if [ "$(name_plugin_on)" = "yes" ]; then
+    if tap_ours; then rm -f "$TAP_LINK" || true; fi
+    echo "the scruffyherdr plugin carries the prompt tap, so install links none at $TAP_LINK"
+  elif tap_ours; then
     :
   elif [ -e "$TAP_LINK" ] && [ ! -L "$TAP_LINK" ]; then
     echo "skipped the prompt tap: $TAP_LINK is there and isn't a link (move it away, then rerun ./install.sh)"

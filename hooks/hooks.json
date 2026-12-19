@@ -1,5 +1,8 @@
 {
-  "description": "The name hook, as ./install.sh adds it: every event async but Interrupt and SessionEnd, since it tells Claude nothing; PostToolUse is for AskUserQuestion alone; PermissionRequest and PreToolUse also carry install's 5 s timeout and onFailure continue.",
+  "description": "The name hook, as ./install.sh adds it: every event async but Interrupt and SessionEnd, since it tells Claude nothing; PostToolUse is for AskUserQuestion alone; PermissionRequest and PreToolUse also carry install's 5 s timeout and onFailure continue. The module is the prompt tap (claude/prompt-tap), the same one ./install.sh links into ~/.claude/skills.",
+  "modules": [
+    "../claude/prompt-tap/hooks/register.ts"
+  ],
   "hooks": {
     "SessionStart": [
       {
