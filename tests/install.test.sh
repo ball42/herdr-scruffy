@@ -1931,6 +1931,38 @@ else
   fail "a disabled scruffyherdr plugin: install adds its own name hook"
 fi
 
+# The plugin brings the prompt tap too (hooks/hooks.json's modules), so while it is enabled install
+# links no second copy into ~/.claude/skills and takes out its own link, --check calls a link of
+# install's beside the plugin drift (the tap would load twice) and says the plugin has it, and a
+# disabled plugin gets the link back.
+fresh
+mkdir -p "$HOME/.claude"
+TAP="$HOME/.claude/skills/herdr-prompt-tap"
+"$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.enabledPlugins={"scruffyherdr@scruffyherdr":true};require("fs").writeFileSync(f,JSON.stringify(s))' "$HOME/.claude/settings.json"
+OUT="$("$REPO/install.sh" --check </dev/null 2>&1)"; TRC=$?
+if [ $TRC -ne 0 ] && echo "$OUT" | grep -qF "the prompt tap loads twice"; then
+  pass "an enabled plugin beside install's prompt tap link: --check calls it drift"
+else
+  fail "an enabled plugin beside install's prompt tap link: --check calls it drift (rc $TRC)"
+fi
+OUT="$("$REPO/install.sh" --hooks </dev/null 2>&1)"; RC=$?
+CHK="$("$REPO/install.sh" --check --verbose </dev/null 2>&1)"; CRC=$?
+if [ $RC -eq 0 ] && [ ! -e "$TAP" ] && [ ! -L "$TAP" ] \
+  && echo "$OUT" | grep -qF "the scruffyherdr plugin carries the prompt tap" \
+  && [ $CRC -eq 0 ] && echo "$CHK" | grep -qF "prompt tap from the scruffyherdr plugin"; then
+  pass "an enabled scruffyherdr plugin: install's prompt tap link goes and --check is clean"
+else
+  fail "an enabled scruffyherdr plugin: install's prompt tap link goes and --check is clean (rc $RC, check $CRC)"; echo "$OUT" | tail -5
+fi
+node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.enabledPlugins={"scruffyherdr@scruffyherdr":false};require("fs").writeFileSync(f,JSON.stringify(s))' "$HOME/.claude/settings.json"
+"$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+if [ "$(readlink "$TAP")" = "$REPO/claude/prompt-tap" ]; then
+  pass "a disabled scruffyherdr plugin: install links the prompt tap again"
+else
+  fail "a disabled scruffyherdr plugin: install links the prompt tap again"
+fi
+
 # The install record (update.sh record): a finished install writes update-source for the update button
 # to read; a copy with no .git, a core that is a submodule, a failed run and --check write none, --uninstall removes it.
 UPD_CP() { # UPD_CP <dest> [git]: a copy of the checkout, a git repo with one commit when asked

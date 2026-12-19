@@ -35,6 +35,28 @@ test("the plugin's hooks are install.sh's name hook: same script, same events, s
   assert.ok(existsSync(join(ROOT, "claude/name-hook.mjs")));
 });
 
+// A gallery install has the plugin alone, so the plugin brings the prompt tap's hooks module too:
+// the same file claude/prompt-tap loads when install.sh links it.
+test("the plugin brings the prompt tap: hooks.json names the tap's own module", () => {
+  const { modules } = json("hooks/hooks.json");
+  assert.deepEqual(modules, ["../claude/prompt-tap/hooks/register.ts"]);
+  const tap = json("claude/prompt-tap/hooks/hooks.json").modules.map((m) => join("claude/prompt-tap/hooks", m));
+  assert.deepEqual(modules.map((m) => join("hooks", m)), tap);
+  assert.ok(existsSync(join(ROOT, tap[0])));
+  assert.match(json(".claude-plugin/plugin.json").description, /prompt/);
+});
+
+// Neither `claude plugin validate` nor the module's register.test.ts runs under npm test, so CI runs
+// them on every pull request with the claude CLI it installs.
+test("CI checks both plugins and runs the prompt tap's module tests", () => {
+  const wf = readFileSync(join(ROOT, ".github/workflows/test.yml"), "utf8");
+  assert.match(wf, /^\s+pull_request:/m);
+  assert.match(wf, /npm install -g @anthropic-ai\/claude-code@\d+\.\d+\.\d+/);
+  for (const cmd of ["claude plugin validate .", "claude plugin validate claude/prompt-tap", "claude plugin test claude/prompt-tap"]) {
+    assert.ok(wf.includes(`run: ${cmd}\n`), cmd);
+  }
+});
+
 test("the recipe and the install page send gallery users to /plugin install", () => {
   for (const f of ["herdr/RECIPE.md", "docs/install.md"]) {
     const t = readFileSync(join(ROOT, f), "utf8");

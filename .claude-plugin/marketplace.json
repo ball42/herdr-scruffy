@@ -8,7 +8,7 @@
     {
       "name": "scruffyherdr",
       "source": "./",
-      "description": "Gives the scruffy rail each Claude's /rename name, its question or permission prompt, and its Run cards."
+      "description": "Gives the scruffy rail each Claude's /rename name, its question or permission prompt, its Run cards, and whether its prompt holds typed text or only a suggestion."
     }
   ]
 }

@@ -29,3 +29,11 @@ jobs:
         run: python3 -m pip install --break-system-packages Pillow==12.1.1
       - run: npm test
       - run: bash tests/install.test.sh
+      # npm test can't load a Claude Code hooks module: the claude CLI checks the plugins the way
+      # Claude Code loads them, and runs the prompt tap's own tests (hooks/register.test.ts).
+      # Neither needs a login. Bump the version when a newer Claude Code changes the module API.
+      - name: install the claude CLI
+        run: npm install -g @anthropic-ai/claude-code@2.1.353
+      - run: claude plugin validate .
+      - run: claude plugin validate claude/prompt-tap
+      - run: claude plugin test claude/prompt-tap
