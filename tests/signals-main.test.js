@@ -1770,3 +1770,46 @@ test("rollups: the cold mark and its countdown follow the session's own cache li
   assert.deepEqual(at(6, null, 30), [null, null]);
   assert.deepEqual(at(90, 60, 0), [null, null], "0 is off");
 });
+
+// The rail's order: config rail_order, then the rail's button (kit.railOrderWant), kept in rail-order.json.
+const RAIL_ORDER = "/home/test/.config/herdr-kit/rail-order.json";
+
+test("the rail starts in Spaces order; a press of its button is published, kept in rail-order.json and spent", async () => {
+  resetHost();
+  const { cx } = await start({}, { tree: coreTree() });
+  assert.equal(host.shared["kit.railOrder"], "spaces");
+  assert.ok(!host.writes.includes(RAIL_ORDER), "nothing to keep yet");
+  host.shared["kit.railOrderWant"] = "active";
+  await quiet(cx, 400);
+  assert.equal(host.shared["kit.railOrder"], "active");
+  assert.equal(host.shared["kit.railOrderWant"], null);
+  assert.deepEqual(JSON.parse(host.files[RAIL_ORDER]), { order: "active", config: "spaces" });
+  assert.ok(!host.writes.includes(CONFIG));
+});
+
+test("a saved press holds across a restart until config rail_order is edited; a bad one is named on the strip", async () => {
+  resetHost();
+  const { cx, view } = await start({}, { tree: coreTree(), files: { [RAIL_ORDER]: JSON.stringify({ order: "active", config: "spaces" }) } });
+  assert.equal(host.shared["kit.railOrder"], "active");
+  host.files[CONFIG] = '{"rail_order":"spaces"}';
+  await quiet(cx, 11_000);
+  assert.equal(host.shared["kit.railOrder"], "active", "the same config value: the press stands");
+  host.files[CONFIG] = '{"rail_order":"active"}';
+  await quiet(cx, 11_000);
+  host.shared["kit.railOrderWant"] = "spaces";
+  await quiet(cx, 400);
+  assert.equal(host.shared["kit.railOrder"], "spaces");
+  host.files[CONFIG] = '{"rail_order":"spaces"}';
+  await quiet(cx, 11_000);
+  assert.equal(host.shared["kit.railOrder"], "spaces", "an edit to the config wins");
+  host.files[CONFIG] = '{"rail_order":"urgent"}';
+  await quiet(cx, 11_000);
+  assert.ok(strings(view.render(cx)).includes("rail_order: \"urgent\" isn't spaces or active"));
+});
+
+test("a rail order press left over from a past session changes nothing at start", async () => {
+  resetHost();
+  await start({}, { tree: coreTree(), stale: { "kit.railOrderWant": "active" } });
+  assert.equal(host.shared["kit.railOrder"], "spaces");
+  assert.equal(host.shared["kit.railOrderWant"], null);
+});

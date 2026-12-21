@@ -92,7 +92,7 @@ export function railAgents(agents, open = null) {
  * resumed at the foot of its space's tray (kind "resume"; a space with no agent
  * left gets a tray for it), the "no Claudes" line, then the loose rows under their heading. `rowOf` is each Claude's own row index,
  * for ScrollHandle.scroll_to_item.
- * @param agents the rail's Claudes, grouped by space in order
+ * @param agents the rail's Claudes in the rail's order (order.js): grouped by space, or Active first, where a space can come twice
  * @param opts {bar: whether the multi bar shows, loose: the add-on rows, resume: the model's resume rows}
  */
 export function railRows(agents, { bar = false, loose = [], resume = [] } = {}) {
@@ -116,7 +116,8 @@ export function railRows(agents, { bar = false, loose = [], resume = [] } = {}) 
   const endedIn = (space) => { for (let i = 0; i < ended.length;) { if (ended[i].space === space) add("resume", ended.splice(i, 1)[0]); else i++; } };
   agents.forEach((a, i) => {
     add("claude", a);
-    if (agents[i + 1]?.space !== a.space) endedIn(a.space);
+    // After the space's last row: Active first can split a space into two trays.
+    if (!agents.slice(i + 1).some((b) => b.space === a.space)) endedIn(a.space);
   });
   while (ended.length) endedIn(ended[0].space);
   close();
