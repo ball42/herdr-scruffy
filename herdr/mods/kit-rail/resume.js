@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
-import { pill } from "./look.js";
+import { PILL_INK, pill } from "./look.js";
 import { focusRing } from "./ring.js";
 import { agoText } from "./stuck.js";
 
@@ -32,12 +32,24 @@ export function askSleep(address) {
 
 /** The card's ☾ Sleep pill, beside its snooze buttons. */
 export function sleepPill(a, t) {
-  return pill(t, `rail-sleep-${a.address}`, "☾ Sleep", () => askSleep(a.address), t.muted).tooltip(SLEEP_TIP);
+  return pill(t, `rail-sleep-${a.address}`, "☾ Sleep", () => askSleep(a.address), PILL_INK).tooltip(SLEEP_TIP);
 }
 
 /** Asks herdr-signals to resume the agent of `address`, or with `leave` to drop its row. */
 export function askResume(address, leave = false) {
   setShared("kit.resumeWant", { address, leave, at: Date.now() });
+}
+
+/**
+ * The row's ✕, which drops the row and never resumes: a Tab stop of its own inside the row's button,
+ * its focus the rail's border colour on the pill's own border, so nothing moves. Its click (Enter's too)
+ * stops at the pill (look.js), so the row under it never hears it.
+ */
+function leaveButton(r, t) {
+  return pill(t, `resume-x-${r.address}`, "✕", () => askResume(r.address, true), PILL_INK)
+    .tooltip(r.asleep ? "Forget it: its session stays saved" : "Leave it ended")
+    .role("button").accessibility_label(r.asleep ? `Forget ${r.name}: its session stays saved` : `Leave ${r.name} ended`).tab_index(0)
+    .focus((s) => s.border_color(t.foreground));
 }
 
 export function resumeRow(r, t) {
@@ -46,7 +58,7 @@ export function resumeRow(r, t) {
   const box = v_flex().w_full().px(9).py(4).gap(1).rounded(5).border(1).border_dashed().border_color(t.muted)
     .child(h_flex().gap(6).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(label))
-      .when(!r.starting, (e) => e.child(pill(t, `resume-x-${r.address}`, "✕", () => askResume(r.address, true), t.muted).tooltip(r.asleep ? "Forget it: its session stays saved" : "Leave it ended"))))
+      .when(!r.starting, (e) => e.child(leaveButton(r, t))))
     .child(div().truncate().text_size(11).text_color(t.muted).child(endedText(r)));
   const el = focusRing(v_flex().id(`resume-${r.address}`).w_full().rounded(6), t).child(box);
   if (r.starting) return el;

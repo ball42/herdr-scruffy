@@ -113,3 +113,43 @@ test("the keyboard on a top row or a Resume row draws the rail's focus border, a
     assert.ok(!call(el, "border_dashed") && !el.calls.some(([k]) => k === "border_dashed"), `${name}: a solid ring`);
   }
 });
+
+
+test("Tab reaches a clickable row under No agent on these: a name, the rail's focus border, and Enter presses it", () => {
+  const loose = (more) => ({ id: "fix", text: "Fix the flaky test", sub: "To do · 2 d", ...more });
+  const root = draw({ rows: [loose({ press: "job:fix" }), loose({ id: "doc", url: "https://example.com/doc" }), loose({ id: "note" })] });
+  const el = byId(root, "loose-fix");
+  assert.deepEqual([call(el, "role"), call(el, "accessibility_label"), call(el, "tab_index")], ["button", "Fix the flaky test, To do · 2 d", 0]);
+  assert.deepEqual(focusCalls(el), [["border_color", WHITE]], "a colour on a border that is always there");
+  assert.deepEqual([call(el, "border"), call(el, "border_color")], [1, "#00000000"]);
+  // Enter on a Tab stop is its click.
+  call(el, "on_click")({}, { stop_propagation() {} });
+  assert.deepEqual(host.shared["kit.addon.press"], { id: "job:fix", at: T });
+  const link = byId(root, "loose-doc");
+  assert.deepEqual([call(link, "role"), call(link, "tab_index")], ["button", 0]);
+  let opened = null;
+  call(link, "on_click")({}, { open_url: (u) => { opened = u; } });
+  assert.equal(opened, "https://example.com/doc");
+  const plain = byId(root, "loose-note");
+  assert.deepEqual([call(plain, "role"), call(plain, "tab_index"), call(plain, "on_click")], [undefined, undefined, undefined], "a row with nothing to do is no stop");
+});
+
+test("a clickable loose row's words sit where they did before it had a border", () => {
+  const root = draw({ rows: [{ id: "fix", text: "Fix", press: "job:fix" }, { id: "note", text: "Note" }] });
+  const inset = (el) => ["px", "py"].map((p) => (call(el, "border") ?? 0) + call(el, p));
+  assert.deepEqual(inset(byId(root, "loose-fix")), inset(byId(root, "loose-note")));
+  assert.deepEqual(inset(byId(root, "loose-note")), [10, 4]);
+});
+
+test("Tab reaches the Resume row's ✕: a name, the rail's focus border, and Enter on it leaves the agent ended", () => {
+  for (const [asleep, label] of [[false, "Leave beta ended"], [true, "Forget beta: its session stays saved"]]) {
+    const ended = { address: "t8", space: "s1", space_name: "S", name: "beta", app: "claude-code", ended: T - 240_000, turns: 86, starting: false, asleep };
+    const x = byId(draw({ resume: [ended] }), "resume-x-t8");
+    assert.deepEqual([call(x, "role"), call(x, "accessibility_label"), call(x, "tab_index")], ["button", label, 0]);
+    assert.deepEqual(focusCalls(x), [["border_color", WHITE]]);
+    let stopped = false;
+    call(x, "on_click")({}, { stop_propagation() { stopped = true; } });
+    assert.deepEqual(host.shared["kit.resumeWant"], { address: "t8", leave: true, at: T }, "Enter on the ✕ never resumes it");
+    assert.ok(stopped, "and the row under it never hears the press");
+  }
+});

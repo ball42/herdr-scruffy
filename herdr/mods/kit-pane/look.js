@@ -426,14 +426,59 @@ export function isLight(hex) {
 }
 
 /**
+ * A small button's label (pill): the quietest colour from the theme's muted
+ * toward its foreground that reads 4.5:1 on every card it can sit on. The
+ * theme's dim and muted alone don't, on a focused card least of all. Set by
+ * useTheme.
+ */
+export let PILL_INK = "#8b949e";
+const hex6 = (h) => typeof h === "string" && /^#[0-9a-fA-F]{6}$/.test(h);
+const channels = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const toHex = (cs) => "#" + cs.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("");
+const luminance = (h) => {
+  const [r, g, b] = channels(h).map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+// A #rrggbbaa tint (Herdr's hover and selected) laid over `base`; a plain colour as it is.
+const flat = (c, base) => {
+  if (hex6(c)) return c;
+  if (typeof c !== "string" || !/^#[0-9a-fA-F]{8}$/.test(c) || !hex6(base)) return null;
+  const a = parseInt(c.slice(7, 9), 16) / 255;
+  const top = channels(c.slice(0, 7));
+  return toHex(channels(base).map((v, i) => top[i] * a + v * (1 - a)));
+};
+
+/** The fills a rail button sits on: the card, the rail, a hovered and an open card, and the focused card (kit.here's, when given). */
+export function cardFills(t, here = null) {
+  return [t?.raised, t?.chrome, flat(t?.hover, t?.raised), flat(t?.selected, t?.raised), here?.hereFill].filter(hex6);
+}
+
+/** The first of muted, then muted mixed a twentieth at a time toward the foreground, that reads 4.5:1 on every one of `fills`. */
+export function quietInk(t, fills) {
+  const fg = hex6(t?.foreground) ? t.foreground : null;
+  const from = [t?.muted, t?.dim, fg].find(hex6);
+  if (!from) return PILL_INK;
+  if (!fg) return from;
+  const [a, b] = [channels(from), channels(fg)];
+  for (let i = 0; i <= 20; i++) {
+    const c = i === 0 ? from.toLowerCase() : i === 20 ? fg : toHex(a.map((v, n) => v + (b[n] - v) * (i / 20)));
+    if (fills.every((f) => ratio(c, f) >= 4.5)) return c;
+  }
+  return fg;
+}
+
+/**
  * Pick the tone for theme `t` (from theme()) in scene `sceneKey` (shared
  * "kit.scene"): its scene's (an overlay's scene is drawn from `resolved.full`; until that arrives the last tone stays), Tatooine's for null, with
  * `resolved` (shared "kit.tones": the config's alert colours, resolved by
  * herdr-signals) laid over it, unless it names another scene (a render
  * between herdr-signals' kit.scene and kit.tones writes). Nothing is cached
  * across calls, so a scene or colour change shows on the next render.
+ * `here` (shared "kit.here") gives the focused card's fill, so PILL_INK reads on it too.
  */
-export function useTheme(t, sceneKey = null, resolved = null) {
+export function useTheme(t, sceneKey = null, resolved = null, here = null) {
+  PILL_INK = quietInk(t, cardFills(t, here));
   // A scene outside TONES (an overlay's) is drawn from `resolved.full`, which names it.
   const carried = !Object.hasOwn(TONES, sceneKey) && resolved?.scene === sceneKey && resolved.full && typeof resolved.full === "object" ? resolved.full : null;
   // A key outside TONES whose tones haven't arrived yet (kit.tones follows kit.scene) keeps what was drawn last, never Tatooine.
@@ -596,10 +641,10 @@ export function snoozeGlyph(color, label = "zz") {
  */
 export function snoozeControls(t, id, a, pick) {
   const row = h_flex().flex_none().gap(4).items_center();
-  if (a?.settled) return row.child(pill(t, `${id}-unsettle`, "unsettle", () => pick("unsettle"), t.dim));
-  if (a?.snoozed && !a.snooze_focus) return row.child(pill(t, `${id}-wake`, "wake", () => pick(null), t.dim));
-  const settle = a?.status === "done" || a?.status === "idle" ? [pill(t, `${id}-settle`, "✓ settle", () => pick("settle"), t.dim)] : [];
-  return row.children([...SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), t.dim)), ...settle]);
+  if (a?.settled) return row.child(pill(t, `${id}-unsettle`, "unsettle", () => pick("unsettle"), PILL_INK));
+  if (a?.snoozed && !a.snooze_focus) return row.child(pill(t, `${id}-wake`, "wake", () => pick(null), PILL_INK));
+  const settle = a?.status === "done" || a?.status === "idle" ? [pill(t, `${id}-settle`, "✓ settle", () => pick("settle"), PILL_INK)] : [];
+  return row.children([...SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), PILL_INK)), ...settle]);
 }
 
 /** The needs-you glyph of the shown scene (its tones' glyph); breathes only while unseen. */
