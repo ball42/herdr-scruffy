@@ -31,6 +31,7 @@ import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackg
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToast, lostResults, lostToast, shownRuns } from "./launch.js";
+import { nameStep, newPanes, queueName } from "./pane-names.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -1662,7 +1663,7 @@ export default class Signals extends View {
     return Object.hasOwn(activeScenes(), scene) ? scene : defaultScene();
   }
 
-  /** kit.afterView ({view, address, argv?, launch?, log?}): once `view` is shown, focus that Claude and maybe split under it. A Run card's (`launch`) that can't start says why, and a log's (`log`, where it is) that can't open says that and where. */
+  /** kit.afterView ({view, address, argv?, launch?, log?, name?}): once `view` is shown, focus that Claude and maybe split under it, the split named `name`. A Run card's (`launch`) that can't start says why, and a log's (`log`, where it is) that can't open says that and where. */
   runAfter(view) {
     const after = shared("kit.afterView") ?? null;
     const step = afterStep(after, view, (shared("kit.viewWant") ?? null) !== null);
@@ -1681,12 +1682,39 @@ export default class Signals extends View {
     if (step !== "run") return;
     try {
       run("agent.focus", { terminal: after.address });
-      if (p) run("pane.split", { direction: "down", pane: p.pane, argv: after.argv });
+      if (p) {
+        const before = panes().filter((x) => x.tab === p.tab).map((x) => x.pane);
+        run("pane.split", { direction: "down", pane: p.pane, argv: after.argv });
+        if (after.name && p.tab) this.nameSplit(p.tab, before, after.name);
+      }
     } catch (e) {
       if (after.launch) failed(NO_SPLIT);
       else if (after.log) notify(logToast(NO_LOG_SPLIT, after.log));
       else throw e;
     }
+  }
+
+  /** Names the terminal a split added to `tab` (look.js splitNamed): now when Herdr lists it, else on a later poll (namePanes). */
+  nameSplit(tab, before, name) {
+    try {
+      const fresh = newPanes(before, panes(), tab);
+      const now = Date.now();
+      if (fresh.length === 1) run("pane.rename", { pane: fresh[0], name });
+      else if (fresh.length === 0) setShared("kit.paneNames", queueName(shared("kit.paneNames"), { tab, before, name, at: now }, now));
+    } catch {
+      // It keeps Herdr's own name; the run has started.
+    }
+  }
+
+  /** Each poll: names the Run and log terminals Herdr hadn't listed at their split (kit.paneNames, pane-names.js nameStep). */
+  namePanes() {
+    const waits = shared("kit.paneNames");
+    if (!Array.isArray(waits) || waits.length === 0) return;
+    const { renames, left } = nameStep(waits, panes(), Date.now());
+    for (const r of renames) {
+      try { run("pane.rename", r); } catch { /* it keeps Herdr's own name */ }
+    }
+    setShared("kit.paneNames", left.length ? left : null);
   }
 
   /** A toast for a run's result that reached no agent and has no card left to say so (launch.js lostResults). */
@@ -1879,6 +1907,7 @@ export default class Signals extends View {
     // Another copy may set the badge while this one isn't shown, so set it afresh on taking over.
     if (this.retired) { this.leaveRetired(); return; }
     this.useScenes();
+    this.namePanes();
     // Asked again while the old button is drawn: a redraw asked for once was seen to be missed after an install reloaded the mods (cause unknown).
     if (this.updateLabel() !== this.updateDrawn) cx.notify();
     // A guest mod that quit writes nothing more, so its button's end is seen only here.
