@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
-  agents, appHome, checking, exec, focused, home, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
+  agents, appHome, checking, exec, focused, home, keys, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
@@ -32,6 +32,7 @@ import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, str
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToast, lostResults, lostToast, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
+import { viewKey, viewTip } from "./view-key.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -1719,6 +1720,13 @@ export default class Signals extends View {
     setShared("kit.paneNames", left.length ? left : null);
   }
 
+  /** The view key as keycaps (view-key.js), as kit.viewKey: the tooltips that leave the grid name it. */
+  publishViewKey() {
+    let key = null;
+    try { key = viewKey(keys()); } catch { /* no key in the tooltips */ }
+    if ((shared("kit.viewKey") ?? null) !== key) setShared("kit.viewKey", key);
+  }
+
   /** A toast for a run's result that reached no agent and has no card left to say so (launch.js lostResults). */
   checkLost(model, states, now) {
     if (!this.cfg.run_cards) return;
@@ -1910,6 +1918,7 @@ export default class Signals extends View {
     if (this.retired) { this.leaveRetired(); return; }
     this.useScenes();
     this.namePanes();
+    this.publishViewKey();
     // Asked again while the old button is drawn: a redraw asked for once was seen to be missed after an install reloaded the mods (cause unknown).
     if (this.updateLabel() !== this.updateDrawn) cx.notify();
     // A guest mod that quit writes nothing more, so its button's end is seen only here.
@@ -2574,7 +2583,7 @@ export default class Signals extends View {
       right.push(btn(`addon-${ab.id}`, words, ab.tip, () => this.press(ab.id), ab.alert));
     });
     right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes")));
-    if (b.view !== null) right.push(btn("view-switch", b.view, grid ? "Back to the focus view" : "Show the grid", (bcx) => this.command("view-toggle", bcx)));
+    if (b.view !== null) right.push(btn("view-switch", b.view, viewTip(grid, shared("kit.viewKey") ?? null), (bcx) => this.command("view-toggle", bcx)));
 
     return h_flex().id("root").size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()
       .text_size(12)
