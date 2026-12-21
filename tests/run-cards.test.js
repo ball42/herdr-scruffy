@@ -369,7 +369,7 @@ test("openRunLog: opens the log in less under the Claude's pane; nothing without
   openRunLog("t1", "/r/x.log", g);
   assert.deepEqual(g.calls, [], "the grid asks herdr-signals, and splits nothing itself");
   assert.deepEqual(g.sets, [
-    ["kit.afterView", { view: "focus", address: "t1", argv: ["less", "-R", "/r/x.log"], log: "/r/x.log" }],
+    ["kit.afterView", { view: "focus", address: "t1", argv: ["less", "-R", "/r/x.log"], log: "/r/x.log", name: "Log: x.log" }],
     ["kit.viewWant", "focus"],
   ]);
   assert.equal(h.sets.length, 0);
@@ -397,7 +397,7 @@ test("runCard: splits a terminal under the Claude's pane; the grid goes to the f
   const { launch, ...after } = handoff[0][1];
   assert.deepEqual([launch.key, launch.label], ["t1:k", "list"]);
   assert.deepEqual([["kit.afterView", after], handoff[1]], [
-    ["kit.afterView", { view: "focus", address: "t1", argv: runArgv(steps, "/w", { claude: "t1" }) }],
+    ["kit.afterView", { view: "focus", address: "t1", argv: runArgv(steps, "/w", { claude: "t1" }), name: "▶ list" }],
     ["kit.viewWant", "focus"],
   ]);
   assert.deepEqual(h.sets.map(([k]) => k), ["kit.runLaunch"], "no view handoff outside the grid");
@@ -819,7 +819,7 @@ test("every runCard/openRunLog call in the kit mods passes setShared", async () 
   let seen = 0;
   for (const m of ["kit-rail", "kit-tabs", "kit-pane"]) {
     const src = readFileSync(new URL(`../herdr/mods/${m}/main.js`, import.meta.url), "utf8");
-    for (const [call] of src.matchAll(/\b(?:runCard|openRunLog)\([^;\n]*\{[^}]*\}\)/g)) {
+    for (const [call] of src.matchAll(/\b(?:runCard|openRunLog)\([^;\n]*\{[^}]*\}(?:, [\w.]+)?\)/g)) {
       seen++;
       assert.match(call, /\bsetShared\b/, `${m}: ${call}`);
       assert.match(call, /\bnotify\b/, `${m}: ${call}`);

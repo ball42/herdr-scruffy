@@ -278,7 +278,7 @@ export default class Rail extends View {
     const clean = st?.tone === "ok";
     const start = () => runCard(a.address, [r], { panes, shared, setShared, run, notify });
     const armed = !going && this.gate.armed(key, Date.now());
-    const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }), t.dim) : null;
+    const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }, r.label), t.dim) : null;
     const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), t.dim);
     if (clean && !said) {
       const label = r.step ? `${r.step}/${r.of} ${r.label}` : r.label;

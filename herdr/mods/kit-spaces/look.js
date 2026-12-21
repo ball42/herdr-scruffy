@@ -970,6 +970,70 @@ export const RUN_NOTE = "[herdr-kit] ▶ Run";
 
 const oneLine = (s) => String(s ?? "").replace(/[\r\n]+/g, " ");
 
+/** How many characters a Run or log terminal's pane name may have; a longer label is cut with "…". */
+export const PANE_NAME_MAX = 48;
+/** How long herdr-signals looks for a split to name (kit.paneNames) before leaving it unnamed. (herdr-signals/pane-names.js has the same.) */
+export const PANE_NAME_FOR = 10_000;
+
+/** A pane name: `head`, the label on one line, then `tail`, at most PANE_NAME_MAX characters: the label is what's cut, with "…". */
+export function paneName(head, label, tail = "") {
+  const chars = [...oneLine(label).replace(/\s+/g, " ").trim()];
+  const room = PANE_NAME_MAX - [...head].length - [...tail].length;
+  const text = chars.length > room ? `${chars.slice(0, room - 1).join("").trimEnd()}…` : chars.join("");
+  return `${head}${text}${tail}`;
+}
+
+/** The pane name of a ▶ Run ("▶ <label>") or a Run all ("▶ <first label> (N steps)"); null for a bare command, which has no label. */
+export function runPaneName(steps) {
+  if (!Array.isArray(steps) || steps.length === 0) return null;
+  const label = String(steps[0]?.label ?? "").trim() ? steps[0].label : "Run";
+  return paneName("▶ ", label, steps.length > 1 ? ` (${steps.length} steps)` : "");
+}
+
+/** The pane name of a run's log viewer: "Log: <label>", or the log's file name when there is no label. */
+export function logPaneName(label, log) {
+  return paneName("Log: ", String(label ?? "").trim() ? label : String(log ?? "").split("/").pop());
+}
+
+/** The terminal panes in `tab` that `before` (pane ids) didn't have: what a split there added. (A copy is in herdr-signals/pane-names.js.) */
+export function newPanes(before, panes, tab) {
+  return (panes ?? []).filter((p) => p.tab === tab && p.terminal && !before.includes(p.pane)).map((p) => p.pane);
+}
+
+/**
+ * kit.paneNames before a split in `tab`: {busy, rest}. `busy` when a name already
+ * waits there, since one new pane could then be either split's; `rest` is the
+ * other tabs' waits still in time. (A copy is in herdr-signals/pane-names.js.)
+ */
+export function claimTab(waits, tab, now) {
+  const live = (Array.isArray(waits) ? waits : []).filter((w) => w && now - w.at >= 0 && now - w.at < PANE_NAME_FOR);
+  return { busy: live.some((w) => w.tab === tab), rest: live.filter((w) => w.tab !== tab) };
+}
+
+/**
+ * Splits `argv` under the pane `p` and names the new terminal `name`. The new
+ * one is the terminal the split added to p's tab, never the focused pane: when
+ * Herdr hasn't listed it yet, herdr-signals looks on each poll (kit.paneNames).
+ * It stays unnamed with more than one new, and when a name already waited in
+ * that tab (claimTab), which then stays unnamed too. A refused split throws; a
+ * refused name doesn't, since the run has started.
+ */
+function splitNamed(p, argv, name, h) {
+  const before = h.panes().filter((x) => x.tab === p.tab).map((x) => x.pane);
+  const now = Date.now();
+  const { busy, rest } = claimTab(h.shared("kit.paneNames"), p.tab, now);
+  h.run("pane.split", { direction: "down", pane: p.pane, argv });
+  try {
+    if (busy) h.setShared("kit.paneNames", rest.length ? rest : null);
+    if (busy || !name || !p.tab) return;
+    const fresh = newPanes(before, h.panes(), p.tab);
+    if (fresh.length === 1) h.run("pane.rename", { pane: fresh[0], name });
+    else if (fresh.length === 0) h.setShared("kit.paneNames", [...rest, { tab: p.tab, before, name, at: now }]);
+  } catch {
+    // It keeps Herdr's own name.
+  }
+}
+
 // Prints config run_log_pipe of the machine it runs on; nothing when there is none.
 const OWN_PIPE = 'const p = JSON.parse(require("fs").readFileSync(process.env.HOME + "/.config/herdr-kit/config.json", "utf8")).run_log_pipe; if (typeof p === "string") process.stdout.write(p.trim())';
 
@@ -1123,16 +1187,16 @@ export function runArgv(steps, cwd, note = null) {
  * and split `argv` under it. afterView goes first, so it is there when the
  * viewWant is handled. `launch` ({key, label, at}) marks a Run card's press, so
  * herdr-signals can say when it came to nothing; `log` (logWhere) does the same
- * for a log. Returns true.
+ * for a log. `name` is the pane name the split gets (splitNamed). Returns true.
  */
-function viewThen(address, argv, h, launch = null, log = null) {
+function viewThen(address, argv, h, launch = null, log = null, name = null) {
   // One handoff waits at a time: a press still waiting gives way, and its card says so.
   const was = h.shared("kit.afterView")?.launch;
   const entry = was && was.key !== launch?.key ? h.shared("kit.runLaunch")?.[was.key] : null;
   if (entry) h.setShared("kit.runLaunch", { ...h.shared("kit.runLaunch"), [was.key]: { ...entry, why: "Another press took its place, so it didn't run." } });
   const lostLog = h.shared("kit.afterView")?.log;
   if (lostLog && lostLog !== log) h.notify?.(logToast("Another press took its place.", lostLog));
-  h.setShared("kit.afterView", { view: "focus", address, argv, ...(launch ? { launch } : {}), ...(log ? { log } : {}) });
+  h.setShared("kit.afterView", { view: "focus", address, argv, ...(launch ? { launch } : {}), ...(log ? { log } : {}), ...(name ? { name } : {}) });
   h.setShared("kit.viewWant", "focus");
   return true;
 }
@@ -1228,10 +1292,11 @@ export function runCard(address, steps, h) {
   const note = own === String(address) ? { claude: own, pipe: h.shared("kit.runLogPipe") } : { claude: own, ownPipe: true };
   const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, note);
   launch();
-  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, list && { key: runKey(address, list[0]), label: oneLine(list[0].label), at: Date.now() });
+  const name = runPaneName(list);
+  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, list && { key: runKey(address, list[0]), label: oneLine(list[0].label), at: Date.now() }, null, name);
   try {
     h.run("agent.focus", { terminal: address });
-    h.run("pane.split", { direction: "down", pane: p.pane, argv });
+    splitNamed(p, argv, name, h);
   } catch {
     return failed(NO_SPLIT);
   }
@@ -1253,19 +1318,21 @@ function logToast(why, where) {
  * Opens a finished run's log (its `state.log`) in `less -R`, in a split under
  * the Claude's pane: the log keeps the run's colours. Like runCard, it goes to
  * the focus view first. Returns false when there's no log, or when it can't
- * open: a toast then says why and where the log is.
+ * open: a toast then says why and where the log is. `label` is its card's, for the
+ * pane's name ("Log: <label>").
  */
-export function openRunLog(address, log, h) {
+export function openRunLog(address, log, h, label = null) {
   if (!log) return false;
   const where = logWhere(address, log);
   const failed = (why) => { h.notify?.(logToast(why, where)); return false; };
   const p = h.panes().find((x) => x.terminal === address);
   if (!p) return failed("The agent's pane is gone.");
   const argv = ["less", "-R", log];
-  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, null, where);
+  const name = logPaneName(label, log);
+  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, null, where, name);
   try {
     h.run("agent.focus", { terminal: address });
-    h.run("pane.split", { direction: "down", pane: p.pane, argv });
+    splitNamed(p, argv, name, h);
   } catch {
     return failed(NO_LOG_SPLIT);
   }
