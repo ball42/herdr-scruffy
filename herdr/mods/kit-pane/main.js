@@ -6,8 +6,9 @@
 // "open in focus view" buttons.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { notify, panes, props, run, setShared, shared, theme, home } from "herdr";
-import { behindText, behindTile, behindTip } from "./behind.js";
+import { notify, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
+import { behindShort, behindText, behindTile, behindTip } from "./behind.js";
+import { LABEL_MAX, NAME_MAX, tilePlan } from "./fit.js";
 import { BLUE, Flares, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, withCard } from "./look.js";
 
 function icon(p, size, color) {
@@ -114,7 +115,33 @@ export default class KitPane extends View {
     // confirm here; the gate still drops a second press while the run starts.
     const go = (gk, steps) => (_e, cx2) => pressRun(this.gate, gk, false, () => runCard(p.terminal, steps, { panes, shared, setShared, run, notify }), cx2);
     this.flares.update(kit ? [{ key: pane, kind, since: kit.attention.since, pulse: kit.attention.pulse, snoozed }] : [], cx);
-    return h_flex().id(`kit-pane-${pane}`).relative().size_full().px(10).gap(8).items_center()
+    // A grid tile is narrow: what its header gives up so Open stays whole (fit.js). The focus view's header has room.
+    const stopWord = kit?.stopped ? "■ Stopped without finishing" : "Needs you";
+    const runLabel = r0 ? (r0.step ? `▶ ${r0.step}/${r0.of} ${r0.label}` : `▶ ${r0.label}`) : null;
+    this.plan = tile ? tilePlan(this.width, {
+      icon: Boolean(pic), pin: pinned, name, hint: kit?.hint ?? null, folder: true,
+      model: kit ? { full: kit.model?.label ?? "model ?", short: kit.model?.short ?? "?", letter: kit.model?.letter ?? "?" } : null,
+      spinner: p.status === "working",
+      blocked: kind === "blocked" ? {
+        card: Boolean(kit.card) && !kit.stopped, word: stopWord, short: kit.stopped ? "■ Stopped" : stopWord,
+        waited: kit.attention.since ? `· ${waited(kit.attention.since)}` : null, ask: kit.ask ? withCard(kit.card, kit.ask) : null,
+      } : null,
+      run: r0 ? {
+        label: runLabel,
+        notes: [live ? runningText(live.state) : null, !going && !launch0 && st0?.tip ? st0.text : null, launch0?.text ?? null,
+          !going && wait0 != null ? `⚠ waits on step ${wait0}` : null].filter(Boolean),
+        go: !going && wait0 == null ? goLabel(st0) : null, all: !going && seq0 ? `▶ Run all ${seq0.length}` : null,
+        log: !going && Boolean(r0.state?.log), copy: "Copy", x: true, more: runs.length > 1 ? `+${runs.length - 1} on the rail` : null,
+      } : null,
+      behind: behind ? { full: behindText(behind), short: behindShort(behind) } : null,
+    }) : null;
+    const plan = this.plan;
+    const keep = (k) => !plan?.drop.has(k);
+    const fit = (el) => el.on_size_change((size, scx) => {
+      const w = size.width / (settings()?.zoom || 1);
+      if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
+    });
+    return fit(h_flex().id(`kit-pane-${pane}`)).relative().size_full().px(10).gap(8).items_center()
       .bg(t.background)
       .border_b(kind === "blocked" ? 2 : 1)
       .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : t.border)
@@ -123,30 +150,31 @@ export default class KitPane extends View {
       .on_click(() => (tile ? toggleSpot() : run("pane.focus", { pane })))
       .when(Boolean(pic), (el) => el.child(pic))
       .when(tile && pinned, (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
-      .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
-      .when(Boolean(kit?.hint), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
+      .child(div().flex_none().truncate().max_w(plan?.nameMax ?? NAME_MAX).font_medium().text_color(t.foreground).child(name))
+      .when(Boolean(kit?.hint) && keep("hint"), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
       .child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd)))
-      .when(Boolean(kit), (el) => el.child(modelChip(kit.model ?? null, t, "full")))
+      .when(Boolean(kit) && keep("model"), (el) => el.child(modelChip(kit.model ?? null, t, plan?.model ?? "full")))
       .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(kind === "blocked", (el) => el
         .child(mark("blocked", kit.attention.pulse))
-        .when(Boolean(kit.card) && !kit.stopped, (e) => e.child(cardMark(kit.card, ORANGE)))
-        .child(div().flex_none().text_size(10.5).font_semibold().text_color(ORANGE).child(kit.stopped ? "■ Stopped without finishing" : "Needs you"))
-        .when(Boolean(kit.attention.since), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`· ${waited(kit.attention.since)}`)))
-        .when(Boolean(kit.ask), (e) => e.child(div().truncate().max_w(320).text_size(11).text_color(ORANGE).child(withCard(kit.card, kit.ask)))))
+        .when(Boolean(kit.card) && !kit.stopped && keep("card"), (e) => e.child(cardMark(kit.card, ORANGE)))
+        .child(div().flex_none().text_size(10.5).font_semibold().text_color(ORANGE).tooltip(stopWord).child(plan?.word === "short" && kit.stopped ? "■ Stopped" : stopWord))
+        .when(Boolean(kit.attention.since) && keep("waited"), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`· ${waited(kit.attention.since)}`)))
+        .when(Boolean(kit.ask) && keep("ask"), (e) => e.child(div().truncate().max_w(320).text_size(11).text_color(ORANGE).child(withCard(kit.card, kit.ask)))))
       .when(Boolean(r0), (el) => el
-        .child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(200).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(r0.step ? `▶ ${r0.step}/${r0.of} ${r0.label}` : `▶ ${r0.label}`))
+        .when(keep("label"), (e) => e.child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(plan?.labelMax ?? LABEL_MAX).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(runLabel)))
         .when(Boolean(live), (e) => e.child(div().flex_none().text_size(11).text_color(t.foreground).child(runningText(live.state))))
         .when(!going && !launch0 && Boolean(st0?.tip), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(st0.tip).child(st0.text)))
         .when(Boolean(launch0), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
-        .when(!going && wait0 == null, (e) => e.child(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE)))
+        .when(!going && wait0 == null, (e) => e.child(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE)
+          .when(!keep("label"), (b) => b.tooltip(`${r0.label}\n\n${r0.command}`))))
         .when(!going && wait0 != null, (e) => e.child(div().flex_none().text_size(11).text_color(ORANGE).child(`⚠ waits on step ${wait0}`)))
-        .when(!going && Boolean(seq0), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
-        .when(!going && Boolean(r0.state?.log), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }, r0.label))))
-        .child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2)))
-        .child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), t.dim))
-        .when(runs.length > 1, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
-      .when(Boolean(behind), (el) => el.child(pill(t, `kp-behind-${pane}`, behindText(behind), openFocus)
+        .when(!going && Boolean(seq0) && keep("all"), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
+        .when(!going && Boolean(r0.state?.log) && keep("log"), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }, r0.label))))
+        .when(keep("copy"), (e) => e.child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2))))
+        .when(keep("x"), (e) => e.child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), t.dim)))
+        .when(runs.length > 1 && keep("more"), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
+      .when(Boolean(behind), (el) => el.child(pill(t, `kp-behind-${pane}`, plan?.behind === "short" ? behindShort(behind) : behindText(behind), openFocus)
         .role("button").accessibility_label(behindText(behind)).tab_index(0)
         .focus((s) => s.border_color(t.foreground))
         .tooltip(behindTip(behind, name, viewKey, share))))
