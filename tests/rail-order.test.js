@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 
-const { ORDERS, isActive, nextOrder, orderButton, orderRail, railOrderOf } = await import("../herdr/mods/kit-rail/order.js");
+const { ORDERS, holdFor, holdPlace, isActive, nextOrder, orderButton, orderRail, railOrderOf } = await import("../herdr/mods/kit-rail/order.js");
 const { RAIL_ORDERS, chooseRailOrder, readRailOrder, validRailOrder, withRailConfig } = await import("../herdr/mods/herdr-signals/rail-order.js");
 const { railRows } = await import("../herdr/mods/kit-rail/here.js");
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
@@ -148,4 +148,57 @@ test("with Active first chosen, the rail lifts the active agents and the button 
   assert.ok(words(b).includes("↑ Active first"));
   call(b, "on_click")({}, { ...cx, stop_propagation() {} });
   assert.equal(host.shared["kit.railOrderWant"], "spaces");
+});
+
+test("an open card holds its place in Active first until it closes, then moves", () => {
+  const before = orderRail(fleet(), "active"); // a2, b2, a1, b1, c1
+  // b1's card opens: the hold is its place now.
+  const held = holdFor(null, "b1", before, "active");
+  assert.deepEqual(held, { address: "b1", index: 3 });
+  // Answered, b1 starts working: Active first would lift it, the hold keeps it where it was.
+  const after = fleet().map((a) => (a.address === "b1" ? { ...a, status: "working", attention: { kind: null } } : a));
+  const lifted = orderRail(after, "active");
+  assert.deepEqual(addrs(lifted), ["a2", "b1", "b2", "a1", "c1"]);
+  const again = holdFor(held, "b1", lifted, "active");
+  assert.equal(again, held, "the hold is kept while the same card stays open");
+  assert.deepEqual(addrs(holdPlace(lifted, again)), ["a2", "b2", "a1", "b1", "c1"]);
+  // The box closes: no hold, and the card goes to its new place.
+  assert.equal(holdFor(again, null, lifted, "active"), null);
+  assert.deepEqual(addrs(holdPlace(lifted, null)), ["a2", "b1", "b2", "a1", "c1"]);
+});
+
+test("a hold is only for Active first, and survives a shorter list", () => {
+  assert.equal(holdFor(null, "b1", fleet(), "spaces"), null, "Spaces order never moves a card");
+  assert.equal(holdFor(null, "zz", fleet(), "active"), null, "a card not on the rail has no place to hold");
+  const opened = holdFor(null, "c1", orderRail(fleet(), "active"), "active");
+  assert.deepEqual(opened, { address: "c1", index: 4 });
+  // Two agents leave: the card goes to the end, not past it.
+  const fewer = fleet().filter((a) => a.address !== "a1" && a.address !== "b1").map((a) => (a.address === "c1" ? { ...a, status: "working" } : a));
+  assert.deepEqual(addrs(holdPlace(orderRail(fewer, "active"), opened)), ["a2", "b2", "c1"]);
+  // Another card opened: the hold moves to it.
+  const list = orderRail(fleet(), "active");
+  assert.deepEqual(holdFor(opened, "a1", list, "active"), { address: "a1", index: 2 });
+});
+
+test("on the rail, a card whose answer box is open stays put when its agent starts working, and moves once it closes", () => {
+  resetHost();
+  host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", chrome: "#101010", raised: "#202020", border: "#303030", muted: "#a0a0a0", dim: "#808080", hover: "#404040", selected: "#505050", accent: "#58a6ff" });
+  host.shared["kit.scene"] = "tatooine";
+  host.shared["kit.railOrder"] = "active";
+  host.shared["herdr-kit"] = { current_space: "a", agents: fleet(), rows: [] };
+  const r = new Rail();
+  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
+  r.init({}, cx);
+  const order = () => { r.render(cx); return r.lastListed; };
+  assert.deepEqual(addrs(order()), ["a2", "b2", "a1", "b1", "c1"]);
+  // The done agent's card opens, as a click does.
+  r.answer.expand(fleet().find((a) => a.address === "b1"), cx);
+  assert.equal(r.answer.open?.address, "b1");
+  assert.deepEqual(addrs(order()), ["a2", "b2", "a1", "b1", "c1"]);
+  // The answer sent, b1 is working: its open card keeps its row.
+  host.shared["herdr-kit"] = { current_space: "a", agents: fleet().map((a) => (a.address === "b1" ? { ...a, status: "working", attention: { kind: null } } : a)), rows: [] };
+  assert.deepEqual(addrs(order()), ["a2", "b2", "a1", "b1", "c1"]);
+  // The box closes: Active first lifts it.
+  r.answer.close(cx);
+  assert.deepEqual(addrs(order()), ["a2", "b1", "b2", "a1", "c1"]);
 });
