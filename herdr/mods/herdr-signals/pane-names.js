@@ -11,16 +11,17 @@ export function newPanes(before, panes, tab) {
   return (panes ?? []).filter((p) => p.tab === tab && p.terminal && !before.includes(p.pane)).map((p) => p.pane);
 }
 
-/** kit.paneNames with `wait` added (look.js queueName). */
-export function queueName(waits, wait, now) {
-  const kept = (Array.isArray(waits) ? waits : []).filter((w) => w && w.tab !== wait.tab && now - w.at >= 0 && now - w.at < PANE_NAME_FOR);
-  return [...kept, wait];
+/** kit.paneNames before a split in `tab`: {busy, rest} (look.js claimTab). */
+export function claimTab(waits, tab, now) {
+  const live = (Array.isArray(waits) ? waits : []).filter((w) => w && now - w.at >= 0 && now - w.at < PANE_NAME_FOR);
+  return { busy: live.some((w) => w.tab === tab), rest: live.filter((w) => w.tab !== tab) };
 }
 
 /**
  * One poll over kit.paneNames: {renames: [{pane, name}], left: the waits still
  * waiting}. A wait whose tab now has one new terminal names it; with more than
- * one it goes unnamed, never a guess; past PANE_NAME_FOR it goes too.
+ * one it goes unnamed, never a guess; past PANE_NAME_FOR it goes too. A tab
+ * holds one wait at most (claimTab).
  */
 export function nameStep(waits, panes, now) {
   const renames = [], left = [];

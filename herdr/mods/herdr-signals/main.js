@@ -31,7 +31,7 @@ import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackg
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToast, lostResults, lostToast, shownRuns } from "./launch.js";
-import { nameStep, newPanes, queueName } from "./pane-names.js";
+import { claimTab, nameStep, newPanes } from "./pane-names.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -1684,8 +1684,9 @@ export default class Signals extends View {
       run("agent.focus", { terminal: after.address });
       if (p) {
         const before = panes().filter((x) => x.tab === p.tab).map((x) => x.pane);
+        const claim = claimTab(shared("kit.paneNames"), p.tab, Date.now());
         run("pane.split", { direction: "down", pane: p.pane, argv: after.argv });
-        if (after.name && p.tab) this.nameSplit(p.tab, before, after.name);
+        this.nameSplit(p.tab, before, after.name, claim);
       }
     } catch (e) {
       if (after.launch) failed(NO_SPLIT);
@@ -1694,13 +1695,14 @@ export default class Signals extends View {
     }
   }
 
-  /** Names the terminal a split added to `tab` (look.js splitNamed): now when Herdr lists it, else on a later poll (namePanes). */
-  nameSplit(tab, before, name) {
+  /** Names the terminal a split added to `tab` (look.js splitNamed): now when Herdr lists it, else on a later poll (namePanes). `claim` is claimTab's answer from before the split: a tab where a name already waited names neither. */
+  nameSplit(tab, before, name, claim) {
     try {
+      if (claim.busy) setShared("kit.paneNames", claim.rest.length ? claim.rest : null);
+      if (claim.busy || !name || !tab) return;
       const fresh = newPanes(before, panes(), tab);
-      const now = Date.now();
       if (fresh.length === 1) run("pane.rename", { pane: fresh[0], name });
-      else if (fresh.length === 0) setShared("kit.paneNames", queueName(shared("kit.paneNames"), { tab, before, name, at: now }, now));
+      else if (fresh.length === 0) setShared("kit.paneNames", [...claim.rest, { tab, before, name, at: Date.now() }]);
     } catch {
       // It keeps Herdr's own name; the run has started.
     }

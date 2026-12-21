@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const look = await import("../herdr/mods/kit-rail/look.js");
-const { PANE_NAME_MAX, paneName, runPaneName, logPaneName, newPanes, queueName, runCard, openRunLog } = look;
+const { PANE_NAME_MAX, paneName, runPaneName, logPaneName, newPanes, claimTab, runCard, openRunLog } = look;
 const N = await import("../herdr/mods/herdr-signals/pane-names.js");
 const { default: Signals } = await import("../herdr/mods/herdr-signals/main.js");
 
@@ -123,13 +123,36 @@ test("a split Herdr hasn't listed yet is named on herdr-signals' next poll, or n
   assert.equal(host.shared["kit.paneNames"], null);
 });
 
-test("queueName: a newer wait in the same tab replaces the older; old ones go", () => {
+test("claimTab: a name already waiting in the tab makes it busy; old waits go", () => {
   const a = { tab: "b1", before: ["p1"], name: "▶ a", at: 1000 };
-  const b = { tab: "b1", before: ["p1"], name: "▶ b", at: 2000 };
   const c = { tab: "b2", before: ["p2"], name: "▶ c", at: 2000 };
-  assert.deepEqual(queueName([a, c], b, 2000), [c, b]);
-  assert.deepEqual(queueName([a], c, 1000 + N.PANE_NAME_FOR), [c]);
-  assert.deepEqual(N.queueName([a], c, 1000 + N.PANE_NAME_FOR), [c]);
+  assert.deepEqual(claimTab([a, c], "b1", 2000), { busy: true, rest: [c] });
+  assert.deepEqual(claimTab([a, c], "b3", 2000), { busy: false, rest: [a, c] });
+  assert.deepEqual(claimTab([a], "b1", 1000 + N.PANE_NAME_FOR), { busy: false, rest: [] });
+  assert.deepEqual(N.claimTab([a], "b1", 1000 + N.PANE_NAME_FOR), { busy: false, rest: [] });
+});
+
+test("a second split while a name still waits in the tab: neither pane is named, not even when one shows up", () => {
+  resetHost();
+  host.now = 1_797_000_000_000;
+  const h = stub("focus", "later");
+  runCard("t1", [{ id: "a", label: "first", command: "ls" }], h);
+  assert.equal(h.store["kit.paneNames"].length, 1);
+  host.now += 3000;
+  // Herdr lists the first run's pane only now, after the second split.
+  h.run = ((run) => (a, args) => { const r = run(a, args); if (a === "pane.split") h.list.push({ pane: "p9", terminal: "t9", tab: "b1" }); return r; })(h.run);
+  runCard("t1", [{ id: "b", label: "second", command: "ls" }], h);
+  assert.deepEqual(renames(h), [], "p9 is the first run's, not the second's");
+  assert.equal(h.store["kit.paneNames"], null, "and the first's wait is given up");
+  // The same for a split of the user's own from the pane header, and from the grid's handoff.
+  host.shared["kit.paneNames"] = [{ tab: "b1", before: ["p1"], name: "▶ first", at: host.now }];
+  host.shared["kit.afterView"] = { view: "focus", address: "t1", argv: ["ls"], name: "▶ second" };
+  host.shared["kit.viewWant"] = null;
+  host.panes = [{ ...AGENT }];
+  host.onRun = (a) => { if (a === "pane.split") host.panes.push({ pane: "p9", terminal: "t9", tab: "b1" }); };
+  Signals.prototype.runAfter.call(new Signals(), "focus");
+  assert.deepEqual(host.runs.map(([a]) => a), ["agent.focus", "pane.split"]);
+  assert.equal(host.shared["kit.paneNames"], null);
 });
 
 test("from the grid the name rides with the handoff, and herdr-signals names the split", () => {
@@ -160,8 +183,8 @@ test("a rename Herdr refuses leaves the run started", () => {
   assert.equal(h.store["kit.runLaunch"]?.["t1:k"]?.why, undefined);
 });
 
-test("herdr-signals' copies of newPanes and queueName match look.js's, and each poll names what waits", () => {
-  for (const f of ["newPanes", "queueName"]) assert.equal(N[f].toString(), look[f].toString(), f);
+test("herdr-signals' copies of newPanes and claimTab match look.js's, and each poll names what waits", () => {
+  for (const f of ["newPanes", "claimTab"]) assert.equal(N[f].toString(), look[f].toString(), f);
   assert.equal(N.PANE_NAME_FOR, look.PANE_NAME_FOR);
   const src = readFileSync(new URL("../herdr/mods/herdr-signals/main.js", import.meta.url), "utf8");
   const poll = src.slice(src.indexOf("  poll(cx) {"), src.indexOf("\n  }\n", src.indexOf("  poll(cx) {")));

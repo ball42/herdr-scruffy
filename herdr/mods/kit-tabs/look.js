@@ -1000,28 +1000,35 @@ export function newPanes(before, panes, tab) {
   return (panes ?? []).filter((p) => p.tab === tab && p.terminal && !before.includes(p.pane)).map((p) => p.pane);
 }
 
-/** kit.paneNames with `wait` ({tab, before, name, at}) added: it replaces one waiting in the same tab, and old ones go. (A copy is in herdr-signals/pane-names.js.) */
-export function queueName(waits, wait, now) {
-  const kept = (Array.isArray(waits) ? waits : []).filter((w) => w && w.tab !== wait.tab && now - w.at >= 0 && now - w.at < PANE_NAME_FOR);
-  return [...kept, wait];
+/**
+ * kit.paneNames before a split in `tab`: {busy, rest}. `busy` when a name already
+ * waits there, since one new pane could then be either split's; `rest` is the
+ * other tabs' waits still in time. (A copy is in herdr-signals/pane-names.js.)
+ */
+export function claimTab(waits, tab, now) {
+  const live = (Array.isArray(waits) ? waits : []).filter((w) => w && now - w.at >= 0 && now - w.at < PANE_NAME_FOR);
+  return { busy: live.some((w) => w.tab === tab), rest: live.filter((w) => w.tab !== tab) };
 }
 
 /**
  * Splits `argv` under the pane `p` and names the new terminal `name`. The new
  * one is the terminal the split added to p's tab, never the focused pane: when
- * Herdr hasn't listed it yet, herdr-signals looks on each poll (kit.paneNames),
- * and with more than one new, it stays unnamed. A refused split throws; a
+ * Herdr hasn't listed it yet, herdr-signals looks on each poll (kit.paneNames).
+ * It stays unnamed with more than one new, and when a name already waited in
+ * that tab (claimTab), which then stays unnamed too. A refused split throws; a
  * refused name doesn't, since the run has started.
  */
 function splitNamed(p, argv, name, h) {
   const before = h.panes().filter((x) => x.tab === p.tab).map((x) => x.pane);
+  const now = Date.now();
+  const { busy, rest } = claimTab(h.shared("kit.paneNames"), p.tab, now);
   h.run("pane.split", { direction: "down", pane: p.pane, argv });
-  if (!name || !p.tab) return;
   try {
+    if (busy) h.setShared("kit.paneNames", rest.length ? rest : null);
+    if (busy || !name || !p.tab) return;
     const fresh = newPanes(before, h.panes(), p.tab);
-    const now = Date.now();
     if (fresh.length === 1) h.run("pane.rename", { pane: fresh[0], name });
-    else if (fresh.length === 0) h.setShared("kit.paneNames", queueName(h.shared("kit.paneNames"), { tab: p.tab, before, name, at: now }, now));
+    else if (fresh.length === 0) h.setShared("kit.paneNames", [...rest, { tab: p.tab, before, name, at: now }]);
   } catch {
     // It keeps Herdr's own name.
   }
