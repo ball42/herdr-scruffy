@@ -57,6 +57,7 @@ import { cacheMinutes, coldIn, isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
+import { chooseRailOrder, readRailOrder, validRailOrder, withRailConfig } from "./rail-order.js";
 import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups, withGuestButtons } from "./addons.js";
 import { checkNotes, parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
@@ -64,6 +65,7 @@ const DEFAULTS = {
   discord_webhook: "",
   alert_colors: {},
   alert_arrow: "scroll-switch",
+  rail_order: "spaces", // the rail's order: "spaces" (Herdr's) or "active" (Active first); the rail's button overrides it (rail-order.js)
   done_min_seconds: 180,
   away_seconds: 120,
   grace_seconds: 60,
@@ -202,6 +204,11 @@ export default class Signals extends View {
     this.rotateProblem = null;
     this.rotateScene = null; // the last scene published, to see it change
     this.rotateWriting = null;
+    this.railOrderPath = `${home()}/.config/herdr-kit/rail-order.json`;
+    this.railOrder = null; // rail-order.js's state, once rail-order.json is read
+    this.railOrderCfg = "spaces"; // config rail_order, checked
+    this.railOrderProblem = null;
+    this.railOrderWriting = null;
     // Add-on data published before this start is a past session's (addons.js readAddon).
     this.started = Date.now();
     // Module state outlives a copy: the extras this copy loaded from the scene file (null until it loads), set on every entry (useScenes).
@@ -337,8 +344,9 @@ export default class Signals extends View {
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
       if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.strain", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
         // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
-        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
+        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.railOrderWant", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
       await this.loadRotate();
+      await this.loadRailOrder();
       await this.loadSleep();
       cx.notify();
       await this.checkLayout();
@@ -358,6 +366,7 @@ export default class Signals extends View {
         // Its own try: a landing that throws must not take the picker's rows with it.
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
+        if (shared("kit.railOrderWant")) this.chooseRailOrder();
         if (shared("kit.resumeWant")) this.resumePress(cx);
         if (shared("kit.sleepWant")) this.sleepPress(cx);
         if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
@@ -1121,6 +1130,11 @@ export default class Signals extends View {
     this.rotateMin = rot.minutes;
     this.rotateProblem = rot.problem;
     if (this.rotate) this.setRotate(withConfig(this.rotate, rot.minutes, Date.now()));
+    // rail_order: the rail's order; an edit to it wins over the rail button's earlier press.
+    const ro = validRailOrder(this.cfg.rail_order);
+    this.railOrderCfg = ro.order;
+    this.railOrderProblem = ro.problem;
+    if (this.railOrder) this.setRailOrder(withRailConfig(this.railOrder, ro.order));
     this.publishConfigKeys();
     return true;
   }
@@ -1160,6 +1174,51 @@ export default class Signals extends View {
       console.log(`herdr-signals: rotate.json not saved: ${e}`);
     } finally {
       this.rotateWriting = null;
+    }
+  }
+
+  /** The rail's order from rail-order.json, at start, against config rail_order. */
+  async loadRailOrder() {
+    const text = await readTextFile(this.railOrderPath).catch(() => null);
+    const state = readRailOrder(text, this.railOrderCfg);
+    // Written back only when the config's edit replaced a saved press.
+    this.setRailOrder(state, text !== null && text !== JSON.stringify(state) + "\n");
+  }
+
+  /** Takes a new rail order: publishes kit.railOrder for the rail, and keeps it in rail-order.json. */
+  setRailOrder(state, save = state !== this.railOrder && this.railOrder !== null) {
+    if (!this.owns()) return;
+    this.railOrder = state;
+    if (shared("kit.railOrder") !== state.order) setShared("kit.railOrder", state.order);
+    if (save) this.saveRailOrder().catch(() => null);
+  }
+
+  /** The rail button's press (kit.railOrderWant). */
+  chooseRailOrder() {
+    if (!this.owns() || checking() || !this.railOrder) return;
+    const want = shared("kit.railOrderWant");
+    setShared("kit.railOrderWant", null);
+    const next = chooseRailOrder(this.railOrder, want, this.railOrderCfg);
+    if (next !== this.railOrder) this.setRailOrder(next, true);
+  }
+
+  /** One writer at a time, as saveRotate. A failure is logged: the order still holds until a restart. */
+  async saveRailOrder() {
+    if (checking()) return;
+    if (this.railOrderWriting) { this.railOrderWriting.again = true; return; }
+    const job = { again: true };
+    this.railOrderWriting = job;
+    try {
+      while (job.again) {
+        job.again = false;
+        const text = JSON.stringify(this.railOrder) + "\n";
+        const prev = await readTextFile(this.railOrderPath).catch(() => null);
+        if (prev !== text) await writeTextFile(this.railOrderPath, text, prev);
+      }
+    } catch (e) {
+      console.log(`herdr-signals: rail-order.json not saved: ${e}`);
+    } finally {
+      this.railOrderWriting = null;
     }
   }
 
@@ -2486,7 +2545,7 @@ export default class Signals extends View {
     const parts = [];
     // A layout or scene-picker problem first; a bad config `look` stays until the config is fixed.
     if (this.sceneNote && Date.now() - this.sceneNote.at > 8000) this.sceneNote = null;
-    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? (this.appearanceUnsaved ? "herdr-signals: appearance not saved" : null) ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem ?? this.rotateProblem;
+    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? (this.appearanceUnsaved ? "herdr-signals: appearance not saved" : null) ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem ?? this.railOrderProblem ?? this.rotateProblem;
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");

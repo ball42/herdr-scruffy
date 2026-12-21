@@ -1,5 +1,5 @@
 // The urgency rail: every Claude in every space, grouped by space in Herdr's
-// order, so cards stay put; the focused one carries a bar (here.js). Draws from shared("herdr-kit") (published by herdr-signals).
+// order, so cards stay put, or Active first (order.js, its button at the top); the focused one carries a bar (here.js). Draws from shared("herdr-kit") (published by herdr-signals).
 // Click a card to expand it in place and answer the Claude from there
 // (expand.js draws it); double-click, or ↗ open, spotlights that Claude from any
 // view (land.js spotClick). Chips, strip cards and share mode go by cardClick. Props: compact
@@ -22,6 +22,7 @@ import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
 import { focusRing } from "./ring.js";
+import { nextOrder, orderButton, orderRail } from "./order.js";
 import { BLUE, Flares, ORANGE, PILL_INK, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -594,6 +595,19 @@ export default class Rail extends View {
     return { before: one(pick.before, dirs[0]), after: one(pick.after, dirs[1]) };
   }
 
+  /**
+   * The rail's order button (order.js), above the list so it never scrolls away: the order shown,
+   * as a glyph and a word, and a press asks herdr-signals for the other (kit.railOrderWant), which
+   * keeps it across restarts. A Tab stop; Enter does what a click does.
+   */
+  orderRow(order, t) {
+    const b = orderButton(order);
+    const button = pill(t, "rail-order", b.text, () => setShared("kit.railOrderWant", nextOrder(order)), PILL_INK)
+      .tooltip(b.tip).role("button").accessibility_label(b.label).tab_index(0)
+      .focus((s) => s.border_color(t.foreground));
+    return h_flex().id("rail-order-row").flex_none().w_full().justify_end().px(8).pt(6).child(button);
+  }
+
   /** Scroll row `index` into view when the focused terminal has changed (here.js). */
   scrollTo(focus, index) {
     const step = scrollStep(this.lastFocus, focus ?? null, index);
@@ -648,7 +662,8 @@ export default class Rail extends View {
     }
 
     // The Claudes an add-on groups are its row's to show; the strip and chip row above still list them.
-    const listed = railAgents(agents, this.answer.open?.address);
+    const order = shared("kit.railOrder");
+    const listed = orderRail(railAgents(agents, this.answer.open?.address), order);
     if (!this.share) this.multi.sync(listed, cx);
     const bar = this.share ? null : this.multi.bar(t);
     const plan = railRows(listed, { bar: Boolean(bar), loose: model?.rows ?? [], resume: model?.resume ?? [] });
@@ -686,6 +701,6 @@ export default class Rail extends View {
       if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
     });
     return fit(keys(v_flex().id("kit-rail"))).size_full().bg(t.chrome).border_l(1).border_color(t.border)
-      .children([edge(ends.before, true), list, edge(ends.after, false)].filter(Boolean));
+      .children([this.orderRow(order, t), edge(ends.before, true), list, edge(ends.after, false)].filter(Boolean));
   }
 }
