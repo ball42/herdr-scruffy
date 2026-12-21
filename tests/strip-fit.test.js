@@ -33,7 +33,7 @@ test("strip fit: the buttons' texts per level", () => {
   assert.deepEqual(buttonTexts("full", "Hoth", false), { focus: "◎ focus", share: "◍ share", addons: [], scene: "◐ Hoth", view: "▦ grid" });
   assert.equal(buttonTexts("short", "Hoth", true).scene, "◐");
   assert.equal(buttonTexts("short", "Hoth", true).view, "▣ focus");
-  assert.deepEqual(buttonTexts("icons", "Hoth", true), { focus: "◎", share: "◍", addons: [], scene: "◐", view: "▣" });
+  assert.deepEqual(buttonTexts("icons", "Hoth", true), { focus: "◎", share: "◍", addons: [], scene: "◐", view: "▣ focus" });
   assert.equal(buttonTexts("full", null, false).scene, "◐");
 });
 
@@ -301,7 +301,7 @@ test("only the icons level plans: wider strips keep every button and meter", () 
 test("the grid button stays while the grid is open, and goes with the share button otherwise", () => {
   assert.deepEqual(planFor(300, { ...THREE, grid: true }).hide, { share: true, view: false });
   assert.deepEqual(planFor(300, { ...THREE }).hide, { share: true, view: true });
-  assert.equal(buttonTexts("icons", "Hoth", true, null, [], false, { share: true, view: true }).view, "▣");
+  assert.equal(buttonTexts("icons", "Hoth", true, null, [], false, { share: true, view: true }).view, "▣ focus");
 });
 
 test("a needs-you count never loses its room: with every meter over its warning, all but the tightest go", () => {

@@ -7,6 +7,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { notify, panes, props, run, setShared, shared, theme, home } from "herdr";
+import { behindText, behindTile, behindTip } from "./behind.js";
 import { BLUE, Flares, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, withCard } from "./look.js";
 
 function icon(p, size, color) {
@@ -74,6 +75,14 @@ export default class KitPane extends View {
       setShared("kit.pins", pins.includes(p.terminal) ? pins.filter((x) => x !== p.terminal) : [...pins, p.terminal]);
     };
     const pinned = Boolean(kit?.pinned);
+    // In the grid: the terminals in this agent's tab the grid doesn't show, and one button to them.
+    const viewKey = shared("kit.viewKey") ?? null;
+    const openFocus = () => {
+      setShared("kit.afterView", { view: "focus", address: p.terminal });
+      setShared("kit.viewWant", "focus");
+    };
+    const shownHere = (shared("herdr-kit")?.agents ?? []).map((a) => a.address);
+    const behind = tile ? behindTile(panes(), p, [p.terminal, ...shownHere, ...(shared("kit.grid")?.tiles ?? [])], kit?.runs ?? []) : null;
     const kind = kit?.attention.kind ?? null;
     // A pane title can hold a path or a command, so sharing shows only the program.
     const fallback = ((p.program?.agent || p.program?.shell) && p.program.name) || (share ? null : p.title) || p.program?.name || "shell";
@@ -137,6 +146,10 @@ export default class KitPane extends View {
         .child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2)))
         .child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), t.dim))
         .when(runs.length > 1, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
+      .when(Boolean(behind), (el) => el.child(pill(t, `kp-behind-${pane}`, behindText(behind), openFocus)
+        .role("button").accessibility_label(behindText(behind)).tab_index(0)
+        .focus((s) => s.border_color(t.foreground))
+        .tooltip(behindTip(behind, name, viewKey, share))))
       .when(Boolean(lost), (el) => el.child(pill(t, `kp-note-${pane}`, this.copied === `note-${pane}` ? "✓ Copied" : "⚠ Copy result", (_e, cx2) => copyCommand(this, `note-${pane}`, lost.message, cx2), ORANGE).tooltip(`${lost.text}\n${lost.tip}`)))
       .when(hidden > 0, (el) => el
         .child(div().id(`kp-hidden-${pane}`).flex_none().text_size(11).text_color(t.dim).child(`▶ ${hiddenText(hidden)}`))
@@ -151,10 +164,7 @@ export default class KitPane extends View {
         .when(Boolean(kit), snoozeButtons)
         .child(this.textButton(t, `kp-p-${pane}`, pinned ? "unpin" : "⚲ pin", togglePin))
         .child(this.textButton(t, `kp-s-${pane}`, lit ? "▦ grid" : "⤢ spotlight", toggleSpot))
-        .child(this.textButton(t, `kp-o-${pane}`, "↗ open", () => {
-          setShared("kit.afterView", { view: "focus", address: p.terminal });
-          setShared("kit.viewWant", "focus");
-        })))
+        .child(this.textButton(t, `kp-o-${pane}`, "↗ open", openFocus).tooltip(viewKey ? `Open in the focus view (${viewKey} switches views)` : "Open in the focus view")))
       .when(this.hovered && !tile, (el) => el
         .when(Boolean(kit), snoozeButtons)
         .child(this.button(t, `kp-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
