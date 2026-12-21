@@ -4,7 +4,7 @@
 // the batch's panel. No herdr I/O; the controller that owns the state is multi-ui.js.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { BLUE, INK, ORANGE, pill } from "./look.js";
+import { BLUE, INK, ORANGE, PILL_INK, pill } from "./look.js";
 import { isRemote, promptKey, readStatus, replySteps, sendAnswer } from "./answer.js";
 
 export const QUICK = ["continue", "yes"];
@@ -160,7 +160,7 @@ export function resultChip(t, address, state) {
 /** The small tick box on a card; the click ticks it and doesn't reach the card. */
 export function tickBox(t, address, ticked, toggle) {
   return div().id(`multi-tick-${address}`).flex_none().text_size(13).cursor_pointer()
-    .text_color(ticked ? BLUE : t.dim)
+    .text_color(ticked ? BLUE : PILL_INK)
     .hover((s) => s.text_color(BLUE))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); toggle(address, cx); })
@@ -204,7 +204,7 @@ export function batchPanel(t, b, o) {
     .child(h_flex().gap(8).items_center()
       .child(div().flex_1().min_w(0).text_size(12).font_semibold().text_color(t.foreground)
         .child(going ? `sending… ${b.items.length - n.sending - n.queued}/${b.items.length}` : tallyText(b)))
-      .when(!going, (el) => el.child(pill(t, `multi-dismiss-${b.id}`, "✕", (_e, cx) => o.dismiss(cx), t.muted))))
+      .when(!going, (el) => el.child(pill(t, `multi-dismiss-${b.id}`, "✕", (_e, cx) => o.dismiss(cx), PILL_INK))))
     .child(h_flex().mt(4).gap(6).items_center()
       .child(div().id(`multi-draft-${b.id}`).flex_1().min_w(0).truncate().text_size(11.5).italic().text_color(t.muted).tooltip(b.text).child(`“${b.text}”`))
       .child(pill(t, `multi-copy-${b.id}`, o.copied ? "✓ Copied" : "Copy", (_e, cx) => o.copy(cx))))
@@ -229,7 +229,7 @@ export function multiBar(t, o) {
   return div().id("multi-bar").w_full().px(10).py(8).rounded(6).border(1).border_color(BLUE).bg(t.raised)
     .child(h_flex().gap(8).items_center()
       .child(div().flex_1().text_size(12).font_semibold().text_color(t.foreground).child(`${o.n} selected`))
-      .child(pill(t, "multi-clear", "clear", (_e, cx) => o.clear(cx), t.dim)))
+      .child(pill(t, "multi-clear", "clear", (_e, cx) => o.clear(cx), PILL_INK)))
     .child(div().id("multi-field").w_full().mt(6).px(8).py(6).rounded(6).border(1).border_color(t.border).bg(t.background)
       .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation())
       .child(o.field.text_size(12.5).text_color(t.foreground)))

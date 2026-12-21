@@ -22,7 +22,7 @@ import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
 import { focusRing } from "./ring.js";
-import { BLUE, Flares, ORANGE, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, PILL_INK, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -230,7 +230,7 @@ export default class Rail extends View {
    * already ran clean arms on a press and the button becomes Cancel.
    */
   goPill(t, id, gk, label, clean, start, color = ORANGE) {
-    if (this.gate.armed(gk, Date.now())) return pill(t, id, "Cancel", (_e, cx) => { this.gate.cancel(gk); cx.notify(); }, t.dim);
+    if (this.gate.armed(gk, Date.now())) return pill(t, id, "Cancel", (_e, cx) => { this.gate.cancel(gk); cx.notify(); }, PILL_INK);
     return pill(t, id, label, (_e, cx) => pressRun(this.gate, gk, clean, start, cx), color);
   }
 
@@ -278,8 +278,8 @@ export default class Rail extends View {
     const clean = st?.tone === "ok";
     const start = () => runCard(a.address, [r], { panes, shared, setShared, run, notify });
     const armed = !going && this.gate.armed(key, Date.now());
-    const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }, r.label), t.dim) : null;
-    const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), t.dim);
+    const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }, r.label), PILL_INK) : null;
+    const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), PILL_INK);
     if (clean && !said) {
       const label = r.step ? `${r.step}/${r.of} ${r.label}` : r.label;
       return v_flex().id(`run-${key}`).mt(2).pt(3).border_t(1).border_color(t.border)
@@ -288,7 +288,7 @@ export default class Rail extends View {
           .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(`${head}\n✓ exit 0\n\n${r.command}`).child(label))
           .when(Boolean(ranAgo(r.state)), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(ranAgo(r.state))))
           .when(Boolean(logPill), (el) => el.child(logPill))
-          .when(!going, (el) => el.child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, t.dim)))
+          .when(!going, (el) => el.child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, PILL_INK)))
           .child(xPill))
         .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
         .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start)));
@@ -338,7 +338,7 @@ export default class Rail extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.muted).child(head))
         .when(Boolean(live), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
         .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : ORANGE).child(said.text)))
-        .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, ranClean(seq) ? t.dim : ORANGE))))
+        .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, ranClean(seq) ? PILL_INK : ORANGE))))
       .when(!whole, (el) => el.child(div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(ORANGE)
         .tooltip("The steps after it wait on it. Ask the agent to post the set again.")
         .child(`⚠ ${gapText(g.gaps)}`)))
@@ -362,7 +362,7 @@ export default class Rail extends View {
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
     const more = hidden ? [h_flex().id(`runs-hidden-${a.address}`).gap(5).items_center().mt(4)
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(`▶ ${hiddenText(hidden)}`))
-      .child(pill(t, `runs-show-${a.address}`, "Show", () => showHidden(a.address), t.dim))] : [];
+      .child(pill(t, `runs-show-${a.address}`, "Show", () => showHidden(a.address), PILL_INK))] : [];
     if (open + done < 2) return [...rows, ...more];
     const shown = visibleRuns(a, shared("kit.runsDismissed"));
     const words = [open ? `${open} open` : null, done ? `${done} done` : null].filter(Boolean).join(" · ");
@@ -404,7 +404,7 @@ export default class Rail extends View {
         .when(withTool, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
         .children(marks(a, t))
         .when(!this.share && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
-        .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), t.dim)))
+        .when(hidden > 0, (el) => el.child(pill(t, `quiet-show-${a.address}`, `▶ ${hiddenText(hidden)}`, () => showHidden(a.address), PILL_INK)))
         .child(this.modelChip(a, t))
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
@@ -538,11 +538,18 @@ export default class Rail extends View {
       .child(v_flex().w_full().px(3).pb(5).children(lines.map((l) => agentLine(l, t, { current: l.a.address === here, tones, open: (_e, cx) => click(l.a, cx, false, true) }))));
   }
 
-  /** An add-on's row for work no Claude is on: its text, a dim sub-line, and a click that presses it or opens its link. */
+  /**
+   * An add-on's row for work no Claude is on: its text, a dim sub-line, and a click that presses it or opens its link.
+   * One with a click is a Tab stop with the rail's focus border; that border's pixel comes out of its padding, so its words sit where a plain row's do.
+   */
   looseRow(r, t) {
-    return v_flex().id(`loose-${r.id}`).w_full().px(10).py(4).gap(1).rounded(6)
-      .when(Boolean(r.press), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => press(r.press)))
-      .when(Boolean(r.url) && !r.press, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => cx.open_url(r.url)))
+    const go = r.press ? () => press(r.press) : r.url ? (_e, cx) => cx.open_url(r.url) : null;
+    const row = v_flex().id(`loose-${r.id}`).w_full().gap(1).rounded(6);
+    const el = go
+      ? focusRing(row.px(9).py(3), t).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(go)
+        .role("button").accessibility_label([r.text, r.sub].filter(Boolean).join(", ")).tab_index(0)
+      : row.px(10).py(4);
+    return el
       .child(div().truncate().text_size(12).text_color(t.foreground).child(r.text))
       .when(Boolean(r.sub), (e) => e.child(div().truncate().text_size(11).text_color(t.dim).child(r.sub)));
   }
@@ -598,7 +605,7 @@ export default class Rail extends View {
     // "waiting 4m" and "done 12m ago" are relative to now and the model doesn't change as time passes: redraw every 30 s.
     if (!this.clock) this.clock = cx.timer.every(30_000, (acx) => acx.notify());
     const t = theme();
-    useTheme(t, shared("kit.scene"), shared("kit.tones"));
+    useTheme(t, shared("kit.scene"), shared("kit.tones"), shared("kit.here"));
     // Share mode: placeholders for every name, and no open cards (they show questions, commands and screen text).
     this.share = shared("kit.share") === true;
     const model = maskModel(shared("herdr-kit"), this.share);
