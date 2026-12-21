@@ -9,7 +9,7 @@ import { h_flex } from "gpui-base";
 import { notify, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
 import { behindShort, behindText, behindTile, behindTip } from "./behind.js";
 import { LABEL_MAX, NAME_MAX, tilePlan } from "./fit.js";
-import { BLUE, Flares, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, withCard } from "./look.js";
+import { BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -39,14 +39,14 @@ export default class KitPane extends View {
   }
 
   button(t, id, ic, command, args) {
-    return div().id(id).p(3).rounded(4).text_color(t.dim)
+    return div().id(id).p(3).rounded(4).text_color(HEADER_INK)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { cx.stop_propagation(); run(command, args); })
       .child(svg(`mods/pane/${ic}.svg`).size(14));
   }
 
   textButton(t, id, label, action) {
-    return div().id(id).px(5).py(1).rounded(4).text_size(12).text_color(t.dim)
+    return div().id(id).px(5).py(1).rounded(4).text_size(12).text_color(HEADER_INK)
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { cx.stop_propagation(); action(); })
       .child(label);
@@ -172,7 +172,7 @@ export default class KitPane extends View {
         .when(!going && Boolean(seq0) && keep("all"), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
         .when(!going && Boolean(r0.state?.log) && keep("log"), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }, r0.label))))
         .when(keep("copy"), (e) => e.child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2))))
-        .when(keep("x"), (e) => e.child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), t.dim)))
+        .when(keep("x"), (e) => e.child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), HEADER_INK)))
         .when(runs.length > 1 && keep("more"), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
       .when(Boolean(behind), (el) => el.child(pill(t, `kp-behind-${pane}`, plan?.behind === "short" ? behindShort(behind) : behindText(behind), openFocus)
         .role("button").accessibility_label(behindText(behind)).tab_index(0)
@@ -181,7 +181,7 @@ export default class KitPane extends View {
       .when(Boolean(lost), (el) => el.child(pill(t, `kp-note-${pane}`, this.copied === `note-${pane}` ? "✓ Copied" : "⚠ Copy result", (_e, cx2) => copyCommand(this, `note-${pane}`, lost.message, cx2), ORANGE).tooltip(`${lost.text}\n${lost.tip}`)))
       .when(hidden > 0, (el) => el
         .child(div().id(`kp-hidden-${pane}`).flex_none().text_size(11).text_color(t.dim).child(`▶ ${hiddenText(hidden)}`))
-        .child(pill(t, `kp-show-${pane}`, "Show", showHidden, t.dim)))
+        .child(pill(t, `kp-show-${pane}`, "Show", showHidden, HEADER_INK)))
       .when(snoozed, (el) => el.child(div().flex_none().text_size(11).font_semibold().text_color(t.dim).child(snoozeLabel(kit))))
       .when(kind === "done", (el) => el.child(mark("done", false)).when(Boolean(kit.card), (e) => e.child(cardMark(kit.card, BLUE)))
         .when(Boolean(kit.attention.since), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`done ${waited(kit.attention.since)} ago`))))
