@@ -454,6 +454,17 @@ export function cardFills(t, here = null) {
   return [t?.raised, t?.chrome, flat(t?.hover, t?.raised), flat(t?.selected, t?.raised), here?.hereFill].filter(hex6);
 }
 
+/**
+ * A pane header button's label (the run ✕, Show, the hover buttons): as PILL_INK, but worked
+ * out for the header's own fill, the theme's background, plain and hovered. Set by useTheme.
+ */
+export let HEADER_INK = "#8b949e";
+
+/** The fills a pane header button sits on: the header (the theme's background) and a hovered button on it. */
+export function headerFills(t) {
+  return [t?.background, flat(t?.hover, t?.background)].filter(hex6);
+}
+
 /** The first of muted, then muted mixed a twentieth at a time toward the foreground, that reads 4.5:1 on every one of `fills`. */
 export function quietInk(t, fills) {
   const fg = hex6(t?.foreground) ? t.foreground : null;
@@ -479,6 +490,7 @@ export function quietInk(t, fills) {
  */
 export function useTheme(t, sceneKey = null, resolved = null, here = null) {
   PILL_INK = quietInk(t, cardFills(t, here));
+  HEADER_INK = quietInk(t, headerFills(t));
   // A scene outside TONES (an overlay's) is drawn from `resolved.full`, which names it.
   const carried = !Object.hasOwn(TONES, sceneKey) && resolved?.scene === sceneKey && resolved.full && typeof resolved.full === "object" ? resolved.full : null;
   // A key outside TONES whose tones haven't arrived yet (kit.tones follows kit.scene) keeps what was drawn last, never Tatooine.

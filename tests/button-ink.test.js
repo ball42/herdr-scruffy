@@ -71,3 +71,59 @@ test("no rail button draws its label in the theme's dim or muted", () => {
   }
   assert.deepEqual(bad, []);
 });
+
+test("a pane header button's label reads 4.5:1 on the header's own fill, plain and hovered, in every scene, night and day", async () => {
+  const pane = await import("../herdr/mods/kit-pane/look.js");
+  for (const k of Object.keys(SCENES)) {
+    for (const file of ["night", "day"]) {
+      const t = PANELS[`${k}-${file}`];
+      pane.useTheme(t, k);
+      const fills = { header: t.background, hovered: over(t.hover, t.background) };
+      assert.deepEqual(pane.headerFills(t), Object.values(fills));
+      for (const [name, bg] of Object.entries(fills)) {
+        const r = contrast(pane.HEADER_INK, bg);
+        assert.ok(r >= 4.5, `${k} ${file}: ${pane.HEADER_INK} on the ${name} header ${bg} is ${r.toFixed(2)}:1`);
+      }
+    }
+  }
+  pane.useTheme(PANELS["tatooine-night"], "tatooine");
+});
+
+test("the pane header draws its run ✕, Show and hover buttons in HEADER_INK, never the theme's dim or muted", async () => {
+  const src = readFileSync(new URL("../herdr/mods/kit-pane/main.js", import.meta.url), "utf8");
+  const bad = src.split("\n").map((line, i) => [line, i + 1])
+    .filter(([line]) => /\b(pill|textButton|button)\(/.test(line) && /\bt\.(dim|muted)\b/.test(line)).map(([, n]) => `main.js:${n}`);
+  // The two methods that draw the hover buttons.
+  for (const m of ["button(t, id", "textButton(t, id"]) {
+    const body = src.slice(src.indexOf(m), src.indexOf("}", src.indexOf(m)));
+    if (/text_color\(t\.(dim|muted)\)/.test(body)) bad.push(m);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("in the header, the run ✕ and Show read in HEADER_INK", async () => {
+  const { host, fakeCx, resetHost } = await import("./support/herdr-stub.js");
+  const pane = await import("../herdr/mods/kit-pane/look.js");
+  const { default: KitPane } = await import("../herdr/mods/kit-pane/main.js");
+  resetHost();
+  host.themeJson = JSON.stringify(PANELS["hoth-day"] ?? PANELS["tatooine-day"]);
+  host.props = { pane: "p1" };
+  host.panes = [{ pane: "p1", terminal: "t1", tab: "tab1", cwd: "/x", title: "claude", status: "idle", program: { name: "claude", agent: true } }];
+  const runs = [{ id: "a", label: "Build", command: "make", state: null }, { id: "b", label: "Ship", command: "make ship", state: null }];
+  const agents = [{ address: "t1", name: "alpha", status: "idle", attention: { kind: null }, runs, card: null, snoozed: null, model: null }];
+  host.shared["herdr-kit"] = { agents };
+  host.shared["kit.runsDismissed"] = pane.dismissRun({}, agents, "t1", runs[1]);
+  const v = new KitPane();
+  const cx = fakeCx();
+  v.init({}, cx);
+  const el = v.render(cx);
+  const all = [];
+  const walk = (e) => { if (Array.isArray(e)) return e.forEach(walk); if (!Array.isArray(e?.calls)) return; all.push(e); for (const [, ...a] of e.calls) for (const x of a) if (typeof x !== "function") walk(x); };
+  walk(el);
+  const id = (s) => all.find((e) => e.calls.some(([k, v2]) => k === "id" && v2 === s));
+  const ink = (e) => e?.calls.filter(([k]) => k === "text_color").at(-1)?.[1];
+  assert.ok(id("kp-x-run-p1"), "the run ✕ is drawn");
+  assert.equal(ink(id("kp-x-run-p1")), pane.HEADER_INK);
+  assert.ok(id("kp-show-p1"), "Show is drawn for the hidden card");
+  assert.equal(ink(id("kp-show-p1")), pane.HEADER_INK);
+});

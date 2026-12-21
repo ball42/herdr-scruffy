@@ -25,6 +25,11 @@ export function behindText(b) {
   return ["▶ " + n, b.running ? `${b.running} running` : null, "Open"].filter(Boolean).join(" · ");
 }
 
+/** The same in a tile too narrow for the words: "▶ 2 · Open" (its tooltip and label keep them). */
+export function behindShort(b) {
+  return `▶ ${b.count} · Open`;
+}
+
 /** The button's tooltip: the terminals by name (only their count while sharing), where it goes and the view key. */
 export function behindTip(b, who, key, share) {
   const list = share ? [] : b.names.map((n) => `  ${n}`);

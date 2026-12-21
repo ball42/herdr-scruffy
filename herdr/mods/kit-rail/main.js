@@ -22,7 +22,7 @@ import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
 import { focusRing } from "./ring.js";
-import { nextOrder, orderButton, orderRail } from "./order.js";
+import { holdFor, holdPlace, nextOrder, orderButton, orderRail } from "./order.js";
 import { BLUE, Flares, ORANGE, PILL_INK, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -663,7 +663,12 @@ export default class Rail extends View {
 
     // The Claudes an add-on groups are its row's to show; the strip and chip row above still list them.
     const order = shared("kit.railOrder");
-    const listed = orderRail(railAgents(agents, this.answer.open?.address), order);
+    // An open card keeps its row until its box closes, so Active first can't move it out of view (order.js holdFor).
+    const open = this.share ? null : this.answer.open?.address ?? null;
+    const ordered = orderRail(railAgents(agents, this.answer.open?.address), order);
+    this.held = holdFor(this.held, open, ordered, order);
+    const listed = holdPlace(ordered, this.held);
+    this.lastListed = listed;
     if (!this.share) this.multi.sync(listed, cx);
     const bar = this.share ? null : this.multi.bar(t);
     const plan = railRows(listed, { bar: Boolean(bar), loose: model?.rows ?? [], resume: model?.resume ?? [] });
