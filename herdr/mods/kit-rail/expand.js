@@ -8,6 +8,8 @@ import { checking, exec, focused, home, readTextFile, run, setShared, shared, wr
 import { BLUE, INK, ORANGE, PILL_INK, canCompact, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
 import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline } from "./here.js";
+import { focusRing } from "./ring.js";
+import { named, rowId, spoken, stateWords, stop as tabStop } from "./stops.js";
 import {
   PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
   matchesAntigravityQuestion, parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permOnScreen, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
@@ -44,9 +46,10 @@ const TAIL_SHOW = 6;  // lines visible before it scrolls
 const stop = (_e, cx) => cx.stop_propagation();
 const mono = (el, font) => (font ? el.font_family(font) : el);
 
-/** One answer row: its key (number or checkbox), label, description; blue border and ✓ when picked. */
-function optRow(t, id, keys, label, desc, picked, strong, action) {
-  return h_flex().id(id).gap(8).items_center().px(8).py(5).rounded(6).border(1)
+/** One answer row: its key (number or checkbox), label, description; blue border and ✓ when picked. `say` is its spoken name. */
+function optRow(t, id, keys, label, desc, picked, strong, action, say = label) {
+  return tabStop(h_flex().id(id), id, named([say, desc, picked ? "picked" : null].filter(Boolean).join(", "))).focus((s) => s.border_color(t.foreground))
+    .gap(8).items_center().px(8).py(5).rounded(6).border(1)
     .border_color(picked ? BLUE : t.border).bg(picked ? `${BLUE}14` : t.background)
     .cursor_pointer().hover((s) => s.bg(t.hover))
     .on_mouse_down("left", stop)
@@ -75,7 +78,10 @@ function box(t, id, el, focused) {
 }
 
 function goButton(t, id, label, enabled, action) {
-  return div().id(id).flex_none().px(10).py(4).rounded(6).border(1).text_size(12).font_semibold()
+  // A Tab stop while there is nothing to send too, so Tab out of the text box has somewhere to go.
+  return tabStop(div().id(id), id, named(enabled ? spoken(label).replace(/\s*⏎$/, "") : "Send: no answer yet"))
+    .focus((s) => s.border(2).px(9).py(3).border_color(t.foreground))
+    .flex_none().px(10).py(4).rounded(6).border(1).text_size(12).font_semibold()
     .border_color(enabled ? ORANGE : t.border).bg(enabled ? ORANGE : t.raised).text_color(enabled ? INK : t.dim)
     .when(enabled, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)))
     .on_mouse_down("left", stop)
@@ -102,7 +108,7 @@ function tail(rail, a, t, font) {
   const o = rail.open;
   const lines = o.tail;
   const id = `tail-${a.address}`;
-  const head = div().id(`${id}-h`).text_size(11).text_color(t.muted).cursor_pointer()
+  const head = focusRing(tabStop(div().id(`${id}-h`), `${id}-h`, named(o.tailOpen ? "Hide the last lines of its screen" : "Show the last lines of its screen")), t).rounded(3).text_size(11).text_color(t.muted).cursor_pointer()
     .on_mouse_down("left", stop)
     .on_click((_e, cx) => { cx.stop_propagation(); rail.toggleTail(cx); })
     .child(`${o.tailOpen ? "▾" : "▸"} last ${lines.length || 15} lines`);
@@ -131,11 +137,11 @@ function permControls(rail, a, t, font) {
         if (codex && !current()) return;
         if (deny) rail.openDeny(cx);
         else rail.permAnswer(opt.n, cx);
-      });
+      }, `${opt.n}. ${deny ? "Deny, with a reason" : opt.label}`);
   });
   const out = [v_flex().mt(9).gap(5).children(rows)];
   if (o.denyOpen) out.push(box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny"));
-  const hint = `1–${p.options.length} pick · ⏎ send${codex ? "" : " · Tab reason"} · Esc close`;
+  const hint = `1–${p.options.length} pick · ⏎ send · Esc close`;
   const go = o.denyOpen || pick ? goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
     if (!codex || (current() && o.permPick === pick)) rail.send(cx);
   }) : null;
@@ -152,7 +158,7 @@ function antigravityControls(rail, a, t, font) {
         if (rail.open !== o || o.sending || !sameAntigravityQuestion(question, o.agyQuestion)) return;
         o.agyPick = i;
         cx.notify();
-      }));
+      }, `${i + 1}. ${label}`));
   const pick = o.agyPick;
   const button = goButton(t, `agy-go-${a.address}`, "Submit ⏎", pick !== null, (_e, cx) => {
     if (rail.open === o && o.agyPick === pick && sameAntigravityQuestion(question, o.agyQuestion)) rail.send(cx);
@@ -170,7 +176,7 @@ function menuControls(rail, a, t, font, ready) {
     const row = (n, label, desc) => {
       const on = ans.picks.includes(n);
       const keys = q.multi ? [numKey(t, n, font), checkKey(on, font)] : [numKey(t, n, font)];
-      return optRow(t, `menu-${a.address}-${qi}-${n}`, keys, label, desc, on, false, (_e, cx) => rail.menuPick(qi, n, cx));
+      return optRow(t, `menu-${a.address}-${qi}-${n}`, keys, label, desc, on, false, (_e, cx) => rail.menuPick(qi, n, cx), `${n}. ${label}`);
     };
     return v_flex().mt(10)
       .child(h_flex().gap(6).items_center()
@@ -237,7 +243,8 @@ function expandedCard(rail, agent, t, x) {
       .child(isRemote(a.address) ? "On another machine: ↗ open to answer there" : "↗ open to answer in the terminal"));
   }
 
-  const head = h_flex().id(`rail-head-${a.address}`).gap(7).items_center().cursor_pointer()
+  // The head is the open row's own Tab stop: it carries the row's handle, so the keyboard stays on it as the card opens and closes.
+  const head = focusRing(tabStop(h_flex().id(`rail-head-${a.address}`), rowId(a.address), `${stateWords(a)}: card open, press to close it`), t).rounded(5).gap(7).items_center().cursor_pointer()
     .on_mouse_down("left", () => rail.remember())
     .on_click((e, cx) => rail.clicked(a, e, cx))
     .when(Boolean(x.glyph), (el) => el.child(x.glyph))
@@ -245,8 +252,8 @@ function expandedCard(rail, agent, t, x) {
     .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(a.name))
     .child(x.chip)
     .when(Boolean(x.ctx), (el) => el.child(x.ctx))
-    .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), PILL_INK))
-    .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), PILL_INK));
+    .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), PILL_INK, "Open the terminal"))
+    .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), PILL_INK, "Close the card"));
 
   const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(2).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : t.selected)
     .child(head)
@@ -282,6 +289,10 @@ export class OpenCard {
     this.handle = handle;
     this.jumpTo = jumpTo;
     this.open = null;
+    // The rail's side of the keyboard (main.js): current() the Tab stop that has it, toRow(address) puts it on a
+    // session's row (false when there is none), byKeys() whether the rail was last driven by keys.
+    this.nav = { current: () => null, toRow: () => false, byKeys: () => false };
+    this.wentBack = 0; // when the keyboard last left for a terminal
     this.copied = null; // flash key for the reply's Copy pill
     this.compacting = new Set(); // addresses with a /compact in flight
     this.back = null;   // the terminal to give the keyboard back to
@@ -291,7 +302,7 @@ export class OpenCard {
     this.replyNow = "";
     this.tailScroll = VirtualListScrollHandle.new();
     this.inputs = {
-      deny: InputState.new({ placeholder: "Deny: tell Claude what to do instead (Tab)" }),
+      deny: InputState.new({ placeholder: "Deny: tell Claude what to do instead" }),
       reply: TextareaState.new({ placeholder: "Reply to the agent…", rows: 3 }),
       other: Array.from({ length: MENU_MAX }, () => InputState.new({ placeholder: "Your own answer…" })),
     };
@@ -339,7 +350,7 @@ export class OpenCard {
 
   /** Before the rail takes the keyboard, note which terminal had it. */
   remember() {
-    if (this.handle.is_focused() || this.typing) return;
+    if (this.handle.is_focused?.() || this.typing || (this.back && this.nav.current())) return;
     const f = focused();
     if (f?.terminal) this.back = { pane: f.pane, terminal: f.terminal };
   }
@@ -347,6 +358,7 @@ export class OpenCard {
   goBack() {
     const b = this.back;
     this.back = null;
+    this.wentBack = Date.now();
     if (b?.pane) run("pane.focus", { pane: b.pane });
     else if (b?.terminal) run("pane.focus", { terminal: b.terminal });
   }
@@ -363,12 +375,13 @@ export class OpenCard {
     this.expand(a, cx);
   }
 
-  expand(a, cx) {
+  /** Opens `a`'s card. `keys`: from the keyboard, so closing it puts the keyboard on its row and not in the terminal. */
+  expand(a, cx, keys = this.nav.byKeys()) {
     this.stopTail();
     this.clearInputs();
     this.open = {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
-      tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
+      keys, tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
     };
     // herdr-signals holds a due scene rotation while a card is open.
     this.flag = `${a.address} ${Date.now()}`;
@@ -380,12 +393,21 @@ export class OpenCard {
     cx.notify();
   }
 
-  /** Closes the card; with `refocus` the keyboard goes back to the saved pane, else it is forgotten. */
+  /**
+   * Closes the card. With `refocus` the keyboard goes back where it came from: the session's row for a card
+   * opened by keys, else the saved pane. Without, the saved pane is forgotten.
+   */
   collapse(cx, refocus) {
     if (!this.open) return;
+    const { address, keys } = this.open;
     this.close(cx);
-    if (refocus) this.goBack();
+    if (refocus) this.settle(address, keys);
     else this.back = null;
+  }
+
+  /** The keyboard's place after the card of `address` is done with. */
+  settle(address, keys) {
+    if (!keys || !this.nav.toRow(address)) this.goBack();
   }
 
   /** Closes the card and keeps the saved pane (a send may open the next card). */
@@ -455,9 +477,11 @@ export class OpenCard {
     const permChanged = JSON.stringify(perm) !== JSON.stringify(o.perm);
     o.tail = lines;
     o.read = true;
-    if (permChanged) o.perm = perm;
-    if (permChanged && o.permPick !== null &&
-      (a?.app === "codex" || !perm?.options.some((x) => x.n === o.permPick))) o.permPick = null;
+    if (permChanged) {
+      // Another prompt than the one picked for: the pick goes with it, wherever the keyboard is.
+      if (o.perm) { this.offAnswers(o); o.permPick = null; o.denyOpen = false; }
+      o.perm = perm;
+    }
     if (tailChanged) this.tailScroll.scroll_to_bottom();
     return tailChanged || permChanged || agyChanged;
   }
@@ -490,11 +514,18 @@ export class OpenCard {
     this.refresh(o, a, cx);
   }
 
+  /** The prompt changed: a keyboard on one of the old one's answers leaves it, so its next Enter can't answer the new one. */
+  offAnswers(o) {
+    const at = this.nav.current();
+    if (this.typing === "deny" || (at?.row === o.address && /^(perm|agy|menu)-/.test(at.id))) this.handle.focus();
+  }
+
   /** A new prompt: fresh picks, empty boxes, read it again. */
   refresh(o, a, cx) {
     Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, asked: a?.status ?? null });
     cx.timer.after(0, (acx) => {
       if (this.open !== o) return;
+      this.offAnswers(o);
       this.clearInputs();
       this.reread(acx);
     });
@@ -540,7 +571,8 @@ export class OpenCard {
     const otherN = q.options.length + 1;
     if (n === otherN && o.answers[qi].picks.includes(otherN) && this.inputs.other[qi]) this.inputs.other[qi].focus();
     else {
-      this.handle.focus();
+      // From a text box or a click the rail takes the keys; on an option reached by Tab they stay there.
+      if (!this.nav.current()) this.handle.focus();
       if (!q.multi && qi < menu.questions.length - 1) o.q = qi + 1;
     }
     cx.notify();
@@ -556,26 +588,32 @@ export class OpenCard {
     const agents = shared("herdr-kit")?.agents ?? [];
     const next = this.open && nextToOpen(agents, this.open.address);
     const a = next && agents.find((x) => x.address === next);
-    if (a) this.expand(a, cx);
+    if (a) this.expand(a, cx, this.open.keys);
   }
 
-  /** Keys while a card is open. In a text box only Enter and Esc act on the card. */
+  /** Keys while a card is open; true when it took the key. In a text box only Enter and Esc act on the card, and with the keyboard on a button Enter is that button's. */
   key(e, cx) {
     const o = this.open;
-    if (!o) return;
+    if (!o) return false;
     const ks = e.keystroke;
-    if (ks === "escape") { this.collapse(cx, true); cx.stop_propagation(); return; }
-    if (ks === "enter") { this.send(cx); cx.stop_propagation(); return; }
-    if (this.typing) return;
+    if (ks === "escape") { this.collapse(cx, true); cx.stop_propagation(); return true; }
+    if (ks === "enter") {
+      if (!this.typing && !this.handle.is_focused?.()) return false;
+      if (!e.is_held) this.send(cx); // a held Enter is still the one that opened the card
+      cx.stop_propagation();
+      return true;
+    }
+    if (this.typing) return false;
     const a = this.agent(o.address);
-    if (!a) return;
+    if (!a) return false;
+    const onRail = this.handle.is_focused?.(); // not on a button or row of it, where the arrows move the keyboard
     const kind = blockKind(a, o.shown);
     const can = canAnswer(kind, a, o.perm);
     const digit = /^[1-9]$/.test(ks) ? Number(ks) : null;
     let handled = true;
     if (ks === "]") this.openNext(cx);
     else if (digit && can && kind === "permission") {
-      // The Deny number does what Tab does: pick it and open the reason box.
+      // The Deny number does what its row does: pick it and open the reason box.
       if (o.sending) { /* picks wait for the send */ }
       else if (digit === o.perm.deny && o.perm.app !== "codex") this.openDeny(cx);
       else if (o.perm.options.some((x) => x.n === digit)) {
@@ -585,11 +623,11 @@ export class OpenCard {
     } else if (digit && kind === "menu" && o.agyQuestion && !isRemote(a.address)) {
       if (!o.sending && o.agyQuestion.options[digit - 1]) o.agyPick = digit - 1;
     } else if (digit && can && kind === "menu") this.menuPick(o.q, digit, cx);
-    else if ((ks === "down" || ks === "up") && kind === "menu" && a.menu) {
+    else if (onRail && (ks === "down" || ks === "up") && kind === "menu" && a.menu) {
       o.q = Math.max(0, Math.min(a.menu.questions.length - 1, o.q + (ks === "down" ? 1 : -1)));
-    } else if (ks === "tab" && can && kind === "permission" && o.perm.app !== "codex") this.openDeny(cx);
-    else handled = false;
+    } else handled = false;
     if (handled) { cx.stop_propagation(); cx.notify(); }
+    return handled;
   }
 
   /** The reply as typed, minus the new line a plain Enter just put in it. */
@@ -672,11 +710,12 @@ export class OpenCard {
   /** Sent: the next Claude that needs you opens, or the keyboard goes back. */
   afterSent(address, cx) {
     const agents = shared("herdr-kit")?.agents ?? [];
+    const keys = this.open?.keys;
     this.close(cx);
     const next = canAutoOpen(null) ? nextToOpen(agents, address) : null;
     const a = next && agents.find((x) => x.address === next);
-    if (a) this.expand(a, cx);
-    else this.goBack();
+    if (a) this.expand(a, cx, keys);
+    else this.settle(address, keys);
   }
 
   /** The open card. `x`: {glyph, mark, ctx, edge, meta, runs, font, overlay} from main.js. */

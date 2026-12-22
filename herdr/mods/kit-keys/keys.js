@@ -60,6 +60,7 @@ export const KIT_LABELS = {
   "herdr-signals.share": "Share mode: hide names",
   "herdr-signals.keys": "Show this key sheet",
   "herdr-signals.check-update": "Check for updates",
+  "kit-rail.reach": "Put the keyboard on the rail, or back in the terminal",
 };
 
 /** An action of the kit (herdr-signals, or any mod named kit-<something>). */
@@ -86,14 +87,16 @@ export function herdrLabel(action) {
   return arg ? `${words} ${arg}` : words;
 }
 
-/** The rail's own keys, for a Claude's open card (kit-rail/expand.js `key`, multi-ui.js). Static: the rail has the keyboard only then. */
+/** The rail's own keys, while it has the keyboard: moving about it (kit-rail/main.js `key`), then an open card's (expand.js `key`, multi-ui.js). Static. */
 export const RAIL_KEYS = [
-  { chords: ["escape"], label: "Close the open card (or clear the ticked cards)" },
-  { chords: ["enter"], label: "Send the answer or reply" },
+  { chords: ["up", "down"], label: "Move between agents" },
+  { chords: ["tab", "shift-tab"], label: "Go through the agent's buttons: Run, Copy, Snooze and the rest" },
+  { chords: ["enter"], label: "Open the agent's card, or press the button you're on" },
+  { chords: ["escape"], label: "Close the open card (or clear the ticked cards), then back to the terminal" },
+  { chords: ["enter"], label: "In an open card: send the answer or reply" },
   { chords: ["]"], label: "Open the next agent that needs you" },
-  { chords: ["1–9"], label: "Pick that option of a permission or menu" },
-  { chords: ["up", "down"], label: "Move between a menu's questions" },
-  { chords: ["tab"], label: "Deny a permission with a reason" },
+  { chords: ["1–9"], label: "In an open card: pick that option of a permission or menu (No opens a box for the reason)" },
+  { chords: ["up", "down"], label: "In an open menu: move between its questions" },
 ];
 
 const HERDR_GROUPS = [

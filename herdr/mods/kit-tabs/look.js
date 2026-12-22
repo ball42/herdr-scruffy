@@ -527,6 +527,7 @@ export function waited(since, now = Date.now()) {
 
 /** The snooze choices the rail and the pane header offer: [choice, label]. */
 export const SNOOZE_CHOICES = [["15m", "zz 15m"], ["1h", "1h"], ["done", "till done"]];
+const SNOOZE_SAY = { "15m": "Snooze for 15 minutes", "1h": "Snooze for 1 hour", done: "Snooze until done" };
 
 /**
  * `kit.snooze` with `address` snoozed by `choice` ("15m", "1h", "done"), or
@@ -597,7 +598,7 @@ export function canCompact(a) {
 /** The "⟲ compact" pill, or "sending…" in its place while the send runs. `act` is its click. */
 export function compactPill(t, a, sending, act) {
   if (sending) return div().flex_none().text_size(11).text_color(t.muted).child("sending…");
-  return pill(t, `rail-compact-${a.address}`, "⟲ compact", act);
+  return pill(t, `rail-compact-${a.address}`, "⟲ compact", act, null, "Compact the context");
 }
 
 /**
@@ -653,10 +654,10 @@ export function snoozeGlyph(color, label = "zz") {
  */
 export function snoozeControls(t, id, a, pick) {
   const row = h_flex().flex_none().gap(4).items_center();
-  if (a?.settled) return row.child(pill(t, `${id}-unsettle`, "unsettle", () => pick("unsettle"), PILL_INK));
-  if (a?.snoozed && !a.snooze_focus) return row.child(pill(t, `${id}-wake`, "wake", () => pick(null), PILL_INK));
-  const settle = a?.status === "done" || a?.status === "idle" ? [pill(t, `${id}-settle`, "✓ settle", () => pick("settle"), PILL_INK)] : [];
-  return row.children([...SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), PILL_INK)), ...settle]);
+  if (a?.settled) return row.child(pill(t, `${id}-unsettle`, "unsettle", () => pick("unsettle"), PILL_INK, "Unsettle"));
+  if (a?.snoozed && !a.snooze_focus) return row.child(pill(t, `${id}-wake`, "wake", () => pick(null), PILL_INK, "Wake"));
+  const settle = a?.status === "done" || a?.status === "idle" ? [pill(t, `${id}-settle`, "✓ settle", () => pick("settle"), PILL_INK, "Settle")] : [];
+  return row.children([...SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), PILL_INK, SNOOZE_SAY[c])), ...settle]);
 }
 
 /** The needs-you glyph of the shown scene (its tones' glyph); breathes only while unseen. */
@@ -1657,14 +1658,19 @@ export function copyCommand(view, key, text, cx) {
   });
 }
 
-/** A small text button that doesn't pass its click to the card under it. */
-export function pill(t, id, label, action, color) {
-  return div().id(id).flex_none().px(6).py(1).rounded(4).border(1).border_color(t.border)
+// What a view does to every pill it draws (kit-rail makes each a Tab stop, stops.js); null leaves them as they are.
+let onPill = null;
+export const setPillHook = (fn) => { onPill = fn; };
+
+/** A small text button that doesn't pass its click to the card under it. `say` is its spoken name where the label isn't enough. */
+export function pill(t, id, label, action, color, say = null) {
+  const el = div().id(id).flex_none().px(6).py(1).rounded(4).border(1).border_color(t.border)
     .text_size(11).font_medium().text_color(color ?? t.foreground)
     .hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((e, cx) => { cx.stop_propagation(); action(e, cx); })
     .child(label);
+  return onPill ? onPill(el, id, label, t, say) : el;
 }
 
 /**
@@ -1715,7 +1721,7 @@ export function replyBlock(t, address, lines, copied, onCopy) {
   return v_flex().mt(8).gap(4)
     .child(h_flex().gap(6).items_center()
       .child(div().flex_1().text_size(11).font_semibold().text_color(BLUE).child("✓ LAST REPLY"))
-      .child(pill(t, `said-cp-${address}`, copied === key ? "✓ Copied" : "Copy", (_e, cx) => onCopy(key, replyText(lines), cx))))
+      .child(pill(t, `said-cp-${address}`, copied === key ? "✓ Copied" : "Copy", (_e, cx) => onCopy(key, replyText(lines), cx), null, "Copy the last reply")))
     .children(lines.map(row));
 }
 

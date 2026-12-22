@@ -6,7 +6,8 @@
     "cmd-shift-,": "herdr-signals.scene-prev",
     "cmd-alt-]": "herdr-signals.spot-next",
     "cmd-alt-[": "herdr-signals.spot-prev",
-    "cmd-shift-a": "herdr-signals.grid-all"
+    "cmd-shift-a": "herdr-signals.grid-all",
+    "cmd-shift-r": "kit-rail.reach"
   },
   "global": {
     "cmd-shift-u": "herdr-signals.urgent",

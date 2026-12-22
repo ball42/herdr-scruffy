@@ -5,6 +5,8 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { BLUE, INK, ORANGE, PILL_INK, pill } from "./look.js";
+import { focusRing } from "./ring.js";
+import { named, stop } from "./stops.js";
 import { isRemote, promptKey, readStatus, replySteps, sendAnswer } from "./answer.js";
 
 export const QUICK = ["continue", "yes"];
@@ -159,7 +161,8 @@ export function resultChip(t, address, state) {
 
 /** The small tick box on a card; the click ticks it and doesn't reach the card. */
 export function tickBox(t, address, ticked, toggle) {
-  return div().id(`multi-tick-${address}`).flex_none().text_size(13).cursor_pointer()
+  return focusRing(stop(div().id(`multi-tick-${address}`), `multi-tick-${address}`, named(ticked ? "Selected for one reply" : "Select for one reply"), "check_box"), t).rounded(3)
+    .flex_none().text_size(13).cursor_pointer()
     .text_color(ticked ? BLUE : PILL_INK)
     .hover((s) => s.text_color(BLUE))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -198,16 +201,16 @@ export function batchPanel(t, b, o) {
       .child(div().flex_none().w(10).text_size(11).font_semibold().text_color(warn ? ORANGE : t.muted).child(MARK[i.state]))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.foreground).child(i.name))
       .child(div().flex_none().text_size(11).text_color(warn ? ORANGE : t.muted).child(word))
-      .when(Boolean(look), (el) => el.child(pill(t, `multi-review-${b.id}-${i.address}`, "Review", (_e, cx) => o.review(live, cx))));
+      .when(Boolean(look), (el) => el.child(pill(t, `multi-review-${b.id}-${i.address}`, "Review", (_e, cx) => o.review(live, cx), null, `Review ${i.name}`)));
   };
   return div().id(`multi-batch-${b.id}`).w_full().px(10).py(8).rounded(6).border(1).border_color(n.failed || n.stuck ? ORANGE : t.border).bg(t.raised)
     .child(h_flex().gap(8).items_center()
       .child(div().flex_1().min_w(0).text_size(12).font_semibold().text_color(t.foreground)
         .child(going ? `sending… ${b.items.length - n.sending - n.queued}/${b.items.length}` : tallyText(b)))
-      .when(!going, (el) => el.child(pill(t, `multi-dismiss-${b.id}`, "✕", (_e, cx) => o.dismiss(cx), PILL_INK))))
+      .when(!going, (el) => el.child(pill(t, `multi-dismiss-${b.id}`, "✕", (_e, cx) => o.dismiss(cx), PILL_INK, "Dismiss this reply's results"))))
     .child(h_flex().mt(4).gap(6).items_center()
       .child(div().id(`multi-draft-${b.id}`).flex_1().min_w(0).truncate().text_size(11.5).italic().text_color(t.muted).tooltip(b.text).child(`“${b.text}”`))
-      .child(pill(t, `multi-copy-${b.id}`, o.copied ? "✓ Copied" : "Copy", (_e, cx) => o.copy(cx))))
+      .child(pill(t, `multi-copy-${b.id}`, o.copied ? "✓ Copied" : "Copy", (_e, cx) => o.copy(cx), null, "Copy the reply")))
     .children(open.map(row))
     .when(sent.length > 0, (el) => el.child(div().id(`multi-sent-${b.id}`).mt(4).truncate().text_size(11).text_color(BLUE).tooltip(sent.join("\n")).child(`✓ sent to ${sent.join(", ")}`)))
     .when(n.failed > 0 && !going && !o.busy, (el) => el.child(h_flex().mt(6)
@@ -219,8 +222,9 @@ export function batchPanel(t, b, o) {
  * (the reply input element), hasText, send(text, cx), clear(cx)}.
  */
 export function multiBar(t, o) {
-  const quick = QUICK.map((q) => pill(t, `multi-q-${q}`, q, (_e, cx) => o.send(q, cx)));
-  const go = div().id("multi-send").flex_none().px(10).py(4).rounded(6).border(1).text_size(12).font_semibold()
+  const quick = QUICK.map((q) => pill(t, `multi-q-${q}`, q, (_e, cx) => o.send(q, cx), null, `Send ${q} to ${o.n}`));
+  const go = stop(div().id("multi-send"), "multi-send", o.hasText ? `Send to ${o.n}` : `Send to ${o.n}: type a reply first`)
+    .focus((s) => s.border(2).px(9).py(3).border_color(t.foreground)).flex_none().px(10).py(4).rounded(6).border(1).text_size(12).font_semibold()
     .border_color(o.hasText ? ORANGE : t.border).bg(o.hasText ? ORANGE : t.raised).text_color(o.hasText ? INK : t.dim)
     .when(o.hasText, (el) => el.cursor_pointer().hover((s) => s.opacity(0.88)))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -229,7 +233,7 @@ export function multiBar(t, o) {
   return div().id("multi-bar").w_full().px(10).py(8).rounded(6).border(1).border_color(BLUE).bg(t.raised)
     .child(h_flex().gap(8).items_center()
       .child(div().flex_1().text_size(12).font_semibold().text_color(t.foreground).child(`${o.n} selected`))
-      .child(pill(t, "multi-clear", "clear", (_e, cx) => o.clear(cx), PILL_INK)))
+      .child(pill(t, "multi-clear", "clear", (_e, cx) => o.clear(cx), PILL_INK, "Clear the selection")))
     .child(div().id("multi-field").w_full().mt(6).px(8).py(6).rounded(6).border(1).border_color(t.border).bg(t.background)
       .cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation())
       .child(o.field.text_size(12.5).text_color(t.foreground)))
