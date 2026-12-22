@@ -2,9 +2,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { acquireLock } from "../claude/lock.js";
 import { RUN_CAP_SPEC, capReason, dropRan, isRunNote, lastSaid, nextRuns, runCap } from "../claude/cards.js";
 import { writeModelRecord } from "../claude/model.js";
+import { cardRules } from "./card-rules.mjs";
 import { readRollout, rolloutProvider } from "./rollout.mjs";
 
 const RUN_SPEC = `When the user needs to run a shell command, end your final reply with a "## Your action items" section. Give each command a "**▶ Run:** <short label>" line followed by one fenced sh block. The user can click Run in Herdr to execute the entire block in the session's working directory. The block must work as written, without placeholders or shell prompt characters. Optionally add an "**Expect:** <success condition>" line after the block.
@@ -57,16 +59,26 @@ function main() {
   const session = input?.session_id;
   if (typeof session !== "string" || !session || input.agent_id) return;
   if (!["SessionStart", "UserPromptSubmit", "Stop"].includes(event)) return;
-  const model = codexModel(input);
-  const names = join(dir, "names");
-  const file = join(names, `${terminal}.json`);
-  mkdirSync(names, { recursive: true });
-  const release = acquireLock(`${file}.lock`);
   try {
-    publish(input, dir, terminal, file, runCards, model);
+    const names = join(dir, "names");
+    const file = join(names, `${terminal}.json`);
+    mkdirSync(names, { recursive: true });
+    const model = codexModel(input);
+    const release = acquireLock(`${file}.lock`);
+    try {
+      publish(input, dir, terminal, file, runCards, model);
+    } finally {
+      release();
+    }
   } finally {
-    release();
+    // The format goes out even when the feed can't be written.
+    if (runCards) cardRules(input, { kit: dir, hook: fileURLToPath(import.meta.url), give: () => giveFormat(event) });
   }
+}
+
+// Codex takes extra context from a SessionStart and from a prompt alike.
+function giveFormat(event) {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: RUN_SPEC } }) + "\n");
 }
 
 function publish(input, dir, terminal, file, runCards, model) {
@@ -142,12 +154,6 @@ function publish(input, dir, terminal, file, runCards, model) {
   const cap = runCards && event === "Stop" && !input.stop_hook_active ? runCap(input.last_assistant_message) : null;
   if (cap) {
     process.stdout.write(JSON.stringify({ decision: "block", reason: `Run cards: ${capReason(cap)}. Rewrite your last message to fix this.` }) + "\n");
-  }
-
-  if (runCards && event === "SessionStart") {
-    process.stdout.write(JSON.stringify({
-      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: RUN_SPEC },
-    }) + "\n");
   }
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -275,6 +275,83 @@ test("Codex: a section over the rail's 8 Run cards is sent back once, naming the
   assert.equal(fire("Stop", { turn_id: "turn-a", stop_hook_active: true, last_assistant_message: many }), "");
   const eight = `Ready.\n\n## Your action items\n\n${Array.from({ length: 8 }, (_, i) => card(`c${i + 1}`, `echo ${i + 1}`)).join("\n\n")}`;
   assert.equal(fire("Stop", { turn_id: "turn-a", last_assistant_message: eight }), "");
+});
+
+// A SessionStart that never landed (a machine too busy to start node in time) used to leave the
+// session without the Run card format for good, with nothing to say so.
+const given = (out) => (out ? JSON.parse(out).hookSpecificOutput : null);
+const marks = (f) => join(f.home, ".config", "herdr-kit", "card-rules");
+const mark = (f, session = "session-a") => {
+  try {
+    return JSON.parse(readFileSync(join(marks(f), `codex-${session}.json`), "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+test("Codex: a SessionStart that landed is recorded, and the first prompt adds nothing", (t) => {
+  const f = fixture(t);
+  assert.equal(given(f.fire("SessionStart")).hookEventName, "SessionStart");
+  assert.deepEqual({ ...mark(f), at: 0 }, { session_id: "session-a", state: "given", at: 0 });
+  assert.equal(f.fire("UserPromptSubmit", { prompt: "hi" }), "");
+  f.fire("Stop", { last_assistant_message: "Done." });
+  assert.equal(mark(f).state, "given");
+});
+
+test("Codex: a missed SessionStart gets the Run card format at the next prompt, once, recorded late", (t) => {
+  const f = fixture(t);
+  const spec = given(f.fire("SessionStart", { session_id: "session-old" })).additionalContext;
+  const late = given(f.fire("UserPromptSubmit", { prompt: "hi" }));
+  assert.deepEqual(late, { hookEventName: "UserPromptSubmit", additionalContext: spec });
+  assert.equal(mark(f).state, "late");
+  assert.equal(f.fire("UserPromptSubmit", { prompt: "more" }), "");
+  f.fire("Stop", { last_assistant_message: "Done." });
+  assert.equal(mark(f).state, "late");
+  assert.equal(mark(f, "session-old").state, "given", "another session's mark is its own");
+});
+
+test("Codex: a Stop before any format is recorded missed, and the next prompt still gives it", (t) => {
+  const f = fixture(t);
+  f.fire("SessionStart", { session_id: "session-old" });
+  f.fire("Stop", { last_assistant_message: "Done." });
+  assert.equal(mark(f).state, "missed");
+  assert.match(given(f.fire("UserPromptSubmit", { prompt: "next" })).additionalContext, /\*\*▶ Run:\*\*/);
+  assert.equal(mark(f).state, "late");
+});
+
+test("Codex: a session begun before this hook was installed is taken to have the format", (t) => {
+  const f = fixture(t);
+  const rollout = join(f.home, "old.jsonl");
+  writeFileSync(rollout, "{}\n");
+  // On macOS, an mtime set before a file's birth moves its birthtime back too.
+  const old = new Date(Date.now() - 365 * 86_400_000);
+  utimesSync(rollout, old, old);
+  assert.equal(f.fire("UserPromptSubmit", { prompt: "hi", transcript_path: rollout }), "");
+  assert.equal(mark(f).state, "given");
+});
+
+test("Codex: no format and no mark with Run cards off, for a sub-agent, or for a session id that can't name a file", (t) => {
+  const off = fixture(t, false);
+  for (const ev of ["SessionStart", "UserPromptSubmit", "Stop"]) assert.equal(off.fire(ev, { model: "gpt-7" }), "");
+  assert.equal(existsSync(marks(off)), false);
+  const f = fixture(t);
+  assert.equal(f.fire("UserPromptSubmit", { agent_id: "sub", prompt: "hi" }), "");
+  assert.equal(f.fire("UserPromptSubmit", { session_id: "../x", prompt: "hi" }), "");
+  assert.equal(existsSync(marks(f)), false);
+});
+
+test("Codex: a mark a week old goes at the next SessionStart, but a live session's is kept fresh", (t) => {
+  const f = fixture(t);
+  const path = (s) => join(marks(f), `codex-${s}.json`);
+  const old = new Date(Date.now() - 8 * 86_400_000);
+  f.fire("SessionStart");
+  f.fire("SessionStart", { session_id: "session-gone" });
+  utimesSync(path("session-a"), old, old);
+  utimesSync(path("session-gone"), old, old);
+  f.fire("UserPromptSubmit", { prompt: "still here" });
+  assert.ok(statSync(path("session-a")).mtimeMs > old.getTime() + 86_400_000);
+  f.fire("SessionStart", { session_id: "session-new" });
+  assert.deepEqual(readdirSync(marks(f)).sort(), ["codex-session-a.json", "codex-session-new.json"]);
 });
 
 test("Codex with run_cards off never blocks a long section", (t) => {
