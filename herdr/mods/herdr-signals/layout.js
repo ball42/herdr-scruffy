@@ -29,6 +29,16 @@ export function layoutChanged(mainText, sourceText) {
   }
 }
 
+/**
+ * How long the window stood still inside a pass, in ms: what the gap since the
+ * last look (`seen`, null before the first) has past one poll. With the display
+ * off macOS runs Herdr in the background, and on a busy Mac its polls then
+ * came up to 40 s apart. That time isn't the pass's own.
+ */
+export function windowLate(seen, started, now, pollMs) {
+  return seen === null ? 0 : Math.max(0, now - Math.max(seen, started) - pollMs);
+}
+
 export const RECOVERED_KEEP = 10;
 
 /**

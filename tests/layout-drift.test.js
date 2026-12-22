@@ -25,6 +25,15 @@ test("layout: canonical sorts keys at every level and keeps array order", () => 
   assert.match(LAYOUT_NOTE, /install\.sh/);
 });
 
+test("windowLate: only the time past one poll counts, and only inside the pass", async () => {
+  const { windowLate } = await import("../herdr/mods/herdr-signals/layout.js");
+  assert.equal(windowLate(null, 1000, 5000, 2000), 0, "no earlier look");
+  assert.equal(windowLate(1000, 1000, 3000, 2000), 0, "on time");
+  assert.equal(windowLate(1000, 1000, 21_000, 2000), 18_000);
+  assert.equal(windowLate(1000, 11_000, 21_000, 2000), 8000, "the stretch before the pass began isn't its own");
+  assert.equal(windowLate(9000, 1000, 5000, 2000), 0, "a clock set back");
+});
+
 test("recoveredAppend: appends, caps at 10, migrates an old object, ignores junk", async () => {
   const { recoveredAppend, RECOVERED_KEEP } = await import("../herdr/mods/herdr-signals/layout.js");
   const r = (n) => ({ at: n, stuck: "poll", ran_ms: 1 });
