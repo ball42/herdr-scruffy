@@ -34,7 +34,7 @@ import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToa
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
 import { viewKey, viewTip } from "./view-key.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
-import { LAYOUT_NOTE, layoutChanged, recoveredAppend } from "./layout.js";
+import { LAYOUT_NOTE, layoutChanged, recoveredAppend, windowLate } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
 import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
@@ -256,6 +256,7 @@ export default class Signals extends View {
     this.gridSig = null;
     // The one kit layout (view.js): apply() is its only writer, one pass at a time.
     this.applyPass = null;
+    this.lookedAt = null; // when the poll or a request last ran (noteLook)
     this.again = false; // a request came in while a pass ran: run one more
     this.clicksAside = { focus: {}, grid: {} }; // each shape's clicks the other shape lacks, and its rail
     this.focusTree = null; // ~/.config/herdr-kit/layout-focus-scruffy.json, the undressed focus shape
@@ -1518,6 +1519,17 @@ export default class Signals extends View {
     cx.spawn(async (cx) => { await this.apply(cx, "kick"); cx.notify(); });
   }
 
+  /** A sign the window is running, at each poll and request: time it stood still is added to the running pass's deadline. */
+  noteLook(now) {
+    const pass = this.applyPass;
+    if (pass) {
+      const late = windowLate(this.lookedAt, pass.started, now, this.cfg.poll_ms);
+      pass.expires += late;
+      pass.late += late;
+    }
+    this.lookedAt = now;
+  }
+
   // Only the winning read result can reach layout.set.
   async readLayoutState(name, cx, pass) {
     const read = (path) => readTextFile(`${appHome()}/layouts/${path}`).catch(() => null);
@@ -1528,7 +1540,16 @@ export default class Signals extends View {
     const files = Promise.all([state, layoutFile]);
     let timer;
     const timeout = new Promise((resolve) => {
-      timer = cx.timer.after(LAYOUT_READ_TIMEOUT_MS, () => resolve(null));
+      const arm = () => {
+        const armed = Date.now();
+        timer = cx.timer.after(LAYOUT_READ_TIMEOUT_MS, () => {
+          // Fired late: the window stood still, and the read with it. It gets its time again while the pass lasts.
+          const late = Date.now() - armed - LAYOUT_READ_TIMEOUT_MS > this.cfg.poll_ms;
+          if (late && this.applyPass === pass) arm();
+          else resolve(null);
+        });
+      };
+      arm();
     });
     try {
       const result = await Promise.race([files, timeout]);
@@ -1549,17 +1570,20 @@ export default class Signals extends View {
   async apply(cx, from = "poll") {
     if (!this.cfg || this.retired) return;
     const now = Date.now();
+    this.noteLook(now);
     const previous = this.applyPass;
     if (previous && now < previous.expires) { this.again = true; return; }
 
     // An interrupted host task can leave its promise pending indefinitely.
     // Give each step a deadline and check its identity before touching the layout.
-    const pass = { expires: now + LAYOUT_PASS_LIMIT_MS, from, started: now };
+    // The deadline counts only time the window was running (noteLook).
+    const pass = { expires: now + LAYOUT_PASS_LIMIT_MS, from, started: now, late: 0 };
     this.applyPass = pass;
     try {
       if (previous) {
-        // Which caller started the pass that never finished, and how long it ran: the next stall names its trigger.
-        setShared("kit.layoutApplyRecovered", recoveredAppend(shared("kit.layoutApplyRecovered"), { at: now, stuck: previous.from, ran_ms: now - previous.started }));
+        // Which caller started the pass that never finished, how long it ran, and how much of that the window stood still.
+        // late_ms 0 is a pass Herdr dropped while the window ran.
+        setShared("kit.layoutApplyRecovered", recoveredAppend(shared("kit.layoutApplyRecovered"), { at: now, stuck: previous.from, ran_ms: now - previous.started, late_ms: previous.late }));
         console.log("herdr-signals: resuming after an interrupted layout pass");
       }
       for (let i = 0; i < 4; i++) {
@@ -2000,6 +2024,7 @@ export default class Signals extends View {
   poll(cx) {
     // Another copy may set the badge while this one isn't shown, so set it afresh on taking over.
     if (this.retired) { this.leaveRetired(); return; }
+    this.noteLook(Date.now());
     this.useScenes();
     this.namePanes();
     this.publishViewKey();

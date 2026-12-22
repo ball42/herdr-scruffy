@@ -69,6 +69,34 @@ test("a hang-up whose tab opens late still returns that tab's terminal, not an o
   assert.match(r.out.reply, /hung up/);
 });
 
+test("readReply: 'the window did not answer' isn't a refusal: the window opens the tab when it catches up", () => {
+  assert.equal(readReply('{\n  "error": "the window did not answer"\n}\n', 1).kind, "unknown");
+  assert.equal(readReply('{"error":"the window hung up"}', 1).kind, "unknown");
+});
+
+test("a window that did not answer, whose tab opens late, still returns that tab's terminal", () => {
+  const r = launch("busylate");
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out.terminal, "t9");
+  assert.equal(r.out.recovered, true);
+  assert.match(r.out.reply, /did not answer/);
+});
+
+test("a stalled window is waited for before tab.new is sent", () => {
+  const r = launch("wakes");
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out.terminal, "t9");
+  assert.deepEqual(r.sent, ARGS);
+});
+
+test("a window that never answers is sent nothing: exit 1 with busy, so a retry can't open the tab twice", () => {
+  const r = launch("deaf", ["--wait", "1"]);
+  assert.equal(r.code, 1);
+  assert.equal(r.out.busy, true);
+  assert.match(r.out.error, /nothing was sent/);
+  assert.equal(r.sent, null);
+});
+
 test("a command that outlives --timeout is stopped, and its late tab is found", () => {
   const r = launch("slow", ["--timeout", "3"]);
   assert.equal(r.code, 0, r.err);

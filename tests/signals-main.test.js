@@ -446,8 +446,8 @@ test("an interrupted layout pass expires even when its timer never fires", async
   host.shared["kit.sceneWant"] = "endor";
   const interrupted = view.apply(interruptedCx);
 
-  host.now += 9000;
-  await view.apply(cx);
+  // The window runs all along: a look every second.
+  for (let i = 0; i < 9; i++) { host.now += 1000; await view.apply(cx); }
   assert.equal(host.shared["kit.sceneWant"], "endor");
   assert.equal(host.shared["kit.layoutApplyRecovered"], undefined);
 
@@ -456,7 +456,7 @@ test("an interrupted layout pass expires even when its timer never fires", async
   host.files[path] = new Promise((resolve) => { finishNewRead = resolve; });
   host.shared["kit.sceneWant"] = "hoth";
   const fresh = view.apply(cx);
-  assert.deepEqual(host.shared["kit.layoutApplyRecovered"], [{ at: host.now, stuck: "poll", ran_ms: 10000 }]);
+  assert.deepEqual(host.shared["kit.layoutApplyRecovered"], [{ at: host.now, stuck: "poll", ran_ms: 10000, late_ms: 0 }]);
 
   const writes = sets().length;
   finishRead(null);
@@ -468,6 +468,53 @@ test("an interrupted layout pass expires even when its timer never fires", async
   await fresh;
   assert.equal(host.shared["kit.scene"], "hoth");
   assert.equal(host.shared["kit.sceneWant"], null);
+});
+
+test("a pass keeps its turn while the window itself stood still, and a dropped one is still replaced", async () => {
+  const { cx, view } = await start({}, { tree: coreTree() });
+  const path = "/app/layouts/.state/scruffy.json";
+  const noTimer = { timer: { after: () => ({ cancel() {} }) } };
+  let finishRead;
+  host.files[path] = new Promise((resolve) => { finishRead = resolve; });
+  host.shared["kit.sceneWant"] = "endor";
+  const slow = view.apply(noTimer);
+  // The display is off and Herdr runs once in 20 s: two looks, 40 s, the same pass.
+  for (let i = 0; i < 2; i++) { host.now += 20_000; await view.apply(cx); }
+  assert.equal(host.shared["kit.layoutApplyRecovered"], undefined, "not taken over");
+  finishRead(null);
+  await slow;
+  assert.equal(host.shared["kit.scene"], "endor", "the slow pass wrote the scene");
+
+  // One that really is gone is replaced after 10 s of the window running, and the record says how late the window was.
+  host.shared["kit.sceneWant"] = "hoth";
+  host.files[path] = new Promise(() => {});
+  view.apply(noTimer);
+  host.now += 20_000;
+  await view.apply(cx);
+  delete host.files[path];
+  for (let i = 0; i < 8; i++) { host.now += 1000; await view.apply(cx); }
+  assert.deepEqual(host.shared["kit.layoutApplyRecovered"], [{ at: host.now, stuck: "poll", ran_ms: 28_000, late_ms: 18_000 }]);
+  assert.equal(host.shared["kit.scene"], "hoth");
+});
+
+test("a read timer that fires late with the window gives the read its time before giving up", async () => {
+  const { cx, view } = await start({}, { tree: coreTree() });
+  const path = "/app/layouts/.state/scruffy.json";
+  let finishRead;
+  host.files[path] = new Promise((resolve) => { finishRead = resolve; });
+  const fires = [];
+  const byHand = { timer: { after: (ms, fn) => { fires.push(fn); return { cancel() {} }; } } };
+  host.shared["kit.sceneWant"] = "endor";
+  const pass = view.apply(byHand);
+  host.now += 30_000;
+  fires[0]();
+  await cx.settle();
+  assert.equal(host.shared["kit.layoutReadTimeout"], undefined, "30 s of standing still isn't a slow read");
+  assert.equal(fires.length, 2, "asked again");
+  finishRead(null);
+  await pass;
+  assert.equal(host.shared["kit.scene"], "endor");
+  assert.equal(view.problem, null);
 });
 
 test("the jump key hands kit-jump the past-sessions commands only when the config lists one", async () => {

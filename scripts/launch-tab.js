@@ -7,7 +7,8 @@
 // prints one JSON object and exits:
 //   0  {space, tab, terminal}: the tab is open (with recovered: true and the CLI's
 //      reply when tab.new didn't say so and the tab was found afterwards)
-//   1  {error}: the window answered with an error; no tab will open
+//   1  {error}: the window refused; no tab will open. With busy: true the window
+//      wasn't answering at all, so tab.new was never sent: try again later
 //   3  {error, pending: true, space, name}: no answer and no new tab by --wait;
 //      the window may still open it, so look for a tab of that name later
 //   64 bad usage
@@ -15,22 +16,29 @@
 // Why: `herdr-app do` stops waiting for a busy window after about 35 s, exits 2
 // with "the window hung up" as plain text on stderr (no JSON), and does not
 // take the command back: the window runs it when it catches up, so the tab
-// opens anyway. A caller reading only .terminal then reports a failed launch
+// opens anyway. When Herdr itself notices the stall it answers
+// {"error":"the window did not answer"} and exits 1, and that tab opens late too.
+// A caller reading only .terminal then reports a failed launch
 // for a tab that opens, and may start the agent twice. Here a reply without
 // a terminal is followed by a look at `herdr-app ls` for a tab of that name in
-// that space that wasn't there before the launch.
+// that space that wasn't there before the launch. That needs the tabs of before
+// the launch, so a window that doesn't answer `ls` is waited for first.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const HERDR = process.env.HERDR_APP || "herdr-app";
+const LS_TIMEOUT_MS = 40000; // past the 35 s herdr-app itself waits: a slow answer is still an answer
+
+/** The errors that say the window is stalled, not that it refused: it runs the command when it catches up. */
+const STALLED = /^the window (did not answer|hung up)/;
 
 /** What tab.new's stdout and exit code say: opened, refused (no tab), or unknown. */
 export function readReply(stdout, code) {
   let r;
   try { r = JSON.parse(stdout); } catch { return { kind: "unknown" }; }
   if (r && typeof r.terminal === "string" && r.terminal) return { kind: "opened", space: r.space, tab: r.tab, terminal: r.terminal };
-  if (r && typeof r.error === "string" && code === 1) return { kind: "refused", error: r.error };
+  if (r && typeof r.error === "string" && code === 1 && !STALLED.test(r.error)) return { kind: "refused", error: r.error };
   return { kind: "unknown" };
 }
 
@@ -53,7 +61,7 @@ function tabIds(space) {
 }
 
 function herdrLs() {
-  const r = spawnSync(HERDR, ["ls"], { encoding: "utf8", timeout: 15000 });
+  const r = spawnSync(HERDR, ["ls"], { encoding: "utf8", timeout: LS_TIMEOUT_MS });
   try { return r.status === 0 ? JSON.parse(r.stdout) : null; } catch { return null; }
 }
 
@@ -74,10 +82,15 @@ function main(argv) {
     return 64;
   }
   const timeout = flag(argv, "timeout", 45), wait = flag(argv, "wait", 120), every = flag(argv, "poll", 2);
-  const before = tabIds(args.space) ?? new Set();
+  const say = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+  let before = tabIds(args.space);
+  for (const end = Date.now() + wait * 1000; !before && Date.now() < end; before = tabIds(args.space)) pause(every);
+  if (!before) {
+    say({ error: `Herdr's window didn't answer in ${wait}s, so nothing was sent`, busy: true, space: args.space, name: args.name });
+    return 1;
+  }
   const r = spawnSync(HERDR, ["do", "tab.new", JSON.stringify(args)], { encoding: "utf8", timeout: timeout * 1000 });
   const reply = readReply(r.stdout ?? "", r.status);
-  const say = (o) => process.stdout.write(JSON.stringify(o) + "\n");
   if (reply.kind === "opened") { say({ space: reply.space, tab: reply.tab, terminal: reply.terminal }); return 0; }
   if (reply.kind === "refused") { say({ error: reply.error }); return 1; }
   const told = [r.stdout, r.stderr].map((x) => (x ?? "").trim()).filter(Boolean).join(" ")
