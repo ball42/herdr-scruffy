@@ -6,6 +6,7 @@
 // the scroll position.
 import { div } from "gpui-kit";
 import { ORANGE } from "./look.js";
+import { stop } from "./stops.js";
 
 /** What clicking the arrow does (config `alert_arrow`, published as kit.alertArrow). */
 export const ARROW_MODES = ["scroll-switch", "scroll", "switch"];
@@ -77,11 +78,9 @@ const GLYPH = { up: "▲", down: "▼", left: "◀", right: "▶" };
 export function arrowButton({ dir, target, lit, t, onClick }) {
   const word = (text, size = 12) => div().flex_none().text_size(size).text_color(ORANGE).child(text);
   // A Tab stop: GPUI counts Enter or Space on it as a click; the ring is a shape, not a colour.
-  let el = div().id(`alert-arrow-${dir}`).relative().flex().flex_none().items_center().gap(5)
+  let el = stop(div().id(`alert-arrow-${dir}`), `alert-arrow-${dir}`, `Needs you: ${target.name}`).relative().flex().flex_none().items_center().gap(5)
     .px(8).py(4).rounded(6).border(1).border_color(ORANGE).bg(t.chrome).cursor_pointer()
-    .hover((st) => st.bg(t.hover))
-    .role("button").accessibility_label(`Needs you: ${target.name}`).tab_index(0)
-    .focus((st) => st.border_2().border_color(t.foreground))
+    .hover((st) => st.bg(t.hover))    .focus((st) => st.border_2().border_color(t.foreground))
     .tooltip(`Needs you: ${target.name}`)
     .on_click((e, cx) => onClick(e, cx))
     .child(word(GLYPH[dir] ?? "▲", 10))

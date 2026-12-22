@@ -7,6 +7,7 @@ import { h_flex } from "gpui-base";
 import { hereBar, hereFill } from "./here.js";
 import { cardClick, snoozeGlyph, snoozeLabel, waited } from "./look.js";
 import { focusRing } from "./ring.js";
+import { stop } from "./stops.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -38,11 +39,9 @@ export function agentLine({ line, a }, t, { current, tones, open }) {
     : working ? svg(SPINNER).size(11).flex_none().text_color(t.working).spin(900)
       : div().w(11).flex_none().text_center().text_color(t.muted).child("·");
   const said = [line.text, line.sub, state, age].filter(Boolean);
-  return focusRing(h_flex().id(`top-line-${a.address}`).relative().w_full().pl(10).pr(7).py(2).gap(6).items_center().rounded(5), t)
+  return focusRing(stop(h_flex().id(`top-line-${a.address}`), `top-line-${a.address}`, said.join(", ")).relative().w_full().pl(10).pr(7).py(2).gap(6).items_center().rounded(5), t)
     .when(current, (e) => e.bg(hereFill(tones, t)))
-    .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(said.join(" · ")).on_click(open)
-    .role("button").accessibility_label(said.join(", ")).tab_index(0)
-    .child(glyph)
+    .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(said.join(" · ")).on_click(open)    .child(glyph)
     // The place gives way before the name does: it takes only the room the name leaves.
     .child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(line.text))
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).when(Boolean(where), (e) => e.child(where)))

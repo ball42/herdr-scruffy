@@ -13,8 +13,32 @@
 | `cmd-shift-k` | scruffy, any pane | Jump to an agent by typing its name |
 | `cmd-shift-h` | scruffy, any pane | Share mode: hide names for a screen share or screenshot; again to show them |
 | `cmd-.` | any pane | The key sheet: every key the kit and Herdr bind, as keycaps; type to filter; `cmd-.` or `esc` closes |
+| `cmd-shift-r` | scruffy, any pane | Put the keyboard on the rail, on the row of the agent you're in; again to go back to its terminal |
 | `cmd-alt-u` | scruffy, any pane | Check for updates now and open the update dialog: `Checking…`, then the update on offer, `You're up to date (v0.1.74)`, or why it couldn't check |
 
 Herdr's own next-agent and previous-agent keys (`cmd-]` and `cmd-[`) step down the rail in the order it shows. In Active first (the button at the top of the rail) that is the working and needs-you agents, then the rest, and a card you have open keeps its place until you close it. In Spaces order it is the spaces list's order.
+
+## On the rail
+
+These work while the rail has the keyboard: after `cmd-shift-r`, or Herdr's own `cmd-alt-right`.
+
+| Key | What it does |
+| --- | --- |
+| `up` / `down` | Move between agents (`left` / `right` in the grid's row of cards or chips) |
+| `tab` / `shift-tab` | Go through the agent's buttons: ▶ Run, Copy, Snooze and the rest, then on to the next agent |
+| `enter` or `space` | On an agent's row, open its card or close it; on a button, press it |
+| `esc` | Close the open card (or clear the ticked cards); with neither, go back to the terminal |
+
+Moving never runs, approves or snoozes anything: only `enter` or `space` on a button presses it. The row with the keyboard has a thick border in the text colour and shows the buttons that otherwise wait for the pointer. The keyboard stays on its agent when the rail reorders, and a card you opened with the keys closes onto its agent's row.
+
+In an open card, before you Tab to a button:
+
+| Key | What it does |
+| --- | --- |
+| `1` to `9` | Pick that option of a permission or menu |
+| `enter` | Send the answer or reply |
+| `tab` | On a permission, open the box to deny it with a reason; `tab` again goes on to the buttons |
+| `up` / `down` | Move between a menu's questions |
+| `]` | Open the next agent that needs you |
 
 A key you already bound stays yours, and install prints a notice for it. Once `keys.json` is edited, Herdr stops upgrading its default shortcuts in that file.

@@ -5,6 +5,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { ORANGE, pill } from "./look.js";
+import { stop } from "./stops.js";
 
 const WORDS_MAX = 180;
 
@@ -41,7 +42,7 @@ export function stoppedLine(a, t) {
 /** Open and Leave it. `leave` puts the agent away until its next turn. */
 export function stoppedPills(a, t, { open, leave }) {
   return [
-    pill(t, `stuck-open-${a.address}`, "Open", open),
+    pill(t, `stuck-open-${a.address}`, "Open", open, null, "Open the terminal"),
     pill(t, `stuck-leave-${a.address}`, "Leave it", leave).tooltip("Puts it away until it speaks again"),
   ];
 }
@@ -56,10 +57,9 @@ export function stoppedRows(a, t, { reply, open, leave }) {
   return [
     stoppedLine(a, t),
     words && div().id(`stuck-words-${a.address}`).text_size(12).text_color(t.foreground).tooltip(a.stopped.words).child(words),
-    reply && div().id(`stuck-reply-${a.address}`).w_full().mt(3).px(8).py(5).rounded(6).border(1).border_color(t.border).bg(t.background)
-      .truncate().text_size(12).text_color(t.muted).cursor_text()
-      .role("button").accessibility_label(`Reply to ${a.name}`)
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    reply && stop(div().id(`stuck-reply-${a.address}`), `stuck-reply-${a.address}`, `Reply to ${a.name}`).focus((s) => s.border_color(t.foreground))
+      .w_full().mt(3).px(8).py(5).rounded(6).border(1).border_color(t.border).bg(t.background)
+      .truncate().text_size(12).text_color(t.muted).cursor_text()      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); reply(cx); })
       .child(`Reply to ${a.name}…`),
     h_flex().gap(5).items_center().pt(3).children(stoppedPills(a, t, { open, leave })),

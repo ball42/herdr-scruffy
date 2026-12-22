@@ -19,6 +19,9 @@ export class MultiReply {
     this.field = InputState.new({ placeholder: "Reply to all selected…" });
     this.text = "";
     this.field.on("change", (_e, cx) => { this.text = this.field.value(); cx.notify(); });
+    this.typing = false; // whether the field has the keyboard
+    this.field.on("focus", () => { this.typing = true; });
+    this.field.on("blur", () => { this.typing = false; });
     this.field.on("submit", (_e, cx) => this.send(null, cx));
   }
 

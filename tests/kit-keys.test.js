@@ -82,7 +82,7 @@ test("buildSheet: the filter needs every word, in the label, chord, scope or sec
 });
 
 test("the rail section lists only keys the rail's handlers have", () => {
-  assert.deepEqual(RAIL_KEYS.map((r) => r.chords[0]), ["escape", "enter", "]", "1–9", "up", "tab"]);
+  assert.deepEqual(RAIL_KEYS.map((r) => r.chords[0]), ["up", "tab", "enter", "escape", "enter", "]", "1–9", "up", "tab"]);
 });
 
 test("flatten: a head then its rows", () => {

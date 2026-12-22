@@ -8,6 +8,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
 import { PILL_INK, pill } from "./look.js";
 import { focusRing } from "./ring.js";
+import { spoken, stop } from "./stops.js";
 import { agoText } from "./stuck.js";
 
 const TIP = "Starts it again in the same terminal. A long session may re-read a lot against your plan limit, so check its length first.";
@@ -46,9 +47,10 @@ export function askResume(address, leave = false) {
  * stops at the pill (look.js), so the row under it never hears it.
  */
 function leaveButton(r, t) {
-  return pill(t, `resume-x-${r.address}`, "✕", () => askResume(r.address, true), PILL_INK)
+  const say = r.asleep ? `Forget ${r.name}: its session stays saved` : `Leave ${r.name} ended`;
+  return pill(t, `resume-x-${r.address}`, "✕", () => askResume(r.address, true), PILL_INK, say)
     .tooltip(r.asleep ? "Forget it: its session stays saved" : "Leave it ended")
-    .role("button").accessibility_label(r.asleep ? `Forget ${r.name}: its session stays saved` : `Leave ${r.name} ended`).tab_index(0)
+    .role("button").accessibility_label(say).tab_index(0)
     .focus((s) => s.border_color(t.foreground));
 }
 
@@ -62,7 +64,6 @@ export function resumeRow(r, t) {
     .child(div().truncate().text_size(11).text_color(t.muted).child(endedText(r)));
   const el = focusRing(v_flex().id(`resume-${r.address}`).w_full().rounded(6), t).child(box);
   if (r.starting) return el;
-  return el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(r.asleep ? "Starts the same conversation again in this terminal." : TIP)
-    .role("button").accessibility_label(`${label}, ${endedText(r)}`).tab_index(0)
+  return stop(el, `resume-${r.address}`, spoken(`${label}, ${endedText(r)}`)).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(r.asleep ? "Starts the same conversation again in this terminal." : TIP)
     .on_click(() => askResume(r.address));
 }
