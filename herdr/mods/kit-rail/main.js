@@ -28,6 +28,12 @@ import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
 import { BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
+const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the keyboard comes first
+// Herdr's window, and a text box, take Tab before on_key_down hears it: the box types it. Bindings in the
+// rail's own key context, and in a box inside it, come first.
+const KEYS = "KitRail";
+const TABS = { "kit-rail-next": "tab", "kit-rail-prev": "shift-tab" };
+let bound = false; // the keymap is the app's: once is enough
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
@@ -169,6 +175,7 @@ export default class Rail extends View {
     this.gate = new RunGate();
     this.unfolded = new Map(); // runKey -> {key, pulled} of each Run card shown whole
     this.readFrom = null; // the button whose dialog has the keyboard, when keys opened it
+    this.previewShut = shared("kit.previewShut") ?? null; // when a dialog last closed, as last seen
     this.handle = cx.focus_handle();
     this.stops = new Stops(() => cx.focus_handle());
     this.byKeys = false; // last driven by keys, not the mouse
@@ -185,6 +192,10 @@ export default class Rail extends View {
     // A rail starts with no card open, whatever the last one left behind. The strip and chip-row
     // copies come and go beside it (the grid), and its card may be open then.
     if (!checking() && !props()?.strip && !props()?.compact && shared("kit.railOpen")) setShared("kit.railOpen", null);
+    if (!checking() && !bound) {
+      cx.bind_keys(Object.entries(TABS).flatMap(([action, keystroke]) => [KEYS, `${KEYS} > Input`].map((context) => ({ keystroke, action, context }))));
+      bound = true;
+    }
     // "focusable": pane.go hands the rail the keyboard with "focus".
     cx.spawn(async (acx) => {
       for (;;) {
@@ -206,6 +217,15 @@ export default class Rail extends View {
     } else if (c === "focus" && !(this.readFrom && this.stops.focus(this.readFrom))) this.arrive();
     this.readFrom = null;
     cx.notify();
+  }
+
+  /** The dialog opened from here by keys closed: Herdr gives the keyboard to the terminal, so take it back to the button. */
+  backFromRead(cx) {
+    const at = shared("kit.previewShut") ?? null;
+    if (at === this.previewShut) return;
+    this.previewShut = at;
+    if (!this.readFrom) return;
+    cx.timer.after(READ_BACK_MS, (acx) => this.command("focus", acx));
   }
 
   hasKeyboard() {
@@ -845,12 +865,13 @@ export default class Rail extends View {
       cx.timer.after(0, () => this.answer.release()); // a shared key isn't written while drawing
     }
     runTick(this, agents.some((a) => (a.runs ?? []).some((r) => r.state?.state === "running")), cx);
+    this.backFromRead(cx);
     const here = focused()?.terminal;
     this.flares.update(agents.map((a) => ({ key: a.address, kind: a.attention.kind, since: a.attention.since, pulse: a.attention.pulse, snoozed: Boolean(a.snoozed) })), cx);
     if (model && !this.share) this.answer.sync(agents, cx);
     // A press anywhere on the rail means the person is working here: drop a pending keyboard landing
     // (a card click sets a new one on release, after this).
-    const keys = (el) => el.on_mouse_down("left", () => { this.byKeys = false; if (shared("kit.land")) setShared("kit.land", null); })
+    const keys = (el) => Object.entries(TABS).reduce((e, [action, keystroke]) => e.on_action(action, (_e, kcx) => this.key({ keystroke }, kcx)), el.key_context(KEYS)).on_mouse_down("left", () => { this.byKeys = false; if (shared("kit.land")) setShared("kit.land", null); })
       // The pointer moving over the rail is the mouse again; a button's own press doesn't reach the listener above.
       .on_mouse_move(() => { this.byKeys = false; })
       .track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx)).on_key_up((_e, kcx) => this.moved(kcx));

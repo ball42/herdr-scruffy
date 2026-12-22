@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
+import { boundKey } from "./support/keymap.js";
 
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 const { default: KitPreview } = await import("../herdr/mods/kit-preview/main.js");
@@ -60,7 +61,8 @@ function windowed(make) {
   u.named = (re) => u.stops().find((e) => re.test(call(e, "accessibility_label")));
   u.at = () => { const e = u.stops().find((x) => win.on && call(x, "track_focus") === win.on); return e ? call(e, "accessibility_label") : null; };
   u.press = (re) => { const e = u.named(re); assert.ok(e, `no button ${re} among ${u.names().join(" | ")}`); call(e, "on_click")({ click_count: 1 }, cx); u.draw(); };
-  u.key = (ks) => { call(u.root, "on_key_down")({ keystroke: ks }, cx); u.draw(); };
+  // A Tab the dialog didn't bind takes the keyboard out of it, to whatever is behind.
+  u.key = (ks) => { if (!/tab$/.test(ks)) call(u.root, "on_key_down")({ keystroke: ks }, cx); else if (!boundKey(u.root, ks, cx)) win.on = null; u.draw(); };
   u.focus = (re) => call(u.named(re), "track_focus").focus();
   u.draw();
   return u;
@@ -250,6 +252,30 @@ test("closing the dialog puts a keyboard that opened it back on its button", () 
   u.win.on = null; // the dialog had it
   u.v.command("focus", u.cx);
   assert.match(u.at(), /^Read all 3/);
+});
+
+test("Herdr gives the terminal the keyboard as the dialog closes: the rail takes it back to the button, once, and only when keys opened it", async () => {
+  const d = dialog(SET);
+  await d.v.close();
+  const shut = host.sets.findLast(([k]) => k === "kit.previewShut");
+  assert.ok(shut?.[1], "the dialog says it closed, however it was closed");
+  for (const byKeys of [true, false]) {
+    const u = rail(SET);
+    u.v.byKeys = byKeys;
+    u.focus(/^Read all 3/);
+    u.press(/^Read all 3/);
+    u.win.on = null;
+    host.shared["kit.previewShut"] = shut[1];
+    u.draw();
+    assert.equal(u.at(), null, "not before Herdr's own hand-over");
+    await u.cx.advance(100);
+    u.draw();
+    if (byKeys) assert.match(u.at(), /^Read all 3/); else assert.equal(u.at(), null);
+    u.win.on = null;
+    u.draw();
+    await u.cx.advance(100);
+    assert.equal(u.at(), null, "taken back once");
+  }
 });
 
 test("the dialog shows each step in order with its whole text, where they run and in which folder", () => {
