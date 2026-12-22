@@ -2,6 +2,7 @@
 // card, and when to scroll that card into view. Colours come from
 // kit.here, which herdr-signals works out per theme (colour.js).
 import { div } from "gpui-kit";
+import { BLUE, cardFills, flat, headerFills, quietInk } from "./look.js";
 
 /**
  * The 5-px bar on the left edge of the focused Claude's card, the card's
@@ -55,6 +56,18 @@ export const OPEN_PAD = { l: HERE_PAD.open, r: 11, y: 10 };
 /** The focused Claude's card fill. */
 export function hereFill(tones, t) {
   return tones?.hereFill ?? t.selected;
+}
+
+/**
+ * The theme to draw the focused card, or an open one, with: `t` with its muted and
+ * dim taken toward the foreground just as far as they need to read 4.5:1 on
+ * every fill there. The theme's own are meant for the rail's darker one. The fills:
+ * the card's, a hovered or picked row on it, and the boxes in it.
+ */
+export function cardTheme(t, tones, current) {
+  const cards = cardFills(t, current ? { hereFill: flat(hereFill(tones, t), t.raised) } : null);
+  const fills = [...cards, ...cards.map((c) => flat(`${BLUE}14`, c)), ...headerFills(t)].filter(Boolean);
+  return { ...t, muted: quietInk(t, fills), dim: quietInk({ ...t, muted: t.dim }, fills) };
 }
 
 /**

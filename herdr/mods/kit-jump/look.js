@@ -441,7 +441,7 @@ const luminance = (h) => {
 };
 const ratio = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 // A #rrggbbaa tint (Herdr's hover and selected) laid over `base`; a plain colour as it is.
-const flat = (c, base) => {
+export const flat = (c, base) => {
   if (hex6(c)) return c;
   if (typeof c !== "string" || !/^#[0-9a-fA-F]{8}$/.test(c) || !hex6(base)) return null;
   const a = parseInt(c.slice(7, 9), 16) / 255;
@@ -449,9 +449,15 @@ const flat = (c, base) => {
   return toHex(channels(base).map((v, i) => top[i] * a + v * (1 - a)));
 };
 
-/** The fills a rail button sits on: the card, the rail, a hovered and an open card, and the focused card (kit.here's, when given). */
+/**
+ * The fills a rail button sits on: the card, the rail, a hovered and an open card, on the
+ * strip and in the current space's tray (its accent at tray.js's strength), and the focused
+ * card (kit.here's, when given), each plain and with the pointer on the button.
+ */
 export function cardFills(t, here = null) {
-  return [t?.raised, t?.chrome, flat(t?.hover, t?.raised), flat(t?.selected, t?.raised), here?.hereFill].filter(hex6);
+  const tray = hex6(t?.accent) ? flat(`${t.accent}1c`, t.chrome) : t?.chrome;
+  const cards = [t?.raised, t?.chrome, ...[t?.raised, tray].flatMap((base) => [flat(t?.hover, base), flat(t?.selected, base)]), here?.hereFill];
+  return [...cards, ...cards.map((c) => flat(t?.hover, c))].filter(hex6);
 }
 
 /**
@@ -1037,8 +1043,9 @@ export function placeFolder(place, home) {
   return place.machine || !home ? cwd : cwd === home ? "~" : cwd.startsWith(`${home}/`) ? `~${cwd.slice(home.length)}` : cwd;
 }
 
-// Characters that draw nothing, look like a space or reorder the text around them.
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|(?! )\p{Zs}/gu;
+// Characters that draw nothing, look like a space or reorder the text around them: controls, format characters
+// and odd spaces, then the letters and marks Unicode says to ignore (fillers, variation selectors), and the blank Braille cell.
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{34F}\u{115F}\u{1160}\u{17B4}\u{17B5}\u{180B}-\u{180F}\u{2065}\u{2800}\u{3164}\u{FE00}-\u{FE0F}\u{FFA0}\u{FFF0}-\u{FFF8}\u{E0000}-\u{E0FFF}]|(?! )\p{Zs}/gu;
 
 /** A command's line with those spelled out ("⟨U+202E⟩"), so what is read is what runs. A tab stays. */
 const plainLine = (line) => line.replace(UNSEEN, (c) => (c === "\t" ? c : `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`));
