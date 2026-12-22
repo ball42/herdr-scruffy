@@ -21,18 +21,21 @@ test("the marketplace lists one plugin, the repo itself", () => {
   for (const k of ["homepage", "repository"]) assert.ok(p[k].endsWith("/herdr-scruffy"), k);
 });
 
-test("the plugin's hooks are install.sh's name hook: same script, same events, same fields", () => {
+test("the plugin's hooks are install.sh's name hook and tool-end guard: same scripts, same events, same fields", () => {
   const sh = readFileSync(join(ROOT, "install.sh"), "utf8");
-  const events = sh.match(/^NAME_EVENTS=(.+)$/m)[1].split(",").map(parseEvent);
+  const specs = [["NAME_EVENTS", 'node "${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs"'], ["TOOL_END_EVENTS", 'sh "${CLAUDE_PLUGIN_ROOT}/claude/tool-end.sh"']];
+  const want = {};
   const { hooks } = json("hooks/hooks.json");
-  assert.deepEqual(Object.keys(hooks).sort(), events.map(({ ev }) => ev).sort());
-  for (const { ev, async, timeout, onFailure, matcher } of events) {
-    const h = { type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/claude/name-hook.mjs"', async };
-    if (timeout !== null) h.timeout = timeout;
-    if (onFailure !== null) h.onFailure = onFailure;
-    assert.deepEqual(hooks[ev], [{ ...(matcher ? { matcher } : {}), hooks: [h] }], ev);
+  for (const [list, command] of specs) {
+    for (const { ev, async, timeout, onFailure, matcher } of sh.match(new RegExp(`^${list}=(.+)$`, "m"))[1].split(",").map(parseEvent)) {
+      const h = { type: "command", command, async };
+      if (timeout !== null) h.timeout = timeout;
+      if (onFailure !== null) h.onFailure = onFailure;
+      (want[ev] ??= []).push({ ...(matcher ? { matcher } : {}), hooks: [h] });
+    }
   }
-  assert.ok(existsSync(join(ROOT, "claude/name-hook.mjs")));
+  assert.deepEqual(hooks, want);
+  assert.ok(existsSync(join(ROOT, "claude/name-hook.mjs")) && existsSync(join(ROOT, "claude/tool-end.sh")));
 });
 
 // A gallery install has the plugin alone, so the plugin brings the prompt tap's hooks module too:

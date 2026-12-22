@@ -165,7 +165,7 @@ export function urgentHit(agents) {
     ?? live.find((a) => a.attention.kind === "blocked") ?? null;
 }
 
-/** Addresses in rail order, for setAgentOrder (cmd-] / cmd-[ follow the rail). */
+/** Every agent's address in Herdr's order: what setAgentOrder gets in Spaces order (rail-order.js has Active first's). */
 export function railOrder(model) {
   return model.agents.map((a) => a.address);
 }

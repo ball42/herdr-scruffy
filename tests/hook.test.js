@@ -52,14 +52,14 @@ test("truncate never splits a surrogate pair", () => {
   assert.ok(!lone.test(t));
 });
 
-test("PermissionRequest sets ask; PreToolUse clears it and sets tool", () => {
+test("PermissionRequest sets ask, which stays while another tool runs; PreToolUse sets tool", () => {
   const h = setup();
   h.run("SessionStart");
   h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "curl -sI https://example.com" } });
   assert.equal(h.read().ask.text, "Bash: curl -sI https://example.com");
   h.run("PreToolUse", { tool_name: "Edit", tool_input: { file_path: "/x/grid.js" } });
   const f = h.read();
-  assert.equal(f.ask, null);
+  assert.equal(f.ask.text, "Bash: curl -sI https://example.com");
   assert.equal(f.tool.text, "Edit grid.js");
 });
 
@@ -68,8 +68,10 @@ test("PermissionRequest records a Bash description in perm, and only for Bash", 
   h.run("SessionStart");
   h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "npm test", description: "Run tests" } });
   assert.deepEqual(h.read().perm, { tool: "Bash", detail: "npm test", description: "Run tests" });
+  h.run("Interrupt"); // answered: the next one is on screen
   h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "ls" } });
   assert.deepEqual(h.read().perm, { tool: "Bash", detail: "ls" });
+  h.run("Interrupt");
   h.run("PermissionRequest", { tool_name: "Write", tool_input: { file_path: "/a/b.js", description: "x" } });
   assert.deepEqual(h.read().perm, { tool: "Write", detail: "/a/b.js" });
 });
@@ -112,12 +114,15 @@ test("Code Mode: a Bash permission with no description borrows the script's", ()
   assert.deepEqual(f.perm, { tool: "Bash", detail: "cd 'out2' && npm init -y", description: "Create out2, npm init, touch done.txt" });
   assert.equal(f.ask.text, "Bash: npm init -y");
   // The command's own description still wins.
+  h.run("Interrupt"); // each prompt here is answered before the next
   h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "ls", description: "List" } });
   assert.equal(h.read().perm.description, "List");
   // A later script's description replaces it; other tools never borrow it.
   h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "1", description: "Second script" } });
+  h.run("Interrupt");
   h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "cd '/private/tmp/w' && touch out2/done.txt" } });
   assert.equal(h.read().perm.description, "Second script");
+  h.run("Interrupt");
   h.run("PermissionRequest", { tool_name: "Write", tool_input: { file_path: "/a/b.js" } });
   assert.deepEqual(h.read().perm, { tool: "Write", detail: "/a/b.js" });
   // A script left running past Stop keeps it; the user's next prompt clears it.

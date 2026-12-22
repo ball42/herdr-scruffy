@@ -10,7 +10,7 @@ import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline } from "./here.js";
 import {
   PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
-  matchesAntigravityQuestion, parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
+  matchesAntigravityQuestion, parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permOnScreen, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 
@@ -208,8 +208,9 @@ function menuReadOnly(a, t) {
  * chip, ctx, edge, meta: [elements], runs: [elements], font, overlay}, plus ready (menu
  * answers complete) and hasText (a reply typed).
  */
-function expandedCard(rail, a, t, x) {
+function expandedCard(rail, agent, t, x) {
   const o = rail.open;
+  const a = permOnScreen(agent, o.shown);
   const kind = blockKind(a, o.shown);
   const agy = kind === "menu" && o.agyQuestion && !isRemote(a.address);
   const can = agy || canAnswer(kind, a, o.perm);
@@ -602,7 +603,7 @@ export class OpenCard {
   send(cx) {
     const o = this.open;
     if (!o || o.sending || o.error || !o.shown) return;
-    const a = this.agent(o.address);
+    const a = permOnScreen(this.agent(o.address), o.shown);
     if (!a) return;
     const kind = blockKind(a, o.shown);
     const agyQuestion = kind === "menu" && !isRemote(a.address) ? o.agyQuestion : null;

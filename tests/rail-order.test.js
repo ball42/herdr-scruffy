@@ -3,8 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 
-const { ORDERS, holdFor, holdPlace, isActive, nextOrder, orderButton, orderRail, railOrderOf } = await import("../herdr/mods/kit-rail/order.js");
-const { RAIL_ORDERS, chooseRailOrder, readRailOrder, validRailOrder, withRailConfig } = await import("../herdr/mods/herdr-signals/rail-order.js");
+const { ORDERS, listedAgents, nextOrder, orderButton, railOrderOf } = await import("../herdr/mods/kit-rail/order.js");
+const { RAIL_ORDERS, chooseRailOrder, holdFor, holdPlace, isActive, openCard, orderRail, railList, readRailOrder, validRailOrder, withRailConfig } = await import("../herdr/mods/herdr-signals/rail-order.js");
 const { railRows } = await import("../herdr/mods/kit-rail/here.js");
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 
@@ -119,6 +119,7 @@ function draw(order) {
   host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", chrome: "#101010", raised: "#202020", border: "#303030", muted: "#a0a0a0", dim: "#808080", hover: "#404040", selected: "#505050", accent: "#58a6ff" });
   host.shared["kit.scene"] = "tatooine";
   if (order) host.shared["kit.railOrder"] = order;
+  host.shared["kit.railList"] = railList(fleet(), order, null, null).list;
   host.shared["herdr-kit"] = { current_space: "a", agents: fleet(), rows: [] };
   const r = new Rail();
   const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
@@ -180,25 +181,25 @@ test("a hold is only for Active first, and survives a shorter list", () => {
   assert.deepEqual(holdFor(opened, "a1", list, "active"), { address: "a1", index: 2 });
 });
 
-test("on the rail, a card whose answer box is open stays put when its agent starts working, and moves once it closes", () => {
-  resetHost();
-  host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", chrome: "#101010", raised: "#202020", border: "#303030", muted: "#a0a0a0", dim: "#808080", hover: "#404040", selected: "#505050", accent: "#58a6ff" });
-  host.shared["kit.scene"] = "tatooine";
-  host.shared["kit.railOrder"] = "active";
-  host.shared["herdr-kit"] = { current_space: "a", agents: fleet(), rows: [] };
-  const r = new Rail();
-  const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
-  r.init({}, cx);
-  const order = () => { r.render(cx); return r.lastListed; };
-  assert.deepEqual(addrs(order()), ["a2", "b2", "a1", "b1", "c1"]);
-  // The done agent's card opens, as a click does.
-  r.answer.expand(fleet().find((a) => a.address === "b1"), cx);
-  assert.equal(r.answer.open?.address, "b1");
-  assert.deepEqual(addrs(order()), ["a2", "b2", "a1", "b1", "c1"]);
-  // The answer sent, b1 is working: its open card keeps its row.
-  host.shared["herdr-kit"] = { current_space: "a", agents: fleet().map((a) => (a.address === "b1" ? { ...a, status: "working", attention: { kind: null } } : a)), rows: [] };
-  assert.deepEqual(addrs(order()), ["a2", "b2", "a1", "b1", "c1"]);
-  // The box closes: Active first lifts it.
-  r.answer.close(cx);
-  assert.deepEqual(addrs(order()), ["a2", "b1", "b2", "a1", "c1"]);
+test("railList: the addresses the rail shows, with the open card's hold in them", () => {
+  const a = railList(fleet(), "active", null, null);
+  assert.deepEqual(a, { list: ["a2", "b2", "a1", "b1", "c1"], held: null });
+  const open = railList(fleet(), "active", "b1", a.held);
+  assert.deepEqual(open.held, { address: "b1", index: 3 });
+  const after = fleet().map((x) => (x.address === "b1" ? { ...x, status: "working" } : x));
+  assert.deepEqual(railList(after, "active", "b1", open.held).list, ["a2", "b2", "a1", "b1", "c1"], "open: it stays");
+  assert.deepEqual(railList(after, "active", null, open.held).list, ["a2", "b1", "b2", "a1", "c1"], "closed: it moves");
+  // An add-on's grouped agent has no card, so it isn't listed.
+  assert.deepEqual(railList(fleet().map((x) => (x.address === "a1" ? { ...x, group: "g" } : x)), "spaces", null, null).list, ["a2", "b1", "b2", "c1"]);
+});
+
+test("openCard reads the open card's address out of kit.railOpen", () => {
+  assert.equal(openCard("t1 1797904065661"), "t1");
+  assert.equal(openCard("vps/t1 5"), "vps/t1");
+  for (const v of [null, undefined, "", 3]) assert.equal(openCard(v), null);
+});
+
+test("the rail draws the list herdr-signals published, and its own agents' order before there is one", () => {
+  assert.deepEqual(addrs(listedAgents(fleet(), ["c1", "gone", "a1"])), ["c1", "a1"]);
+  assert.deepEqual(addrs(listedAgents(fleet(), null)), ["a1", "a2", "b1", "b2", "c1"]);
 });

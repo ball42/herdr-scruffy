@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import "./support/gpui-stub.js";
 
 const { div } = await import("gpui-kit");
-const { HERE_BORDER, HERE_PAD, hereBar, hereBorder, hereFill, railAgents, railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
+const { HERE_BORDER, HERE_PAD, hereBar, hereBorder, hereFill, railRows, scrollStep } = await import("../herdr/mods/kit-rail/here.js");
+const { railAgents } = await import("../herdr/mods/herdr-signals/rail-order.js");
 
 test("scrollStep: no scroll on the first render", () => {
   assert.deepEqual(scrollStep(undefined, "t1", 3), { index: null, prev: "t1" });

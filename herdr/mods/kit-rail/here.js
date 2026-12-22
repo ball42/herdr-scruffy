@@ -75,16 +75,6 @@ export function scrollStep(prev, focus, index) {
 }
 
 /**
- * The Claudes the rail lists: all but the ones an add-on shows as a group
- * (`group`, docs/addons.md), keeping a grouped one that waits on the user
- * (blocked, or `stopped` without finishing), so it can be answered from the rail like any other. `open` is the
- * Claude whose card is open: it stays until the card closes, whatever its state.
- */
-export function railAgents(agents, open = null) {
-  return (agents ?? []).filter((a) => !a.group || a.status === "blocked" || Boolean(a.stopped) || a.address === open);
-}
-
-/**
  * The rail list's rows in order, as plain records the render draws: the
  * multi-select bar, the add-on rows marked `top`, each Claude (its `tray` says which space's tray it is
  * drawn in and where: the first row carries the heading and the top edge, the

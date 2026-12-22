@@ -837,8 +837,10 @@ if [ "$(hookcount "$HOME/.claude/settings.json")" = "11" ] && [ "$(jget "$HOME/.
 else
   fail "older unquoted hook adopted"
 fi
+ENDS="$(grep -c "tool-end.sh" "$HOME/.claude/settings.json")"
 "$SP/install.sh" --uninstall >/dev/null 2>&1
 if [ "$(hookcount "$HOME/.claude/settings.json")" = "0" ]; then pass "uninstall removes quoted hook"; else fail "uninstall removes quoted hook"; fi
+if [ "$ENDS" = "2" ] && ! grep -q "tool-end.sh" "$HOME/.claude/settings.json" 2>/dev/null; then pass "the tool-end guard goes in on both of a tool's ends, and out on uninstall"; else fail "the tool-end guard goes in on both of a tool's ends, and out on uninstall ($ENDS)"; fi
 
 # the card hook is added for SessionStart, UserPromptSubmit and Stop only, beside the name hook
 cardcount() {
