@@ -1,8 +1,8 @@
-// The rail's two orders. "spaces" is Herdr's own (space, tab, pane), so cards
-// stay put; "active" lifts the agents that are working or need you to the top,
-// in space order among themselves, and each goes back to its own place once it
-// is quiet. herdr-signals publishes the one chosen as kit.railOrder (config
-// rail_order, then the rail's button through kit.railOrderWant). Pure.
+// The rail's two orders, as its button names them, and its agents in the one chosen. "spaces" is Herdr's own
+// (space, tab, pane), so cards stay put; "active" lifts the agents that are working or need you to the top.
+// herdr-signals works the order out once, for the rail and for the next-agent keys alike
+// (herdr-signals/rail-order.js), and publishes it: kit.railOrder is the choice (config rail_order, then the
+// rail's button through kit.railOrderWant), kit.railList the addresses in that order. Pure.
 
 /** The orders, default first; herdr-signals/rail-order.js keeps the same list (a test checks). */
 export const ORDERS = ["spaces", "active"];
@@ -23,46 +23,12 @@ export function nextOrder(order) {
   return railOrderOf(order) === "active" ? "spaces" : "active";
 }
 
-/**
- * Whether Active first lifts this agent: working, or needing you (blocked, or stopped
- * without finishing). A snoozed or settled one asked not to be lifted, so it keeps its place.
- */
-export function isActive(a) {
-  if (!a || a.snoozed) return false;
-  return a.status === "working" || a.status === "blocked" || Boolean(a.stopped);
-}
-
-/** The rail's agents (in Herdr's order) in the chosen order. */
-export function orderRail(agents, order) {
-  const list = agents ?? [];
-  if (railOrderOf(order) !== "active") return list;
-  return [...list.filter(isActive), ...list.filter((a) => !isActive(a))];
-}
-
-/**
- * The place an open card keeps, so it doesn't jump away while you answer it: in Active first,
- * `{address, index}` of the card whose answer box is open, taken from `list` (the rail's order now)
- * when it opens and kept, unchanged, while that same card stays open. Null when no card is open, when it
- * isn't on the rail, or in Spaces order, where a state change never moves a card.
- * @param prev the hold from the last render, or null
- * @param open the open card's address, or null
- */
-export function holdFor(prev, open, list, order) {
-  if (!open || railOrderOf(order) !== "active") return null;
-  if (prev?.address === open) return prev;
-  const index = (list ?? []).findIndex((a) => a.address === open);
-  return index < 0 ? null : { address: open, index };
-}
-
-/** `list` with the held card put back at its held index (the end, when the list has grown shorter). */
-export function holdPlace(list, held) {
-  const all = list ?? [];
-  if (!held) return all;
-  const i = all.findIndex((a) => a.address === held.address);
-  if (i < 0 || i === held.index) return all;
-  const rest = all.filter((_, n) => n !== i);
-  const at = Math.min(held.index, rest.length);
-  return [...rest.slice(0, at), all[i], ...rest.slice(at)];
+/** The rail's agents in the order herdr-signals published (kit.railList, addresses); until it has, as they come, without an add-on's grouped ones. */
+export function listedAgents(agents, list) {
+  const all = agents ?? [];
+  if (!Array.isArray(list)) return all.filter((a) => !a.group);
+  const at = new Map(all.map((a) => [a.address, a]));
+  return list.map((x) => at.get(x)).filter(Boolean);
 }
 
 /** The order button's words: the order shown, as a glyph and a word, and what a press does. */

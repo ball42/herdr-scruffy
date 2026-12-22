@@ -346,6 +346,21 @@ export function blockKind(a, shown) {
   return null;
 }
 
+const squash = (s) => String(s ?? "").replace(/\s+/g, "");
+
+/**
+ * The agent as the open card draws it. Herdr's own message names the prompt on screen ("approve Bash: npm
+ * test"); when that is another prompt than the hook's, the hook's words go and Herdr's stand in for them.
+ */
+export function permOnScreen(a, shown) {
+  const m = a?.perm && !a.menu ? String(shown?.msg ?? "").match(/^approve\s+([^:\s]+)(?::\s*(.*))?$/s) : null;
+  if (!m) return a;
+  const got = squash(m[2]).replace(/(…|\.\.\.)$/, "");
+  const want = squash(a.perm.detail);
+  if (m[1] === a.perm.tool && (want.startsWith(got) || want.endsWith(got))) return a;
+  return { ...a, perm: null, ask: null };
+}
+
 /** Whether the rail can answer it: parsed data, and the Claude is on this machine. */
 export function canAnswer(kind, a, perm) {
   if (isRemote(a.address)) return false;

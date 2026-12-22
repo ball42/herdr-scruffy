@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
-const { railAgents, railRows } = await import("../herdr/mods/kit-rail/here.js");
+const { railRows } = await import("../herdr/mods/kit-rail/here.js");
+const { railAgents, railList } = await import("../herdr/mods/herdr-signals/rail-order.js");
 const { agoText, quoted } = await import("../herdr/mods/kit-rail/stuck.js");
 const { blockKind, canAnswer, kindLabel } = await import("../herdr/mods/kit-rail/answer.js");
 const { decisionOf } = await import("../herdr/mods/kit-rail/decisions.js");
@@ -39,6 +40,7 @@ function rail(model) {
   resetHost();
   host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", chrome: "#101010", raised: "#202020", border: "#303030", muted: "#a0a0a0", dim: "#808080", hover: "#404040", selected: "#505050", accent: "#58a6ff" });
   host.shared["herdr-kit"] = { current_space: "s1", agents: [], rows: [], ...model };
+  host.shared["kit.railList"] = railList(model.agents, "spaces", null, null).list; // as herdr-signals does
   const cx = fakeCx();
   const r = new Rail();
   r.init({}, fakeCx());

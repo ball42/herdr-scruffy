@@ -1787,6 +1787,51 @@ test("the rail starts in Spaces order; a press of its button is published, kept 
   assert.ok(!host.writes.includes(CONFIG));
 });
 
+test("a permission prompt answered in the terminal leaves the model at once, and isn't there at the next, unrelated prompt", async () => {
+  resetHost();
+  const path = "/home/test/.config/herdr-kit/names/t1.json";
+  const row = (status, since) => [{ address: "t1", tab: "tab1", tab_index: 1, tab_name: "t1", tab_named: false, space: "s1", space_name: "one", pane: "t1", status, since, app: "claude-code", title: "", seq: 1, focused: false }];
+  const t0 = host.now;
+  const p = { id: "b1", key: "k", at: t0, perm: { tool: "Bash", detail: "touch x" }, ask: { text: "Bash: touch x", at: t0 } };
+  host.agents = row("blocked", t0);
+  host.exec = async (cmd, args) => ({ code: 0, stdout: cmd === "find" && args[0].endsWith("/names") ? `1.0 10 ${path}\n` : "", stderr: "" });
+  const { cx } = await start({}, { tree: coreTree(), files: { [path]: JSON.stringify({ session_id: "s1", name: "work", at: t0, perms: [p], perm: p.perm, ask: p.ask }) } });
+  const one = () => { const a = host.shared["herdr-kit"].agents[0]; return [a.perm?.detail ?? null, a.ask]; };
+  assert.deepEqual(one(), ["touch x", "Bash: touch x"]);
+  host.agents = row("working", host.now);
+  await quiet(cx, 2500);
+  assert.deepEqual(one(), [null, null]);
+  host.agents = row("blocked", host.now);
+  await quiet(cx, 2500);
+  assert.deepEqual(one(), [null, null], "the hook's file still lists it: its tool hasn't ended");
+});
+
+test("the next-agent keys follow the rail: its list in Active first, the open card's hold in it, and Herdr's order in Spaces order", async () => {
+  resetHost();
+  const row = (address, status, more = {}) => ({ address, tab: `tab-${address}`, tab_index: 1, tab_name: address, tab_named: false, space: "s1", space_name: "one", pane: address, status, since: null, app: "claude-code", title: "", seq: 1, focused: false, ...more });
+  const agents = [row("a1", "idle"), row("a2", "working"), row("a3", "idle"), row("a4", "working")];
+  const keysNow = () => host.agentOrders.at(-1);
+  host.agents = agents;
+  const { cx } = await start({}, { tree: coreTree() });
+  assert.deepEqual(keysNow(), ["a1", "a2", "a3", "a4"]);
+  host.shared["kit.railOrderWant"] = "active";
+  await quiet(cx, 400);
+  assert.deepEqual(keysNow(), ["a2", "a4", "a1", "a3"], "at the press, not the next poll");
+  assert.deepEqual(host.shared["kit.railList"], keysNow(), "the list the rail draws");
+  // a3's card is open while it starts working: the rail holds its row, so the keys do too.
+  host.shared["kit.railOpen"] = "a3 5";
+  await quiet(cx, 400);
+  host.agents = agents.map((a) => (a.address === "a3" ? { ...a, status: "working", seq: 2 } : a));
+  await quiet(cx, 5000);
+  assert.deepEqual(keysNow(), ["a2", "a4", "a1", "a3"]);
+  host.shared["kit.railOpen"] = null;
+  await quiet(cx, 400);
+  assert.deepEqual(keysNow(), ["a2", "a3", "a4", "a1"]);
+  host.shared["kit.railOrderWant"] = "spaces";
+  await quiet(cx, 400);
+  assert.deepEqual(keysNow(), ["a1", "a2", "a3", "a4"]);
+});
+
 test("a saved press holds across a restart until config rail_order is edited; a bad one is named on the strip", async () => {
   resetHost();
   const { cx, view } = await start({}, { tree: coreTree(), files: { [RAIL_ORDER]: JSON.stringify({ order: "active", config: "spaces" }) } });

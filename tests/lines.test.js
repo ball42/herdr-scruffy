@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import { MAX_LINES, MAX_ROWS, readAddon } from "../herdr/mods/herdr-signals/addons.js";
+import { railList } from "../herdr/mods/herdr-signals/rail-order.js";
 
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 const { ageText, linesFor, tabClick } = await import("../herdr/mods/kit-rail/lines.js");
@@ -39,7 +40,8 @@ function rail(model, more = {}) {
   resetHost();
   host.now = T;
   host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", chrome: "#101010", raised: "#202020", border: "#303030", muted: "#a0a0a0", dim: "#808080", hover: "#404040", selected: "#505050", accent: "#58a6ff" });
-  Object.assign(host.shared, { "herdr-kit": { current_space: "s1", agents: [], rows: [], ...model }, ...more });
+  // As herdr-signals publishes them: the rail's list beside the model.
+  Object.assign(host.shared, { "kit.railList": railList(model.agents, "spaces", null, null).list, "herdr-kit": { current_space: "s1", agents: [], rows: [], ...model }, ...more });
   const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
   const r = new Rail();
   r.init({}, cx);

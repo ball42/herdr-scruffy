@@ -57,7 +57,8 @@ import { cacheMinutes, coldIn, isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
-import { chooseRailOrder, readRailOrder, validRailOrder, withRailConfig } from "./rail-order.js";
+import { permFiles, permStep } from "./perms.js";
+import { chooseRailOrder, openCard, railList, readRailOrder, validRailOrder, withRailConfig } from "./rail-order.js";
 import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups, withGuestButtons } from "./addons.js";
 import { checkNotes, parseCheck, parseSource, updateButton, updateDue } from "./update.js";
 
@@ -207,6 +208,10 @@ export default class Signals extends View {
     this.railOrderPath = `${home()}/.config/herdr-kit/rail-order.json`;
     this.railOrder = null; // rail-order.js's state, once rail-order.json is read
     this.railOrderCfg = "spaces"; // config rail_order, checked
+    this.railHeld = null; // rail-order.js's hold on the open card's row
+    this.railCard = null; // the open card's address, as last seen
+    this.keyOrder = null; // what setAgentOrder last got, as JSON
+    this.permState = {}; // perms.js's memory of which permission prompt was on screen
     this.railOrderProblem = null;
     this.railOrderWriting = null;
     // Add-on data published before this start is a past session's (addons.js readAddon).
@@ -367,6 +372,8 @@ export default class Signals extends View {
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.railOrderWant")) this.chooseRailOrder();
+        // A card opened or closed on the rail holds its row, or lets it go.
+        if (openCard(shared("kit.railOpen")) !== this.railCard) { this.railCard = openCard(shared("kit.railOpen")); this.placeRail(); }
         if (shared("kit.resumeWant")) this.resumePress(cx);
         if (shared("kit.sleepWant")) this.sleepPress(cx);
         if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
@@ -1190,7 +1197,25 @@ export default class Signals extends View {
     if (!this.owns()) return;
     this.railOrder = state;
     if (shared("kit.railOrder") !== state.order) setShared("kit.railOrder", state.order);
+    this.placeRail();
     if (save) this.saveRailOrder().catch(() => null);
+  }
+
+  /**
+   * Publishes the rail's order (kit.railList) and gives the next-agent keys the same one, so cmd-] and cmd-[
+   * step down the rail: in Active first its list, the open card's hold included; in Spaces order the model's.
+   * Written when it changes; `fresh` (a new model) sets the keys again, since another layout's list may have.
+   */
+  placeRail(model = this.model, fresh = false) {
+    if (!model || !this.railOrder || !this.owns() || checking()) return;
+    const { list, held } = railList(model.agents, this.railOrder.order, openCard(shared("kit.railOpen")), this.railHeld);
+    this.railHeld = held;
+    if (JSON.stringify(shared("kit.railList") ?? null) !== JSON.stringify(list)) setShared("kit.railList", list);
+    const order = this.railOrder.order === "active" ? list : railOrder(model);
+    const sig = JSON.stringify(order);
+    if (!fresh && sig === this.keyOrder) return;
+    this.keyOrder = sig;
+    setAgentOrder(order);
   }
 
   /** The rail button's press (kit.railOrderWant). */
@@ -1998,7 +2023,11 @@ export default class Signals extends View {
       // A background session's file goes to the terminal showing it (folder.js).
       const read = { ...this.files, ...this.remoteAll("files") };
       this.bgHomes = backgroundHomes(raw, read);
-      const files = homeBackground(raw, read, this.bgHomes);
+      const homed = homeBackground(raw, read, this.bgHomes);
+      // Of the permission prompts a session has waiting, the one on its screen (perms.js).
+      const perms = permStep(this.permState, raw, homed, now);
+      this.permState = perms.state;
+      const files = permFiles(homed, perms.shown);
       this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
       const noHooks = this.namesLoaded && hooksMissing(raw.filter(isClaude).map((a) => a.address), this.seenAt, files, now);
       if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
@@ -2062,8 +2091,8 @@ export default class Signals extends View {
       const json = JSON.stringify(model);
       if (json !== this.lastModel) {
         this.lastModel = json;
+        this.placeRail(model, true);
         setShared("herdr-kit", model);
-        setAgentOrder(railOrder(model));
       }
       this.checkLost(model, states, now);
       // Focus runs out on its own, so a forgotten toggle can't hide finished Claudes for good.

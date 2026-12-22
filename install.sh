@@ -76,6 +76,7 @@ OLD_KIT_LAYOUT="$(node "$REPO/scripts/make-layout.js" --old 2>/dev/null || true)
 # The overlay's script (docs/addons.md, Overlays): HERDR_KIT_PRIVATE names it, else private/install.sh.
 PRIVATE="${HERDR_KIT_PRIVATE:-$REPO/private/install.sh}"
 HOOK_CMD="node \"$REPO/claude/name-hook.mjs\""
+TOOL_END_CMD="sh \"$REPO/claude/tool-end.sh\""
 CARD_CMD="node \"$REPO/claude/card-hook.mjs\""
 # The name hook only writes its file and tells Claude nothing, so every event runs
 # async: Claude never waits on node's startup, which takes ~150 ms on a quiet Mac
@@ -92,6 +93,9 @@ CARD_CMD="node \"$REPO/claude/card-hook.mjs\""
 # PostToolUse, for the AskUserQuestion tool alone, says a question was answered, and
 # Interrupt that it was dismissed (Claude Code 2.1.335 on; it ignores async there).
 NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:async,PermissionRequest:async:timeout=5:onFailure=continue,PreToolUse:async:timeout=5:onFailure=continue,PostToolUse:async:timeout=5:matcher=AskUserQuestion,Interrupt:timeout=5,SubagentStart:async,SubagentStop:async,SessionEnd
+# Every other tool's end matters only while a permission prompt waits (its own tool's end says it was
+# answered), so those two events run a few lines of sh, which start the name hook only then.
+TOOL_END_EVENTS=PostToolUse:async:timeout=5,PostToolUseFailure:async:timeout=5
 CARD_EVENTS=SessionStart,UserPromptSubmit,Stop
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 # The status line install replaced, kept for statusline.mjs and for --uninstall.
@@ -233,7 +237,7 @@ tidy_backups() {
 
 if [ "$MODE" = "--uninstall" ]; then
   node "$REPO/scripts/merge-config.js" unwrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" || true
-  node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$CARD_CMD" || true
+  node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" -- "$CARD_CMD" || true
   if tap_ours; then rm -f "$TAP_LINK" || true; fi
   [ -f "$APP_HOME/keys.json" ] && { node "$REPO/scripts/merge-config.js" unkeys "$APP_HOME/keys.json" || true; }
   [ -f "$PRIVATE" ] && { bash "$PRIVATE" --uninstall || true; }
@@ -333,12 +337,12 @@ if [ "$MODE" = "--check" ]; then
   elif [ ! -f "$CLAUDE_SETTINGS" ] || ! grep -q "name-hook.mjs" "$CLAUDE_SETTINGS"; then
     echo "skip  $CLAUDE_SETTINGS (no kit hooks: ./install.sh --hooks adds them)"
   elif [ "$(cards_hook_on)" = "yes" ]; then
-    if node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS" 2>/dev/null; then
+    if node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS" 2>/dev/null; then
       ok_line "$CLAUDE_SETTINGS (name and card hooks)"
     else
       drift_line "$settings_name" "$CLAUDE_SETTINGS (name or card hook missing or out of date: rerun ./install.sh)"
     fi
-  elif node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" 2>/dev/null; then
+  elif node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" 2>/dev/null; then
     ok_line "$CLAUDE_SETTINGS (name hook)"
   else
     drift_line "$settings_name" "$CLAUDE_SETTINGS (name hook missing or out of date: rerun ./install.sh)"
@@ -789,7 +793,7 @@ if [ "$HOOKS" = "yes" ]; then
   if [ "$(name_plugin_on)" = "yes" ]; then
     # The plugin runs the name hook, so install adds no second copy and takes out one it
     # added before. The card hook still rides on run_cards, but an update adds none.
-    if node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" \
+    if node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" \
       && if [ "$(cards_hook_on)" = "yes" ] && { [ -z "$KEEP" ] || grep -qF "$CARD_HOOK_FILE" "$CLAUDE_SETTINGS"; }; then
         node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS"
       else
@@ -800,14 +804,14 @@ if [ "$HOOKS" = "yes" ]; then
       echo "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
     fi
   elif [ "$(cards_hook_on)" = "yes" ]; then
-    if node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS"; then
+    if node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS"; then
       echo "Claude name and card hooks are in $CLAUDE_SETTINGS (restart Claude sessions to load them)"
     else
       echo "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
     fi
   else
     # run_cards off (or no card hook here): the name hook only, and a card hook the kit added earlier goes.
-    if node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" \
+    if node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" \
       && node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$CARD_CMD"; then
       echo "Claude name hook is in $CLAUDE_SETTINGS (restart Claude sessions to load it)"
     else

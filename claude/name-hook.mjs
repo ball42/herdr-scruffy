@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { gitBranch } from "./git.js";
 import { acquireLock } from "./lock.js";
 import { askCards, askText, backgroundWork, cardKind, countTurns, dropRan, isHarnessPrompt, lastAssistantText, lastSaid, menuFromInput, namesKey, nextRuns, turnText } from "./cards.js";
+import { callKey, callSeen, permDone, permUp } from "./perms.js";
 import { questionDone, questionUp } from "./questions.js";
 import { cacheMinutesOf, planPathOf, subStarted, subStopped } from "./rollup.js";
 import { latestTitles, summarizeAsk, summarizeTool } from "./titles.js";
@@ -27,6 +28,12 @@ function readTail(path) {
   }
   return buf.toString("utf8");
 }
+
+/** The call's id, or null. */
+const idOf = (input) => (typeof input.tool_use_id === "string" ? input.tool_use_id : null);
+
+/** A tool other than the question ended. */
+const toolEnded = (event, input) => (event === "PostToolUse" || event === "PostToolUseFailure") && input.tool_name !== "AskUserQuestion";
 
 /** SessionEnd reasons that mean the user meant to leave. */
 const USER_EXITS = new Set(["prompt_input_exit", "logout"]);
@@ -84,14 +91,17 @@ function main() {
   // Code Mode: Poll only waits for the scripts beside it. One of them may have just
   // put up a question or a permission prompt, which another tool call would clear.
   if (event === "PreToolUse" && input.tool_name === "Poll") return;
-  // Only a question's end matters there (install's matcher asks for no other tool).
-  if (event === "PostToolUse" && input.tool_name !== "AskUserQuestion") return;
+  // A tool's end, through tool-end.sh, which runs this only while a permission prompt waits.
+  // A question's own end comes without it (install's AskUserQuestion matcher), so never count it twice.
+  const toolEnd = process.argv[2] === "tool-end";
+  if ((event === "PostToolUse" || event === "PostToolUseFailure") && (input.tool_name === "AskUserQuestion") === toolEnd) return;
   // A background subagent's tool calls carry the parent's session_id and an
   // agent_id (set only inside a subagent). They must not touch the parent's
-  // record, or a subagent's next command wipes the Decide buttons.
-  if ((event === "PreToolUse" || event === "PostToolUse") && typeof input.agent_id === "string" && input.agent_id) return;
+  // record, or a subagent's next command wipes the Decide buttons. Its permission
+  // prompt is on the parent's screen, though, so that one's end counts.
+  if ((event === "PreToolUse" || (event === "PostToolUse" && !toolEnd)) && typeof input.agent_id === "string" && input.agent_id) return;
   // PermissionRequest and PreToolUse fire on every tool call: patch the file, never read the transcript.
-  const fast = event === "PermissionRequest" || event === "PreToolUse" || event === "PostToolUse" || event === "Interrupt" || event === "SubagentStart" || event === "SubagentStop" || event === "SessionEnd";
+  const fast = event === "PermissionRequest" || event === "PreToolUse" || event === "PostToolUse" || event === "PostToolUseFailure" || event === "Interrupt" || event === "SubagentStart" || event === "SubagentStop" || event === "SessionEnd";
   // Only the user leaving a session is kept: after /clear and /resume another one goes on in its place,
   // and a session that was killed or lost should still be offered again.
   if (event === "SessionEnd" && !USER_EXITS.has(input.reason)) return;
@@ -103,12 +113,26 @@ function main() {
   mkdirSync(dir, { recursive: true });
   const release = acquireLock(`${file}.lock`);
   try {
-    update(input, terminal, event, fast, dir, file);
+    markWaiting(terminal, update(input, terminal, event, fast, dir, file));
   } finally {
     release();
   }
 }
 
+/** Keeps the mark tool-end.sh looks for while a permission prompt waits; `waiting` undefined changes nothing. */
+function markWaiting(terminal, waiting) {
+  if (waiting === undefined) return;
+  const dir = join(homedir(), ".config", "herdr-kit", "perm");
+  const mark = join(dir, `${process.env.HC_TERMINAL_ID}.${terminal}`);
+  if (waiting) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(mark, "");
+  } else {
+    try { unlinkSync(mark); } catch { /* none was up */ }
+  }
+}
+
+/** Patches the terminal's names file for one event. Returns whether a permission prompt waits, or undefined when the event isn't its business. */
 function update(input, terminal, event, fast, dir, file) {
   let prev = null;
   try {
@@ -120,7 +144,7 @@ function update(input, terminal, event, fast, dir, file) {
   // its name when the title fell out of the tail we read.
   const same = prev && prev.session_id === input.session_id;
   // A late exit from the session before this one says nothing about the one here now; nor does the end of its question.
-  if ((event === "SessionEnd" || event === "PostToolUse" || event === "Interrupt") && !same) return;
+  if ((event === "SessionEnd" || event === "PostToolUse" || event === "PostToolUseFailure" || event === "Interrupt") && !same) return;
   const now = Date.now();
   const keep = (k) => (same ? (prev[k] ?? null) : null);
   let next;
@@ -180,9 +204,11 @@ function update(input, terminal, event, fast, dir, file) {
     };
   }
 
-  // The questions up, the one on screen first (questions.js), and the words of a permission waiting behind them.
+  // The questions up, the one on screen first (questions.js).
   next.questions = keep("questions") ?? (next.menu ? [{ id: null, menu: next.menu, ask: next.ask }] : []);
-  next.held_ask = keep("held_ask");
+  // The permission prompts up, the same way, and the calls that may yet put one up (perms.js).
+  next.perms = keep("perms") ?? (next.perm ? [{ id: null, key: null, at: now, perm: next.perm, ask: keep("held_ask") ?? next.ask }] : []);
+  next.calls = keep("calls") ?? [];
 
   // Cold-cache stamp, running sub-agents and the plan being worked from: carried across every event.
   next.stop_at = keep("stop_at");
@@ -219,14 +245,17 @@ function update(input, terminal, event, fast, dir, file) {
       next.runs = nextRuns(next.runs, turnText(readTail(input.transcript_path)), ranClean(next.runs));
       next.ask_turn = true;
     }
+  } else if (toolEnded(event, input)) {
+    // A tool ended: if it had put up a permission prompt, that one was answered.
+    next.perms = permDone(next.perms, idOf(input), callKey(input.tool_name, input.tool_input));
   } else if (event === "PostToolUse") {
     // Answered. A permission that waited behind it, or the next question, is on screen now.
-    next.questions = questionDone(next.questions, typeof input.tool_use_id === "string" ? input.tool_use_id : null, menuFromInput(input.tool_input));
+    next.questions = questionDone(next.questions, idOf(input), menuFromInput(input.tool_input));
   } else if (event === "Interrupt") {
     // Esc on a question or a permission ends the turn with no Stop: nothing is asked any more.
     if (next.card === "decide") next.card = next.runs.length ? "run" : null;
     next.questions = [];
-    next.perm = null;
+    next.perms = [];
   } else if (event === "UserPromptSubmit" && isHarnessPrompt(input.prompt)) {
     // The ▶ Run terminal reporting back, or a subagent or background task
     // finishing (even while a menu is up), not the user: the cards stay.
@@ -240,7 +269,7 @@ function update(input, terminal, event, fast, dir, file) {
     next.note_turn = false;
     next.ask_turn = false;
     next.questions = [];
-    next.perm = null;
+    next.perms = [];
     next.ask_text = null;
     next.said = null;
     next.script = null;
@@ -260,19 +289,22 @@ function update(input, terminal, event, fast, dir, file) {
     next.note_turn = false;
     next.ask_turn = false;
     next.questions = [];
-    next.perm = null;
+    next.perms = [];
     next.ask_text = askText(text);
     next.said = lastSaid(text);
   } else if (event === "PermissionRequest") {
     const ti = input.tool_input;
     const detail = ti?.command ?? ti?.file_path ?? summarizeAsk(input.tool_name, ti);
-    next.perm = { tool: String(input.tool_name ?? ""), detail: String(detail ?? "") };
+    const perm = { tool: String(input.tool_name ?? ""), detail: String(detail ?? "") };
     // Bash's own description of the command: the one extra line its permission box shows, so the deck can tell it from a second command line.
-    if (input.tool_name === "Bash" && typeof ti?.description === "string" && ti.description.trim()) next.perm.description = ti.description;
-    else if (input.tool_name === "Bash" && next.script) next.perm.description = next.script;
+    if (input.tool_name === "Bash" && typeof ti?.description === "string" && ti.description.trim()) perm.description = ti.description;
+    else if (input.tool_name === "Bash" && next.script) perm.description = next.script;
+    const sub = typeof input.agent_id === "string" && input.agent_id !== "";
+    const ask = { text: summarizeAsk(input.tool_name, ti), at: now };
+    Object.assign(next, permUp(next.calls, next.perms, { key: callKey(input.tool_name, ti), at: now, perm, ask, ...(sub ? { sub } : {}) }));
   } else if (event === "PreToolUse") {
-    // Another script's call says nothing about a question that is up, or about a permission waiting behind it.
-    if (!next.questions.length) next.perm = null;
+    // Another script's call says nothing about a question or a permission prompt that is up.
+    if (idOf(input) !== null) Object.assign(next, callSeen(next.calls, next.perms, { id: idOf(input), key: callKey(input.tool_name, input.tool_input), at: now }));
     next.plan = planPathOf(input.tool_name, input.tool_input, input.cwd) ?? next.plan;
     const d = input.tool_input?.description;
     if (input.tool_name === "REPL" && typeof d === "string" && d.trim()) next.script = d;
@@ -281,6 +313,9 @@ function update(input, terminal, event, fast, dir, file) {
   } else if (event === "SubagentStop") {
     next.subagents = subStopped(next.subagents, input.agent_id);
   }
+  // A new session or a compacted one starts with no prompt up; one that ends leaves none.
+  if (event === "SessionStart" || event === "SessionEnd") next.perms = [];
+  if (event === "UserPromptSubmit" || event === "Stop" || event === "SessionStart") next.calls = [];
   if (event === "Stop") {
     // The turn ended: its prompt cache lifetime starts now, and no sub-agent is still the turn's.
     next.stop_at = now;
@@ -292,26 +327,18 @@ function update(input, terminal, event, fast, dir, file) {
   // When this card first showed, so herdr can fade one left unanswered.
   next.card_at = next.card && same && prev.card === next.card ? (prev.card_at ?? now) : next.card ? now : null;
 
+  // What is on screen: the first question, else the first permission prompt.
   const waiting = next.questions[0] ?? null;
   next.menu = waiting?.menu ?? null;
-  if (event === "PermissionRequest") {
-    next.ask = { text: summarizeAsk(input.tool_name, input.tool_input), at: now };
-    if (waiting && input.tool_name !== "AskUserQuestion") next.held_ask = next.ask;
-  } else if (event === "PostToolUse" || event === "Interrupt") {
-    next.ask = next.perm ? next.held_ask : null;
-  } else if (event === "PreToolUse") {
-    next.tool = { text: summarizeTool(input.tool_name, input.tool_input), at: now };
-    next.ask = null;
-  } else if (event === "UserPromptSubmit" || event === "Stop" || event === "SessionStart") {
-    next.ask = null;
-    next.tool = null;
-  }
-  if (waiting) next.ask = waiting.ask;
-  else next.held_ask = null;
+  next.perm = next.perms[0]?.perm ?? null;
+  next.ask = (waiting ?? next.perms[0])?.ask ?? null;
+  if (event === "PreToolUse") next.tool = { text: summarizeTool(input.tool_name, input.tool_input), at: now };
+  else if (event === "UserPromptSubmit" || event === "Stop" || event === "SessionStart") next.tool = null;
 
   if (event === "SessionStart") {
     try {
       cleanStale(dir, `${terminal}.json`);
+      cleanStale(join(homedir(), ".config", "herdr-kit", "perm"), null); // a killed session's mark
     } catch {
       // no folder yet
     }
@@ -320,10 +347,12 @@ function update(input, terminal, event, fast, dir, file) {
   next.branch = gitBranch(input.cwd) ?? keep("branch");
   // Same state: skip the write, keeping the old timestamps.
   const strip = (o) => JSON.stringify({ ...o, ask: o.ask?.text ?? null, tool: o.tool?.text ?? null });
-  if (prev && strip(prev) === strip(next)) return;
+  const up = next.perms.length > 0;
+  if (prev && strip(prev) === strip(next)) return up;
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(next) + "\n");
   renameSync(tmp, file);
+  return up;
 }
 
 try {

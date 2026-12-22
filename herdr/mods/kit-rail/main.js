@@ -12,7 +12,7 @@ import { checking, focused, nextCommand, notify, panes, props, run, settings, se
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
-import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railAgents, railRows, scrollStep } from "./here.js";
+import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
@@ -22,7 +22,7 @@ import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
 import { focusRing } from "./ring.js";
-import { holdFor, holdPlace, nextOrder, orderButton, orderRail } from "./order.js";
+import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { BLUE, Flares, ORANGE, PILL_INK, maskModel, realRun, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runStatus, runningText, runTick, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -663,11 +663,9 @@ export default class Rail extends View {
 
     // The Claudes an add-on groups are its row's to show; the strip and chip row above still list them.
     const order = shared("kit.railOrder");
-    // An open card keeps its row until its box closes, so Active first can't move it out of view (order.js holdFor).
-    const open = this.share ? null : this.answer.open?.address ?? null;
-    const ordered = orderRail(railAgents(agents, this.answer.open?.address), order);
-    this.held = holdFor(this.held, open, ordered, order);
-    const listed = holdPlace(ordered, this.held);
+    // herdr-signals orders the list, and holds an open card's row in it (kit.railOpen), so cmd-] and cmd-[ step
+    // through what is drawn here.
+    const listed = listedAgents(agents, shared("kit.railList"));
     this.lastListed = listed;
     if (!this.share) this.multi.sync(listed, cx);
     const bar = this.share ? null : this.multi.bar(t);

@@ -10,6 +10,7 @@ const { chipSize, ICON_ROOM } = await import("../herdr/mods/kit-rail/fit.js");
 const { trayLook, withAlpha, headingInk, contrastOf, over, toward, LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS } = await import("../herdr/mods/kit-rail/tray.js");
 const { modelChip: drawChip } = await import("../herdr/mods/kit-rail/look.js");
 const { modelChip } = await import("../herdr/mods/herdr-signals/models.js");
+const { railList } = await import("../herdr/mods/herdr-signals/rail-order.js");
 
 const NIGHT = { foreground: "#e6edf3", muted: "#aaa", dim: "#888", chrome: "#111", raised: "#222", hover: "#333", border: "#444", selected: "#555", background: "#000", accent: "#8fbf6a" };
 const NIGHT2 = { ...NIGHT, accent: "#a98bff" };
@@ -278,6 +279,7 @@ test("an add-on's top row is a button above the trays that presses its id; group
   const waiting = { ...agent("w", "s1"), status: "blocked", group: "batch-4", attention: { kind: "blocked", since: 1 } };
   const top = { id: "batch", text: "Batch 4 · 2 of 6 done", sub: "3 working", side: "1h 5m", press: "batch:4", top: true };
   host.shared["herdr-kit"] = { agents: [...agents, grouped, waiting], current_space: "s2", rows: [{ id: "x", text: "loose" }, top] };
+  host.shared["kit.railList"] = railList([...agents, grouped, waiting], "spaces", null, null).list; // as herdr-signals does
   const draw = () => r.render({ ...fakeCx(), focus_handle: () => ({ focus() {} }) });
   const root = draw();
   const ids = walk(root).map((x) => last(x, "id")).filter((i) => /^(top|tray|loose)-/.test(i ?? ""));
@@ -292,6 +294,7 @@ test("an add-on's top row is a button above the trays that presses its id; group
   assert.equal(host.shared["kit.addon.press"].id, "batch:4");
   // Every Claude grouped and none waiting: the rail doesn't claim there are none.
   host.shared["herdr-kit"] = { agents: [grouped], current_space: "s2", rows: [top] };
+  host.shared["kit.railList"] = [];
   assert.ok(text(draw()).includes("No other agents"));
 });
 

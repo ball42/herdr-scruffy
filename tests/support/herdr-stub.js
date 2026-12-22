@@ -28,6 +28,7 @@ export const host = {
   runs: [], // [action, args] for run()
   themeJson: "{}", // theme()
   props: {}, // props()
+  agentOrders: [], // each setAgentOrder() list, in call order
   badges: [], // each setBadge() text, in call order
   checking: false, // checking()
   spaces: [], // spaces()
@@ -74,7 +75,7 @@ export const run = (a, args) => { h.runs.push([a, args]); if (h.onRun) h.onRun(a
 export const nextCommand = () => { h.commandWaits = (h.commandWaits ?? 0) + 1; return new Promise(() => {}); };
 export const watchFolder = () => new Promise(() => {});
 export const focused = () => h.focused;
-export const setAgentOrder = () => null;
+export const setAgentOrder = (list) => { h.agentOrders.push(list); return null; };
 export const settings = () => h.settings;
 export const spaces = () => h.spaces;
 export const machines = () => h.machines;
@@ -186,6 +187,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }
