@@ -141,7 +141,7 @@ function permControls(rail, a, t, font) {
   });
   const out = [v_flex().mt(9).gap(5).children(rows)];
   if (o.denyOpen) out.push(box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny"));
-  const hint = `1–${p.options.length} pick · ⏎ send${codex ? "" : " · Tab reason"} · Esc close`;
+  const hint = `1–${p.options.length} pick · ⏎ send · Esc close`;
   const go = o.denyOpen || pick ? goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
     if (!codex || (current() && o.permPick === pick)) rail.send(cx);
   }) : null;
@@ -302,7 +302,7 @@ export class OpenCard {
     this.replyNow = "";
     this.tailScroll = VirtualListScrollHandle.new();
     this.inputs = {
-      deny: InputState.new({ placeholder: "Deny: tell Claude what to do instead (Tab)" }),
+      deny: InputState.new({ placeholder: "Deny: tell Claude what to do instead" }),
       reply: TextareaState.new({ placeholder: "Reply to the agent…", rows: 3 }),
       other: Array.from({ length: MENU_MAX }, () => InputState.new({ placeholder: "Your own answer…" })),
     };
@@ -478,11 +478,10 @@ export class OpenCard {
     o.tail = lines;
     o.read = true;
     if (permChanged) {
-      if (o.perm) this.offAnswers(o);
+      // Another prompt than the one picked for: the pick goes with it, wherever the keyboard is.
+      if (o.perm) { this.offAnswers(o); o.permPick = null; o.denyOpen = false; }
       o.perm = perm;
     }
-    if (permChanged && o.permPick !== null &&
-      (a?.app === "codex" || !perm?.options.some((x) => x.n === o.permPick))) o.permPick = null;
     if (tailChanged) this.tailScroll.scroll_to_bottom();
     return tailChanged || permChanged || agyChanged;
   }
@@ -518,7 +517,7 @@ export class OpenCard {
   /** The prompt changed: a keyboard on one of the old one's answers leaves it, so its next Enter can't answer the new one. */
   offAnswers(o) {
     const at = this.nav.current();
-    if (at?.row === o.address && /^(perm|agy|menu)-/.test(at.id)) this.handle.focus();
+    if (this.typing === "deny" || (at?.row === o.address && /^(perm|agy|menu)-/.test(at.id))) this.handle.focus();
   }
 
   /** A new prompt: fresh picks, empty boxes, read it again. */
@@ -600,21 +599,21 @@ export class OpenCard {
     if (ks === "escape") { this.collapse(cx, true); cx.stop_propagation(); return true; }
     if (ks === "enter") {
       if (!this.typing && !this.handle.is_focused?.()) return false;
-      this.send(cx);
+      if (!e.is_held) this.send(cx); // a held Enter is still the one that opened the card
       cx.stop_propagation();
       return true;
     }
     if (this.typing) return false;
     const a = this.agent(o.address);
     if (!a) return false;
-    const onRail = this.handle.is_focused?.(); // not on a button or row of it, where arrows and Tab move the keyboard
+    const onRail = this.handle.is_focused?.(); // not on a button or row of it, where the arrows move the keyboard
     const kind = blockKind(a, o.shown);
     const can = canAnswer(kind, a, o.perm);
     const digit = /^[1-9]$/.test(ks) ? Number(ks) : null;
     let handled = true;
     if (ks === "]") this.openNext(cx);
     else if (digit && can && kind === "permission") {
-      // The Deny number does what Tab does: pick it and open the reason box.
+      // The Deny number does what its row does: pick it and open the reason box.
       if (o.sending) { /* picks wait for the send */ }
       else if (digit === o.perm.deny && o.perm.app !== "codex") this.openDeny(cx);
       else if (o.perm.options.some((x) => x.n === digit)) {
@@ -626,8 +625,7 @@ export class OpenCard {
     } else if (digit && can && kind === "menu") this.menuPick(o.q, digit, cx);
     else if (onRail && (ks === "down" || ks === "up") && kind === "menu" && a.menu) {
       o.q = Math.max(0, Math.min(a.menu.questions.length - 1, o.q + (ks === "down" ? 1 : -1)));
-    } else if (onRail && ks === "tab" && can && kind === "permission" && o.perm.app !== "codex") this.openDeny(cx);
-    else handled = false;
+    } else handled = false;
     if (handled) { cx.stop_propagation(); cx.notify(); }
     return handled;
   }

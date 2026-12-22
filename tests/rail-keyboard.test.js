@@ -256,7 +256,11 @@ async function permission() {
   await u.key("enter");
   await u.cx.settle(); u.draw();
   assert.ok(u.r.answer.open.perm, "the prompt was read");
-  u.sent = () => host.execs.filter(([, args]) => !args.includes("get") && !args.includes("read"));
+  // A send sleeps on the fake clock, so count its start and let none run.
+  const sends = [];
+  u.sent = () => sends;
+  const spawn = u.cx.spawn;
+  u.cx.spawn = (fn, o) => (u.r.answer.open?.sending ? (sends.push(u.r.answer.open.permPick), { cancel() {} }) : spawn(fn, o));
   return u;
 }
 
@@ -273,6 +277,61 @@ test("an open permission: no key that moves the keyboard answers it, and Enter o
   await v.cx.settle();
   assert.deepEqual(v.sent(), [], "Enter closed the card; the picked answer wasn't sent");
   assert.equal(v.r.answer.open, null);
+});
+
+test("Tab in an open permission picks nothing: Deny with a reason is its number's and its row's", async () => {
+  const u = await permission();
+  await u.key("tab");
+  assert.match(u.at(), /^n-t1, needs you/, "the card's head first");
+  assert.deepEqual([u.r.answer.open.permPick, u.r.answer.open.denyOpen], [null, false]);
+  u.r.handle.focus();
+  await u.key("3");
+  assert.equal(u.r.answer.typing, "deny");
+  await u.key("tab");
+  assert.match(u.at(), /^Deny, n-t1$/);
+});
+
+test("a pick doesn't outlive its prompt: another permission on screen clears it, under Send too", async () => {
+  const u = await permission();
+  await u.key("1");
+  assert.equal(u.r.answer.open.permPick, 1);
+  await u.tabTo(/^Send, n-t1$/);
+  const was = host.exec;
+  host.exec = async (c, args) => { const r = await was(c, args); return { ...r, stdout: r.stdout.replace("don't ask again", "don't ask again for rm") }; };
+  await u.cx.advance(2100);
+  u.draw(); await u.cx.advance(1); u.draw();
+  assert.match(u.r.answer.open.perm.options[1].label, /for rm/);
+  assert.equal(u.r.answer.open.permPick, null);
+  await u.key("enter");
+  await u.cx.settle();
+  assert.deepEqual(u.sent(), []);
+});
+
+test("Enter from the card itself sends the picked answer, once", async () => {
+  const u = await permission();
+  await u.key("1");
+  await u.key("enter");
+  assert.deepEqual(u.sent(), [1]);
+});
+
+test("a held Enter that opened a card sends nothing from it", async () => {
+  const u = await permission();
+  await u.key("1");
+  call(u.root, "on_key_down")({ keystroke: "enter", is_held: true }, u.cx);
+  await u.cx.settle();
+  assert.deepEqual(u.sent(), []);
+});
+
+test("after keys, a card opened with the mouse from its Reply box still gives the keyboard back to the terminal", async () => {
+  const u = rail([agent("t1", { stopped: { since: 1, words: "x" }, attention: { kind: "blocked", since: 1 } }), agent("t2")]);
+  enter(u);
+  await u.key("down");
+  u.win.on = null;
+  call(u.root, "on_mouse_move")({}, u.cx);
+  call(u.byId("stuck-reply-t1"), "on_click")({ click_count: 1 }, u.cx);
+  u.draw();
+  await u.key("escape");
+  assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p1" }]);
 });
 
 test("an open permission's options have names, and a new prompt takes the keyboard off them", async () => {
@@ -301,7 +360,7 @@ test("everything clickable on the rail is a Tab stop with a name", async () => {
     badge: { url: "https://example.com/1", action: { id: "move:1", tip: "Move to Doing" } }, pr: { url: "https://example.com/pr", number: 3, state: "OPEN" },
     runs: [RUN, { id: "r2", label: "Ship", command: "make ship", state: { state: "done", exit: 0, log: "/l", ended: 1 } }],
   });
-  const u = rail([full, agent("t2", { stopped: { since: 1, words: "x" } }), agent("t3", { space: "s2", space_name: "Two" })]);
+  const u = rail([full, agent("t2", { stopped: { since: 1, words: "x" }, attention: { kind: "blocked", since: 1 } }), agent("t3", { space: "s2", space_name: "Two" })]);
   const check = (what) => {
     for (const e of walk(u.root)) {
       if (!e.calls.some(([k]) => k === "on_click")) continue;

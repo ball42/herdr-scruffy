@@ -31,13 +31,12 @@ These work while the rail has the keyboard: after `cmd-shift-r`, or Herdr's own 
 
 Moving never runs, approves or snoozes anything: only `enter` or `space` on a button presses it. The row with the keyboard has a thick border in the text colour and shows the buttons that otherwise wait for the pointer. The keyboard stays on its agent when the rail reorders, and a card you opened with the keys closes onto its agent's row.
 
-In an open card, before you Tab to a button:
+In an open card, before you Tab to a button (`tab` used to deny a permission with a reason; it now only moves, and No's number opens that box):
 
 | Key | What it does |
 | --- | --- |
-| `1` to `9` | Pick that option of a permission or menu |
+| `1` to `9` | Pick that option of a permission or menu; a permission's No opens a box for the reason |
 | `enter` | Send the answer or reply |
-| `tab` | On a permission, open the box to deny it with a reason; `tab` again goes on to the buttons |
 | `up` / `down` | Move between a menu's questions |
 | `]` | Open the next agent that needs you |
 

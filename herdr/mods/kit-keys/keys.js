@@ -95,9 +95,8 @@ export const RAIL_KEYS = [
   { chords: ["escape"], label: "Close the open card (or clear the ticked cards), then back to the terminal" },
   { chords: ["enter"], label: "In an open card: send the answer or reply" },
   { chords: ["]"], label: "Open the next agent that needs you" },
-  { chords: ["1–9"], label: "Pick that option of a permission or menu" },
+  { chords: ["1–9"], label: "In an open card: pick that option of a permission or menu (No opens a box for the reason)" },
   { chords: ["up", "down"], label: "In an open menu: move between its questions" },
-  { chords: ["tab"], label: "In an open permission: deny it with a reason" },
 ];
 
 const HERDR_GROUPS = [
