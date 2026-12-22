@@ -35,14 +35,15 @@ const pill = (s) => len(s) * METRICS.SMALL + METRICS.PILL;
 /**
  * The order a short tile gives things up. Each step drops a part (its key) or
  * shortens one: `model:short`, `model:letter`, `label:short`, `name:short`,
- * `name:shortest`, `card` (the card's glyph: the Run button says there is one), `word:short` (the stopped state's long words) and, last of
- * all, `behind:short` (Open keeps its glyph, count and word). Open itself and
- * the Run button are never dropped, and every state keeps a glyph and a word.
+ * `name:shortest`, `card` (the card's glyph: the Run button says there is one), `word:short` (the stopped state's long words),
+ * `behind:short` (Open keeps its glyph, count and word) and, last of all, `folder` (it has no width left by
+ * then, only a gap) and `icon` (the program's). Open itself, the Run button and
+ * the name are never dropped, and every state keeps a glyph and a word.
  */
 export const STEPS = [
   "more", "hint", "ask", "waited", "log", "all", "copy",
   "model:short", "model:letter", "label:short", "name:short", "word:short",
-  "x", "label", "card", "model", "name:shortest", "behind:short",
+  "x", "label", "card", "model", "name:shortest", "behind:short", "folder", "icon",
 ];
 
 /**
@@ -53,11 +54,11 @@ export function tileNeed(parts, plan) {
   const M = METRICS;
   const has = (k) => !plan.drop.has(k);
   const items = [];
-  if (parts.icon) items.push(M.GLYPH);
+  if (parts.icon && has("icon")) items.push(M.GLYPH);
   if (parts.pin) items.push(M.CHAR);
   items.push(text(parts.name, M.CHAR, plan.nameMax));
   if (parts.hint && has("hint")) items.push(text(parts.hint, M.CHAR, HINT_MAX));
-  if (parts.folder) items.push(0); // flex_1: it shrinks to nothing, but keeps its gap
+  if (parts.folder && has("folder")) items.push(0); // flex_1: it shrinks to nothing, but keeps its gap
   if (parts.model && has("model")) items.push(len(parts.model[plan.model]) * M.TINY + M.CHIP);
   if (parts.spinner) items.push(M.SPINNER);
   const b = parts.blocked;
@@ -127,6 +128,8 @@ function present(parts, key) {
     case "x": return Boolean(r.x);
     case "label": return Boolean(r.label);
     case "model": return Boolean(parts.model);
+    case "folder": return Boolean(parts.folder);
+    case "icon": return Boolean(parts.icon);
     default: return true;
   }
 }

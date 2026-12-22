@@ -17,7 +17,7 @@ const call = (el, name) => el?.calls.filter(([k]) => k === name).at(-1)?.[1];
 const words = (el) => walk(el).flatMap((e) => e.calls.filter(([k, v]) => k === "child" && typeof v === "string").map(([, v]) => v));
 const byId = (el, id) => walk(el).find((e) => call(e, "id") === id);
 
-const ME = { pane: "p1", terminal: "t1", tab: "tab1", cwd: "/home/test/some/deep/repo", title: "claude", name: null, status: "blocked", program: { name: "claude", agent: true } };
+const ME = { pane: "p1", terminal: "t1", tab: "tab1", cwd: "/home/test/some/deep/repo", title: "claude", name: null, status: "blocked", program: { name: "claude", agent: true, icon: "icons/claude.svg", tint: true } };
 const RUN = { pane: "p2", terminal: "t2", tab: "tab1", title: "zsh", name: "▶ Build", status: null, program: { name: "zsh", shell: true } };
 const SHELL = { pane: "p3", terminal: "t3", tab: "tab1", title: "zsh", name: null, status: null, program: { name: "zsh", shell: true } };
 const card = (label, more = {}) => ({ id: label, label, command: "npm run build -- --prod", state: null, ...more });
@@ -32,6 +32,9 @@ function blocked(over = {}) {
     ...over,
   };
 }
+
+const hasIcon = (el) => walk(el).some((e) => call(e, "svg_path") === "icons/claude.svg");
+const hasFolder = (el) => words(el).some((w) => w.endsWith("/some/deep/repo"));
 
 /** The tile drawn at `width` px, as Herdr reports it through on_size_change. */
 function tileAt(width, agents = [blocked()]) {
@@ -67,9 +70,17 @@ test("a 4-column tile (about 300 px) gives up all it can, and Open keeps its gly
   const { el, view } = tileAt(300);
   assert.ok(words(byId(el, "kp-behind-p1")).includes("▶ 2 · Open"));
   assert.equal(view.plan.behind, "short");
-  // The floor: the program icon, a short name, the state's glyph and word, Run and Open.
-  assert.ok(view.plan.need <= 320, `the floor is ${view.plan.need} px`);
+  // The floor: a short name, the state's glyph and word, Run and Open.
+  assert.ok(view.plan.need <= 300, `the floor is ${view.plan.need} px`);
   assert.ok(words(el).includes("Needs you"), "the state keeps its word, even here");
+  assert.ok(words(el).includes("alpha-repo-worker"), "the name stays, cut short");
+  assert.ok(byId(el, "kp-run-p1"), "the Run button stays");
+  assert.ok(!hasFolder(el), "the folder had no width left, so its gap goes too");
+  assert.ok(!hasIcon(el), "the program's icon gives way before the name, the state or the buttons");
+  // A few px wider, the icon still fits; the folder's empty gap is what goes first.
+  const more = tileAt(305).el;
+  assert.ok(hasIcon(more) && !hasFolder(more));
+  assert.ok(hasIcon(tileAt(400).el) && hasFolder(tileAt(400).el));
 });
 
 test("a wide tile gives nothing up", () => {
