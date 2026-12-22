@@ -77,6 +77,18 @@ test("kit-scenes: the page button shows page 2, trial before declined, and back 
   assert.equal(view.state.page, 0);
 });
 
+test("kit-scenes: Enter with the page button focused is left to the button: no scene is picked, and its press flips the page", () => {
+  const { view, cx } = start({ scenes: TWO });
+  view.handle.is_focused = () => false; // Tab moved the keyboard onto the button
+  let stopped = 0;
+  view.key({ keystroke: "enter" }, { ...cx, stop_propagation() { stopped++; } });
+  assert.equal(stopped, 0, "the key goes on to the button");
+  assert.equal(host.shared["kit.sceneWant"] ?? null, null, "no scene is picked");
+  assert.deepEqual(host.closed, [], "the picker stays open");
+  call(byId(view.render(cx), "scene-page"), "on_click")[1]({}, cx);
+  assert.equal(view.state.page, 1);
+});
+
 test("kit-scenes: p, pagedown and pageup flip the page; enter on page 2 picks that page's scene", () => {
   const { view, cx } = start({ scenes: TWO });
   let stopped = 0;
