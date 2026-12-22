@@ -1,7 +1,21 @@
 {
-  "picture": "b1c4e0f9cbb19826ebc3a948aab39cba0bb2343b8a3a5687bb5a312b32712442",
+  "picture": "a1135f54ed6a880d8e28482d987f75be0941233c700d8388b6abc8914f9c36fa",
   "drawn": {
     "count": "18 scenes, day and night",
+    "answers": [
+      [
+        "1",
+        "Yes"
+      ],
+      [
+        "2",
+        "Yes, and don't ask again for npm test commands"
+      ],
+      [
+        "3",
+        "Deny\u2026"
+      ]
+    ],
     "scenes": {
       "tatooine": {
         "label": "Tatooine",
@@ -9,7 +23,6 @@
         "needs": "#fd9f01",
         "panel": "#14111f",
         "badge": "#5a3815",
-        "ink": "#0d1117",
         "opus": {
           "fill": "#7c57db",
           "ink": "#ffffff"
