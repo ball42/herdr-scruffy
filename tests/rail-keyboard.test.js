@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
+import { boundKey } from "./support/keymap.js";
 import { contrast } from "../herdr/mods/herdr-signals/colour.js";
 
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
@@ -71,7 +72,8 @@ function rail(agents, { shared = {}, props = {}, theme = "tatooine-night", focus
   Object.assign(globalThis.window, { focus_next: step(1), focus_prev: step(-1) });
   u.key = async (ks) => {
     const el = u.el();
-    call(u.root, "on_key_down")({ keystroke: ks }, cx);
+    if (ks !== "tab" && ks !== "shift-tab") call(u.root, "on_key_down")({ keystroke: ks }, cx);
+    else if (!boundKey(u.root, ks, cx, Boolean(win.on?.typing))) { if (win.on?.typing) win.on.text += "\t"; else step(ks === "tab" ? 1 : -1)(); }
     if (ks === "enter" && el) call(el, "on_click")?.({ click_count: 1 }, cx);
     u.draw(); // a press asks for a redraw
     await cx.advance(1);
@@ -347,8 +349,10 @@ test("from a reply box Tab goes on to Send and Shift-Tab to the card's head, so 
   enter(u);
   await u.key("enter");
   assert.equal(u.r.answer.typing, "reply", "the box has the keyboard as the card opens");
+  u.r.answer.inputs.reply.text = "yes";
   await u.key("tab");
   assert.match(u.at(), /^Send.*n-t1$/);
+  assert.equal(u.r.answer.inputs.reply.value(), "yes", "the box didn't type the Tab");
   u.r.answer.inputs.reply.focus();
   await u.key("shift-tab");
   assert.match(u.at(), /^n-t1, done/);

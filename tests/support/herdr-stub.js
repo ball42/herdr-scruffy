@@ -3,6 +3,7 @@
 // agents, an exec fake, logs); the clock is `host.now`.
 import { registerHooks } from "node:module";
 import { refuseOwner } from "./task-owner.js";
+import { bindKeys } from "./keymap.js";
 
 export const host = {
   now: 0,
@@ -147,6 +148,7 @@ export function fakeCx() {
   const cx = {
     notifies: 0,
     notify() { cx.notifies++; },
+    bind_keys: bindKeys,
     focus_handle() { return { focused: false, focus() { this.focused = true; }, blur() { this.focused = false; }, is_focused() { return this.focused; } }; },
     spawn(fn, opts) { refuseOwner(opts); tasks.push(Promise.resolve().then(() => fn(cx))); return { cancel() {} }; },
     timer: {

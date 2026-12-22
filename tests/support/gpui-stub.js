@@ -2,6 +2,7 @@
 // elements record every builder call.
 import { registerHooks } from "node:module";
 import { refuseOwner } from "./task-owner.js";
+import { bindKeys } from "./keymap.js";
 
 const STUB = `
 function el() {
@@ -37,6 +38,7 @@ export function fakeCx() {
   const cx = {
     notifies: 0,
     notify() { cx.notifies++; },
+    bind_keys: bindKeys,
     timer: {
       after(ms, fn, opts) { refuseOwner(opts); const t = { due: now + ms, fn, every: 0, live: true }; timers.push(t); return task(t); },
       every(ms, fn, opts) { refuseOwner(opts); const t = { due: now + ms, fn, every: ms, live: true }; timers.push(t); return task(t); },

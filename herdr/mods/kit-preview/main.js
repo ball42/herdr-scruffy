@@ -9,6 +9,11 @@ import { previewRows, previewView, rowHeights, scrollTo } from "./preview.js";
 
 const PAD = 20;
 const BUTTONS = ["close", "copy", "again", "run"]; // in the order they are drawn
+// Herdr's window takes Tab for itself before on_key_down hears it, and steps on out of the dialog, where esc no
+// longer closes it. A binding in the dialog's own key context comes first.
+const KEYS = "KitPreview";
+const TABS = { "kit-preview-next": "tab", "kit-preview-prev": "shift-tab" };
+let bound = false; // the keymap is the app's: once is enough
 
 export default class KitPreview extends View {
   init(_props, cx) {
@@ -27,6 +32,7 @@ export default class KitPreview extends View {
     if (this.closed) return;
     this.scroll = ScrollHandle.new();
     this.handles.close.focus();
+    if (!bound) { cx.bind_keys(Object.entries(TABS).map(([action, keystroke]) => ({ keystroke, action, context: KEYS }))); bound = true; }
     // Scripted keys ("kit-preview:down" ...), so a test or the deck can drive it.
     cx.spawn(async (acx) => {
       for (;;) {
@@ -39,6 +45,7 @@ export default class KitPreview extends View {
   }
 
   async close() {
+    if (!checking()) setShared("kit.previewShut", Date.now()); // the rail takes the keyboard back (kit-rail)
     this.closed = true;
     this.scroll?.release();
     this.scroll = null;
@@ -141,8 +148,9 @@ export default class KitPreview extends View {
       .child(div().flex_1().min_w(0).text_size(17).font_semibold().text_color(t.foreground).child(share ? "Before you run" : v.heading))
       .child(this.button(t, "close", "esc closes", "Close without running", () => this.shut()));
     const out = v_flex().id("kit-preview").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.background)
-      .track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx))
+      .key_context(KEYS).track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx))
       .child(head);
+    for (const [action, keystroke] of Object.entries(TABS)) out.on_action(action, (_e, kcx) => this.key({ keystroke }, kcx));
     if (share) out.child(div().px(PAD).pt(10).text_size(13).text_color(t.muted).child("◍ Hidden while you share your screen"));
     else {
       if (!this.closed) runTick(this, v.going, cx);
