@@ -18,6 +18,12 @@ cd herdr-scruffy
 
 Then quit and reopen Herdr. It needs macOS, [Herdr](https://herdr.dev) 0.1.21 or newer, below 0.2.0, and Node.js 20 or newer. Install asks before it adds the Claude Code hook that answering from the rail depends on. Installed from Herdr's gallery instead? [Add the Claude Code plugin](docs/install.md#install).
 
+## See it in 30 seconds
+
+[![Scruffy's end card over a city in the clouds: the name, "The nerf Herdr for your agents", and a rail card outlined because its agent is waiting](docs/shots/video.jpg)](https://github.com/ball42/herdr-scruffy/releases/download/v0.1.107/scruffy-launch.mp4)
+
+Click the picture for the video, with sound (24 MB).
+
 ## Pick your planet
 
 Eighteen scenes, each with a night and a day that follow your Mac. Click one to see the whole window.
