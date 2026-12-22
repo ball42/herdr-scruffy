@@ -1,22 +1,38 @@
 // What a grid tile hides: the terminals in its agent's tab that the grid
 // doesn't show (a Run card's split, a log, any other shell), and the words for
 // the tile's Open button. Pure: kit-pane/main.js reads panes() and draws.
+import { realRun, runPaneName } from "./look.js";
+
+/**
+ * The terminal a running Run card is in, or null when that can't be told: the one
+ * its script wrote, else ("unknown" without HC_TERMINAL_ID) the only pane with the
+ * name runCard gives a lone card's. A step of a Run all has no name of its own.
+ */
+function runTerminal(run, panes) {
+  const said = run.state.terminal;
+  if (said && !/(^|\/)unknown$/.test(said)) return said;
+  const name = runPaneName([realRun(run)]);
+  const named = panes.filter((p) => p?.terminal && p.name === name);
+  return named.length === 1 ? named[0].terminal : null;
+}
 
 /**
  * The terminals behind a tile, or null when there are none.
  * @param panes Herdr's panes()
  * @param me the tile's own pane
  * @param shown the addresses the grid shows (tiles, cards and chips: every agent)
- * @param runs the agent's Run cards; a running one counts toward `running`
+ * @param runs the agent's Run cards. `running` is how many of the terminals here one runs in: a
+ *   run in another tab doesn't count, and one that can't be placed leaves the count at 0 (not said)
  * @returns {{count, running, names}|null}
  */
 export function behindTile(panes, me, shown = [], runs = []) {
   if (!me?.tab) return null;
-  const others = (Array.isArray(panes) ? panes : [])
-    .filter((p) => p && p.tab === me.tab && p.pane !== me.pane && p.terminal && !shown.includes(p.terminal));
+  const all = Array.isArray(panes) ? panes : [];
+  const others = all.filter((p) => p && p.tab === me.tab && p.pane !== me.pane && p.terminal && !shown.includes(p.terminal));
   if (!others.length) return null;
-  const live = (Array.isArray(runs) ? runs : []).filter((r) => r?.state?.state === "running").length;
-  return { count: others.length, running: Math.min(others.length, live), names: others.map((p) => p.name || p.title || "terminal") };
+  const live = (Array.isArray(runs) ? runs : []).filter((r) => r?.state?.state === "running").map((r) => runTerminal(r, all));
+  const running = live.includes(null) ? 0 : others.filter((p) => live.includes(p.terminal)).length;
+  return { count: others.length, running, names: others.map((p) => p.name || p.title || "terminal") };
 }
 
 /** The button's words: "▶ 2 terminals · Open", "▶ 1 terminal · 1 running · Open". */

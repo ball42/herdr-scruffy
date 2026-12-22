@@ -25,7 +25,7 @@ const byId = (el, id) => walk(el).find((e) => call(e, "id") === id);
 const ME = { pane: "p1", terminal: "t1", tab: "tab1", cwd: "/home/test/repo", title: "claude", name: null, status: "idle", program: { name: "claude", agent: true } };
 const RUN = { pane: "p2", terminal: "t2", tab: "tab1", title: "zsh", name: "▶ Build the site", status: null, program: { name: "zsh", shell: true } };
 const SHELL = { pane: "p3", terminal: "t3", tab: "tab1", title: "zsh", name: null, status: null, program: { name: "zsh", shell: true } };
-const running = { label: "Build the site", command: "npm run build", state: { state: "running", at: 1 } };
+const running = { label: "Build the site", command: "npm run build", state: { state: "running", terminal: "t2", since: 1 } };
 
 function agent(over = {}) {
   return {
@@ -61,8 +61,27 @@ test("behindTile leaves out other tabs, mod panes and agents the grid shows", ()
   const otherAgent = { ...SHELL, pane: "p5", terminal: "t5", program: { name: "claude", agent: true } };
   assert.equal(behindTile([ME, otherTab, modPane, otherAgent], ME, ["t1", "t5"], []), null);
   assert.equal(behindTile([ME, RUN], null, [], []), null, "no pane of its own");
-  // More running runs than terminals here never says more are running than there are.
+  // Two runs that name one terminal are one terminal running.
   assert.equal(behindTile([ME, RUN], ME, ["t1"], [running, running]).running, 1);
+});
+
+test("behindTile counts only the runs in the tile's own tab, and leaves the count out when it can't tell", () => {
+  const at = (terminal, label = "Build the site") => ({ label, command: "x", state: { state: "running", terminal, since: 1 } });
+  const elsewhere = { ...RUN, pane: "p8", terminal: "t8", tab: "tab2" };
+  const count = (panes, runs) => behindTile(panes, ME, ["t1"], runs).running;
+  assert.equal(count([ME, SHELL, elsewhere], [at("t8")]), 0, "a run in a tab of its own isn't this tile's shell");
+  assert.equal(count([ME, RUN, SHELL, elsewhere], [at("t2"), at("t8", "Deploy")]), 1, "one here, one elsewhere");
+  assert.equal(count([ME, SHELL], [at("t99")]), 0, "a terminal Herdr no longer lists");
+  assert.equal(count([ME, RUN], [{ ...at("t2"), state: { state: "done", exit: 0, terminal: "t2" } }]), 0);
+  // A run that didn't say its terminal ("unknown" from its script) goes by the name runCard gave its pane.
+  for (const none of [null, undefined, "unknown", "studio/unknown"]) {
+    assert.equal(count([ME, RUN, SHELL], [at(none)]), 1, `${none}: its pane is named here`);
+    assert.equal(count([ME, SHELL, elsewhere], [at(none)]), 0, `${none}: its pane is named in another tab`);
+    assert.equal(count([ME, RUN, elsewhere], [at(none)]), 0, `${none}: two panes with its name, so no guess`);
+    assert.equal(count([ME, RUN, SHELL], [at("t2"), at(none, "Deploy")]), 0, `${none}: one can't be placed, so no count at all`);
+  }
+  // Share mode masks the label; the pane keeps the real name.
+  assert.equal(count([ME, RUN], [{ label: "Run 1", state: at(null).state, real: at(null) }]), 1);
 });
 
 test("behindText: a glyph, a count in words and Open", () => {
@@ -101,6 +120,12 @@ test("a grid tile with a running Run says so, and its button is a Tab stop whose
   call(b, "on_click")({}, { stop_propagation() {} });
   assert.deepEqual(host.shared["kit.afterView"], { view: "focus", address: "t1" });
   assert.equal(host.shared["kit.viewWant"], "focus");
+});
+
+test("a grid tile whose agent has a Run going in another tab doesn't call its own shell running", () => {
+  const other = { ...RUN, terminal: "t8", pane: "p8", tab: "tab2" };
+  const el = tile({ panes: [ME, SHELL, other], agents: [agent({ runs: [{ ...running, state: { ...running.state, terminal: "t8" } }] })] });
+  assert.ok(words(byId(el, "kp-behind-p1")).includes("▶ 1 terminal · Open"));
 });
 
 test("a grid tile with two terminals counts both", () => {

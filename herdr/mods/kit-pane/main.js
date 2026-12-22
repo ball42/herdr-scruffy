@@ -148,11 +148,11 @@ export default class KitPane extends View {
       .text_size(12)
       .on_hover((hovered, cx2) => { this.hovered = hovered; cx2.notify(); })
       .on_click(() => (tile ? toggleSpot() : run("pane.focus", { pane })))
-      .when(Boolean(pic), (el) => el.child(pic))
+      .when(Boolean(pic) && keep("icon"), (el) => el.child(pic))
       .when(tile && pinned, (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
       .child(div().flex_none().truncate().max_w(plan?.nameMax ?? NAME_MAX).font_medium().text_color(t.foreground).child(name))
       .when(Boolean(kit?.hint) && keep("hint"), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
-      .child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd)))
+      .when(keep("folder"), (el) => el.child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd))))
       .when(Boolean(kit) && keep("model"), (el) => el.child(modelChip(kit.model ?? null, t, plan?.model ?? "full")))
       .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(kind === "blocked", (el) => el
