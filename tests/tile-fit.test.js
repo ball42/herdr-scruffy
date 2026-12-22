@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 
 const { default: KitPane } = await import("../herdr/mods/kit-pane/main.js");
-const { tilePlan, tileNeed } = await import("../herdr/mods/kit-pane/fit.js");
+const { METRICS, tilePlan, tileNeed, textPx } = await import("../herdr/mods/kit-pane/fit.js");
 
 function walk(el, out = []) {
   if (Array.isArray(el)) { for (const x of el) walk(x, out); return out; }
@@ -76,10 +76,10 @@ test("a 4-column tile (about 300 px) gives up all it can, and Open keeps its gly
   assert.ok(words(el).includes("alpha-repo-worker"), "the name stays, cut short");
   assert.ok(byId(el, "kp-run-p1"), "the Run button stays");
   assert.ok(!hasFolder(el), "the folder had no width left, so its gap goes too");
-  assert.ok(!hasIcon(el), "the program's icon gives way before the name, the state or the buttons");
-  // A few px wider, the icon still fits; the folder's empty gap is what goes first.
-  const more = tileAt(305).el;
-  assert.ok(hasIcon(more) && !hasFolder(more));
+  assert.ok(hasIcon(el), "the program's icon still fits; the folder's empty gap is what goes first");
+  // Narrower still, the icon gives way before the name, the state or the buttons.
+  const less = tileAt(285).el;
+  assert.ok(!hasIcon(less) && !hasFolder(less) && byId(less, "kp-run-p1") && words(byId(less, "kp-behind-p1")).includes("▶ 2 · Open"));
   assert.ok(hasIcon(tileAt(400).el) && hasFolder(tileAt(400).el));
 });
 
@@ -116,4 +116,47 @@ test("tilePlan gives way in order: the repeats, then the extra buttons, then wor
   assert.ok(!narrow.drop.has("behind"), "Open is never dropped");
   assert.ok(!narrow.drop.has("go"), "the Run button is never dropped");
   assert.equal(tilePlan(undefined, parts), null, "no width, no plan");
+});
+
+// What a Herdr window drew on 2026-12-22 (0.1.23, its own UI font, 12 px text at zoom 2, read off the picture to the half px).
+const MEASURED = {
+  12: { "alpha-repo-worker": 103, "tide tables": 58.5, "recipe import": 73, "Harbour Wall Watcher": 120, "illilliill": 30, "MWMWMWMW": 86, "fix the flaky test": 89.5, "rework the login form validation": 173.5, "⚲": 8.5, "◆": 9 },
+  11: { "▶ Build the production site bundle": 172, "▶ 2/3 Deploy it to the test server": 167.5, "+1 on the rail": 63, "⚠ waits on step 1": 88, "✗ exit 1 · 4m ago": 80, "◆ Which version should this release be?": 200 },
+  10.5: { "Needs you": 51, "■ Stopped without finishing": 132, "■ Stopped": 49, "· 4m": 20.5, "· 1h 25m": 40 },
+};
+
+test("a header's text is estimated from measured widths: never narrower than Herdr draws it, and barely wider", () => {
+  for (const [px, list] of Object.entries(MEASURED)) {
+    for (const [s, w] of Object.entries(list)) {
+      const est = textPx(s, Number(px));
+      assert.ok(est >= w - 0.5, `"${s}" at ${px} px: ${est} is under the ${w} drawn`);
+      assert.ok(est <= w * 1.08 + 2, `"${s}" at ${px} px: ${est} is far over the ${w} drawn`);
+    }
+  }
+  // A pill and a chip, border and padding included.
+  for (const [s, w] of [["▶ Run", 46.5], ["Copy", 40.5], ["✕", 22.5], ["▶ 2 terminals · Open", 118], ["▶ 2 · Open", 68]]) {
+    const est = textPx(s, 11) + METRICS.PILL;
+    assert.ok(est >= w - 0.5 && est <= w * 1.08 + 2, `the "${s}" button: ${est} for ${w}`);
+  }
+  for (const [s, w] of [["Opus 5.5", 53.5], ["Sonnet 5.5", 62.5], ["Haiku", 37.5], ["O", 18]]) {
+    const est = textPx(s, 10.5) + METRICS.CHIP;
+    assert.ok(est >= w - 0.5 && est <= w * 1.08 + 2, `the "${s}" chip: ${est} for ${w}`);
+  }
+  // A character nobody measured counts as the widest, so Open is never the one to clip.
+  assert.equal(textPx("船", 12), 12);
+  assert.equal(textPx(null, 12), 0);
+});
+
+test("a tile gives up no more than it must: a part given up early comes back when a later one made the room", () => {
+  const { el, view } = tileAt(400);
+  assert.ok(words(el).includes("O"), "the model's letter is back once the Run card's words went");
+  assert.ok(hasIcon(el) && words(el).includes("▶ 2 terminals · Open"));
+  // Whatever is still left out has no room: adding it back alone would clip Open.
+  const PX = { x: 30, card: 18, model: 26, waited: 28 };
+  for (const width of [300, 340, 380, 400, 420, 460, 500, 560, 640]) {
+    const { view: v } = tileAt(width);
+    assert.ok(v.plan.need <= width, `${width}: needs ${v.plan.need}`);
+    for (const k of v.plan.drop) if (PX[k]) assert.ok(v.plan.need + PX[k] > width - 1, `${width}: ${k} would fit in the ${width - v.plan.need} px left`);
+  }
+  assert.equal(view.width, 400);
 });
