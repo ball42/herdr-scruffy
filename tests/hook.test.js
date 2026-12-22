@@ -247,6 +247,17 @@ test("install gives the name hook's PreToolUse and PermissionRequest a 5 s timeo
   }
 });
 
+test("a prompt stamps prompt_at, and the rest of the turn keeps it", () => {
+  const h = setup();
+  const before = Date.now();
+  h.run("UserPromptSubmit", { prompt: "go" });
+  const at = h.read().prompt_at;
+  assert.ok(at >= before);
+  h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } });
+  h.run("Stop", { last_assistant_message: "Done." });
+  assert.equal(h.read().prompt_at, at);
+});
+
 test("Stop stamps stop_at and resets sub-agents; a new prompt keeps the stamp", () => {
   const h = setup();
   h.run("SessionStart");

@@ -86,25 +86,54 @@ export function titleKey(s) {
   return String(s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+// How much later than its state change a session's first hook can write its file on a busy machine.
+const HOOK_LAG_MS = 30_000;
+
+const num = (v) => (Number.isFinite(v) ? v : 0);
+
+/** The latest time a names file says its session did something (epoch ms). */
+const lastSign = (f) => Math.max(...[f.at, f.prompt_at, f.stop_at, f.card_at, f.tool?.at, f.ask?.at].map(num));
+
+/**
+ * True when background session `bg` took terminal `a` over from the session of its
+ * own file, both of one title: a session can go on as a background job where it
+ * was, under a new id, which leaves the old id's file behind. A title alone never
+ * says so. The ids must differ, `bg` must have begun after the own file did, and
+ * the own session must be over: the user left it, or it did nothing since `bg`
+ * began while the terminal's state did change (`since`, when Herdr has it).
+ */
+function tookOver(a, own, bg) {
+  if (!own.session_id || !bg.session_id || own.session_id === bg.session_id) return false;
+  if (!(bg.at > own.at)) return false;
+  if (Number.isFinite(own.ended)) return true;
+  if (lastSign(own) > bg.at) return false;
+  return !(Number.isFinite(a.since) && a.since < bg.at - HOOK_LAG_MS);
+}
+
 /**
  * {address: names key}: the background session each terminal shows, the one whose
  * /rename name or title is the terminal's title. Only a one-to-one match counts:
  * a file two terminals' titles match, or an agent two files match, stays put. An
- * agent whose own file matches its title keeps its own.
+ * agent whose own file matches its title keeps its own, unless the background
+ * session took its terminal over (tookOver) and no other terminal matches it.
  */
 export function backgroundHomes(agents, files) {
   const bg = Object.keys(files ?? {}).filter((k) => BG_KEY.test(k));
   if (!bg.length) return {};
   const titles = (f) => [f?.name, f?.hint].map(titleKey).filter(Boolean);
   const want = {};
+  const over = {};
   for (const a of agents ?? []) {
     const t = titleKey(a.title);
     if (!t || BG_KEY.test(a.address)) continue;
     const own = files[a.address];
-    if (own && titles(own).includes(t)) continue;
     const m = bg.filter((k) => machineOf(k) === machineOf(a.address) && titles(files[k]).includes(t));
-    if (m.length === 1) want[a.address] = m[0];
+    if (m.length !== 1) continue;
+    if (!own || !titles(own).includes(t)) want[a.address] = m[0];
+    else if (tookOver(a, own, files[m[0]])) over[a.address] = m[0];
   }
+  const taken = new Set(Object.values(want));
+  for (const [addr, k] of Object.entries(over)) if (!taken.has(k)) want[addr] = k;
   const claims = {};
   for (const k of Object.values(want)) claims[k] = (claims[k] ?? 0) + 1;
   return Object.fromEntries(Object.entries(want).filter(([, k]) => claims[k] === 1));
