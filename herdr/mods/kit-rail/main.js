@@ -12,8 +12,8 @@ import { checking, focused, home, nextCommand, notify, openOverlay, panes, props
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
-import { CARD_PAD, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
-import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
+import { CARD_PAD, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, hoverFill, railRows, restTheme, scrollStep } from "./here.js";
+import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, ground, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { QUICK } from "./multi.js";
@@ -36,11 +36,12 @@ const TABS = { "kit-rail-next": "tab", "kit-rail-prev": "shift-tab" };
 let bound = false; // the keymap is the app's: once is enough
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
 const SPINNER = "mods/workspace-chrome/spinner.svg";
+const STRIP_LINE = 1.3; // a strip card's line height, times each line's text size
 
 /**
  * A Claude's open-card badge, or null. On a blocked, awake Claude it carries
  * the pulsing needs-you glyph and replaces the attention glyph, so the card
- * shows that glyph once, with the count beside it. A stale one fades, but never on the row you're in (`current`).
+ * shows that glyph once, with the count beside it. A stale one's glyph fades, but never on the row you're in (`current`).
  */
 function asksFor(a, current = false) {
   const items = openItems(a);
@@ -372,7 +373,7 @@ export default class Rail extends View {
    * The ▶ button of a card or sequence (`gk`), through the gate: a card that
    * already ran clean arms on a press and the button becomes Cancel. `what` names it when spoken.
    */
-  goPill(t, id, gk, label, clean, start, what, color = ORANGE) {
+  goPill(t, id, gk, label, clean, start, what, color = t.needsInk ?? ORANGE) {
     if (this.gate.armed(gk, Date.now())) return pill(t, id, "Cancel", (_e, cx) => { this.gate.cancel(gk); cx.notify(); }, PILL_INK, `Cancel running ${what} again`);
     return pill(t, id, label, (_e, cx) => pressRun(this.gate, gk, clean, start, cx), color, `${{ "▶ Again": "Run again:", "▶ Retry": "Retry" }[label] ?? "Run"} ${what}`);
   }
@@ -380,7 +381,7 @@ export default class Rail extends View {
   /** The armed card's own line: "▶ Run again" on the left, away from the button. */
   againLine(t, id, gk, start, what) {
     return h_flex().gap(6).items_center().pt(2)
-      .child(pill(t, id, "▶ Run again", (_e, cx) => confirmRun(this.gate, gk, start, cx), ORANGE, `Yes, run ${what} again`))
+      .child(pill(t, id, "▶ Run again", (_e, cx) => confirmRun(this.gate, gk, start, cx), t.needsInk ?? ORANGE, `Yes, run ${what} again`))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child("It already ran clean."));
   }
 
@@ -393,7 +394,7 @@ export default class Rail extends View {
   lostLine(t, key, l) {
     const k = `note-${key}`;
     return h_flex().id(`run-note-${key}`).gap(5).items_center().pt(2)
-      .child(div().id(`run-note-tx-${key}`).flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(ORANGE).tooltip(`${l.text}\n${l.tip}`).child(l.text))
+      .child(div().id(`run-note-tx-${key}`).flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.needsInk ?? ORANGE).tooltip(`${l.text}\n${l.tip}`).child(l.text))
       .child(pill(t, `run-note-cp-${key}`, this.copied === k ? "✓ Copied" : "Copy result", (_e, cx) => copyCommand(this, k, l.message, cx), null, "Copy the result it didn't get"));
   }
 
@@ -477,7 +478,7 @@ export default class Rail extends View {
     const going = running || held || Boolean(launch?.held);
     const lost = undelivered(r.state);
     const own = lost?.batch === 1 && !running ? lost : null;
-    const tone = { run: t.foreground, ok: BLUE, bad: ORANGE, dim: t.dim };
+    const tone = { run: t.foreground, ok: t.doneInk ?? BLUE, bad: t.needsInk ?? ORANGE, dim: t.dim };
     const head = r.step ? `${r.step}/${r.of} ${r.label}` : `▶ ${r.label}`;
     const clean = st?.tone === "ok";
     const start = () => runCard(a.address, [r], { panes, shared, setShared, run, notify });
@@ -504,7 +505,7 @@ export default class Rail extends View {
     return v_flex().id(`run-${key}`).gap(2).mt(2).pt(4).border_t(1).border_color(t.border)
       .child(h_flex().gap(5).items_center()
         .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(head).child(head))
-        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : ORANGE).child(said.text)))
+        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
         .when(Boolean(st) && !said, (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
       .when(whole, (el) => el.child(this.wholeCommand(a, r, key, t)))
       .child(h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap())
@@ -548,11 +549,11 @@ export default class Rail extends View {
       .child(h_flex().gap(5).items_center().pt(4).border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.muted).child(head))
         .when(Boolean(live), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
-        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : ORANGE).child(said.text)))
+        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
         .when(!this.share, (el) => el.child(pill(t, `run-read-${key}`, readLabel(seq.length, (this.width ?? 0) >= WORDS_FROM), () => this.read(a, seq, `run-read-${key}`), null, readSay(seq.length))
           .tooltip("Read every step, where they run and in which folder")))
-        .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, `all ${seq.length} steps`, ranClean(seq) ? PILL_INK : ORANGE))))
-      .when(!whole, (el) => el.child(div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(ORANGE)
+        .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, `all ${seq.length} steps`, ranClean(seq) ? PILL_INK : undefined))))
+      .when(!whole, (el) => el.child(div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(t.needsInk ?? ORANGE)
         .tooltip("The steps after it wait on it. Ask the agent to post the set again.")
         .child(`⚠ ${gapText(g.gaps)}`)))
       .when(Boolean(said?.tip), (el) => el.child(this.launchLine(t, `run-all-why-${key}`, said)))
@@ -592,30 +593,31 @@ export default class Rail extends View {
   /**
    * A Claude with nothing for you (no attention, card, ask, run, hint or PR):
    * one slim line on the rail's own background, so the cards that want you
-   * stand out. Working ones keep their tool, dimmed, after the name; on the
-   * row you're in every quiet word still reads (here.js cardTheme). Clicks
+   * stand out. Working ones keep their tool, quieter, after the name; every
+   * quiet word still reads (here.js restTheme, cardTheme on the row you're in),
+   * so a snoozed one says so with its glyph and a quieter name, never a fade. Clicks
    * behave as on a card: one expands it, two jump to it.
    */
   quiet(a, base, current) {
-    const t = current ? cardTheme(base, shared("kit.here"), true) : base;
+    const t = current ? cardTheme(base, shared("kit.here"), true) : restTheme(base, "rail");
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : statusGlyph(a, t);
     const m = ctxMeter(a.ctx_left);
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
     const withTool = a.status === "working" && Boolean(a.tool);
+    const name = current ? t.foreground : a.snoozed ? t.dim : t.muted;
     const el = this.rowStop(div().id(`rail-${a.address}`), a, t, QUIET_PAD).relative().w_full().pl(QUIET_PAD.l).pr(QUIET_PAD.r).py(QUIET_PAD.y).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.chrome)
-      .hover((s) => s.bg(t.hover))
+      .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("left", () => this.answer.remember())
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
       .on_click((e, cx) => (this.share ? click(a, cx) : this.answer.clicked(a, e, cx)))
-      .when(Boolean(a.snoozed) && !current, (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
         .when(!this.share && this.multi.showTick(a, this.active(a) ? a.address : null), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
         // The name gives way before the chip and ctx figure: it shrinks (min_w 0) and truncates; with no tool text it also takes the spare room.
         .child(withTool
-          ? div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name)
-          : div().flex_1().min_w(0).truncate().text_size(12).text_color(current ? t.foreground : t.muted).child(a.name))
+          ? div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(name).child(a.name)
+          : div().flex_1().min_w(0).truncate().text_size(12).text_color(name).child(a.name))
         .when(withTool, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(a.tool)))
         .children(marks(a, t))
         .when(!this.share && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
@@ -630,10 +632,10 @@ export default class Rail extends View {
     return hereOutline(el, current, a.attention.kind, shared("kit.here"), t, QUIET_PAD);
   }
 
-  /** A card of the spotlight's strip. */
+  /** A card of the spotlight's strip. Its line height is set, since the strip's height is worked out from it (herdr-signals/grid.js STRIP). */
   cell(a, t, current) {
     this.stops.enter(a.address, a.name, this.rowOf[a.address]);
-    return this.card(a, t, current);
+    return this.card(a, t, current).line_height(STRIP_LINE);
   }
 
   /** `a`'s row as a Tab stop: its name and state, what Enter does (what a click does), and the keyboard's ring. */
@@ -662,19 +664,19 @@ export default class Rail extends View {
   }
 
   card(a, base, current, expandable = false) {
-    const t = current ? cardTheme(base, shared("kit.here"), true) : base;
+    const t = current ? cardTheme(base, shared("kit.here"), true) : restTheme(base, "card");
     const badge = asksFor(a, current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
     const body = this.rowStop(v_flex().id(`rail-${a.address}`), a, t, CARD_PAD, expandable).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
-      .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!current, (el) => el.hover((s) => s.bg(hoverFill(t, t.raised))))
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
       .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a, cx)))
       .child(h_flex().gap(7).items_center()
         .when(expandable && this.multi.showTick(a, this.active(a) ? a.address : null), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
-        .when(Boolean(a.card) && !a.stopped, (el) => el.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE).opacity(a.card_stale && !current ? 0.45 : 1)))
+        .when(Boolean(a.card) && !a.stopped, (el) => el.child(cardMark(a.card, a.card_stale && !current ? t.muted : a.attention.kind === "blocked" ? ORANGE : BLUE)))
         .when(Boolean(badge), (el) => el.child(badge))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(a.name))
         .children(marks(a, t))
@@ -683,10 +685,10 @@ export default class Rail extends View {
         .when(Boolean(ctxBadge(a, t)), (el) => el.child(ctxBadge(a, t))))
       .when(Boolean(a.hint), (el) => el.child(hintLine(a, t)))
       .when(Boolean(prLine(a, t)), (el) => el.child(prLine(a, t)))
-      .when(a.attention.kind === "blocked" && Boolean(a.ask), (el) => el.child(div().truncate().text_size(11).text_color(ORANGE).child(withCard(a.card, a.ask))))
-      // A finished Claude's closing question, so it reads without expanding.
+      .when(a.attention.kind === "blocked" && Boolean(a.ask), (el) => el.child(div().truncate().text_size(11).text_color(t.needsInk ?? ORANGE).child(withCard(a.card, a.ask))))
+      // A finished Claude's closing question, so it reads without expanding. One left 30 minutes is quieter, not faded.
       .when(a.attention.kind !== "blocked" && Boolean(a.card) && Boolean(a.ask_text), (el) => el.child(div().id(`ask-${a.address}`).truncate().text_size(11)
-        .text_color(a.attention.kind === "done" ? BLUE : t.foreground).opacity(a.card_stale && !current ? 0.6 : 1).tooltip(a.ask_text).child(withCard(a.card, a.ask_text))))
+        .text_color(a.card_stale && !current ? t.muted : a.attention.kind === "done" ? t.doneInk ?? BLUE : t.foreground).tooltip(a.ask_text).child(withCard(a.card, a.ask_text))))
       .when(Boolean(a.stopped), (el) => el.children(stoppedRows(a, t, {
         reply: expandable && !isRemote(a.address) ? (cx) => { this.answer.remember(); this.answer.expand(a, cx); } : null,
         open: (_e, cx) => click(a, cx, true),
@@ -722,7 +724,7 @@ export default class Rail extends View {
         .on_click(() => run("space.select", { id: a.space })))
       .when(here, (el) => el.child(div().flex_none().text_size(8).child("●")))
       .child(div().flex_1().min_w(0).truncate().child(a.space_name))
-      .when(n > 1, (el) => el.child(div().flex_none().text_size(11).font_normal().text_color(t.muted).child(String(n))));
+      .when(n > 1, (el) => el.child(div().flex_none().text_size(11).font_normal().text_color(restTheme(t, "rail").muted).child(String(n))));
   }
 
   /**
@@ -755,7 +757,8 @@ export default class Rail extends View {
    * `needs` is the mark of a row that asks for the needs-you look: drawn before the text, in a card with a blocked agent's border.
    * The button is always `top-head-<id>` inside `top-<id>`: Herdr knows an element by its path, and one whose path changes loses the keyboard.
    */
-  topRow(r, t, lines = [], here = null) {
+  topRow(r, base, lines = [], here = null) {
+    const t = restTheme(base, "card");
     const go = r.press ? () => press(r.press) : r.url ? (_e, cx) => cx.open_url(r.url) : null;
     const edge = r.needs ? 2 : 1; // taken from the padding, so the words sit where they do in a plain row
     const card = outline(v_flex().id(`top-${r.id}`).w_full().rounded(8).bg(t.raised), r.needs ? "blocked" : null, t);
@@ -770,7 +773,7 @@ export default class Rail extends View {
     if (!lines.length) return card.child(head);
     const tones = shared("kit.here");
     return card.child(head)
-      .child(v_flex().w_full().px(3).pb(5).children(lines.map((l) => agentLine(l, t, { current: l.a.address === here, tones, open: (_e, cx) => click(l.a, cx, false, true) }))));
+      .child(v_flex().w_full().px(3).pb(5).children(lines.map((l) => agentLine(l, base, { current: l.a.address === here, tones, open: (_e, cx) => click(l.a, cx, false, true) }))));
   }
 
   /**
@@ -779,9 +782,9 @@ export default class Rail extends View {
    */
   looseRow(r, t) {
     const go = r.press ? () => press(r.press) : r.url ? (_e, cx) => cx.open_url(r.url) : null;
-    const row = v_flex().id(`loose-${r.id}`).w_full().gap(1).rounded(6);
+    const row = v_flex().id(`loose-${r.id}`).w_full().gap(1).rounded(6).bg(ground(t));
     const el = go
-      ? stop(focusRing(row.px(9).py(3), t), `loose-${r.id}`, [r.text, r.sub].filter(Boolean).join(", ")).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(go)
+      ? stop(focusRing(row.px(9).py(3), t), `loose-${r.id}`, [r.text, r.sub].filter(Boolean).join(", ")).cursor_pointer().hover((s) => s.bg(hoverFill(t, ground(t)))).on_click(go)
       : row.px(10).py(4);
     return el
       .child(div().truncate().text_size(12).text_color(t.foreground).child(r.text))
@@ -789,13 +792,13 @@ export default class Rail extends View {
   }
 
   chip(a, base, current) {
-    const t = current ? cardTheme(base, shared("kit.here"), true) : base;
+    const t = current ? cardTheme(base, shared("kit.here"), true) : restTheme(base, "card");
     const badge = asksFor(a, current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
     this.stops.enter(a.address, a.name, this.rowOf[a.address] ?? -1);
     const el = this.rowStop(h_flex().id(`chip-${a.address}`), a, t, CHIP_PAD, false).relative().h(24).pl(CHIP_PAD.l).pr(CHIP_PAD.r).gap(6).flex_none().items_center().rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
-      .hover((s) => s.bg(t.hover))
+      .when(!current, (e) => e.hover((s) => s.bg(hoverFill(t, t.raised))))
       .on_click((_e, cx) => click(a, cx))
       .when(Boolean(glyph), (e) => e.child(glyph))
       .when(Boolean(a.card) && !a.stopped, (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
@@ -840,7 +843,8 @@ export default class Rail extends View {
     const button = pill(t, "rail-order", b.text, () => setShared("kit.railOrderWant", nextOrder(order)), PILL_INK)
       .tooltip(b.tip).role("button").accessibility_label(b.label).tab_index(0)
       .focus((s) => s.border_color(t.foreground));
-    return h_flex().id("rail-order-row").flex_none().w_full().justify_end().px(8).pt(6).child(button);
+    return h_flex().id("rail-order-row").flex_none().w_full().justify_end().px(8).pt(6)
+      .child(div().flex_none().rounded(4).bg(ground(t)).child(button)); // solid under its words, over a picture too
   }
 
   /** Scroll row `index` into view when the focused terminal has changed (here.js). */
@@ -918,7 +922,8 @@ export default class Rail extends View {
     const listed = listedAgents(agents, shared("kit.railList"));
     this.lastListed = listed;
     if (!this.share) this.multi.sync(listed, cx);
-    const bar = this.share ? null : this.multi.bar(t);
+    const bar = this.share ? null : this.multi.bar(restTheme(t, "card"));
+    const onRail = restTheme(t, "rail");
     const plan = railRows(listed, { bar: Boolean(bar), loose: model?.rows ?? [], resume: model?.resume ?? [] });
     const rowOf = plan.rowOf;
     this.rowOf = rowOf;
@@ -933,11 +938,12 @@ export default class Rail extends View {
       this.stops.enter(own ? r.a.address : r.r ? `${r.kind}:${r.r.id}` : r.kind, own ? r.a.name : null, n);
       if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
       if (r.kind === "claude") return this.trayRow(r, listed, model?.current_space, t, drawClaude);
-      if (r.kind === "resume") return this.trayRow(r, listed, model?.current_space, t, (a) => resumeRow(a, t));
+      if (r.kind === "resume") return this.trayRow(r, listed, model?.current_space, t, (a) => resumeRow(a, onRail));
       if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t, linesFor(r.r, agents, listed), here));
-      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).text_size(12).text_color(t.dim).child(agents.length ? "No other agents" : "No agents yet"));
-      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(["claude", "resume"].includes(plan.rows[n - 1]?.kind) ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).px(2).text_size(10.5).font_semibold().text_color(t.muted).child("No agent on these"));
-      return div().pb(ROW_GAP).child(this.looseRow(r.r, t));
+      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).rounded(6).bg(ground(t)).text_size(12).text_color(onRail.dim).child(agents.length ? "No other agents" : "No agents yet"));
+      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(["claude", "resume"].includes(plan.rows[n - 1]?.kind) ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).text_size(10.5).font_semibold().text_color(onRail.muted)
+        .child(h_flex().child(div().px(2).rounded(3).bg(ground(t)).child("No agent on these"))));
+      return div().pb(ROW_GAP).child(this.looseRow(r.r, onRail));
     });
     this.stops.enter(null);
     this.scrollTo(here, hereRow);

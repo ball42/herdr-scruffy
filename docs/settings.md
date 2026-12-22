@@ -67,4 +67,4 @@ Everything here is off by default. Turn them on in `~/.config/herdr-kit/config.j
 | `jira_mine` | `false` | kit-jira: list your own tickets no agent is on, under the rail's agents. |
 | `jira_mine_jql` | `assignee = currentUser() AND statusCategory = "In Progress" ORDER BY updated DESC` | kit-jira: which tickets count as yours for `jira_mine` (at most 20 are shown). |
 | `jira_publish` | `true` | kit-jira: write the badge and row keys. `false` leaves them to another add-on that reads kit-jira's `kit.jira` key instead (see [docs/addons.md](addons.md)). |
-| `look.glass` | `0.6` | How solid the glass tint over the sidebar, tab bar and status bar is (0..1). `false` keeps them solid. Edits apply within 10 s. |
+| `look.glass` | `0.6` | How solid the glass tint over the sidebar, tab bar and status bar is (0..1). `false` keeps them solid. On the rail the picture shows only around the trays, which are always solid. Edits apply within 10 s. |

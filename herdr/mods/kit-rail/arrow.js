@@ -5,7 +5,9 @@
 // (▶). Herdr can't say where the rail is scrolled, so the order decides, not
 // the scroll position.
 import { div } from "gpui-kit";
+import { hoverFill, restTheme } from "./here.js";
 import { ORANGE } from "./look.js";
+import { ground } from "./tray.js";
 import { stop } from "./stops.js";
 
 /** What clicking the arrow does (config `alert_arrow`, published as kit.alertArrow). */
@@ -76,18 +78,19 @@ const GLYPH = { up: "▲", down: "▼", left: "◀", right: "▶" };
  * same rise and fade as Flares.overlay.
  */
 export function arrowButton({ dir, target, lit, t, onClick }) {
-  const word = (text, size = 12) => div().flex_none().text_size(size).text_color(ORANGE).child(text);
+  const fill = ground(t); // solid: it stands on the bar itself, where a picture may show through
+  const word = (text, size = 12, ink = ORANGE) => div().flex_none().text_size(size).text_color(ink).child(text);
   // A Tab stop: GPUI counts Enter or Space on it as a click; the ring is a shape, not a colour.
   let el = stop(div().id(`alert-arrow-${dir}`), `alert-arrow-${dir}`, `Needs you: ${target.name}`).relative().flex().flex_none().items_center().gap(5)
-    .px(8).py(4).rounded(6).border(1).border_color(ORANGE).bg(t.chrome).cursor_pointer()
-    .hover((st) => st.bg(t.hover))    .focus((st) => st.border_2().border_color(t.foreground))
+    .px(8).py(4).rounded(6).border(1).border_color(ORANGE).bg(fill).cursor_pointer()
+    .hover((st) => st.bg(hoverFill(t, fill))).focus((st) => st.border_2().border_color(t.foreground))
     .tooltip(`Needs you: ${target.name}`)
     .on_click((e, cx) => onClick(e, cx))
     .child(word(GLYPH[dir] ?? "▲", 10))
     .child(word("✋"))
     // Capped, so a long name can't squeeze the chip row's list to nothing.
     .child(div().min_w(0).max_w(140).truncate().text_size(12).text_color(t.foreground).child(target.name));
-  if (target.more > 0) el = el.child(word(`+${target.more}`, 11));
+  if (target.more > 0) el = el.child(word(`+${target.more}`, 11, restTheme(t, "rail").needsInk));
   return el.child(div().id(`alert-arrow-${dir}-flare`).absolute().inset_0().rounded(6).bg(ORANGE)
       .opacity(lit ? 0.7 : 0)
       .transition("opacity", lit ? { duration: 120, easing: "ease-out" } : { duration: 1200, easing: "ease-in" }));

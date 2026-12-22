@@ -48,7 +48,7 @@ import { ALERT_SEP, JUMP_DIALOG, JUMP_PAST_DIALOG, KEYS_DIALOG, SCENES_DIALOG, U
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyLimits, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
-import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext } from "./grid.js";
+import { gridAddresses, gridLanding, gridLeave, landPick, landStep, gridSignature, gridSpec, isLight, spotKey, spotNext, stripHeight } from "./grid.js";
 import { PR_FIELDS, findGh, ghCandidates, parsePr, parsePrBatch, prMark, prQuery, prRef, repoOf } from "./prs.js";
 import { badgeStep } from "./badge.js";
 import { QUIT_READ_LINES, STARTING_MS, bareShell, codexQuit, dropResume, looked, resumeCommand, resumeRows, resumeStep } from "./resume.js";
@@ -1858,7 +1858,7 @@ export default class Signals extends View {
    * The grid's tiling for this pass: {spec, sig, land, req}, {leave: true}
    * when the grid should hand back to focus, or null before the first poll.
    * Placed tiles keep their places; a re-tile happens when the tiles, their
-   * attention, the column count, the chip strip, the scene or the appearance change.
+   * attention, the column count, the chip strip, the card strip's height, the scene or the appearance change.
    */
   gridPlan(scene, light) {
     const model = this.model;
@@ -1906,6 +1906,7 @@ export default class Signals extends View {
     const { tones } = this.alerts(scene);
     spec.needs = tones[light ? "light" : "dark"].orange;
     spec.done = tones[light ? "light" : "dark"].blue;
+    spec.strip = stripHeight(spec.cards, shownRuns(spec.cards, shared("kit.runsDismissed")));
     return { spec, sig: gridSignature(spec), land, req };
   }
 

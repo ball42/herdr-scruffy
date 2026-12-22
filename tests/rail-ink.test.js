@@ -1,5 +1,7 @@
-// Every quiet word on the row you're in, and on an open card, reads 4.5:1 on what is under it,
-// in every scene, night and day. The state colours (needs you, done) are the scenes' own.
+// Every word on the rail reads 4.5:1 on what is under it: the row you're in, the others, an open card
+// and what stands outside the trays, in every scene, night and day, over a solid rail and over a
+// picture. A picture can be any colour, so it is drawn as black and as white: a word whose fill lets
+// it through fails on one of them. Only a mark (✋, ✓, ◆) may be in the scene's own state colour.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -74,16 +76,16 @@ const open = (r, a, t, current, o = {}) => {
   return r.expanded(a, t, current);
 };
 const rows = {
-  quiet: (r, t) => r.quiet(agent(working), t, true),
-  "quiet, idle": (r, t) => r.quiet(agent(), t, true),
-  "quiet, snoozed": (r, t) => r.quiet(agent({ snoozed: true, snooze_until: Date.now() + 9e5 }), t, true),
-  card: (r, t) => r.card(agent({ ...working, runs: RUNS, hint: "note" }), t, true, true),
-  "card with a set": (r, t) => r.card(agent({ ...working, runs: SET }), t, true, true),
-  "card, done": (r, t) => r.card(agent({ ...done, said: "All set.", card: "ask", ask_text: "Ship it?", asks: ["Which name?"], card_stale: true }), t, true, true),
-  "card, waiting": (r, t) => r.card(agent(blocked), t, true, true),
-  "card, stopped": (r, t) => r.card(agent({ ...done, stopped: { since: 1, words: "I will wait." } }), t, true, true),
-  chip: (r, t) => r.chip(agent({ snoozed: true }), t, true),
-  line: (_r, t) => agentLine({ line: { address: "t1", text: "alpha", sub: "weather-app", since: 1 }, a: agent() }, t, { current: true, tones: host.shared["kit.here"], open() {} }),
+  quiet: (r, t, on) => r.quiet(agent(working), t, on),
+  "quiet, idle": (r, t, on) => r.quiet(agent(), t, on),
+  "quiet, snoozed": (r, t, on) => r.quiet(agent({ snoozed: true, snooze_until: Date.now() + 9e5 }), t, on),
+  card: (r, t, on) => r.card(agent({ ...working, runs: RUNS, hint: "note" }), t, on, true),
+  "card with a set": (r, t, on) => r.card(agent({ ...working, runs: SET }), t, on, true),
+  "card, done": (r, t, on) => r.card(agent({ ...done, said: "All set.", card: "ask", ask_text: "Ship it?", asks: ["Which name?"], card_stale: true }), t, on, true),
+  "card, waiting": (r, t, on) => r.card(agent(blocked), t, on, true),
+  "card, stopped": (r, t, on) => r.card(agent({ ...done, stopped: { since: 1, words: "I will wait." } }), t, on, true),
+  chip: (r, t, on) => r.chip(agent({ snoozed: true }), t, on),
+  line: (_r, t, on) => agentLine({ line: { address: "t1", text: "alpha", sub: "weather-app", since: 1 }, a: agent() }, t, { current: on, tones: host.shared["kit.here"], open() {} }),
 };
 const cards = {
   working: [agent({ ...working, runs: RUNS })],
@@ -94,35 +96,46 @@ const cards = {
   elsewhere: [agent({ ...blocked, address: "studio/t1", menu: MENU }), {}],
 };
 
-/** The words among `drawn` that are the kit's own to pick a colour for and read under 4.5:1. */
-const unread = (drawn) => drawn.filter((w) => ![look.ORANGE, look.BLUE].includes(w.ink) && w.ratio < 4.5).map((w) => `"${w.text}" ${w.ink} on ${w.bg} ${w.ratio.toFixed(2)}:1`);
+/** A mark: no letter or digit in it, drawn in the scene's state colour beside the words that say the same. */
+const isMark = (w) => [look.ORANGE, look.BLUE].includes(w.ink) && !/[\p{L}\p{N}]/u.test(w.text);
+/** The words among `drawn` that read under 4.5:1. */
+const unread = (drawn) => drawn.filter((w) => !isMark(w) && w.ratio < 4.5).map((w) => `"${w.text}" ${w.ink} on ${w.bg} ${w.ratio.toFixed(2)}:1`);
+/** Calls fn(theme, scene, name, behind) per scene and mode: on a solid rail, and with a picture behind a clear one (dress.js), black and white. */
 const eachTheme = (fn) => {
   let n = 0;
-  for (const scene of Object.keys(SCENES)) for (const file of ["night", "day"]) { fn(PANELS[`${scene}-${file}`], scene, `${scene}-${file}`); n++; }
+  for (const scene of Object.keys(SCENES)) for (const file of ["night", "day"]) {
+    const t = PANELS[`${scene}-${file}`];
+    fn(t, scene, `${scene}-${file}`, t.chrome);
+    for (const behind of ["#000000", "#ffffff"]) fn({ ...t, chrome: "#00000000" }, scene, `${scene}-${file}, picture ${behind}`, behind);
+    n++;
+  }
   assert.equal(n, 36);
 };
-/** What a row sits on: the rail, in its space's tray, the current one and another. */
-const trays = (t) => [true, false].map((current) => over(trayLook(t, current).fill, t.chrome));
+/** What a row sits on: its space's tray, the current one and another, over what is behind the rail. */
+const trays = (t, behind) => [true, false].map((current) => over(trayLook(t, current).fill, behind));
 
 for (const [name, draw] of Object.entries(rows)) {
-  test(`the row you're in, ${name}: every quiet word reads 4.5:1, night and day`, () => {
-    eachTheme((t, scene, file) => {
-      for (const bg of name === "chip" || name === "line" ? [t.chrome, t.raised] : trays(t)) {
-        const el = draw(rail(t, scene), t);
+  test(`a row, ${name}: every word reads 4.5:1, on the row you're in and off it, night and day`, () => {
+    eachTheme((t, scene, file, behind) => {
+      // A chip and the strip's cards sit on the bar itself, a line in its add-on's card, the rest in a tray.
+      const on = name === "line" ? [t.raised] : name === "chip" ? [behind] : name.startsWith("card") ? [...trays(t, behind), behind] : trays(t, behind);
+      for (const current of [true, false]) for (const bg of on) {
+        const el = draw(rail(t, scene), t, current);
         const under = { bg, ink: t.foreground, opacity: 1 };
         const drawn = words(el, under);
-        assert.ok(drawn.length > 0, file);
-        assert.deepEqual(unread(drawn), [], file);
-        assert.deepEqual(unread(words(el, { ...under, hovered: true })), [], `${file}, hovered`);
+        const where = `${file}${current ? ", the row you're in" : ""}`;
+        assert.ok(drawn.length > 0, where);
+        assert.deepEqual(unread(drawn), [], where);
+        assert.deepEqual(unread(words(el, { ...under, hovered: true })), [], `${where}, hovered`);
       }
     });
   });
 }
 
 for (const [name, [a, o]] of Object.entries(cards)) {
-  test(`an open card, ${name}: its last lines and every quiet word read 4.5:1, on the row you're in and off it`, () => {
-    eachTheme((t, scene, file) => {
-      for (const current of [true, false]) for (const bg of trays(t)) {
+  test(`an open card, ${name}: every word reads 4.5:1, on the row you're in and off it`, () => {
+    eachTheme((t, scene, file, behind) => {
+      for (const current of [true, false]) for (const bg of trays(t, behind)) {
         const el = open(rail(t, scene), a, t, current, o);
         const under = { bg, ink: t.foreground, opacity: 1 };
         const drawn = words(el, under);
@@ -133,8 +146,70 @@ for (const [name, [a, o]] of Object.entries(cards)) {
   });
 }
 
-test("a row you're not in keeps the theme's own quiet colours", () => {
+test("no picture shows through an open card, a closed one, a tray or a chip, with the pointer on it or not", () => {
+  const solid = (el, what) => {
+    for (const fill of [last(el, "bg"), hoverFill(el)].filter(Boolean)) assert.match(fill, /^#[0-9a-f]{6}$/i, what);
+  };
+  eachTheme((t, scene, file, behind) => {
+    if (behind === t.chrome) return;
+    for (const current of [true, false]) {
+      const r = rail(t, scene);
+      solid(open(r, agent(done), t, current), `${file}: an open card`);
+      solid(r.card(agent(blocked), t, current, true), `${file}: a card`);
+      solid(r.chip(agent(), t, current), `${file}: a chip`);
+      assert.match(trayLook(t, current).fill, /^#[0-9a-f]{6}$/i, `${file}: a tray`);
+    }
+  });
+});
+
+test("the whole rail, its strip and its chip row: every word reads 4.5:1 over any picture", () => {
+  const list = [
+    agent({ ...blocked, address: "t1", name: "alpha" }), agent({ ...working, address: "t2", name: "bravo", hint: "note" }),
+    agent({ ...done, address: "t3", name: "carol", space: "s2", space_name: "Two", ask_text: "Ship it?", card: "ask" }), agent({ address: "t4", name: "delta", space: "s2", space_name: "Two", snoozed: true }),
+  ];
+  const model = {
+    agents: list, current_space: "s1", resume: [{ address: "t9", name: "echo", space: "s1", space_name: "S", ended: 1, turns: 4 }],
+    rows: [{ id: "top", top: true, text: "A round", sub: "two of three", side: "3m", needs: "✋", press: "x", lines: [{ address: "t8", text: "foxtrot", sub: "app", since: 1 }] }, { id: "l1", text: "Loose", sub: "nobody on it", press: "y" }, { id: "l2", text: "Plain", sub: "no press" }],
+  };
+  eachTheme((t, scene, file, behind) => {
+    for (const props of [{}, { strip: true }, { compact: true }]) for (const here of ["t1", "t3"]) for (const agents of [list, []]) {
+      const r = rail(t, scene);
+      host.props = props;
+      host.focused = { terminal: here };
+      host.shared["herdr-kit"] = { ...model, agents, resume: agents.length ? model.resume : [] };
+      const el = r.render({ ...fakeCx(), focus_handle: () => ({ focus() {}, is_focused: () => false }) });
+      const under = { bg: behind, ink: t.foreground, opacity: 1 };
+      const drawn = words(el, under);
+      const where = `${file} ${JSON.stringify(props)} in ${here}`;
+      if (agents.length) assert.ok(drawn.some((w) => w.text === "alpha"), where);
+      assert.deepEqual([...unread(drawn), ...unread(words(el, { ...under, hovered: true }))], [], where);
+    }
+  });
+  host.props = {};
+  host.focused = null;
+});
+
+test("a question keeps its state's hue as it is made to read, and a quiet row stays quieter than a name", () => {
+  const hue = (h) => { const [r, g, b] = channels(h); return b > r ? "blue" : "warm"; };
+  eachTheme((t, scene, file, behind) => {
+    for (const current of [true, false]) {
+      const r = rail(t, scene);
+      const find = (el, text) => words(el, { bg: trays(t, behind)[0], ink: t.foreground, opacity: 1 }).find((w) => w.text.includes(text));
+      const asked = find(r.card(agent(blocked), t, current), "Proceed?");
+      const closing = find(r.card(agent({ ...done, card: "ask", ask_text: "Ship it?" }), t, current), "Ship it?");
+      assert.equal(hue(closing.ink), "blue", `${file}: ${closing.ink}`);
+      assert.notEqual(asked.ink, closing.ink, file);
+      const tool = find(r.quiet(agent(working), t, false), "Edit hourly.ts");
+      assert.ok(tool.ratio < contrast(t.foreground, tool.bg), `${file}: ${tool.ink}`);
+    }
+  });
+});
+
+test("cards that need you stand out from a quiet row by outline, mark and word, not by fading the rest", () => {
   const t = PANELS["naboo-night"];
-  const tool = words(rail(t, "naboo").quiet(agent(working), t, false), { bg: t.chrome, ink: t.foreground, opacity: 1 }).find((w) => w.text === "Edit hourly.ts");
-  assert.equal(tool.ink, t.dim);
+  const r = rail(t, "naboo");
+  const card = r.card(agent(blocked), t, false, true);
+  assert.equal(last(card, "border_color"), look.ORANGE);
+  assert.ok(words(card, { bg: t.chrome, ink: t.foreground, opacity: 1 }).some((w) => w.text.startsWith("waiting")));
+  assert.notEqual(last(r.quiet(agent(working), t, false), "border_color"), look.ORANGE);
 });

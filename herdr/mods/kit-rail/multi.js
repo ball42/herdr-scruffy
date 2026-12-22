@@ -155,7 +155,7 @@ export const RESULT_TEXT = { sending: "sending…", sent: "sent", failed: "didn'
 
 /** "sending…", "sent", "didn't send" or "changed" at the end of a card's first row. */
 export function resultChip(t, address, state) {
-  const color = state === "failed" ? ORANGE : state === "sent" ? BLUE : t.muted;
+  const color = state === "failed" ? t.needsInk ?? ORANGE : state === "sent" ? t.doneInk ?? BLUE : t.muted;
   return div().id(`multi-res-${address}`).flex_none().text_size(11).font_medium().text_color(color).child(RESULT_TEXT[state] ?? state);
 }
 
@@ -200,7 +200,7 @@ export function batchPanel(t, b, o) {
       .when(Boolean(tip), (el) => el.tooltip(tip))
       .child(div().flex_none().w(10).text_size(11).font_semibold().text_color(warn ? ORANGE : t.muted).child(MARK[i.state]))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.foreground).child(i.name))
-      .child(div().flex_none().text_size(11).text_color(warn ? ORANGE : t.muted).child(word))
+      .child(div().flex_none().text_size(11).text_color(warn ? t.needsInk ?? ORANGE : t.muted).child(word))
       .when(Boolean(look), (el) => el.child(pill(t, `multi-review-${b.id}-${i.address}`, "Review", (_e, cx) => o.review(live, cx), null, `Review ${i.name}`)));
   };
   return div().id(`multi-batch-${b.id}`).w_full().px(10).py(8).rounded(6).border(1).border_color(n.failed || n.stuck ? ORANGE : t.border).bg(t.raised)
@@ -212,9 +212,9 @@ export function batchPanel(t, b, o) {
       .child(div().id(`multi-draft-${b.id}`).flex_1().min_w(0).truncate().text_size(11.5).italic().text_color(t.muted).tooltip(b.text).child(`“${b.text}”`))
       .child(pill(t, `multi-copy-${b.id}`, o.copied ? "✓ Copied" : "Copy", (_e, cx) => o.copy(cx), null, "Copy the reply")))
     .children(open.map(row))
-    .when(sent.length > 0, (el) => el.child(div().id(`multi-sent-${b.id}`).mt(4).truncate().text_size(11).text_color(BLUE).tooltip(sent.join("\n")).child(`✓ sent to ${sent.join(", ")}`)))
+    .when(sent.length > 0, (el) => el.child(div().id(`multi-sent-${b.id}`).mt(4).truncate().text_size(11).text_color(t.doneInk ?? BLUE).tooltip(sent.join("\n")).child(`✓ sent to ${sent.join(", ")}`)))
     .when(n.failed > 0 && !going && !o.busy, (el) => el.child(h_flex().mt(6)
-      .child(pill(t, `multi-retry-${b.id}`, `Retry ${n.failed} not sent`, (_e, cx) => o.retry(cx), ORANGE))));
+      .child(pill(t, `multi-retry-${b.id}`, `Retry ${n.failed} not sent`, (_e, cx) => o.retry(cx), t.needsInk ?? ORANGE))));
 }
 
 /**
