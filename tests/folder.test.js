@@ -80,6 +80,41 @@ test("homeBackground: a /rename name matches too; an agent's own matching file w
   assert.equal(homeBackground([ag("t1", "Fleet Boss")], { t1: { hint: "yesterday" }, "bg-s1": bg }).t1, bg);
 });
 
+// A session can go on as a background job in the terminal it was in: new session id, same title.
+test("homeBackground: a newer background session takes the terminal over from its last session's file of the same title", () => {
+  const own = { session_id: "s0", hint: "Night shift", at: 100, stop_at: 500, runs: [] };
+  const bg = { session_id: "s1", hint: "Night shift", at: 1000, runs: [{ id: "k1" }] };
+  const files = { t1: own, "bg-s1": bg };
+  assert.equal(homeBackground([ag("t1", "✳ Night shift")], files).t1, bg);
+  assert.deepEqual(backgroundHomes([{ ...ag("t1", "Night shift"), since: 90_000 }], files), { t1: "bg-s1" }, "the terminal changed state since");
+  assert.equal(files.t1, own, "the input isn't changed");
+  // The user left the old session: nothing it wrote after counts.
+  assert.equal(homeBackground([ag("t1", "Night shift")], { t1: { ...own, stop_at: 2000, ended: 2001 }, "bg-s1": bg }).t1, bg);
+});
+
+test("homeBackground: two live sessions of one title are never paired by it", () => {
+  const own = { session_id: "s0", hint: "Night shift", at: 100 };
+  const bg = { session_id: "s1", hint: "Night shift", at: 100_000 };
+  const kept = (o, b = bg, a = {}) => assert.equal(homeBackground([{ ...ag("t1", "Night shift"), ...a }], { t1: o, "bg-s1": b }).t1, o);
+  kept({ ...own, at: 200_000 });
+  kept({ ...own, session_id: "s1" });
+  kept({ ...own, session_id: null });
+  kept(own, { ...bg, session_id: null });
+  kept(own, { ...bg, at: undefined });
+  // The terminal's own session has gone on since the background one began.
+  kept({ ...own, stop_at: 100_001 });
+  kept({ ...own, prompt_at: 100_001 });
+  kept({ ...own, tool: { text: "Bash", at: 100_001 } });
+  kept({ ...own, ask: { text: "Run it?", at: 100_001 } });
+  kept({ ...own, card_at: 100_001 });
+  // Or sits as it was since long before: no other session has moved this terminal.
+  kept(own, bg, { since: 1000 });
+  // A terminal with no matching file of its own has the better claim.
+  const out = homeBackground([ag("t1", "Night shift"), ag("t2", "Night shift")], { t1: own, "bg-s1": bg });
+  assert.equal(out.t1, own);
+  assert.equal(out.t2, bg);
+});
+
 test("homeBackground: only a one-to-one match moves", () => {
   const a = { hint: "Same" }, b = { hint: "same " };
   assert.equal(homeBackground([ag("t1", "Same")], { "bg-a": a, "bg-b": b }).t1, undefined, "two files match one terminal");

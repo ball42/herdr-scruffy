@@ -212,6 +212,8 @@ function update(input, terminal, event, fast, dir, file) {
 
   // Cold-cache stamp, running sub-agents and the plan being worked from: carried across every event.
   next.stop_at = keep("stop_at");
+  // The turn's start, so a session thinking before its first tool still shows it is alive (folder.js tookOver).
+  next.prompt_at = event === "UserPromptSubmit" ? now : keep("prompt_at");
   next.cache_minutes = keep("cache_minutes");
   next.subagents = keep("subagents") ?? [];
   next.plan = keep("plan");

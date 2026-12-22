@@ -31,7 +31,10 @@ Numbered cards run in sequence. An action items section replaces the open
 set and an unchanged card keeps its result. A completed card stays visible
 until your next ordinary prompt. The rail holds a section's first 8 Run cards;
 the hook tells Codex so at session start, and sends a longer section back once,
-naming the cards past the eighth, so Codex can merge or trim them. A card whose
+naming the cards past the eighth, so Codex can merge or trim them. On a busy Mac
+the session-start hook can miss its time; the session's next prompt then hands
+Codex the format, once, and the hook records it for an add-on to show on the
+agent's rail card ([addons.md](addons.md), Card rules marks). A card whose
 command block has no closing fence (a reply cut off mid-block) gets no Run or
 Copy, for Claude and Codex alike, and a numbered set missing that step offers no
 Run all.

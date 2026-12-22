@@ -650,7 +650,7 @@ test("a model folder that goes away drops its records, and a /model switch shows
 });
 
 // Which record an agent shows: by its names-file session, not only by address.
-async function publishedWith({ agents, names, models, dismissed = null }) {
+async function publishedWith({ agents, names, models, dismissed = null, config = null }) {
   host.agents = agents.map((a, i) => ({ status: "idle", focused: false, tab: "tb" + a.address, tab_name: "x", space: "s1", space_name: "S", pane: "p" + a.address, seq: i + 1, ...a }));
   host.spaces = [{ id: "s1", tabs: agents.map((a) => ({ id: "tb" + a.address, named: false })) }];
   const dir = "/home/test/.config/herdr-kit";
@@ -659,7 +659,7 @@ async function publishedWith({ agents, names, models, dismissed = null }) {
     if (cmd === "find" && args[0].endsWith("/names")) return { code: 0, stdout: Object.keys(names).map((k) => `1.0 10 ${dir}/names/${k}.json`).join("\n") + "\n", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
-  const files = {};
+  const files = config ? { [`${dir}/config.json`]: JSON.stringify(config) } : {};
   for (const [k, v] of Object.entries(names)) files[`${dir}/names/${k}.json`] = JSON.stringify({ name: k, at: host.now, ...v });
   for (const [k, v] of Object.entries(models)) files[`${dir}/model/${k}`] = JSON.stringify(v);
   const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files });
@@ -690,6 +690,21 @@ test("a card hidden on a background session's terminal is mirrored under the ses
     models: {}, dismissed: { "t5:abc": true, "t1:def": true },
   });
   assert.deepEqual(JSON.parse(host.files["/home/test/.config/herdr-kit/runs-dismissed.json"]), { "t5:abc": true, "t1:def": true, "bg-s9:abc": true });
+});
+
+test("a session that went on as a background job in its own terminal shows its Run cards there", async () => {
+  const run = { id: "k1", label: "build", command: "make" };
+  const out = await publishedWith({
+    agents: [{ address: "t1", app: "claude-code", title: "✳ Night shift", status: "done" }],
+    names: {
+      t1: { session_id: "s1", name: null, hint: "Night shift", at: host.now - 60_000, runs: [] },
+      "bg-s9": { session_id: "s9", name: null, hint: "Night shift", at: host.now - 30_000, card: "run", runs: [run] },
+    },
+    models: {}, config: { run_cards: true },
+  });
+  assert.equal(out.t1.session, "s9");
+  assert.deepEqual(out.t1.runs.map((r) => r.id), ["k1"]);
+  assert.equal(JSON.parse(host.files["/home/test/.config/herdr-kit/names/t1.json"]).session_id, "s1", "the names folder is left as it was");
 });
 
 test("two sessions alternately writing model/t1 never show the wrong one", async () => {
