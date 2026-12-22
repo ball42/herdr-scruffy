@@ -10,6 +10,7 @@ import { View, div } from "gpui-kit";
 import { ScrollHandle, v_flex, h_flex } from "gpui-base";
 import { checking, closeOverlay, exec, home, nextCommand, props, run, setShared, shared, spaces, theme } from "herdr";
 import { BLUE, ORANGE, cardClick, maskModel, useTheme } from "./look.js";
+import { DialogKeys } from "./dialog-keys.js";
 import { HEADER, PAD, PAST_ROWS, ROWS, ROW_H, STATES, jumpFilter, jumpRows, jumpStart, jumpStep } from "./jump.js";
 import { PAST_SHOWN, SEARCH_PAUSE_MS, ageWords, fill, maskPast, parsePast, pastCommands, pastFilter, pastNote, spaceFor, wantsSearch } from "./past.js";
 
@@ -31,7 +32,8 @@ function go(address) {
 export default class KitJump extends View {
   init(_props, cx) {
     this.closed = false;
-    this.handle = cx.focus_handle();
+    this.tabs = new DialogKeys(cx, "KitJump");
+    this.handle = this.tabs.root;
     this.handle.focus();
     // Built once, here: render only reads these. While sharing the rows carry placeholders
     // (look.js maskModel), so typing matches "Agent 2" and "space B", never a real name. "Claude 2", the older placeholder, still finds it.
@@ -195,6 +197,7 @@ export default class KitJump extends View {
   }
 
   key(e, cx) {
+    if (this.tabs.key(e.keystroke, cx)) return;
     if (this.press(e, cx)) cx.stop_propagation();
   }
 
@@ -269,9 +272,9 @@ export default class KitJump extends View {
         .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child("Jump to"))
         .child(div().text_size(12).text_color(t.dim).child("type to filter · arrows move · enter goes · esc closes")))
       .child(div().id("jump-query").text_size(14).text_color(this.state.query ? t.foreground : t.dim).child(this.state.query ? `${this.state.query}▏` : this.past ? "start typing a name, open or past…" : "start typing a name…"));
-    return v_flex().id("kit-jump").size_full().min_h(0).bg(t.background)
-      .track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx))
+    const root = this.tabs.open(v_flex().id("kit-jump").size_full().min_h(0).bg(t.background), (e, kcx) => this.key(e, kcx))
       .child(head)
       .child(list);
+    return this.tabs.shut(root, cx);
   }
 }

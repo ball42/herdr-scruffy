@@ -12,6 +12,7 @@ import {
   splitPages, tileInputs,
 } from "./picker.js";
 import { isLight, useTheme } from "./look.js";
+import { DialogKeys } from "./dialog-keys.js";
 
 // The two setting rows: the shared key a choice asks through. herdr-signals does the writing.
 const WANT = { appearance: "kit.appearanceWant", rotate: "kit.rotateWant" };
@@ -20,7 +21,8 @@ const LANDS_MS = 3000; // a choice shows as selected this long before the publis
 export default class KitScenes extends View {
   init(_props, cx) {
     this.closed = false;
-    this.handle = cx.focus_handle();
+    this.tabs = new DialogKeys(cx, "KitScenes", { buttons: 12, home: true });
+    this.handle = this.tabs.root;
     this.handle.focus();
     // herdr-signals holds a due rotation while the picker is up.
     if (!checking()) { this.mine = props()?.overlay ?? true; setShared("kit.scenesOpen", this.mine); }
@@ -100,6 +102,7 @@ export default class KitScenes extends View {
 
   key(e, cx) {
     const ks = e.keystroke;
+    if (this.tabs.key(ks, cx)) return;
     // With Tab on a button, Enter is that button's; an arrow brings the keys back to the scenes.
     const onButton = this.handle.is_focused?.() === false;
     if (onButton && ks === "enter") return;
@@ -138,7 +141,7 @@ export default class KitScenes extends View {
       .child(div().flex_none().w(84).text_color(t.muted).child(title))
       .children(choices.map((c) => {
         const here = c.key === on;
-        return div().id(`${row}-${c.key}`).flex_none().px(8).py(2).rounded(4).cursor_pointer()
+        return this.tabs.button(div(), `${row}-${c.key}`).id(`${row}-${c.key}`).flex_none().px(8).py(2).rounded(4).cursor_pointer()
           .text_color(here ? t.foreground : t.muted).border_1().border_color(here ? t.foreground : t.border)
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .role("button").accessibility_label(`${title}: ${c.label}${here ? ", selected" : ""}`).tab_index(0)
@@ -162,7 +165,7 @@ export default class KitScenes extends View {
     const word = `${goes} ${here < n ? "›" : "‹"}`;
     return h_flex().items_center().gap(8)
       .child(div().text_size(12).text_color(t.dim).child(`page ${here} of ${n}`))
-      .child(div().id("scene-page").px(8).py(2).rounded(4).text_size(13).cursor_pointer()
+      .child(this.tabs.button(div(), "scene-page").id("scene-page").px(8).py(2).rounded(4).text_size(13).cursor_pointer()
         .text_color(t.foreground).border_1().border_color(t.border)
         .hover((s) => s.bg(t.hover))
         .role("button").accessibility_label(`Scenes page ${here} of ${n}: show ${goes}`).tab_index(0)
@@ -191,9 +194,9 @@ export default class KitScenes extends View {
     const top = v_flex().flex_none().h(HEADER).child(head)
       .child(this.settingRow(t, "appearance", "Appearance", "all of Herdr").when(Boolean(kept), (el) => el.child(div().flex_none().text_size(12).text_color(t.muted).child(`this scene is kept in its ${kept} look`))))
       .child(this.settingRow(t, "rotate", "Rotate", null));
-    return v_flex().id("kit-scenes").size_full().min_h(0).bg(t.background)
-      .track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx))
+    const root = this.tabs.open(v_flex().id("kit-scenes").size_full().min_h(0).bg(t.background), (e, kcx) => this.key(e, kcx))
       .child(top)
       .child(grid);
+    return this.tabs.shut(root, cx);
   }
 }
