@@ -4,7 +4,7 @@
 import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, home, nextCommand, notify, panes, props, run, setShared, settings, shared, theme } from "herdr";
-import { BLUE, ORANGE, RunGate, commandLine, confirmRun, copyCommand, goLabel, pressRun, runCard, runTextAll, runTick, useTheme } from "./look.js";
+import { BLUE, ORANGE, RunGate, commandLine, confirmRun, copyCommand, goLabel, heldRun, pressRun, runCard, runTextAll, runTick, useTheme } from "./look.js";
 import { previewRows, previewView, rowHeights, scrollTo } from "./preview.js";
 
 const PAD = 20;
@@ -50,8 +50,10 @@ export default class KitPreview extends View {
   }
 
   /** Runs the steps shown and closes. A run that couldn't start leaves the dialog up, which says why. */
-  start() {
-    const ok = runCard(this.address, this.steps, { panes, shared, setShared, run, notify });
+  start(live) {
+    // The text as shown, with each card's last run: a press is marked against it (look.js launchSet).
+    const steps = this.steps.map((s, i) => ({ ...s, state: live[i]?.state ?? null }));
+    const ok = runCard(this.address, steps, { panes, shared, setShared, run, notify });
     if (ok !== false) this.shut();
     return ok;
   }
@@ -113,8 +115,8 @@ export default class KitPreview extends View {
     const n = this.steps.length;
     const what = n > 1 ? `all ${n} steps` : this.steps[0]?.label ?? "it";
     const out = [this.button(t, "copy", this.copied ? "✓ Copied" : n > 1 ? "Copy all" : "Copy", n > 1 ? `Copy all ${n} commands` : "Copy the command", (cx) => copyCommand(this, "all", runTextAll(this.steps), cx))];
-    if (!v.canRun) return out;
-    const start = () => this.start();
+    if (!v.canRun) return [...out, heldRun(t, "preview-run-held", n > 1 ? `▶ Run all ${n}` : "▶ Run").px(12).py(5).rounded(8).text_size(13).font_medium()];
+    const start = () => this.start(v.live);
     if (this.gate.armed("run", Date.now())) {
       out.unshift(this.button(t, "again", "▶ Run again", `Yes, run ${what} again`, (cx) => confirmRun(this.gate, "run", start, cx), ORANGE),
         div().flex_1().min_w(0).text_size(12.5).text_color(t.muted).child("It already ran clean."));

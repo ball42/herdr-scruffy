@@ -4,7 +4,7 @@ import { PANE_GONE, gapText, launchStatus, placeFolder, planRuns, ranClean, runK
 
 /**
  * @param o {address, steps (as opened), model (herdr-kit), dismissed, launches, panes, home, now}
- * @returns {{heading, where: [text, strong?][], marks: (status|null)[], why: string|null, canRun, going, clean}}
+ * @returns {{live: (card|undefined)[], heading, where: [text, strong?][], marks: (status|null)[], why: string|null, canRun, going, clean}}
  *   `marks` is each step's last run, `why` what stops a run, or how the last press went
  */
 export function previewView({ address, steps, model, dismissed = null, launches = null, panes = [], home = null, now = Date.now() }) {
@@ -27,6 +27,7 @@ export function previewView({ address, steps, model, dismissed = null, launches 
   const going = Boolean(running) || Boolean(launch?.held);
   const n = steps.length;
   return {
+    live,
     heading: alone ? "Before you run it" : n > 1 ? `Before you run these ${n} steps` : "Before you run this step",
     where: [
       [n > 1 ? `${n} steps, in order, in one new terminal under` : "Runs in a new terminal under"], [a?.name ?? "the agent", true],

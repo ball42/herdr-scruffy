@@ -26,7 +26,7 @@ import { focusRing, lineRing, rowRing } from "./ring.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
-import { BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -215,6 +215,7 @@ export default class Rail extends View {
   /** The keyboard comes to the rail: to an open card, else the row of the agent you're in, else the first row. */
   arrive() {
     this.answer.remember();
+    for (const u of this.unfolded.values()) u.pulled = false; // you came by yourself, so folding a card keeps you here
     if (shared("kit.land")) setShared("kit.land", null); // a jump still handing the keyboard to its terminal
     this.byKeys = true;
     if (this.answer.open || !this.toHome()) this.handle.focus();
@@ -389,11 +390,17 @@ export default class Rail extends View {
     this.stops.focus(`run-pv-${key}`);
   }
 
-  /** Folds it again. The keyboard goes back to the terminal when a click took it from there, else stays on the button. */
-  fold(k) {
+  /**
+   * Folds it again. The keyboard goes back to a terminal when a click took it from there (the one you're in now, for
+   * a `click` on Hide: it may be another since), else stays on the button.
+   */
+  fold(k, click = false) {
     const { key, pulled } = this.unfolded.get(k);
     this.unfolded.delete(k);
-    if (pulled) this.leave(); else this.stops.focus(`run-pv-${key}`);
+    if (!pulled || this.answer.open) { this.stops.focus(`run-pv-${key}`); return; }
+    const f = click ? focused() : null;
+    if (f?.terminal) this.answer.back = { pane: f.pane, terminal: f.terminal };
+    this.leave();
   }
 
   /** Opens `steps` whole in a dialog over the window. */
@@ -411,7 +418,7 @@ export default class Rail extends View {
   showPill(a, r, key, t, wide) {
     const id = `run-pv-${key}`;
     const k = runKey(a.address, r);
-    if (this.unfolded.has(k) && !props()?.strip) return pill(t, id, "▾ Hide", (_e, cx) => { this.fold(k); cx.notify(); }, null, `Hide the whole command of ${r.label}`);
+    if (this.unfolded.has(k) && !props()?.strip) return pill(t, id, "▾ Hide", (_e, cx) => { this.fold(k, !this.byKeys); cx.notify(); }, null, `Hide the whole command of ${r.label}`);
     const text = runText(r);
     return pill(t, id, showLabel(text, wide), (_e, cx) => { if (props()?.strip) this.read(a, [r], id); else this.unfold(a, r, key); cx.notify(); }, null, showSay(r.label, text))
       .tooltip("Read the whole command, where it runs and in which folder");
@@ -458,6 +465,7 @@ export default class Rail extends View {
     const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), PILL_INK, `Hide ${r.label}`);
     const alone = !r.step && !this.share;
     const whole = alone && !props()?.strip && this.unfolded.has(runKey(a.address, r));
+    const stuck = whole && (going || !runPlace(a.address, panes()));
     if (clean && !said && !whole) {
       const label = r.step ? `${r.step}/${r.of} ${r.label}` : r.label;
       return v_flex().id(`run-${key}`).mt(2).pt(3).border_t(1).border_color(t.border)
@@ -483,7 +491,8 @@ export default class Rail extends View {
           .when(typeof settings()?.font_family === "string", (el) => el.font_family(settings().font_family))
           .child(first)))
         // A step after a missing or dismissed one can't run: it says what it waits on.
-        .when(!going && wait == null, (el) => el.child(this.goPill(t, `run-go-${key}`, key, goLabel(st), clean, start, r.label)))
+        .when(stuck, (el) => el.child(heldRun(t, `run-held-${key}`, "▶ Run").px(6).py(1).rounded(4).text_size(11).font_medium()))
+        .when(!going && !stuck && wait == null, (el) => el.child(this.goPill(t, `run-go-${key}`, key, goLabel(st), clean, start, r.label)))
         .when(!going && wait != null, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`waits on ${wait}`)))
         .when(Boolean(logPill), (el) => el.child(logPill))
         .child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, runText(r), cx), null, `Copy the command of ${r.label}`))

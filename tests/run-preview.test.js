@@ -400,3 +400,51 @@ test("scrollTo is kit-update's own", () => {
   const fn = (p) => /export function scrollTo[\s\S]*?\n\}\n/.exec(readFileSync(new URL(p, import.meta.url), "utf8"))[0];
   assert.equal(fn("../herdr/mods/kit-preview/preview.js"), fn("../herdr/mods/kit-update/update.js"));
 });
+
+test("a run from the dialog is marked on a card that has run before, so the rail holds its button", () => {
+  const failed = { state: "done", exit: 1, terminal: "t9", since: 5, ended: 6 };
+  const d = dialog([ONE], { runs: [{ ...ONE, state: failed }] });
+  d.press(/^Run Test/);
+  const u = windowed((cx) => { host.props = {}; const r = new Rail(); r.init({}, cx); r.width = 500; return r; });
+  assert.ok(texts(u.root).includes("starting…"));
+  assert.ok(!u.named(/^(Run|Retry) Test/), "a second press can't start it twice");
+  const e = dialog([ONE], { runs: [{ ...ONE, state: failed }] });
+  host.onRun = (a) => { if (a === "pane.split") throw new Error("no"); };
+  e.press(/^Run Test/);
+  assert.ok(texts(e.root).some((x) => /couldn't open a terminal/.test(x)));
+});
+
+test("Hide gives the keyboard to the terminal you are in now, and never takes it from an open card", () => {
+  const u = rail([ONE]);
+  u.press(/^Show the whole command/);
+  u.win.on = null; // a click into another terminal
+  host.focused = { terminal: "t5", pane: "p5" };
+  u.press(/^Hide the whole command/);
+  assert.deepEqual(host.runs, [["pane.focus", { pane: "p5" }]]);
+  const w = rail([ONE]);
+  w.press(/^Show the whole command/);
+  w.v.answer.open = { address: "zz" };
+  w.v.fold(runKey("t1", ONE), true);
+  assert.deepEqual(host.runs, []);
+});
+
+test("characters that hide or reorder text are spelled out in a preview; Copy keeps the text", () => {
+  const odd = "echo ok \u{202e}fdr- mr\rx\u{200b}y\xa0z";
+  const u = rail([{ ...ONE, command: odd }]);
+  u.press(/^Show the whole command/);
+  assert.equal(shownText(u.root, /^run-line-t1-r1-/), "echo ok ⟨U+202E⟩fdr- mr⟨U+000D⟩x⟨U+200B⟩y⟨U+00A0⟩z");
+  u.press(/^Copy the command/);
+  assert.equal(u.cx.copied, odd);
+});
+
+test("while a run can't be pressed its place is held, so Run never appears under the pointer", () => {
+  const going = { state: "running", since: 1 };
+  const d = dialog([ONE], { runs: [{ ...ONE, state: going }] });
+  assert.ok(d.byId("preview-run-held") && !d.named(/^Run /));
+  const u = rail([{ ...ONE, state: going }]);
+  u.press(/^Show the whole command/);
+  assert.ok(u.byId("run-held-t1-r1"));
+  publish([ONE]);
+  u.draw();
+  assert.ok(!u.byId("run-held-t1-r1") && u.named(/^Run Test/));
+});

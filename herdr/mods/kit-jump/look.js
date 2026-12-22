@@ -1037,11 +1037,20 @@ export function placeFolder(place, home) {
   return place.machine || !home ? cwd : cwd === home ? "~" : cwd.startsWith(`${home}/`) ? `~${cwd.slice(home.length)}` : cwd;
 }
 
+// Characters that draw nothing, look like a space or reorder the text around them.
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|(?! )\p{Zs}/gu;
+
+/** A command's line with those spelled out ("⟨U+202E⟩"), so what is read is what runs. A tab stays. */
+const plainLine = (line) => line.replace(UNSEEN, (c) => (c === "\t" ? c : `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`));
+
 /** One line of a command in a preview, whole: it wraps, and a blank one keeps its height. */
 export function commandLine(t, id, line, font) {
   const el = div().id(id).w_full().min_w(0).text_size(12).text_color(t.foreground);
-  return (font ? el.font_family(font) : el).child(line === "" ? "\xa0" : line);
+  return (font ? el.font_family(font) : el).child(line === "" ? "\xa0" : plainLine(line));
 }
+
+/** Holds ▶ Run's place while it can't be pressed, so the button never comes up under a pointer that was after another. */
+export const heldRun = (t, id, label) => div().id(id).flex_none().border_1().border_dashed().border_color(t.border).text_color(t.muted).child(label);
 
 /**
  * A record name runArgv takes in place of a Claude (note.record): letters first, and a
