@@ -90,9 +90,10 @@ export function herdrLabel(action) {
 /** The rail's own keys, while it has the keyboard: moving about it (kit-rail/main.js `key`), then an open card's (expand.js `key`, multi-ui.js). Static. */
 export const RAIL_KEYS = [
   { chords: ["up", "down"], label: "Move between agents" },
-  { chords: ["tab", "shift-tab"], label: "Go through the agent's buttons: Run, Copy, Snooze and the rest" },
+  { chords: ["tab", "shift-tab"], label: "Go through the agent's buttons: Run, Copy, Show (the whole command), Snooze and the rest" },
   { chords: ["enter"], label: "Open the agent's card, or press the button you're on" },
   { chords: ["escape"], label: "Close the open card (or clear the ticked cards), then back to the terminal" },
+  { chords: ["escape"], label: "On a Run card shown whole: fold it again" },
   { chords: ["enter"], label: "In an open card: send the answer or reply" },
   { chords: ["]"], label: "Open the next agent that needs you" },
   { chords: ["1–9"], label: "In an open card: pick that option of a permission or menu (No opens a box for the reason)" },

@@ -1017,6 +1017,32 @@ export function commandPreview(command) {
   return shown.trim() + (more ? " …" : "");
 }
 
+/** A Run card's command, exactly. The previews show it, Copy copies it and ▶ Run runs it: nothing else reads a card's command for those. */
+export const runText = (r) => String(realRun(r)?.command ?? "");
+
+/** A set's commands in order, as one text. */
+export const runTextAll = (steps) => steps.map(runText).join("\n");
+
+/** Where a run for `address` opens: {pane, cwd, machine (null for this Mac)}, or null once its pane is gone. */
+export function runPlace(address, panes) {
+  const pane = (panes ?? []).find((x) => x.terminal === address);
+  const at = String(address).lastIndexOf("/");
+  return pane ? { pane, cwd: pane.cwd ?? null, machine: at < 0 ? null : String(address).slice(0, at) } : null;
+}
+
+/** A run's folder in words: ~ for this Mac's home. */
+export function placeFolder(place, home) {
+  const cwd = place?.cwd;
+  if (!cwd) return "the terminal's own";
+  return place.machine || !home ? cwd : cwd === home ? "~" : cwd.startsWith(`${home}/`) ? `~${cwd.slice(home.length)}` : cwd;
+}
+
+/** One line of a command in a preview, whole: it wraps, and a blank one keeps its height. */
+export function commandLine(t, id, line, font) {
+  const el = div().id(id).w_full().min_w(0).text_size(12).text_color(t.foreground);
+  return (font ? el.font_family(font) : el).child(line === "" ? "\xa0" : line);
+}
+
 /**
  * A record name runArgv takes in place of a Claude (note.record): letters first, and a
  * dash, so it can't be an agent's terminal id ("t12") or another machine's ("studio/t12").
@@ -1341,14 +1367,15 @@ export function runCard(address, steps, h) {
     h.notify?.({ title: "Run didn't start", body: `${list ? `"${oneLine(list[0].label)}": ` : ""}${why}`, level: "warning" });
     return false;
   };
-  const p = h.panes().find((x) => x.terminal === address);
-  if (!p) return failed(PANE_GONE);
+  const place = runPlace(address, h.panes());
+  if (!place) return failed(PANE_GONE);
+  const p = place.pane;
   // On another machine ("studio/t12") the split runs there, where the runstate
   // folder and `hc send` know the Claude by its own id, "t12".
   // This Mac's run_log_pipe may not exist there, or files by this Mac's rules: the script reads that machine's own.
   const own = String(address).slice(String(address).lastIndexOf("/") + 1);
   const note = own === String(address) ? { claude: own, pipe: h.shared("kit.runLogPipe") } : { claude: own, ownPipe: true };
-  const argv = runArgv(Array.isArray(steps) ? steps.map(realRun) : steps, p.cwd, note);
+  const argv = runArgv(Array.isArray(steps) ? steps.map((r) => ({ ...realRun(r), command: runText(r) })) : steps, place.cwd, note);
   launch();
   const name = runPaneName(list);
   if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, list && { key: runKey(address, list[0]), label: oneLine(list[0].label), at: Date.now() }, null, name);

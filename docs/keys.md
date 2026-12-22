@@ -25,9 +25,11 @@ These work while the rail has the keyboard: after `cmd-shift-r`, or Herdr's own 
 | Key | What it does |
 | --- | --- |
 | `up` / `down` | Move between agents (`left` / `right` in the grid's row of cards or chips) |
-| `tab` / `shift-tab` | Go through the agent's buttons: ▶ Run, Copy, Snooze and the rest, then on to the next agent |
+| `tab` / `shift-tab` | Go through the agent's buttons: ▶ Run, Copy, ▸ (the whole command), Snooze and the rest, then on to the next agent |
 | `enter` or `space` | On an agent's row, open its card or close it; on a button, press it |
-| `esc` | Close the open card (or clear the ticked cards); with neither, go back to the terminal |
+| `esc` | On a button of a Run card shown whole, fold it; else close the open card (or clear the ticked cards); with neither, go back to the terminal |
+
+In the dialog that shows a numbered set's steps, `tab` and `shift-tab` go round its buttons (it opens on Close), `up`, `down`, `pageup`, `pagedown`, `home` and `end` scroll the steps, `enter` or `space` presses the button you're on, and `esc` closes it. Nothing runs until you press ▶ Run.
 
 Moving never runs, approves or snoozes anything: only `enter` or `space` on a button presses it. The row with the keyboard has a thick border in the text colour and shows the buttons that otherwise wait for the pointer. The keyboard stays on its agent when the rail reorders, and a card you opened with the keys closes onto its agent's row.
 
