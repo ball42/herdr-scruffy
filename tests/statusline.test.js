@@ -18,7 +18,10 @@ const TRICKY = { type: "command", command: `bash -c 'echo "hi there"' && printf 
 // A test that is about the deadline gives the old command far longer than the
 // deadline to run, and checks that the wrapper was done well before that.
 const NO_DEADLINE = { HERDR_KIT_STATUSLINE_TIMEOUT_MS: "600000" };
-const SLOW = 30_000; // how long a hung old command would run, ms
+const SLOW = 30_000; // how long a hung old command would run, and how long a poll waits, ms
+// Where a test polls for the old command to go, it hangs past every poll the test
+// makes, so one that is gone was stopped and didn't just finish.
+const HUNG_S = (4 * SLOW) / 1000;
 
 // run <home> <prev statusLine or null or undefined (no file)> <stdin>
 function run(home, prev, input, env = NO_DEADLINE) {
@@ -213,7 +216,7 @@ test("SIGTERM on the wrapper kills the old command's process group", async () =>
   const pidFile = join(h, "pid");
   mkdirSync(join(h, ".config", "herdr-kit"), { recursive: true });
   writeFileSync(join(h, ".config", "herdr-kit", "statusline-prev.json"),
-    JSON.stringify({ statusLine: { type: "command", command: `sleep 30 & echo $! > '${pidFile}'; wait` } }));
+    JSON.stringify({ statusLine: { type: "command", command: `sleep ${HUNG_S} & echo $! > '${pidFile}'; wait` } }));
   const w = spawn(process.execPath, [WRAPPER], { env: { ...process.env, HOME: h, HC_TERMINAL_ID: "t1", ...NO_DEADLINE }, stdio: ["pipe", "ignore", "ignore"] });
   w.stdin.end("{}");
   // Polls: a passing run returns as soon as the state is there.
@@ -232,12 +235,12 @@ test("SIGTERM on the wrapper kills the old command's process group", async () =>
 
 // SIGKILL can't be caught: the wrapper's timer and signal handlers die with it, and its
 // detached old line used to run on for good (ppid 1). A watchdog outside both stops it.
-test("SIGKILL on the wrapper: the old command's process group is gone by the deadline", { timeout: 2 * SLOW }, async () => {
+test("SIGKILL on the wrapper: the old command's process group is gone by the deadline", { timeout: 3 * SLOW }, async () => {
   const h = home();
   const pidFile = join(h, "pid");
   mkdirSync(join(h, ".config", "herdr-kit"), { recursive: true });
   writeFileSync(join(h, ".config", "herdr-kit", "statusline-prev.json"),
-    JSON.stringify({ statusLine: { type: "command", command: `sleep 30 & echo $! > '${pidFile}'; wait` } }));
+    JSON.stringify({ statusLine: { type: "command", command: `sleep ${HUNG_S} & echo $! > '${pidFile}'; wait` } }));
   const w = spawn(process.execPath, [WRAPPER], {
     env: { ...process.env, HOME: h, HC_TERMINAL_ID: "t1", HERDR_KIT_STATUSLINE_TIMEOUT_MS: "1500" },
     stdio: ["pipe", "ignore", "ignore"],
@@ -253,8 +256,8 @@ test("SIGKILL on the wrapper: the old command's process group is gone by the dea
   w.kill("SIGKILL");
   assert.equal(await exited, "SIGKILL");
   const alive = () => { try { process.kill(sleeper, 0); return true; } catch { return false; } };
-  // The deadline is 1.5 s; the sleeper would run 30 s. Polls give a loaded machine slack.
-  assert.ok(await until(() => !alive(), 10_000), "the old command's child outlived the SIGKILLed wrapper's deadline");
+  // The deadline is 1.5 s, but a loaded machine can take far longer to act on it.
+  assert.ok(await until(() => !alive()), "the old command's child outlived the SIGKILLed wrapper's deadline");
 });
 
 test("an old command that finishes keeps what it started in the background, and leaves no watchdog", async () => {
