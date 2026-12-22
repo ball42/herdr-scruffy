@@ -2,7 +2,8 @@
 // card, and when to scroll that card into view. Colours come from
 // kit.here, which herdr-signals works out per theme (colour.js).
 import { div } from "gpui-kit";
-import { BLUE, cardFills, flat, headerFills, quietInk } from "./look.js";
+import { BLUE, ORANGE, flat, quietInk } from "./look.js";
+import { ground, trayLook } from "./tray.js";
 
 /**
  * The 5-px bar on the left edge of the focused Claude's card, the card's
@@ -53,21 +54,59 @@ export const QUIET_PAD = { l: HERE_PAD.card, r: 10, y: 3 };
 export const CHIP_PAD = { l: HERE_PAD.chip, r: 8 };
 export const OPEN_PAD = { l: HERE_PAD.open, r: 11, y: 10 };
 
+/** An open card's fill: the theme's selected tint on a card's own fill, so it is solid and no picture shows through. */
+export function openFill(t) {
+  return flat(t.selected, t.raised) ?? t.raised;
+}
+
 /** The focused Claude's card fill. */
 export function hereFill(tones, t) {
-  return tones?.hereFill ?? t.selected;
+  return tones?.hereFill ?? openFill(t);
+}
+
+/** `fill` with the pointer on it: the theme's hover tint laid over it, solid too. */
+export function hoverFill(t, fill) {
+  return flat(t.hover, fill) ?? t.hover;
 }
 
 /**
- * The theme to draw the focused card, or an open one, with: `t` with its muted and
- * dim taken toward the foreground just as far as they need to read 4.5:1 on
- * every fill there. The theme's own are meant for the rail's darker one. The fills:
- * the card's, a hovered or picked row on it, and the boxes in it.
+ * `t` with inks that read 4.5:1 on every one of `bases`, plain and with the pointer on it.
+ * Its muted and dim go toward the foreground just as far as they need; `needsInk` and `doneInk` are
+ * the scene's needs-you and done colours taken the same way, for words. The marks and outlines beside
+ * those words keep ORANGE and BLUE as they are. ▶ Run is a button in needsInk: on a card the pointer
+ * tints (`tinted`), it reads with the pointer on the button too.
+ */
+function inkTheme(t, bases, tinted) {
+  const solid = (list) => list.filter((c) => /^#[0-9a-fA-F]{6}$/.test(c ?? ""));
+  const plain = solid(bases);
+  const once = solid([...plain, ...plain.map((c) => hoverFill(t, c))]);
+  const ink = (from, fills = once) => quietInk({ ...t, muted: from }, fills);
+  return { ...t, muted: ink(t.muted), dim: ink(t.dim), needsInk: ink(ORANGE, tinted ? solid([...once, ...once.map((c) => hoverFill(t, c))]) : once), doneInk: ink(BLUE) };
+}
+
+/**
+ * The theme to draw the focused card, or an open one, with (inkTheme; the pointer tints neither): its fill, a picked
+ * answer on it, the boxes in it, and the rail's own fill under a chip.
  */
 export function cardTheme(t, tones, current) {
-  const cards = cardFills(t, current ? { hereFill: flat(hereFill(tones, t), t.raised) } : null);
-  const fills = [...cards, ...cards.map((c) => flat(`${BLUE}14`, c)), ...headerFills(t)].filter(Boolean);
-  return { ...t, muted: quietInk(t, fills), dim: quietInk({ ...t, muted: t.dim }, fills) };
+  const fill = current ? hereFill(tones, t) : openFill(t);
+  return inkTheme(t, [fill, flat(`${BLUE}14`, fill), t.raised, t.background, ground(t)], false);
+}
+
+const resting = new WeakMap(); // theme -> {key: inked theme}: a render draws every row with one theme
+
+/**
+ * The theme for everything else on the rail (inkTheme): "card" for a closed card, "rail" for a
+ * quiet row and what stands on the rail itself. Two, so a quiet row is no brighter than its darker fill needs.
+ */
+export function restTheme(t, where) {
+  const held = resting.get(t) ?? {};
+  const key = `${where} ${ORANGE} ${BLUE} ${t.chrome} ${t.background}`;
+  if (!held[key]) {
+    held[key] = inkTheme(t, where === "card" ? [t.raised, t.background, ground(t)] : [ground(t), trayLook(t, true).fill, trayLook(t, false).fill], true);
+    resting.set(t, held);
+  }
+  return held[key];
 }
 
 /**

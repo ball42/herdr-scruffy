@@ -7,7 +7,7 @@ import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, 
 import { checking, exec, focused, home, readTextFile, run, setShared, shared, writeTextFile } from "herdr";
 import { BLUE, INK, ORANGE, PILL_INK, canCompact, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
 import { stoppedPills } from "./stuck.js";
-import { OPEN_PAD, hereFill, hereOutline } from "./here.js";
+import { OPEN_PAD, hereFill, hereOutline, openFill } from "./here.js";
 import { focusRing } from "./ring.js";
 import { named, rowId, spoken, stateWords, stop as tabStop } from "./stops.js";
 import {
@@ -220,7 +220,7 @@ function expandedCard(rail, agent, t, x) {
   const kind = blockKind(a, o.shown);
   const agy = kind === "menu" && o.agyQuestion && !isRemote(a.address);
   const can = agy || canAnswer(kind, a, o.perm);
-  const tone = a.attention.kind === "done" ? BLUE : ORANGE;
+  const tone = a.attention.kind === "done" ? t.doneInk ?? BLUE : t.needsInk ?? ORANGE;
   const label = kindLabel(kind, a, o.shown);
   const blocked = a.status === "blocked";
 
@@ -255,7 +255,7 @@ function expandedCard(rail, agent, t, x) {
     .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), PILL_INK, "Open the terminal"))
     .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), PILL_INK, "Close the card"));
 
-  const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(2).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : t.selected)
+  const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(2).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : openFill(t))
     .child(head)
     .children(x.meta)
     .when(Boolean(said), (el) => el.child(said))
@@ -267,7 +267,7 @@ function expandedCard(rail, agent, t, x) {
     .when(!x.current, (el) => el.child(tail(rail, a, t, x.font)))
     .children(controls)
     .when(Boolean(o.moved), (el) => el.child(div().mt(8).text_size(11).text_color(t.muted).child("↻ The prompt changed: check it and send again")))
-    .when(Boolean(o.error), (el) => el.child(div().mt(8).text_size(11.5).font_medium().text_color(ORANGE).child(`✗ ${o.error}`)))
+    .when(Boolean(o.error), (el) => el.child(div().mt(8).text_size(11.5).font_medium().text_color(t.needsInk ?? ORANGE).child(`✗ ${o.error}`)))
     .children(x.runs)
     .when(Boolean(x.edge), (el) => el.child(x.edge))
     // The focused card's bar, inside the outline (here.js).

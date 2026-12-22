@@ -455,8 +455,10 @@ export const flat = (c, base) => {
  * card (kit.here's, when given), each plain and with the pointer on the button.
  */
 export function cardFills(t, here = null) {
-  const tray = hex6(t?.accent) ? flat(`${t.accent}1c`, t.chrome) : t?.chrome;
-  const cards = [t?.raised, t?.chrome, ...[t?.raised, tray].flatMap((base) => [flat(t?.hover, base), flat(t?.selected, base)]), here?.hereFill];
+  // Over a picture the theme's chrome is clear (herdr-signals/dress.js): the rail's rows then sit on its background (tray.js ground).
+  const rail = [t?.chrome, t?.background].find(hex6);
+  const tray = hex6(t?.accent) ? flat(`${t.accent}1c`, rail) : rail;
+  const cards = [t?.raised, rail, ...[t?.raised, tray].flatMap((base) => [flat(t?.hover, base), flat(t?.selected, base)]), here?.hereFill];
   return [...cards, ...cards.map((c) => flat(t?.hover, c))].filter(hex6);
 }
 
@@ -863,16 +865,16 @@ const GLYPHS = { suns, fireflies, beacon, rocks, skyline, cloudCity, palace, lag
 
 /**
  * The needs-you glyph in sand with the open-item count; hover lists every open
- * card: the decision, each Run label and each Ask. Fades once left 30 minutes.
+ * card: the decision, each Run label and each Ask. Its glyph fades once left 30 minutes, never the count.
  * On a blocked Claude it stands in for the attention glyph, so it pulses while
  * unseen (`pulse`); otherwise it stays still: the reply is already on screen.
  */
 export function asksBadge(items, stale = false, pulse = false) {
   return h_flex().flex_none().items_center().gap(4).px(5).py(1).rounded(4)
     .tooltip([...items, ...(stale ? ["Unanswered for 30+ minutes"] : [])].join("\n"))
-    .bg(tone.badge).opacity(stale ? 0.45 : 1)
+    .bg(tone.badge)
     .accessibility_label(`${items.length} open ${items.length === 1 ? "item" : "items"}`)
-    .child(needsGlyph(pulse))
+    .child(stale ? div().flex_none().opacity(0.45).child(needsGlyph(pulse)) : needsGlyph(pulse))
     .child(div().text_size(10.5).font_semibold().text_color(tone.count).child(String(items.length)));
 }
 
@@ -1763,7 +1765,7 @@ export function replyBlock(t, address, lines, copied, onCopy) {
   };
   return v_flex().mt(8).gap(4)
     .child(h_flex().gap(6).items_center()
-      .child(div().flex_1().text_size(11).font_semibold().text_color(BLUE).child("✓ LAST REPLY"))
+      .child(div().flex_1().text_size(11).font_semibold().text_color(t.doneInk ?? BLUE).child("✓ LAST REPLY"))
       .child(pill(t, `said-cp-${address}`, copied === key ? "✓ Copied" : "Copy", (_e, cx) => onCopy(key, replyText(lines), cx), null, "Copy the last reply")))
     .children(lines.map(row));
 }

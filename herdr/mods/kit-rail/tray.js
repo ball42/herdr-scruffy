@@ -32,8 +32,18 @@ export function withAlpha(hex, p) {
 }
 
 /**
+ * What the rail's rows stand on: its own colour, or the theme's background where a picture
+ * shows through the rail (herdr-signals/dress.js makes `chrome` clear there). Always solid,
+ * so words on it read whatever the picture is.
+ */
+export function ground(t) {
+  return [t?.chrome, t?.background].find((c) => HEX.test(c ?? "")) ?? "#000000";
+}
+
+/**
  * One tray's look from the theme: the accent (the foreground when the theme
- * has none), the edge and fill at their alphas, and the edge width. The
+ * has none), the edge at its alpha, the fill at its own over the ground (solid,
+ * so no picture shows through), and the edge width. The
  * current space's tray is stronger on all three; it also keeps its ● (main.js),
  * so "current" never rests on colour.
  * @param t a theme() record
@@ -44,7 +54,7 @@ export function trayLook(t, current) {
   return {
     accent,
     edge: withAlpha(accent, current ? 0.8 : 0.3),
-    fill: withAlpha(accent, current ? FILL_CURRENT : FILL),
+    fill: over(ground(t), accent, current ? FILL_CURRENT : FILL),
     border: current ? TRAY_EDGE_HERE : TRAY_EDGE,
     pad: TRAY_PAD - (current ? TRAY_EDGE_HERE : TRAY_EDGE),
   };
@@ -89,11 +99,9 @@ const NUDGE_STEP = 0.05;
  * @param current whether this is the current space's tray (the stronger fill)
  */
 export function headingInk(t, current) {
-  const { accent } = trayLook(t, current);
-  // The rail paints t.chrome under the trays; a theme without one shows its background.
-  const bg = HEX.test(t?.chrome ?? "") ? t.chrome : HEX.test(t?.background ?? "") ? t.background : "#000000";
+  const { accent, fill } = trayLook(t, current);
+  const bg = ground(t);
   const fg = HEX.test(t?.foreground ?? "") ? t.foreground : contrastOf("#000000", bg) > contrastOf("#ffffff", bg) ? "#000000" : "#ffffff";
-  const fill = over(bg, accent, current ? FILL_CURRENT : FILL);
   for (let k = 0; k <= 1 + 1e-9; k += NUDGE_STEP) {
     const ink = k === 0 ? accent : toward(accent, fg, Math.min(k, 1));
     if (contrastOf(ink, fill) >= HEADING_CONTRAST) return ink;

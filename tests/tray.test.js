@@ -67,7 +67,7 @@ test("a tray reads as one box: side edges on every row, top and bottom only at i
   const six = Array.from({ length: 6 }, (_, i) => agent(`t${i + 1}`, "s1"));
   const rows = rowsOf(r, six, "s1", NIGHT);
   const chrome = rows.map((el, i) => chromeOf(el, `t${i + 1}`));
-  chrome.forEach((c) => { assert.ok(last(c, "border_l") > 0 && last(c, "border_r") > 0); assert.equal(last(c, "bg"), withAlpha(NIGHT.accent, 0.11)); });
+  chrome.forEach((c) => { assert.ok(last(c, "border_l") > 0 && last(c, "border_r") > 0); assert.equal(last(c, "bg"), over("#000000", NIGHT.accent, 0.11), "solid, so no picture shows through"); });
   assert.ok(last(chrome[0], "border_t") > 0 && last(chrome[0], "rounded_t") === TRAY_RADIUS);
   assert.ok(last(chrome[5], "border_b") > 0 && last(chrome[5], "rounded_b") === TRAY_RADIUS);
   for (const c of chrome.slice(1, 5)) assert.ok(!calls(c, "border_t").length && !calls(c, "border_b").length && !calls(c, "rounded_t").length && !calls(c, "rounded_b").length);
@@ -97,8 +97,8 @@ test("the current space's tray is marked by the dot and a stronger edge, fill an
   assert.ok(last(two, "border_l") > last(one, "border_l"));
   assert.equal(last(one, "border_color"), withAlpha(NIGHT.accent, 0.3));
   assert.equal(last(two, "border_color"), withAlpha(NIGHT.accent, 0.8));
-  assert.equal(last(one, "bg"), withAlpha(NIGHT.accent, 0.06));
-  assert.equal(last(two, "bg"), withAlpha(NIGHT.accent, 0.11));
+  assert.equal(last(one, "bg"), over("#000000", NIGHT.accent, 0.06));
+  assert.equal(last(two, "bg"), over("#000000", NIGHT.accent, 0.11));
   // The padding gives the thicker edge back, so rows don't move when the current space changes.
   assert.equal(last(one, "border_l") + last(one, "px"), last(two, "border_l") + last(two, "px"));
 });
@@ -174,7 +174,7 @@ test("the loose-rows heading sits 19 px below whatever is above it", () => {
   const pt = (list) => {
     host.shared["herdr-kit"] = { agents: list, current_space: "s2", rows: [{ id: "x", text: "loose" }] };
     const root = r.render({ ...fakeCx(), focus_handle: () => ({ focus() {} }) });
-    return walk(root).find((x) => calls(x, "child").includes("No agent on these") && calls(x, "pt").length);
+    return walk(root).filter((x) => calls(x, "pt").length && text(x).includes("No agent on these")).at(-1);
   };
   assert.equal(last(pt(agents), "pt"), LOOSE_HEAD_AFTER_TRAY);
   assert.equal(last(pt([]), "pt"), LOOSE_HEAD_PT);

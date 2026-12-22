@@ -47,9 +47,10 @@ test("hereBar: a 5-px bar in kit.here's colour, else foreground", () => {
   assert.ok(hereBar(null, { foreground: "#fff" }).calls.some((c) => c[0] === "bg" && c[1] === "#fff"));
 });
 
-test("hereFill: kit.here's fill, else the theme's selected", () => {
+test("hereFill: kit.here's fill, else the theme's selected tint on a card's fill, solid", () => {
   assert.equal(hereFill({ hereFill: "#1d2a33" }, { selected: "#222" }), "#1d2a33");
-  assert.equal(hereFill(null, { selected: "#222" }), "#222");
+  assert.equal(hereFill(null, { selected: "#222222", raised: "#111111" }), "#222222");
+  assert.equal(hereFill(null, { selected: "#ffffff80", raised: "#000000" }), "#808080");
 });
 
 test("hereBar: the card's full height inside its border, clear of a needs-you outline", () => {

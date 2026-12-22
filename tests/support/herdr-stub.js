@@ -94,10 +94,11 @@ export const keys = () => h.keys;
 const GPUI = `
 export class View {}
 // Elements record their builder calls ([name, ...args]) in .calls; when runs its callback when the condition holds.
-function el() {
+function make(across) {
   const calls = [];
   const p = new Proxy({}, { get: (_, k) => {
     if (k === "calls") return calls;
+    if (k === "across") return across;
     if (k === "when") return (c, fn) => (c ? fn(p) : p);
     // As Herdr's own: anything but a handle from cx.focus_handle() throws.
     if (k === "track_focus") return (h) => { if (!h || typeof h !== "object" || Array.isArray(h.calls) || typeof h.focus !== "function") throw new TypeError("track_focus(handle) expects a FocusHandle from cx.focus_handle(), not a name or an element"); calls.push([k, h]); return p; };
@@ -105,11 +106,12 @@ function el() {
   } });
   return p;
 }
+const el = () => make(false);
 export const image = (p) => el().image_path(p);
 export const ScrollHandle = { new: () => ({ scrolled: [], released: false, at: 0, view: 200, size: 200, offset() { return { x: 0, y: this.at }; }, viewport_size() { return { width: 0, height: this.view }; }, content_size() { return { width: 0, height: this.size }; }, scroll_to_item(i) { this.scrolled.push(i); }, release() { this.released = true; return true; } }) };
 export const div = el;
 export const svg = (p) => el().svg_path(p);
-export const h_flex = el;
+export const h_flex = () => make(true); // .across: its children sit side by side
 export const v_flex = el;
 export const Avatar = { new: el };
 // Used by kit-rail's open card (expand.js); only imported, never driven here.

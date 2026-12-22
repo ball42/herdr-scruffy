@@ -72,9 +72,21 @@ export function gridSpec(agents, currentSpace, prevOrder = [], spotlight = null,
   return { cols: colsFor(n), tiles, chips: ordered.slice(cap), cards: [], spotlight: null, all };
 }
 
+/**
+ * The card strip's height under a spotlight: room for a card's name, hint, question and wait, and
+ * with a Run card showing on any of `cards`, for that too, its buttons and the row the pointer adds
+ * (kit-rail cell() fixes the line height; tests/strip-height.test.js adds it up).
+ * `shown` is launch.js shownRuns: a dismissed Run card takes no room.
+ */
+export const STRIP = { plain: 104, runs: 148 };
+export function stripHeight(cards, shown = null) {
+  const has = (cards ?? []).some((a) => (a.runs ?? []).some((r) => !shown || !r.id || shown.has(`${a.address}-${r.id}`)));
+  return has ? STRIP.runs : STRIP.plain;
+}
+
 /** What a re-layout depends on; names and hints redraw on their own. */
 export function gridSignature(spec) {
-  return `${spec.scene ?? "-"}|${spec.needs ?? "-"}|${spec.done ?? "-"}|${spec.light ? "light" : "dark"}|${spec.all ? "all" : "one"}|${spec.cols}|${spec.tiles.map((a) => `${a.address}:${a.attention.kind ?? "-"}`).join(",")}|${spec.chips.length > 0}|${spec.spotlight ?? "-"}|${(spec.cards ?? []).length > 0}`;
+  return `${spec.scene ?? "-"}|${spec.needs ?? "-"}|${spec.done ?? "-"}|${spec.light ? "light" : "dark"}|${spec.all ? "all" : "one"}|${spec.cols}|${spec.tiles.map((a) => `${a.address}:${a.attention.kind ?? "-"}`).join(",")}|${spec.chips.length > 0}|${spec.spotlight ?? "-"}|${spec.cards?.length ? spec.strip ?? stripHeight(spec.cards) : false}`;
 }
 
 function tile(a, light, scene, alerts) {
@@ -278,7 +290,7 @@ export function gridLayout(base, spec) {
     rows.push({ id: `grid-row-${rows.length}`, type: "row", children: spec.tiles.slice(i, i + spec.cols).map((a) => tile(a, spec.light, spec.scene, { needs: spec.needs, done: spec.done })) });
   }
   if (spec.cards?.length) {
-    rows.push({ id: "grid-cards", type: "block", size: { px: 104 }, content: { mod: "kit-rail", props: { strip: true } } });
+    rows.push({ id: "grid-cards", type: "block", size: { px: spec.strip ?? stripHeight(spec.cards) }, content: { mod: "kit-rail", props: { strip: true } } });
   }
   if (spec.chips.length) {
     rows.push({ id: "grid-chips", type: "block", size: { px: 30 }, content: { mod: "kit-rail", props: { compact: true } } });

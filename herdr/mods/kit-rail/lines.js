@@ -4,7 +4,7 @@
 // twice. A click, or Enter on the focused line, opens its tab.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { cardTheme, hereBar, hereFill } from "./here.js";
+import { cardTheme, hereBar, hereFill, restTheme } from "./here.js";
 import { cardClick, snoozeGlyph, snoozeLabel, waited } from "./look.js";
 import { focusRing } from "./ring.js";
 import { stop } from "./stops.js";
@@ -31,7 +31,7 @@ export function tabClick(address, space, g) {
 
 /** One line. `current` is the agent you are in, `tones` kit.here. */
 export function agentLine({ line, a }, t, { current, tones, open }) {
-  if (current) t = cardTheme(t, tones, true);
+  t = current ? cardTheme(t, tones, true) : restTheme(t, "card");
   const working = a.status === "working";
   const state = a.snoozed ? "snoozed" : working ? "working" : "quiet";
   const age = ageText(line.since);
@@ -42,7 +42,8 @@ export function agentLine({ line, a }, t, { current, tones, open }) {
   const said = [line.text, line.sub, state, age].filter(Boolean);
   return focusRing(stop(h_flex().id(`top-line-${a.address}`), `top-line-${a.address}`, said.join(", ")).relative().w_full().pl(10).pr(7).py(2).gap(6).items_center().rounded(5), t)
     .when(current, (e) => e.bg(hereFill(tones, t)))
-    .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(said.join(" · ")).on_click(open)    .child(glyph)
+    .when(!current, (e) => e.hover((s) => s.bg(t.hover))).cursor_pointer().tooltip(said.join(" · ")).on_click(open)
+    .child(glyph)
     // The place gives way before the name does: it takes only the room the name leaves.
     .child(div().flex_shrink_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(line.text))
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).when(Boolean(where), (e) => e.child(where)))
