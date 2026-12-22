@@ -34,6 +34,7 @@ const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the 
 const KEYS = "KitRail";
 const TABS = { "kit-rail-next": "tab", "kit-rail-prev": "shift-tab" };
 let bound = false; // the keymap is the app's: once is enough
+const LOOK_MS = 200; // how often the rail looks whether the keyboard is still on it: nothing tells it when it goes
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 const STRIP_LINE = 1.3; // a strip card's line height, times each line's text size
@@ -179,6 +180,7 @@ export default class Rail extends View {
     this.previewShut = shared("kit.previewShut") ?? null; // when a dialog last closed, as last seen
     this.handle = cx.focus_handle();
     this.stops = new Stops(() => cx.focus_handle());
+    this.watching = null; // the timer that looks, while an element here has the keyboard
     this.byKeys = false; // last driven by keys, not the mouse
     this.rowOf = {}; // address -> its row's place in the list, as last drawn
     // Scrolls the focused Claude's card into view when focus moves (here.js).
@@ -307,6 +309,14 @@ export default class Rail extends View {
     if ((this.stops.current()?.id ?? null) !== this.keyAt) cx.notify();
   }
 
+  /**
+   * While an element here has the keyboard, looks whether it still does. Esc asks for a redraw and for the terminal,
+   * and Herdr moves the keyboard after that redraw, which drew the row as if it had stayed; nothing comes later.
+   */
+  watchKeyboard(cx) {
+    if (this.keyAt === null) { this.watching?.cancel(); this.watching = null; } else this.watching ??= cx.timer.every(LOOK_MS, (acx) => this.moved(acx));
+  }
+
   /** After the rows are drawn: keeps the row with the keyboard in view, and gives a keyboard whose button or row went a place to be. */
   keepKeyboard(cx) {
     const lost = this.stops.end();
@@ -314,6 +324,7 @@ export default class Rail extends View {
     setPillHook(null);
     const now = this.stops.current();
     this.keyAt = now?.id ?? null;
+    this.watchKeyboard(cx);
     if (now && now.n >= 0 && (now.row !== this.keptRow || now.n !== this.keptN)) this.scroll.scroll_to_item(now.n);
     this.keptRow = now?.row ?? null;
     this.keptN = now?.n ?? -1;

@@ -7,12 +7,14 @@ import { View, div } from "gpui-kit";
 import { ScrollHandle, v_flex, h_flex } from "gpui-base";
 import { checking, closeOverlay, keys, nextCommand, props, setShared, shared, theme } from "herdr";
 import { useTheme } from "./look.js";
+import { DialogKeys } from "./dialog-keys.js";
 import { HEADER, HEAD_H, LIST_H, PAD, ROW_H, buildSheet, flatten, keysStart, keysStep } from "./keys.js";
 
 export default class KitKeys extends View {
   init(_props, cx) {
     // render() tracks this handle, so it exists under the check too.
-    this.handle = cx.focus_handle();
+    this.tabs = new DialogKeys(cx, "KitKeys", { home: true });
+    this.handle = this.tabs.root;
     // `herdr-app check` runs init() for real: do nothing that reaches outside.
     if (checking()) { this.closed = true; this.state = keysStart(); return; }
     this.closed = false;
@@ -66,6 +68,7 @@ export default class KitKeys extends View {
   }
 
   key(e, cx) {
+    if (this.tabs.key(e.keystroke, cx)) return;
     if (this.press(e, cx)) cx.stop_propagation();
   }
 
@@ -119,9 +122,9 @@ export default class KitKeys extends View {
           .on_click(() => this.shut())
           .child("esc")))
       .child(div().id("keys-query").text_size(14).text_color(this.state.query ? t.foreground : t.dim).child(this.state.query ? `${this.state.query}▏` : "start typing a key or an action…"));
-    return v_flex().id("kit-keys").size_full().min_h(0).bg(t.background)
-      .track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx))
+    const root = this.tabs.open(v_flex().id("kit-keys").size_full().min_h(0).bg(t.background), (e, kcx) => this.key(e, kcx))
       .child(head)
       .child(list);
+    return this.tabs.shut(root, cx);
   }
 }

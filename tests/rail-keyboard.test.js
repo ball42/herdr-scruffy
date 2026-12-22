@@ -105,6 +105,27 @@ test("the key puts the keyboard on the row of the agent you're in, and again giv
   assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p1" }]);
 });
 
+test("after esc the row drops its snooze buttons, though Herdr moves the keyboard only after the rail has redrawn, and tells it nothing", async () => {
+  for (const leave of [(u) => u.key("escape"), async (u) => { u.r.command("reach", u.cx); u.draw(); }, async () => {}]) {
+    const u = rail([agent("t0"), agent("t1"), agent("t2")]);
+    enter(u);
+    await u.key("down");
+    assert.ok(u.byId("rail-zz-t2-15m"));
+    await leave(u);
+    await u.cx.advance(100); // the redraw esc asked for has come and gone, the row still focused
+    u.draw();
+    u.win.on = { terminal: "t1" }; // now the terminal has it (a click there comes to this alone)
+    const before = u.cx.notifies;
+    await u.cx.advance(900);
+    assert.ok(u.cx.notifies > before, "the rail asks for a redraw by itself, within a second");
+    u.draw();
+    assert.ok(!u.byId("rail-zz-t2-15m"));
+    const after = u.cx.notifies;
+    await u.cx.advance(5000);
+    assert.equal(u.cx.notifies, after, "and then leaves it be");
+  }
+});
+
 test("in a terminal that isn't on the rail, the key goes to the first row; the grid's extra copies ignore it", () => {
   const u = rail([agent("t0"), agent("t1")], { focused: { terminal: "zz", pane: "p9" } });
   enter(u);

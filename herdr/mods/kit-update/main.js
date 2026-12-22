@@ -10,6 +10,7 @@ import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, home, nextCommand, props, readTextFile, run, setShared, shared, theme } from "herdr";
 import { BLUE, MASK_FOLDER, isLight, useTheme } from "./look.js";
 import { bodyRows, dialogSize, dialogView, isRunning, parseShow, parseState, rowHeights, scrollTo, versionPx } from "./update.js";
+import { DialogKeys } from "./dialog-keys.js";
 
 const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
@@ -31,7 +32,8 @@ const DOT = 26; // a step's circle
 export default class KitUpdate extends View {
   init(_props, cx) {
     // render() tracks this handle, so it exists under the check too.
-    this.handle = cx.focus_handle();
+    this.tabs = new DialogKeys(cx, "KitUpdate", { buttons: 8 });
+    this.handle = this.tabs.root;
     this.show = null; // what update.sh show said, parsed
     this.state = undefined; // the state file, parsed; undefined until it was read
     this.waiting = false; // an update was asked for and hasn't reported yet
@@ -259,6 +261,7 @@ export default class KitUpdate extends View {
 
   key(e, cx) {
     const ks = e.keystroke;
+    if (this.tabs.key(ks, cx)) return;
     if (this.scrollKey(ks)) { cx.notify(); cx.stop_propagation(); return; }
     // With Tab on a button, Enter is that button's.
     if (ks === "enter" && this.handle.is_focused?.() === false) return;
@@ -352,7 +355,7 @@ export default class KitUpdate extends View {
 
   /** A button: a Tab stop (Enter and Space count as a click) whose focus ring is a shape, not a colour. */
   button(t, b, main) {
-    const el = div().id(`update-${b.id}`).flex_none().px(16).py(8).rounded(8).text_size(14).cursor_pointer().border_1();
+    const el = this.tabs.button(div(), b.id).id(`update-${b.id}`).flex_none().px(16).py(8).rounded(8).text_size(14).cursor_pointer().border_1();
     return (main ? el.bg(t.accent).border_color(t.accent).text_color(t.background).font_semibold().hover((s) => s.opacity(0.88))
       : el.border_color(t.border).text_color(t.foreground).hover((s) => s.bg(t.hover)))
       .role("button").accessibility_label(b.label).tab_index(0)
@@ -365,7 +368,7 @@ export default class KitUpdate extends View {
   foot(t, v) {
     const note = div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.muted)
       .child(v.kind === "updating" ? "Keeps going if you close this" : this.words(this.show?.root ?? ""));
-    const log = h_flex().flex_1().min_w(0).child(div().id("update-log").flex_none().px(6).py(4).rounded(4).border_1().border_color(t.background).cursor_pointer()
+    const log = h_flex().flex_1().min_w(0).child(this.tabs.button(div(), "log").id("update-log").flex_none().px(6).py(4).rounded(4).border_1().border_color(t.background).cursor_pointer()
       .text_size(12.5).text_color(t.muted).hover((s) => s.text_color(t.foreground))
       .role("button").accessibility_label("Show the log").tab_index(0)
       .focus((s) => s.border_2().border_color(t.foreground))
@@ -377,14 +380,14 @@ export default class KitUpdate extends View {
       .children(v.buttons.map((b) => this.button(t, b, filled.includes(b.id))));
   }
 
-  render(_cx) {
+  render(cx) {
     const t = theme();
     useTheme(t, shared("kit.scene"), shared("kit.tones"));
     const v = this.view();
-    return v_flex().id("kit-update").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.background)
-      .track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx))
+    const root = this.tabs.open(v_flex().id("kit-update").size_full().min_h(0).rounded(8).overflow_hidden().bg(t.background), (e, kcx) => this.key(e, kcx))
       .child(this.hero(t, v))
       .child(this.body(t, v))
       .child(this.foot(t, v));
+    return this.tabs.shut(root, cx);
   }
 }
