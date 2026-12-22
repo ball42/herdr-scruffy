@@ -12,7 +12,7 @@ import { checking, focused, home, nextCommand, notify, openOverlay, panes, props
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
-import { CARD_PAD, CHIP_PAD, QUIET_PAD, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
+import { CARD_PAD, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, railRows, scrollStep } from "./here.js";
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
@@ -34,13 +34,13 @@ const SPINNER = "mods/workspace-chrome/spinner.svg";
 /**
  * A Claude's open-card badge, or null. On a blocked, awake Claude it carries
  * the pulsing needs-you glyph and replaces the attention glyph, so the card
- * shows that glyph once, with the count beside it.
+ * shows that glyph once, with the count beside it. A stale one fades, but never on the row you're in (`current`).
  */
-function asksFor(a) {
+function asksFor(a, current = false) {
   const items = openItems(a);
   if (a.status === "working" || a.stopped || items.length === 0) return null;
   const blocked = !a.snoozed && a.attention.kind === "blocked";
-  return asksBadge(items, a.card_stale && !blocked, blocked && a.attention.pulse);
+  return asksBadge(items, a.card_stale && !blocked && !current, blocked && a.attention.pulse);
 }
 
 /** The small marks beside a name (sub-agents, plan progress, cold cache), each with its tooltip. */
@@ -321,7 +321,8 @@ export default class Rail extends View {
   }
 
   /** The open card, drawn by expand.js. */
-  expanded(a, t, current = false) {
+  expanded(a, base, current = false) {
+    const t = cardTheme(base, shared("kit.here"), current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : needMark(a) ?? statusGlyph(a, t);
     const meta = [
       a.stopped ? stoppedLine(a, t) : null,
@@ -336,7 +337,7 @@ export default class Rail extends View {
       mark: a.card && !a.stopped ? cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE) : null,
       chip: modelChip(a.model ?? null, t, "full"),
       ctx: ctxBadge(a, t),
-      edge: ctxEdge(ctxMeter(a.ctx_left), t, 7),
+      edge: ctxEdge(ctxMeter(a.ctx_left), base, 7),
       meta,
       runs: this.runRows(a, t),
       font: typeof settings()?.font_family === "string" ? settings().font_family : null,
@@ -571,10 +572,12 @@ export default class Rail extends View {
   /**
    * A Claude with nothing for you (no attention, card, ask, run, hint or PR):
    * one slim line on the rail's own background, so the cards that want you
-   * stand out. Working ones keep their tool, dimmed, after the name. Clicks
+   * stand out. Working ones keep their tool, dimmed, after the name; on the
+   * row you're in every quiet word still reads (here.js cardTheme). Clicks
    * behave as on a card: one expands it, two jump to it.
    */
-  quiet(a, t, current) {
+  quiet(a, base, current) {
+    const t = current ? cardTheme(base, shared("kit.here"), true) : base;
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : statusGlyph(a, t);
     const m = ctxMeter(a.ctx_left);
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
@@ -585,7 +588,7 @@ export default class Rail extends View {
       .on_mouse_down("left", () => this.answer.remember())
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
       .on_click((e, cx) => (this.share ? click(a, cx) : this.answer.clicked(a, e, cx)))
-      .when(Boolean(a.snoozed), (el) => el.opacity(0.6))
+      .when(Boolean(a.snoozed) && !current, (el) => el.opacity(0.6))
       .child(h_flex().gap(7).items_center()
         .when(!this.share && this.multi.showTick(a, this.active(a) ? a.address : null), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
@@ -601,7 +604,7 @@ export default class Rail extends View {
         .when(Boolean(ctxFigure(m, t)), (el) => el.child(ctxFigure(m, t))))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
       .when(this.active(a), (el) => el.child(this.hoverRow(a, t)))
-      .when(Boolean(m), (el) => el.child(ctxEdge(m, t)))
+      .when(Boolean(m), (el) => el.child(ctxEdge(m, base)))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .border(1).border_color(t.chrome);
     return hereOutline(el, current, a.attention.kind, shared("kit.here"), t, QUIET_PAD);
@@ -638,8 +641,9 @@ export default class Rail extends View {
       visibleRuns(a, shared("kit.runsDismissed")).length === 0 && a.status !== "blocked";
   }
 
-  card(a, t, current, expandable = false) {
-    const badge = asksFor(a);
+  card(a, base, current, expandable = false) {
+    const t = current ? cardTheme(base, shared("kit.here"), true) : base;
+    const badge = asksFor(a, current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
     const body = this.rowStop(v_flex().id(`rail-${a.address}`), a, t, CARD_PAD, expandable).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
@@ -650,7 +654,7 @@ export default class Rail extends View {
       .child(h_flex().gap(7).items_center()
         .when(expandable && this.multi.showTick(a, this.active(a) ? a.address : null), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
-        .when(Boolean(a.card) && !a.stopped, (el) => el.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE).opacity(a.card_stale ? 0.45 : 1)))
+        .when(Boolean(a.card) && !a.stopped, (el) => el.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE).opacity(a.card_stale && !current ? 0.45 : 1)))
         .when(Boolean(badge), (el) => el.child(badge))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(a.name))
         .children(marks(a, t))
@@ -662,7 +666,7 @@ export default class Rail extends View {
       .when(a.attention.kind === "blocked" && Boolean(a.ask), (el) => el.child(div().truncate().text_size(11).text_color(ORANGE).child(withCard(a.card, a.ask))))
       // A finished Claude's closing question, so it reads without expanding.
       .when(a.attention.kind !== "blocked" && Boolean(a.card) && Boolean(a.ask_text), (el) => el.child(div().id(`ask-${a.address}`).truncate().text_size(11)
-        .text_color(a.attention.kind === "done" ? BLUE : t.foreground).opacity(a.card_stale ? 0.6 : 1).tooltip(a.ask_text).child(withCard(a.card, a.ask_text))))
+        .text_color(a.attention.kind === "done" ? BLUE : t.foreground).opacity(a.card_stale && !current ? 0.6 : 1).tooltip(a.ask_text).child(withCard(a.card, a.ask_text))))
       .when(Boolean(a.stopped), (el) => el.children(stoppedRows(a, t, {
         reply: expandable && !isRemote(a.address) ? (cx) => { this.answer.remember(); this.answer.expand(a, cx); } : null,
         open: (_e, cx) => click(a, cx, true),
@@ -673,7 +677,7 @@ export default class Rail extends View {
       .when(a.attention.kind === "done" && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`)))
       .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(a.tool)))
       .children(this.runRows(a, t))
-      .when(Boolean(ctxMeter(a.ctx_left)), (el) => el.child(ctxEdge(ctxMeter(a.ctx_left), t)))
+      .when(Boolean(ctxMeter(a.ctx_left)), (el) => el.child(ctxEdge(ctxMeter(a.ctx_left), base)))
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
       .when(this.active(a), (el) => el.child(this.hoverRow(a, t)))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
@@ -764,8 +768,9 @@ export default class Rail extends View {
       .when(Boolean(r.sub), (e) => e.child(div().truncate().text_size(11).text_color(t.dim).child(r.sub)));
   }
 
-  chip(a, t, current) {
-    const badge = asksFor(a);
+  chip(a, base, current) {
+    const t = current ? cardTheme(base, shared("kit.here"), true) : base;
+    const badge = asksFor(a, current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
     this.stops.enter(a.address, a.name, this.rowOf[a.address] ?? -1);
     const el = this.rowStop(h_flex().id(`chip-${a.address}`), a, t, CHIP_PAD, false).relative().h(24).pl(CHIP_PAD.l).pr(CHIP_PAD.r).gap(6).flex_none().items_center().rounded(6)

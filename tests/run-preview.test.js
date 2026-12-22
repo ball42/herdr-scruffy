@@ -437,6 +437,30 @@ test("characters that hide or reorder text are spelled out in a preview; Copy ke
   assert.equal(u.cx.copied, odd);
 });
 
+test("letters and marks that draw nothing are spelled out too, on the card and in the dialog; Copy keeps the text", () => {
+  const odd = "echo \u{3164}a\u{115f}b\u{fe0f}c";
+  const seen = "echo ⟨U+3164⟩a⟨U+115F⟩b⟨U+FE0F⟩c";
+  const u = rail([{ ...ONE, command: odd }]);
+  u.press(/^Show the whole command/);
+  assert.equal(shownText(u.root, /^run-line-t1-r1-/), seen);
+  u.press(/^Copy the command/);
+  assert.equal(u.cx.copied, odd);
+  const d = dialog([{ ...ONE, command: odd }]);
+  assert.ok(texts(d.root).includes(seen));
+  d.press(/^Copy/);
+  assert.equal(d.cx.copied, odd);
+});
+
+test("every character Unicode says to ignore is spelled out, and ordinary text of any script isn't", () => {
+  const drawn = (command) => { const u = rail([{ ...ONE, command }]); u.press(/^Show the whole command/); return shownText(u.root, /^run-line-t1-r1-/); };
+  const ignored = [];
+  for (let c = 0x80; c <= 0xe0fff; c++) if (/\p{Default_Ignorable_Code_Point}/u.test(String.fromCodePoint(c))) ignored.push(c);
+  assert.ok(ignored.length > 4000);
+  assert.equal(drawn(ignored.map((c) => String.fromCodePoint(c)).join("")), ignored.map((c) => `⟨U+${c.toString(16).toUpperCase().padStart(4, "0")}⟩`).join(""));
+  const plain = "echo 'café 한국어 日本語 עברית ⠿ ✓ 🚀'\t| wc -c";
+  assert.equal(drawn(plain), plain);
+});
+
 test("while a run can't be pressed its place is held, so Run never appears under the pointer", () => {
   const going = { state: "running", since: 1 };
   const d = dialog([ONE], { runs: [{ ...ONE, state: going }] });

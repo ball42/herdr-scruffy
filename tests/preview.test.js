@@ -9,6 +9,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
+import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
+
+const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
+const { parsePermission } = await import("../herdr/mods/kit-rail/answer.js");
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(ROOT, "scripts/demo/preview.py");
@@ -39,6 +43,27 @@ test("preview: the scenes' names, pictures and colours are the ones the picture 
     assert.equal(s.label, SCENES[key].label);
     assert.equal(s.needs, SCENES[key].needs.dark);
   }
+});
+
+test("preview: the card's answers are the rows the rail draws for that question", () => {
+  resetHost();
+  host.themeJson = JSON.stringify({ foreground: "#ffffff", muted: "#aaaaaa", dim: "#888888", background: "#000000" });
+  const r = new Rail();
+  r.init({}, fakeCx());
+  const perm = parsePermission("Bash command\n\n  npm test -- radar\n\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again for npm test commands\n  3. No, and tell Claude what to do differently (esc)\n");
+  const a = { address: "t1", name: "radar overlay", status: "blocked", attention: { kind: "blocked", since: null }, perm: { tool: "Bash", detail: "npm test -- radar" }, runs: [] };
+  r.answer.open = { address: "t1", key: "k", q: 0, answers: [], shown: null, tail: [], perm };
+  const rows = [];
+  const text = (el) => (typeof el === "string" ? [el] : Array.isArray(el) ? el.flatMap(text) : (el?.calls ?? []).filter(([k]) => k === "child" || k === "children").flatMap(([, x]) => text(x)));
+  const walk = (el) => {
+    if (Array.isArray(el)) return el.forEach(walk);
+    if (!Array.isArray(el?.calls)) return;
+    if (el.calls.some(([k, v]) => k === "id" && /^perm-t1-\d+$/.test(v))) rows.push(text(el));
+    else for (const [, ...args] of el.calls) args.forEach(walk);
+  };
+  walk(r.expanded(a, JSON.parse(host.themeJson)));
+  assert.equal(rows.length, 3);
+  assert.deepEqual(record().drawn.answers, rows, REMAKE);
 });
 
 test("preview: herdr/preview.png is the picture the record was written with", () => {

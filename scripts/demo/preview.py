@@ -30,6 +30,9 @@ W, H = 1600, 1000
 LIMIT = 400 * 1024
 FULL = "tatooine"
 FRAMED = ["endor", "hoth", "coruscant", "bespin"]
+# The rail's own rows for the card's question (tests/preview.test.js draws them with the rail and compares).
+QUESTION = "Allow npm test -- radar?"
+ANSWERS = [["1", "Yes"], ["2", "Yes, and don't ask again for npm test commands"], ["3", "Deny…"]]
 
 TEXT, MUTED = "#e6edf3", "#9aa4b0"
 
@@ -47,13 +50,13 @@ const TONES = new Function("return " + tones[1])();
 console.log(JSON.stringify(Object.entries(SCENES).map(([key, s]) => ({
   key, label: s.label, wall: s.walls.dark, day: s.walls.light, needs: s.needs.dark,
   // Only the full-size scene's card and count are drawn in these.
-  ...(key === process.argv[2] ? { panel: s.panel.dark, badge: TONES[key].dark.badge, ink: TONES[key].dark.ink, opus: TONES[key].dark.models.opus } : {}),
+  ...(key === process.argv[2] ? { panel: s.panel.dark, badge: TONES[key].dark.badge, opus: TONES[key].dark.models.opus } : {}),
 }))));
 """
 
 
 def facts():
-    """What the picture is drawn from: the count line, and each shown scene's tones and picture."""
+    """What the picture is drawn from: the count line, the card's answers, and each shown scene's tones and picture."""
     r = subprocess.run(["node", "--input-type=module", "-e", READ_KIT, HERDR, FULL], capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("preview.py: can't read the kit's scenes: " + r.stderr.strip())
@@ -65,7 +68,7 @@ def facts():
     for s in scenes.values():
         with open(os.path.join(HERDR, s["wall"]), "rb") as f:
             s["sha256"] = hashlib.sha256(f.read()).hexdigest()
-    return {"count": f"{len(kit)} scenes, day and night", "scenes": scenes}
+    return {"count": f"{len(kit)} scenes, day and night", "answers": ANSWERS, "scenes": scenes}
 
 
 def font(size, weight):
@@ -140,20 +143,30 @@ def strip_count(base, x, y, s):
     d.text((x + w + 22, y + h / 2), "4 working  ·  ✓ 2 done", font=font(34, "Medium"), fill=TEXT, anchor="lm")
 
 
-def pill(base, x, y, text, f, ink, padx, pady, fill=None, r=None):
-    """A filled pill, or a glass one with no `fill`. Returns its width."""
+def pill(base, x, y, text, f, ink, padx, pady, fill):
+    """A filled pill."""
     d = ImageDraw.Draw(base)
     left, top, right, bottom = d.textbbox((0, 0), text, font=f)
     w, h = right - left + 2 * padx, bottom - top + 2 * pady
-    box, r = (x, y, x + w, y + h), h // 2 if r is None else r
-    if fill:
-        d.rounded_rectangle(box, r, fill=fill)
-    else:
-        layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
-        ImageDraw.Draw(layer).rounded_rectangle(box, r, fill=(255, 255, 255, 26), outline=(255, 255, 255, 70), width=2)
-        base.alpha_composite(layer)
+    d.rounded_rectangle((x, y, x + w, y + h), h // 2, fill=fill)
     d.text((x + padx - left, y + pady - top), text, font=f, fill=ink)
-    return w
+
+
+ANSWER_SIZE = 32  # the largest at which the longest answer fits its row
+
+
+def answer_row(base, box, key, label, size, weight):
+    """One answer as the rail lists it: a row the card's width, its number, then its words."""
+    x0, y0, x1, y1 = box
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    ImageDraw.Draw(layer).rounded_rectangle(box, 12, fill=(255, 255, 255, 26), outline=(255, 255, 255, 70), width=2)
+    base.alpha_composite(layer)
+    d, mid = ImageDraw.Draw(base), (y0 + y1) / 2
+    d.text((x0 + 14, mid), key, font=font(size, "Semibold"), fill=MUTED, anchor="lm")
+    words = font(size, weight)
+    if x0 + 44 + d.textlength(label, font=words) > x1 - 10:
+        raise SystemExit(f"preview.py: the answer doesn't fit its row: {label}")
+    d.text((x0 + 44, mid), label, font=words, fill=TEXT, anchor="lm")
 
 
 def needs_card(base, box, s, k):
@@ -173,12 +186,12 @@ def needs_card(base, box, s, k):
     pill(base, x1 - int(205 * k), y0 + int(38 * k), "Opus 5.5", font(26 * k, "Semibold"), s["opus"]["ink"],
          int(16 * k), int(8 * k), fill=s["opus"]["fill"])
     d.text((beside, y0 + 96 * k), "NEEDS YOU · waiting 2m", font=font(30 * k, "Bold"), fill=s["needs"])
-    d.text((left, y0 + 160 * k), "PERMISSION · Bash", font=font(26 * k, "Semibold"), fill=MUTED)
-    d.text((left, y0 + 196 * k), "Allow npm test -- radar?", font=font(48 * k, "Semibold"), fill=TEXT)
-    x, y, pady, corner = left, y0 + 282 * k, int(14 * k), int(14 * k)
-    x += 18 * k + pill(base, x, y, "✓ Yes", font(36 * k, "Bold"), s["ink"], int(34 * k), pady, fill=s["needs"], r=corner)
-    for answer in ("Always", "No"):
-        x += 18 * k + pill(base, x, y, answer, font(36 * k, "Semibold"), TEXT, int(30 * k), pady, r=corner)
+    d.text((left, y0 + 156 * k), "PERMISSION · Bash", font=font(26 * k, "Semibold"), fill=MUTED)
+    d.text((left, y0 + 190 * k), QUESTION, font=font(48 * k, "Semibold"), fill=TEXT)
+    y, h = y0 + 268 * k, 58 * k
+    for i, (key, label) in enumerate(ANSWERS):
+        answer_row(base, (int(left), int(y), int(x1 - 30 * k), int(y + h)), key, label, ANSWER_SIZE, "Bold" if i == 0 else "Semibold")
+        y += h + 9 * k
 
 
 def framed(base, x, y, size, s):
@@ -200,9 +213,9 @@ def draw(drawn):
     s = scenes[FULL]
     base = wall(s, (W, H), (0.5, 0.45))
     scrim(base, 30, 120)
-    headline(base, 90, 80, 84)
-    strip_count(base, 90, 300, s)
-    needs_card(base, (90, 430, 900, 790), s, 0.9)
+    headline(base, 90, 46, 84)
+    strip_count(base, 90, 252, s)
+    needs_card(base, (90, 362, 900, 794), s, 0.9)
     signature(base, 90, 890)
     w, h, gap = 300, 172, 20
     x, y = W - 70 - 2 * w - gap, H - 56 - 2 * h - gap

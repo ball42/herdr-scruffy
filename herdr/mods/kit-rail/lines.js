@@ -4,7 +4,7 @@
 // twice. A click, or Enter on the focused line, opens its tab.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { hereBar, hereFill } from "./here.js";
+import { cardTheme, hereBar, hereFill } from "./here.js";
 import { cardClick, snoozeGlyph, snoozeLabel, waited } from "./look.js";
 import { focusRing } from "./ring.js";
 import { stop } from "./stops.js";
@@ -31,6 +31,7 @@ export function tabClick(address, space, g) {
 
 /** One line. `current` is the agent you are in, `tones` kit.here. */
 export function agentLine({ line, a }, t, { current, tones, open }) {
+  if (current) t = cardTheme(t, tones, true);
   const working = a.status === "working";
   const state = a.snoozed ? "snoozed" : working ? "working" : "quiet";
   const age = ageText(line.since);
