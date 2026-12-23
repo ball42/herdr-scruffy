@@ -27,7 +27,7 @@
       },
       "min": 44,
       "max": 480,
-      "background": "#14111fb8",
+      "background": "#14111fdb",
       "resizable": false,
       "children": [
         {
@@ -100,7 +100,7 @@
           "content": {
             "mod": "kit-tabs"
           },
-          "background": "#14111f99"
+          "background": "#14111fcc"
         },
         {
           "id": "work-body",
@@ -209,7 +209,7 @@
               }
             }
           ],
-          "background": "#14111f99"
+          "background": "#14111fcc"
         }
       ]
     }

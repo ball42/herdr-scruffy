@@ -51,12 +51,13 @@ export function stoppedPills(a, t, { open, leave }) {
  * The closed card's rows under its name: that it stopped, its last words, a
  * box that opens the card to type in (`reply` null leaves it out: another
  * machine's agent, or a card that doesn't open), and the two buttons.
+ * `short` (the spotlight's strip) keeps the words to one line; their tooltip has them all.
  */
-export function stoppedRows(a, t, { reply, open, leave }) {
+export function stoppedRows(a, t, { reply, open, leave, short = false }) {
   const words = quoted(a.stopped.words);
   return [
     stoppedLine(a, t),
-    words && div().id(`stuck-words-${a.address}`).text_size(12).text_color(t.foreground).tooltip(a.stopped.words).child(words),
+    words && div().id(`stuck-words-${a.address}`).text_size(12).text_color(t.foreground).when(short, (el) => el.truncate()).tooltip(a.stopped.words).child(words),
     reply && stop(div().id(`stuck-reply-${a.address}`), `stuck-reply-${a.address}`, `Reply to ${a.name}`).focus((s) => s.border_color(t.foreground))
       .w_full().mt(3).px(8).py(5).rounded(6).border(1).border_color(t.border).bg(t.background)
       .truncate().text_size(12).text_color(t.muted).cursor_text()      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())

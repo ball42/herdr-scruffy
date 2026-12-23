@@ -32,12 +32,12 @@ const waiting = (over = {}) => ({
 const spot = { ...waiting(), address: "t1", name: "alpha", runs: [] };
 
 /** How much of the strip block a card needs: the card, with the strip's own padding and border around it. */
-function needs(a, { hover = false } = {}) {
+function needs(a, { hover = false, dismissed = null } = {}) {
   resetHost();
   host.props = { strip: true };
   host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", raised: "#222222", chrome: "#111111", muted: "#aaaaaa", dim: "#888888", hover: "#ffffff0e", selected: "#ffffff17", border: "#444444", accent: "#8fbf6a" });
   host.panes = [{ pane: "p2", terminal: "t2", cwd: "/x" }];
-  host.shared = { "herdr-kit": { agents: [spot, a], current_space: "s1" }, "kit.grid": { spotlight: "t1" }, "kit.view": "grid" };
+  host.shared = { "herdr-kit": { agents: [spot, a], current_space: "s1" }, "kit.grid": { spotlight: "t1" }, "kit.view": "grid", ...(dismissed ? { "kit.runsDismissed": dismissed } : {}) };
   const cx = { ...fakeCx(), focus_handle: () => ({ focus() {}, is_focused: () => false }) };
   const r = new Rail();
   r.init({}, cx);
@@ -51,6 +51,7 @@ function needs(a, { hover = false } = {}) {
     return el.calls.flatMap(([, ...x]) => x).map((x) => (typeof x === "function" ? null : find(x))).find(Boolean) ?? null;
   };
   const card = find(root);
+  needs.card = card;
   assert.ok(card, "the card is drawn in the strip");
   assert.equal(typeof last(card, "line_height"), "number", "its line height is the kit's own, so its height is known");
   return height(card) + num(last(root, "py")) * 2 + num(last(root, "border_t"));
@@ -81,6 +82,84 @@ test("a waiting card without a Run fits the short strip, so the terminal above k
   const a = waiting({ runs: [], hint: "ABC-1 in review" });
   assert.equal(block([a]).px, STRIP.plain);
   assert.ok(needs(a) <= STRIP.plain, `${needs(a)} px`);
+});
+
+const RUN2 = { id: "b", label: "Ship it", command: "npm run ship", state: null };
+const SET = [1, 2, 3].map((step) => ({ id: `s${step}`, label: `Step ${step}`, command: `make ${step}`, step, of: 3, state: null }));
+const clean = { state: "done", exit: 0, ended: 1 };
+const words = (el, out = []) => {
+  if (typeof el === "string") out.push(el);
+  else if (Array.isArray(el)) for (const x of el) words(x, out);
+  else for (const [k, ...a] of el?.calls ?? []) if (k === "child" || k === "children") words(a, out);
+  return out;
+};
+
+test("two Run cards, or a set of three, fit the strip: what fits is whole, and the card says how many more there are", () => {
+  for (const [what, a, want, not] of [
+    ["two cards", waiting({ runs: [RUN, RUN2] }), ["▶ Build the site", "▶ Run", "Copy", "✕", "+1 more on the rail"], ["▶ Ship it"]],
+    ["two cards, the first ran clean", waiting({ runs: [{ ...RUN, state: clean }, RUN2] }), ["▶ Ship it", "▶ Run", "+1 more on the rail"], []],
+    ["five cards", waiting({ runs: [RUN, RUN2, ...[3, 4, 5].map((n) => ({ ...RUN, id: `r${n}` }))] }), ["+4 more on the rail"], ["▶ Ship it"]],
+    ["a set of three", waiting({ runs: SET }), ["In order · 3 steps", "▶ Run all 3", "1/3 Step 1", "▶ Run", "+2 more on the rail"], ["2/3 Step 2"]],
+    ["a set whose first step ran", waiting({ runs: [{ ...SET[0], state: clean }, SET[1], SET[2]] }), ["2/3 Step 2", "+2 more on the rail"], ["3/3 Step 3"]],
+    ["a set with a step missing", waiting({ runs: SET.slice(1) }), ["⚠ step 1 missing", "2/3 Step 2", "+1 more on the rail"], []],
+    ["a set and a card", waiting({ runs: [...SET, RUN] }), ["1/3 Step 1", "+3 more on the rail"], ["▶ Build the site"]],
+  ]) for (const extra of [{}, { hint: "ABC-1 in review" }, { hint: "ABC-1", pr: { state: "OPEN", number: 4, url: "https://example.com/4" } }]) for (const hover of [false, true]) {
+    const card = { ...a, ...extra };
+    const need = needs(card, { hover });
+    const where = `${what} ${JSON.stringify(Object.keys(extra))}${hover ? ", the pointer on it" : ""}`;
+    assert.ok(need <= block([card]).px, `${where}: ${need} px in ${block([card]).px}`);
+    const drawn = words(needs.card);
+    for (const w of want) assert.ok(drawn.includes(w), `${where}: "${w}" in ${drawn.join(" | ")}`);
+    for (const w of not) assert.ok(!drawn.includes(w), `${where}: no "${w}"`);
+  }
+});
+
+test("one Run card with a hint line and the pointer on it fits whole", () => {
+  const a = waiting({ hint: "ABC-1 in review" });
+  assert.ok(needs(a, { hover: true }) <= block([a]).px, `${needs(a, { hover: true })} px in ${block([a]).px}`);
+});
+
+test("a finished agent's card with its question, last words and two Run cards fits too", () => {
+  const a = waiting({ status: "done", attention: { kind: "done", since: 1, pulse: true }, card: "ask", ask: null, ask_text: "Ship it?", said: "All set.", runs: [RUN, RUN2], hint: "ABC-1" });
+  assert.ok(needs(a, { hover: true }) <= block([a]).px, `${needs(a, { hover: true })} px in ${block([a]).px}`);
+});
+
+test("the rows a card adds when something went wrong fit too, with the pointer on it", () => {
+  const lost = { state: "done", exit: 1, ended: 1, note: { sent: "no", message: "m" } };
+  const stopped = { status: "done", attention: { kind: "blocked", since: 1, pulse: true }, card: null, ask: null, stopped: { since: 1, words: "x".repeat(170) } };
+  for (const [what, a] of [
+    ["stopped without finishing", waiting(stopped)],
+    ["stopped, with a hint and two Run cards", waiting({ ...stopped, hint: "ABC-1", runs: [RUN, RUN2] })],
+    ["a run whose terminal closed", waiting({ runs: [{ ...RUN, state: { state: "stopped" } }] })],
+    ["a run that failed", waiting({ runs: [{ ...RUN, state: { state: "done", exit: 1, ended: 1, log: "/x" } }] })],
+    ["a result that didn't arrive", waiting({ runs: [{ ...RUN, state: lost }] })],
+    ["a set with a result that didn't arrive", waiting({ runs: [{ ...SET[0], state: lost }, SET[1], SET[2]] })],
+    ["little context left", waiting({ status: "done", attention: { kind: "done", since: 1, pulse: true }, ask: null, ctx_left: 9, hint: "ABC-1", runs: [RUN] })],
+  ]) for (const hover of [false, true]) {
+    const need = needs(a, { hover });
+    assert.ok(need <= block([a]).px, `${what}${hover ? ", hovered" : ""}: ${need} px in ${block([a]).px}`);
+  }
+});
+
+test("a set that all ran clean doesn't hide the Run card still to run", () => {
+  const a = waiting({ runs: [...SET.map((r) => ({ ...r, state: clean })), RUN] });
+  assert.ok(needs(a, { hover: true }) <= block([a]).px);
+  const drawn = words(needs.card);
+  assert.ok(drawn.includes("▶ Build the site") && drawn.includes("+3 more on the rail"), drawn.join(" | "));
+});
+
+test("hidden Run cards keep their Show button beside the count of the rest", () => {
+  const a = waiting({ runs: [RUN, RUN2, { ...RUN, id: "c" }] });
+  const dismissed = { "t2:c": true };
+  const need = needs(a, { hover: true, dismissed });
+  assert.ok(need <= block([a], dismissed).px, `${need} px in ${block([a], dismissed).px}`);
+  const drawn = words(needs.card);
+  assert.ok(drawn.includes("+1 more on the rail · 1 hidden") && drawn.includes("Show"), drawn.join(" | "));
+});
+
+test("the strip stops at 240 px, however many lines and Run cards a card has", () => {
+  const a = waiting({ hint: "x", pr: { state: "OPEN", number: 4, url: "https://example.com/4" }, runs: [...SET.slice(1), RUN, RUN2] });
+  assert.ok(block([a]).px <= 240, `${block([a]).px}`);
 });
 
 test("the strip grows when a Run card comes and shrinks when the last one is dismissed, and the grid is laid out again", () => {

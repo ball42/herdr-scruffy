@@ -158,8 +158,8 @@ function usageBar(t, used, over, mark = null, markId = "strip-usage-pace") {
 
 /**
  * The usage item: "5h 14%" with its bar, "out ~3:40p" when the pace runs out,
- * then "wk 50%". Muted; orange with a glyph over a threshold; dimmed when the
- * reading is stale. Null without a meter (usage.js usageView). `tight` (the
+ * then "wk 50%". Muted; orange with a glyph over a threshold; when the reading is
+ * stale its bars fade and its words turn dim and italic, never faded: they still read. Null without a meter (usage.js usageView). `tight` (the
  * icons level) draws only the tighter of 5h and wk; the tooltip keeps both.
  * `provider` names the meter in its tooltip and, when `labelled`, as a word; `opts.icon`
  * ({path, tint}) draws the provider's icon instead (providerIcon), `opts.note` adds
@@ -168,14 +168,16 @@ function usageBar(t, used, over, mark = null, markId = "strip-usage-pace") {
 export function usageItem(t, view, compact = false, provider = null, labelled = true, tight = false, opts = {}) {
   if (!view) return null;
   const shown = tight ? tighterReading(view) : view;
+  if (view.stale) t = { ...t, muted: t.dim };
   const part = (w) => div().text_color(w.over ? t.blocked : t.muted).child(w.text);
+  const bar = (...a) => (view.stale ? usageBar(t, ...a).opacity(0.5) : usageBar(t, ...a));
   const tip = [provider ? `${provider} usage\n${view.tip}` : view.tip, opts.note].filter(Boolean).join("\n");
   const el = div().id(opts.id ?? "strip-usage").flex().flex_none().items_center().gap(compact ? 4 : 6).px(compact ? 0 : 4).tooltip(tip);
   if (opts.icon) el.child(providerIcon(t, opts.icon));
   else if (provider && labelled) el.child(div().text_color(t.muted).child(provider));
   if (shown.five) {
     el.child(part(shown.five));
-    if (!compact && shown.five.used !== null) el.child(usageBar(t, shown.five.used, shown.five.over));
+    if (!compact && shown.five.used !== null) el.child(bar(shown.five.used, shown.five.over));
   }
   if (view.out && !compact) el.child(div().text_color(t.blocked).child(view.out));
   if (shown.five && shown.week && !compact) el.child(div().text_color(t.muted).child("·"));
@@ -184,10 +186,10 @@ export function usageItem(t, view, compact = false, provider = null, labelled = 
     // compact, the out time rides on the figure ("⚠ wk 72%, out Sat 11a").
     const w = shown.week;
     el.child(part(compact && w.short ? { ...w, text: w.short } : w));
-    if (!compact && w.used !== null && Number.isFinite(w.even)) el.child(usageBar(t, w.used, w.over, w.even, `${opts.id ?? "strip-usage"}-pace`));
+    if (!compact && w.used !== null && Number.isFinite(w.even)) el.child(bar(w.used, w.over, w.even, `${opts.id ?? "strip-usage"}-pace`));
     if (!compact && w.note) el.child(div().text_color(t.blocked).child(w.note));
   }
-  return view.stale ? el.opacity(0.5) : el;
+  return view.stale ? el.italic() : el;
 }
 
 /**

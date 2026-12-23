@@ -41,6 +41,7 @@ import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./siz
 import { readAppearance, setAppearance } from "./appearance.js";
 import { configChanged, reloadConfig, validArrowMode } from "./config.js";
 import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
+import { barTheme, tintOf } from "./bars.js";
 import { hereTones } from "./colour.js";
 import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes, sceneFor } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
@@ -2594,7 +2595,8 @@ export default class Signals extends View {
       }
     }
     // The strip's needs-you and done follow the scene and config alert_colors, not the theme file.
-    const t = alertTheme(theme(), shared("kit.tones"), this.sceneKey(shared("kit.scene") ?? null));
+    // Its words are inked for the glass behind them (bars.js).
+    const t = barTheme(alertTheme(theme(), shared("kit.tones"), this.sceneKey(shared("kit.scene") ?? null)), tintOf(layout(), "status"));
     // The model's rows carry snooze and wait times; raw agents() only until the first poll.
     const s = summary(this.model?.agents ?? agents());
     const parts = [];

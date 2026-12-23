@@ -28,11 +28,11 @@ test("glassStrength: the default, a 0..1 number, and false for off", () => {
 });
 
 test("glassTint: the scene's panel colour with alpha, the rail lighter, the sidebar denser", () => {
-  assert.equal(glassTint("hoth", false, 0.6, "sidebar"), "#0f1726b8", "72% at the default strength");
-  assert.equal(glassTint("hoth", false, 0.6, "status"), "#0f172699");
+  assert.equal(glassTint("hoth", false, GLASS, "sidebar"), "#0f1726db", "86% at the default strength");
+  assert.equal(glassTint("hoth", false, GLASS, "status"), "#0f1726cc", "80%");
   assert.equal(glassTint("hoth", false, 0.95, "sidebar"), "#0f1726ff", "never past solid");
-  assert.equal(glassTint("hoth", true, 0.6, "tabs"), "#f6f9fc99");
-  assert.equal(glassTint("hoth", false, 0.6, "rail"), "#0f172673");
+  assert.equal(glassTint("hoth", true, GLASS, "tabs"), "#f6f9fccc");
+  assert.equal(glassTint("hoth", false, GLASS, "rail"), "#0f172673", "45%: its trays and cards are solid");
 });
 
 test("each scene's glass panel is its theme pair's background", () => {
