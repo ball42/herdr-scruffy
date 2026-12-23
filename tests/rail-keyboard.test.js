@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import { boundKey } from "./support/keymap.js";
+import { Port, layout } from "./support/layout.js";
 import { contrast } from "../herdr/mods/herdr-signals/colour.js";
 
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
@@ -458,4 +459,136 @@ test("stepRow: from an add-on's row or a button above the list, the nearest sess
   assert.equal(stepRow(list, { row: null, n: -1 }, 1, rowOf), "a");
   assert.equal(stepRow(list, { row: "loose:y", n: 9 }, 1, rowOf), "c");
   assert.equal(stepRow([], null, 1), null);
+});
+
+/** The rail in a window `view` px tall: each draw is laid out, its size changes told, and its scrolling done. */
+function windowed(u, view, zoom = 1) {
+  const port = new Port(view);
+  const told = new Map(); // id -> the height last told
+  const draw = u.draw;
+  let asked = 0;
+  host.settings = { zoom };
+  u.draw = () => {
+    for (let i = 0; i < 9; i++) {
+      draw();
+      const area = u.byId("kit-rail-list");
+      port.draw(area, u.r.scroll.scrolled.slice(asked));
+      asked = u.r.scroll.scrolled.length;
+      let more = false;
+      const here = new Set();
+      for (const el of walk(area)) {
+        const fn = call(el, "on_size_change");
+        const id = call(el, "id");
+        if (!fn) continue;
+        assert.ok(id && !here.has(id), `a measured element has an id of its own: ${id}`);
+        here.add(id);
+        const { h } = port.at.get(el);
+        if (told.get(id) === h) continue;
+        told.set(id, h);
+        const before = u.cx.notifies;
+        fn({ width: 300, height: h * zoom }, u.cx);
+        more ||= u.cx.notifies > before;
+      }
+      for (const id of told.keys()) if (!here.has(id)) told.delete(id); // drawn anew, it is told its size again
+      if (!more) return u.root;
+    }
+    return assert.fail("the rail never settles");
+  };
+  return port;
+}
+const CLAUDE = "Bash command\n\n  rm x\n\nDo you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No, and tell Claude what to do differently (esc)\n";
+const ASKS = { app: "claude-code", status: "blocked", attention: { kind: "blocked", since: 1, pulse: false } };
+const CARDS = [1, 2, 3, 4, 5, 6].map((n) => ({ ...RUN, id: `r${n}`, label: `Step ${n}` }));
+const question = (question, n) => ({ question, multi: false, options: Array.from({ length: n }, (_, i) => ({ label: `Choice ${i + 1}`, description: "What it does" })) });
+const PICKS = {
+  Deny: { over: { ...ASKS, ask: "Do you want to proceed?", perm: { tool: "Bash", detail: "rm x" } }, kind: "permission", keys: ["3"], box: "deny" },
+  Other: { over: { ...ASKS, ask: "Which?", menu: { questions: [question("Which?", 2)] } }, kind: "question", keys: ["3"], box: "other", typing: "other0" },
+  "Other on a later question": { over: { ...ASKS, ask: "Which?", menu: { questions: [question("Which?", 3), question("And?", 3), question("Last?", 4)] } }, kind: "question", keys: ["1", "4"], box: "other", typing: "other1" },
+};
+
+for (const [what, p] of Object.entries(PICKS)) {
+  test(`${what} from the keyboard leaves its whole text box on screen, for every row of the rail, and it takes the words typed`, async () => {
+    for (const runs of [[], CARDS]) for (const view of [320, 480, 900]) for (const zoom of [1, 1.25]) for (let i = 0; i < 7; i++) {
+      const where = `row ${i + 1} of 7, ${runs.length} Run cards, ${view} px, zoom ${zoom}`;
+      const list = Array.from({ length: 7 }, (_, n) => agent(`t${n}`, { ...(n === i ? { ...p.over, runs } : {}), space: n < 3 ? "s1" : "s2", space_name: n < 3 ? "S" : "Two" }));
+      const u = rail(list, { focused: { terminal: "t0", pane: "p0" } });
+      host.exec = async (_c, args) => ({ code: 0, stderr: "", stdout: args.includes("get") ? JSON.stringify({ status: { app: "claude-code", state: "blocked", kind: p.kind, msg: "p" } }) : CLAUDE });
+      const port = windowed(u, view, zoom);
+      u.draw();
+      enter(u);
+      for (let n = 0; n < i; n++) await u.key("down");
+      await u.key("enter");
+      await u.cx.settle(); u.draw();
+      for (const k of p.keys) await u.key(k);
+      const box = u.byId(`${p.box}-t${i}${p.typing ? `-${p.typing.slice(5)}` : ""}`);
+      assert.ok(box, `${where}: the box is drawn`);
+      assert.equal(u.r.answer.typing, p.typing ?? "deny", `${where}: what is typed goes into it`);
+      assert.ok(port.shows(box), `${where}: the box is at ${JSON.stringify(port.at.get(box))}, the window at ${port.top}`);
+      // The screen's last lines come in every 2 s and move it.
+      const longer = host.exec;
+      host.exec = async (c, args) => { const r = await longer(c, args); return { ...r, stdout: r.stdout.replace("  rm x\n", "  rm x\n  a\n  b\n  c\n") }; };
+      await u.cx.advance(2100); u.draw();
+      assert.ok(port.shows(u.byId(call(box, "id"))), `${where}: still, once more of the screen shows`);
+    }
+  });
+}
+
+test("a reply box that opens with its card is on screen too, for every row", async () => {
+  for (const runs of [[], CARDS]) for (let i = 0; i < 7; i++) {
+    const u = rail(Array.from({ length: 7 }, (_, n) => agent(`t${n}`, n === i ? { status: "done", attention: { kind: "done", since: 1 }, ask_text: "Shall I?", card: "ask", runs } : {})), { focused: { terminal: "t0", pane: "p0" } });
+    const port = windowed(u, 320);
+    u.draw();
+    enter(u);
+    for (let n = 0; n < i; n++) await u.key("down");
+    await u.key("enter");
+    assert.equal(u.r.answer.typing, "reply");
+    assert.ok(port.shows(u.byId(`reply-t${i}`)), `row ${i + 1}, ${runs.length} Run cards`);
+  }
+});
+
+test("a text box stays on screen as the card grows over it: its screen comes in late, or a row goes over it", async () => {
+  const LINES = Array.from({ length: 9 }, (_, n) => `line ${n}`).join("\n");
+  for (const what of ["Deny", "reply"]) for (const view of [320, 480]) for (let i = 0; i < 7; i++) {
+    const over = what === "Deny" ? PICKS.Deny.over : { status: "done", attention: { kind: "done", since: 1 }, ask_text: "Shall I?", card: "ask" };
+    const u = rail(Array.from({ length: 7 }, (_, n) => agent(`t${n}`, n === i ? { ...over, runs: CARDS } : {})), { focused: { terminal: "t0", pane: "p0" } });
+    let screen = what === "Deny" ? CLAUDE.split("\n\n").at(-1) : "";
+    host.exec = async (_c, args) => ({ code: 0, stderr: "", stdout: args.includes("get") ? JSON.stringify({ status: { app: "claude-code", state: what === "Deny" ? "blocked" : "idle", kind: "permission", msg: "p" } }) : screen });
+    const port = windowed(u, view);
+    u.draw();
+    enter(u);
+    for (let n = 0; n < i; n++) await u.key("down");
+    await u.key("enter");
+    await u.cx.settle(); u.draw();
+    if (what === "Deny") await u.key("3");
+    const id = what === "Deny" ? `deny-t${i}` : `reply-t${i}`;
+    const was = port.at.get(u.byId(id)).y;
+    screen = `${LINES}\n${screen}`;
+    await u.cx.advance(2100); u.draw();
+    if (i > 0) assert.ok(port.at.get(u.byId(id)).y > was + 10, `${what}: the box moves down`); // t0's terminal is in front: no last lines
+    assert.ok(port.shows(u.byId(id)), `${what}, row ${i + 1}, ${view} px`);
+    host.shared["herdr-kit"].agents.unshift(agent("new", { space: "s0", space_name: "New", runs: CARDS }));
+    u.draw();
+    assert.ok(port.shows(u.byId(id)), `${what}, row ${i + 1}, ${view} px, an agent more above it`);
+  }
+});
+
+test("scrolling to a text box moves no row, and with it open the other rows are still scrolled to by their own place", async () => {
+  const list = Array.from({ length: 7 }, (_, n) => agent(`t${n}`, n === 2 ? PICKS.Deny.over : {}));
+  const u = rail(list, { focused: { terminal: "t0", pane: "p0" } });
+  host.exec = async (_c, args) => ({ code: 0, stderr: "", stdout: args.includes("get") ? JSON.stringify({ status: { app: "claude-code", state: "blocked", kind: "permission", msg: "p" } }) : CLAUDE });
+  const port = windowed(u, 320);
+  u.draw();
+  enter(u);
+  await u.key("down"); await u.key("down"); await u.key("enter");
+  await u.cx.settle(); u.draw();
+  await u.key("3");
+  const kids = (el) => el.calls.flatMap(([k, ...a]) => (k === "children" || k === "child" ? a.flat() : []));
+  const area = u.byId("kit-rail-list");
+  assert.equal(kids(area).length, 8, "one more child than there are rows");
+  const rows = kids(area).filter((e) => call(e, "id")).map((e) => port.at.get(e));
+  for (let n = 1; n < rows.length; n++) assert.ok(Math.abs(rows[n].y - rows[n - 1].y - rows[n - 1].h) < 0.01, "the rows still touch");
+  // The terminal in front changes while the box is open: its row, further down, comes in.
+  host.focused = { terminal: "t6", pane: "p6" };
+  u.draw();
+  assert.ok(port.shows(u.byId("row-t6")));
 });

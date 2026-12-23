@@ -13,7 +13,7 @@ import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
 import { CARD_FLARE, CARD_PAD, CHIP_FLARE, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, hoverFill, railRows, restTheme, scrollStep, OPEN_FLARE } from "./here.js";
-import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, ground, headingInk, trayLook } from "./tray.js";
+import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_PAD, TRAY_RADIUS, ground, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { QUICK } from "./multi.js";
@@ -34,6 +34,7 @@ const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the 
 const KEYS = "KitRail";
 const TABS = { "kit-rail-next": "tab", "kit-rail-prev": "shift-tab" };
 let bound = false; // the keymap is the app's: once is enough
+const BOX_EDGE = 4; // px kept in view over and under a text box scrolled to
 const LOOK_MS = 200; // how often the rail looks whether the keyboard is still on it: nothing tells it when it goes
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -186,6 +187,8 @@ export default class Rail extends View {
     // Scrolls the focused Claude's card into view when focus moves (here.js).
     this.scroll = ScrollHandle.new();
     this.lastFocus = undefined;
+    this.markAt = null; // the row the text box's mark is drawn after (markBox)
+    this.markSeen = null; // the place last scrolled to for it
     this.answer = new OpenCard(this.handle, (a, jcx) => click(a, jcx, true));
     this.answer.nav = { current: () => this.stops.current(), toRow: (address) => this.stops.focus(rowId(address)), byKeys: () => this.byKeys };
     this.multi = new MultiReply((a, rcx) => {
@@ -325,7 +328,7 @@ export default class Rail extends View {
     const now = this.stops.current();
     this.keyAt = now?.id ?? null;
     this.watchKeyboard(cx);
-    if (now && now.n >= 0 && (now.row !== this.keptRow || now.n !== this.keptN)) this.scroll.scroll_to_item(now.n);
+    if (now && now.n >= 0 && (now.row !== this.keptRow || now.n !== this.keptN)) this.toRow(now.n);
     this.keptRow = now?.row ?? null;
     this.keptN = now?.n ?? -1;
     const list = (this.lastListed ?? []).map((a) => a.address);
@@ -861,7 +864,7 @@ export default class Rail extends View {
       dir, target, t, lit: Boolean(this.flares.lit[target.address]),
       onClick: (_e, cx) => {
         const act = arrowAction(shared("kit.alertArrow"), rowOf[target.address] ?? -1);
-        if (act.scroll !== null) this.scroll.scroll_to_item(act.scroll);
+        if (act.scroll !== null) this.toRow(act.scroll);
         if (act.flash) this.flares.flash(target.address, cx);
         const a = act.switch ? (shared("herdr-kit")?.agents ?? []).find((x) => x.address === target.address) : null;
         if (a && switchVia(shared("kit.view")) === "card") click(a);
@@ -889,7 +892,29 @@ export default class Rail extends View {
   scrollTo(focus, index) {
     const step = scrollStep(this.lastFocus, focus ?? null, index);
     this.lastFocus = step.prev;
-    if (step.index !== null) this.scroll.scroll_to_item(step.index);
+    if (step.index !== null) this.toRow(step.index);
+  }
+
+  /** Scrolls the list's row `n` into view. */
+  toRow(n) {
+    this.scroll.scroll_to_item(this.markAt !== null && n > this.markAt ? n + 1 : n);
+  }
+
+  /**
+   * Puts a mark over the text box with the keyboard and scrolls to it: an open card can be taller than the rail, and
+   * Herdr scrolls only to a child of the list. The mark is that child: it draws nothing, comes after the card's row
+   * `n`, and its margins take it back up to the box and down again, so it takes no room. `under` is what the row has below its card.
+   */
+  markBox(rows, n, under) {
+    const box = this.answer.boxAt();
+    this.markAt = box ? n : null;
+    if (!box) { this.markSeen = null; return; }
+    const [up, h] = [box.up + under + BOX_EDGE, box.h + 2 * BOX_EDGE];
+    rows.splice(n + 1, 0, div().flex_none().w_full().mt(-up).h(h).mb(up - h));
+    // Scrolled to again whenever the box itself moves: the screen's last lines come in over it, or the row changes place.
+    const seen = [box.address, this.answer.typing, n, box.down, up, h].join(" ");
+    if (seen !== this.markSeen) this.scroll.scroll_to_item(n + 1);
+    this.markSeen = seen;
   }
 
   render(cx) {
@@ -919,6 +944,7 @@ export default class Rail extends View {
       .track_focus(this.handle).on_key_down((e, kcx) => this.key(e, kcx)).on_key_up((_e, kcx) => this.moved(kcx));
 
     this.keyRow = this.stops.current()?.row ?? null;
+    if (props()?.strip || props()?.compact) this.markAt = null; // no card opens there
     this.stops.begin();
     drawingWith(this.stops);
     setPillHook(pillStop);
@@ -984,10 +1010,13 @@ export default class Rail extends View {
       return div().pb(ROW_GAP).child(this.looseRow(r.r, onRail));
     });
     this.stops.enter(null);
+    const openAt = this.share ? undefined : rowOf[this.answer.open?.address];
+    if (openAt === undefined) this.markAt = this.markSeen = null;
+    else this.markBox(rows, openAt, ["last", "only"].includes(plan.rows[openAt].tray.pos) ? TRAY_PAD + TRAY_GAP : 0);
     this.scrollTo(here, hereRow);
     // Review in a batch's panel: its agent's card may be far down the list.
     if (this.reveal) {
-      if (this.reveal in rowOf) this.scroll.scroll_to_item(rowOf[this.reveal]);
+      if (this.reveal in rowOf) this.toRow(rowOf[this.reveal]);
       this.reveal = null;
     }
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;

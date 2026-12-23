@@ -4,7 +4,7 @@
 // I/O; the functions above it only draw, from the OpenCard passed as `rail`.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { checking, exec, focused, home, readTextFile, run, setShared, shared, writeTextFile } from "herdr";
+import { checking, exec, focused, home, readTextFile, run, setShared, settings, shared, writeTextFile } from "herdr";
 import { BLUE, INK, ORANGE, PILL_INK, canCompact, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
 import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline, openFill } from "./here.js";
@@ -40,6 +40,8 @@ function statusOf(r) {
   } catch { return null; }
 }
 
+const PART_GAP = 2;  // px between the open card's parts
+const BOX_MT = 6;    // px above a text box
 const TAIL_ROW = 15;  // px per tail line (10.5 px mono)
 const TAIL_SHOW = 6;  // lines visible before it scrolls
 
@@ -71,7 +73,7 @@ function checkKey(on, font) {
 
 /** A text box frame; blue while it has the keyboard. Presses stay inside it. */
 function box(t, id, el, focused) {
-  return div().id(id).w_full().mt(6).px(8).py(6).rounded(6).border(1)
+  return div().id(id).w_full().mt(BOX_MT).px(8).py(6).rounded(6).border(1)
     .border_color(focused ? BLUE : t.border).bg(t.background).cursor_text()
     .on_mouse_down("left", stop).on_click(stop)
     .child(el.text_size(12.5).text_color(t.foreground));
@@ -88,6 +90,9 @@ function goButton(t, id, label, enabled, action) {
     .on_click((e, cx) => { cx.stop_propagation(); if (enabled) action(e, cx); })
     .child(label);
 }
+
+/** `els` as the part `name` of `a`'s open card, its height kept for OpenCard.boxAt. A part is drawn whatever is in it, so nothing changes place as a box comes. */
+const part = (rail, a, name, els) => rail.measure(v_flex().id(`card-${name}-${a.address}`).w_full().gap(PART_GAP).children(els), name);
 
 /**
  * The button (or "sending…") and the key hint. After a send that didn't go
@@ -139,8 +144,8 @@ function permControls(rail, a, t, font) {
         else rail.permAnswer(opt.n, cx);
       }, `${opt.n}. ${deny ? "Deny, with a reason" : opt.label}`);
   });
-  const out = [v_flex().mt(9).gap(5).children(rows)];
-  if (o.denyOpen) out.push(box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny"));
+  const out = [part(rail, a, "options", [v_flex().mt(9).gap(5).children(rows)])];
+  if (o.denyOpen) out.push(rail.measure(box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny"), "deny"));
   const hint = `1–${p.options.length} pick · ⏎ send · Esc close`;
   const go = o.denyOpen || pick ? goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
     if (!codex || (current() && o.permPick === pick)) rail.send(cx);
@@ -178,7 +183,7 @@ function menuControls(rail, a, t, font, ready) {
       const keys = q.multi ? [numKey(t, n, font), checkKey(on, font)] : [numKey(t, n, font)];
       return optRow(t, `menu-${a.address}-${qi}-${n}`, keys, label, desc, on, false, (_e, cx) => rail.menuPick(qi, n, cx), `${n}. ${label}`);
     };
-    return v_flex().mt(10)
+    return part(rail, a, `q${qi}`, [v_flex().mt(10)
       .child(h_flex().gap(6).items_center()
         .when(here, (el) => el.child(div().flex_none().text_size(12).font_semibold().text_color(BLUE).child("›")))
         .child(div().flex_1().min_w(0).text_size(12.5).font_semibold().text_color(here || qs.length === 1 ? t.foreground : t.muted)
@@ -187,7 +192,7 @@ function menuControls(rail, a, t, font, ready) {
       .child(v_flex().mt(5).gap(5)
         .children(q.options.map((op, i) => row(i + 1, op.label, op.description)))
         .child(row(otherN, "Other…", null)))
-      .when(ans.picks.includes(otherN) && Boolean(rail.inputs.other[qi]), (el) => el.child(box(t, `other-${a.address}-${qi}`, Input.new(rail.inputs.other[qi]), rail.typing === `other${qi}`)));
+      .when(ans.picks.includes(otherN) && Boolean(rail.inputs.other[qi]), (el) => el.child(rail.measure(box(t, `other-${a.address}-${qi}`, Input.new(rail.inputs.other[qi]), rail.typing === `other${qi}`), `other${qi}`)))]);
   });
   const hint = qs.length > 1 ? "numbers pick · ↓ next question" : "numbers pick · ⏎ submit";
   return [...blocks, actions(t, o, goButton(t, `menu-go-${a.address}`, "Submit ⏎", ready, (_e, cx) => rail.send(cx)), hint)];
@@ -196,7 +201,7 @@ function menuControls(rail, a, t, font, ready) {
 function replyControls(rail, a, t, hasText) {
   const o = rail.open;
   return [
-    box(t, `reply-${a.address}`, Textarea.new(rail.inputs.reply), rail.typing === "reply"),
+    rail.measure(box(t, `reply-${a.address}`, Textarea.new(rail.inputs.reply), rail.typing === "reply"), "reply"),
     actions(t, o, goButton(t, `reply-go-${a.address}`, "Send ⏎", hasText, (_e, cx) => rail.send(cx)), a.stopped ? "⇧⏎ new line" : "⇧⏎ new line · Esc close",
       a.stopped ? stoppedPills(a, t, { open: (_e, cx) => rail.jump(a, cx), leave: (_e, cx) => rail.leave(a, cx) }) : []),
   ];
@@ -255,16 +260,17 @@ function expandedCard(rail, agent, t, x) {
     .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), PILL_INK, "Open the terminal"))
     .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), PILL_INK, "Close the card"));
 
-  const body = v_flex().id(`rail-${a.address}`).relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(2).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : openFill(t))
-    .child(head)
-    .children(x.meta)
-    .when(Boolean(said), (el) => el.child(said))
-    .when(Boolean(label), (el) => el.child(div().mt(8).text_size(11).font_semibold().text_color(tone).child(label)))
-    .when(Boolean(question), (el) => el.child(div().mt(3).text_size(13).text_color(t.foreground).child(question)))
-    .when(Boolean(detail), (el) => el.child(mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
-      .bg(t.background).text_size(11.5).text_color(t.foreground), x.font).child(detail)))
+  // Everything above the controls is one part: a text box's place in the card is worked out from the parts over it (boxAt).
+  const top = [head, ...x.meta, said || null,
+    label ? div().mt(8).text_size(11).font_semibold().text_color(tone).child(label) : null,
+    question ? div().mt(3).text_size(13).text_color(t.foreground).child(question) : null,
+    detail ? mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
+      .bg(t.background).text_size(11.5).text_color(t.foreground), x.font).child(detail) : null,
     // The focused terminal is on screen already.
-    .when(!x.current, (el) => el.child(tail(rail, a, t, x.font)))
+    x.current ? null : tail(rail, a, t, x.font)].filter(Boolean);
+  o.border = a.attention.kind === "blocked" ? 2 : 1; // outline()'s, px
+  const body = rail.measure(v_flex().id(`rail-${a.address}`), "card").relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(PART_GAP).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : openFill(t))
+    .child(part(rail, a, "top", top))
     .children(controls)
     .when(Boolean(o.moved), (el) => el.child(div().mt(8).text_size(11).text_color(t.muted).child("↻ The prompt changed: check it and send again")))
     .when(Boolean(o.error), (el) => el.child(div().mt(8).text_size(11.5).font_medium().text_color(t.needsInk ?? ORANGE).child(`✗ ${o.error}`)))
@@ -279,7 +285,7 @@ function expandedCard(rail, agent, t, x) {
 /**
  * The open card's state and actions, rail-private (never a shared key). One
  * card open at a time: {address, key, q, answers, perm, shown, tail, read,
- * error, moved, sending, denyOpen, permPick, tailOpen, gen, asked}. Build it
+ * error, moved, sending, denyOpen, permPick, tailOpen, gen, asked, tall}. Build it
  * in the view's init: it makes the text boxes, which need a live host call.
  * `handle` is the rail's focus handle; `jumpTo(a, cx)` spotlights a Claude
  * and puts the keyboard on its terminal.
@@ -382,6 +388,7 @@ export class OpenCard {
     this.open = {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
       keys, tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
+      tall: {}, // each measured part's height (measure)
     };
     // herdr-signals holds a due scene rotation while a card is open.
     this.flag = `${a.address} ${Date.now()}`;
@@ -541,6 +548,35 @@ export class OpenCard {
     if (this.open?.address === a.address) this.collapse(cx, true);
     const held = shared("kit.settle");
     if (!held?.[a.address]) setShared("kit.settle", settleSet(held, a.address, a.status));
+  }
+
+  /** Keeps the height `el` is laid out at as the open card's `name`: Herdr tells a mod how big an element is, never where. */
+  measure(el, name) {
+    const o = this.open;
+    return el.on_size_change((size, cx) => {
+      const h = size.height / (settings()?.zoom || 1);
+      if (this.open !== o || Math.abs(h - (o.tall[name] ?? -1)) < 0.5) return;
+      o.tall[name] = h;
+      if (this.typing) cx.notify();
+    });
+  }
+
+  /**
+   * Where the text box with the keyboard is: {address, down, up, h}, its top edge's distance from the open card's top
+   * and bottom edges, and its height. Null without one, and until the card's parts have been measured.
+   */
+  boxAt() {
+    const o = this.open;
+    const name = this.typing;
+    if (!o || !name) return null;
+    const qi = name.startsWith("other") ? Number(name.slice(5)) : -1;
+    // An Other box ends its question's part; the two others are parts of the card themselves.
+    const over = ["top", ...(name === "deny" ? ["options"] : Array.from({ length: qi + 1 }, (_, i) => `q${i}`))];
+    const h = o.tall[name];
+    if (![h, o.tall.card, ...over.map((p) => o.tall[p])].every(Number.isFinite)) return null;
+    const parts = over.reduce((sum, p) => sum + o.tall[p] + PART_GAP, 0);
+    const down = o.border + OPEN_PAD.y + parts + (qi < 0 ? BOX_MT : -PART_GAP - h);
+    return { address: o.address, down, up: o.tall.card - down, h };
   }
 
   openDeny(cx) {

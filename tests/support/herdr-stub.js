@@ -115,9 +115,9 @@ export const h_flex = () => make(true); // .across: its children sit side by sid
 export const v_flex = el;
 export const Avatar = { new: el };
 // Used by kit-rail's open card (expand.js); only imported, never driven here.
-export const Input = { new: el };
+export const Input = { new: () => el().input_box(1) }; // its lines of text, for layout.js
 export const InputState = { new: el };
-export const Textarea = { new: el };
+export const Textarea = { new: () => el().input_box(3) };
 export const TextareaState = { new: el };
 export const Scrollbar = { new: el, vertical: el };
 export const VirtualListScrollHandle = { new: el };
