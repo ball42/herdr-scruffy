@@ -300,6 +300,6 @@ export function sceneList(scenes = active, alertColors = undefined) {
     // The picker previews each scene's needs-you as the config resolves it.
     const { tones } = resolveAlerts(alertColors, key, s);
     const needs = { dark: tones.dark.orange, light: tones.light.orange };
-    return { key, label: s.label, walls: { dark: s.walls.dark, light: s.walls.light }, thumbs: { dark: thumb(s.walls.dark), light: thumb(s.walls.light) }, needs, asks: s.asks, glyph: asksText(s.asks), ...(typeof s.status === "string" ? { status: s.status } : {}) };
+    return { key, label: s.label, theme: { dark: s.theme.dark, light: s.theme.light }, walls: { dark: s.walls.dark, light: s.walls.light }, thumbs: { dark: thumb(s.walls.dark), light: thumb(s.walls.light) }, needs, asks: s.asks, glyph: asksText(s.asks), ...(typeof s.status === "string" ? { status: s.status } : {}) };
   });
 }

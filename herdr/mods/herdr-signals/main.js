@@ -24,6 +24,8 @@ import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, lastWord
 import { DIGEST_MS, focusDigest, focusExpired, focusHolds, focusLabel, focusOn, focusToggle } from "./focus.js";
 import { pruneSnooze, snoozeActive } from "./snooze.js";
 import { prunePins } from "./pins.js";
+import { favoritesText, readFavorites } from "./favorites.js";
+import { withLook } from "./preview-look.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
@@ -206,6 +208,9 @@ export default class Signals extends View {
     this.rotateProblem = null;
     this.rotateScene = null; // the last scene published, to see it change
     this.rotateWriting = null;
+    this.favoritesPath = `${home()}/.config/herdr-kit/scene-favorites.json`;
+    this.favoritesSaved = null; // scene-favorites.json's list as text, once it is read
+    this.favoritesWriting = false;
     this.railOrderPath = `${home()}/.config/herdr-kit/rail-order.json`;
     this.railOrder = null; // rail-order.js's state, once rail-order.json is read
     this.railOrderCfg = "spaces"; // config rail_order, checked
@@ -222,7 +227,7 @@ export default class Signals extends View {
     this.useScenes();
     // The scene picker (kit-scenes) can't import SCENES, so it reads them from here (again on each config change).
     // The core scenes are listed at once; the file's come on its first good read.
-    if (this.owns()) setShared("kit.scenes", sceneList());
+    if (this.owns()) setShared("kit.scenes", withLook(sceneList()));
     this.cfg = null;
     this.badge = undefined; // the Dock badge text last set (badge.js); undefined until the first poll sets or clears it
     this.problem = null;
@@ -353,6 +358,7 @@ export default class Signals extends View {
         // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
         setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.railOrderWant", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
       await this.loadRotate();
+      await this.loadFavorites();
       await this.loadRailOrder();
       await this.loadSleep();
       cx.notify();
@@ -915,6 +921,31 @@ export default class Signals extends View {
     }
   }
 
+  /** The picker's starred scenes from the last run (favorites.js), published as kit.sceneFavorites. A file that can't be read is left as it is: stars then last until Herdr quits. */
+  async loadFavorites() {
+    const list = readFavorites(await readTextFile(this.favoritesPath).catch(() => undefined));
+    if (!this.owns()) return;
+    if (!list) { console.log("herdr-signals: scene-favorites.json can't be read: fix or delete it"); return; }
+    this.favoritesSaved = favoritesText(list);
+    if (favoritesText(shared("kit.sceneFavorites")) !== this.favoritesSaved) setShared("kit.sceneFavorites", list);
+  }
+
+  /** The starred scenes as a file: written only when they changed, one write at a time, tried again on the next poll. */
+  async saveFavorites() {
+    const text = favoritesText(shared("kit.sceneFavorites"));
+    if (this.favoritesSaved === null || text === this.favoritesSaved || this.favoritesWriting || !this.owns() || checking()) return;
+    this.favoritesWriting = true;
+    try {
+      const prev = await readTextFile(this.favoritesPath).catch(() => null);
+      await writeTextFile(this.favoritesPath, text, prev);
+      this.favoritesSaved = text;
+    } catch (e) {
+      console.log(`herdr-signals: scene-favorites.json not saved: ${e}`);
+    } finally {
+      this.favoritesWriting = false;
+    }
+  }
+
   // The kit layout is built from Herdr's main.json by install.sh; say so when main.json moved on.
   // Also (re)reads the focus shape when layout-source.json changed (a reinstall), and
   // keeps main.json's `main` node for a focus rebuilt without it (view.js viewTree).
@@ -999,7 +1030,7 @@ export default class Signals extends View {
    * The scene file named by the block's props: read, checked (extra-scenes.js)
    * and added to the core scenes. A file that is missing, isn't JSON or has no
    * good scene leaves the core scenes working: its problems show on the strip
-   * and the picker has no second page.
+   * and the picker has no More scenes.
    */
   async loadScenes() {
     this.useScenes();
@@ -1075,7 +1106,7 @@ export default class Signals extends View {
   publishConfigKeys() {
     if (!this.owns() || !this.cfg) return;
     this.useScenes();
-    const list = sceneList(activeScenes(), this.cfg.alert_colors);
+    const list = withLook(sceneList(activeScenes(), this.cfg.alert_colors), this.look);
     if (JSON.stringify(shared("kit.scenes") ?? null) !== JSON.stringify(list)) setShared("kit.scenes", list);
     const pipe = typeof this.cfg.run_log_pipe === "string" ? this.cfg.run_log_pipe.trim() : "";
     if ((shared("kit.runLogPipe") ?? "") !== pipe) setShared("kit.runLogPipe", pipe);
@@ -2128,6 +2159,7 @@ export default class Signals extends View {
       // The kit layout: requests first, then the scene's dress and the grid's tiles (apply).
       this.model = model;
       this.saveDismissed().catch(() => null);
+      this.saveFavorites().catch(() => null);
       this.rotateStep(model.agents, now);
       await this.apply(cx);
       // The strip's "· 14m" ages without the model changing, so redraw when its text does.

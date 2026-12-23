@@ -412,6 +412,44 @@ test("the owner mirrors kit.runsDismissed to runs-dismissed.json, only when it c
   setActiveScenes(null);
 });
 
+test("starred scenes are kept in scene-favorites.json: read at start, written when they change, never config.json", async () => {
+  resetHost();
+  const FILE = "/home/test/.config/herdr-kit/scene-favorites.json";
+  const { cx } = await start({}, { layoutName: "scruffy", tree: coreTree(), files: { [FILE]: '{"favorites":["naboo"]}\n' } });
+  assert.deepEqual(host.shared["kit.sceneFavorites"], ["naboo"]);
+  assert.ok(!host.writes.includes(FILE), "nothing new to keep");
+  host.shared["kit.sceneFavorites"] = ["naboo", "endor"];
+  await quiet(cx, 3_000);
+  assert.deepEqual(JSON.parse(host.files[FILE]), { favorites: ["naboo", "endor"] });
+  const n = host.writes.filter((p) => p === FILE).length;
+  await quiet(cx, 6_000);
+  assert.equal(host.writes.filter((p) => p === FILE).length, n, "no rewrite while they stay the same");
+  assert.ok(!host.writes.some((p) => p.endsWith("/config.json")));
+  setActiveScenes(null);
+});
+
+test("a damaged scene-favorites.json, or one that can't be read, is left as it is", async () => {
+  const FILE = "/home/test/.config/herdr-kit/scene-favorites.json";
+  for (const [text, locked] of [['{"favorites":["naboo",]}', false], ['{"favorites":["naboo"]}', true]]) {
+    resetHost();
+    if (locked) host.holdRead = async (p) => { if (p === FILE) throw new Error("no access"); };
+    const { cx } = await start({}, { layoutName: "scruffy", tree: coreTree(), files: { [FILE]: text } });
+    host.shared["kit.sceneFavorites"] = ["endor"];
+    await quiet(cx, 3_000);
+    assert.equal(host.files[FILE], text);
+    assert.ok(!host.writes.includes(FILE));
+  }
+  setActiveScenes(null);
+});
+
+test("with no scene ever starred, no favorites file is made", async () => {
+  resetHost();
+  await start({}, { layoutName: "scruffy", tree: coreTree() });
+  assert.ok(!host.writes.some((p) => p.endsWith("scene-favorites.json")));
+  assert.deepEqual(host.shared["kit.sceneFavorites"] ?? [], []);
+  setActiveScenes(null);
+});
+
 test("a stalled layout read releases the writer, and a late read cannot apply an old scene", async () => {
   const { cx, view } = await start({}, { tree: coreTree() });
   const statePath = "/app/layouts/.state/scruffy.json";

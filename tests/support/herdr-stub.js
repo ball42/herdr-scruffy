@@ -28,6 +28,8 @@ export const host = {
   layouts: [], // layouts()
   runs: [], // [action, args] for run()
   themeJson: "{}", // theme()
+  themes: [], // themes()
+  onInputFocus: null, // called with an InputState that asks for the keyboard (dialog-window.js)
   props: {}, // props()
   agentOrders: [], // each setAgentOrder() list, in call order
   badges: [], // each setBadge() text, in call order
@@ -83,6 +85,7 @@ export const machines = () => h.machines;
 export const hc = async (args) => { h.hcs.push(args); return { code: 1, stdout: "", stderr: "" }; };
 export const window = () => ({ active: true });
 export const theme = () => JSON.parse(h.themeJson);
+export const themes = () => h.themes;
 export const props = () => h.props;
 export const closeOverlay = (id) => { h.closed.push(id); return null; };
 export const setBadge = (text) => { h.badges.push(text); return null; };
@@ -115,8 +118,18 @@ export const h_flex = () => make(true); // .across: its children sit side by sid
 export const v_flex = el;
 export const Avatar = { new: el };
 // Used by kit-rail's open card (expand.js); only imported, never driven here.
-export const Input = { new: () => el().input_box(1) }; // its lines of text, for layout.js
-export const InputState = { new: el };
+export const Input = { new: (state) => el().input_box(1).input_state(state) }; // its lines of text, for layout.js, and whose
+// A text box's state: its value and its events. fire() plays one, as a person typing would.
+export const InputState = { new: (options = {}) => ({
+  text: options.value ?? "", options, on_: {}, released: false,
+  value() { return this.text; },
+  set_value(v) { this.text = v; },
+  on(event, fn) { (this.on_[event] ??= []).push(fn); return true; },
+  fire(event, cx) { for (const fn of this.on_[event] ?? []) fn({}, cx); },
+  focus() { globalThis.__herdrHost.onInputFocus?.(this); },
+  blur() {},
+  release() { this.released = true; return true; },
+}) };
 export const Textarea = { new: () => el().input_box(3) };
 export const TextareaState = { new: el };
 export const Scrollbar = { new: el, vertical: el };
@@ -191,6 +204,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }

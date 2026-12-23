@@ -15,7 +15,7 @@
 //                                                            or herdr/keys.json (tests/gallery.test.js)
 // --scenes <file> adds an overlay's scenes (extra-scenes.js) to scruffy's own: the
 // signals block's props name the file, herdr-signals loads it and the picker shows
-// its scenes on a second page. A theme a scene names is read from
+// its scenes under More scenes. A theme a scene names is read from
 // <the file's folder>/themes/<name>.json. A scene that fails a check is dropped
 // with a warning; a file with no good scene still goes in the props, so the strip
 // names the problem, and scruffy builds with the core scenes either way.
