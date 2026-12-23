@@ -396,9 +396,15 @@ export default class Rail extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child("It already ran clean."));
   }
 
-  /** Why a press came to nothing (look.js launchStatus), or a run never finished (runStatus), under its card or set. */
+  /** Why a press came to nothing (look.js launchStatus), or a run never finished (runStatus), under its card or set; null in the strip, which has it on the status (statusTip). */
   launchLine(t, id, l) {
+    if (props()?.strip) return null;
     return div().id(id).text_size(10.5).text_color(t.muted).child(l.tip);
+  }
+
+  /** In the strip, `el` (a run's status) with its reason as a tooltip: there is no room for launchLine. */
+  statusTip(el, id, tip) {
+    return props()?.strip && tip ? el.id(id).tooltip(tip) : el;
   }
 
   /** A result that didn't reach the agent, with Copy for the text it would have got (look.js undelivered). */
@@ -516,8 +522,8 @@ export default class Rail extends View {
     return v_flex().id(`run-${key}`).gap(2).mt(2).pt(4).border_t(1).border_color(t.border)
       .child(h_flex().gap(5).items_center()
         .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(head).child(head))
-        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
-        .when(Boolean(st) && !said, (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
+        .when(Boolean(said), (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
+        .when(Boolean(st) && !said, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, st.tip).text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
       .when(whole, (el) => el.child(this.wholeCommand(a, r, key, t)))
       .child(h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap())
         .when(!whole, (el) => el.child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
@@ -531,8 +537,7 @@ export default class Rail extends View {
         .child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, runText(r), cx), null, `Copy the command of ${r.label}`))
         .when(alone, (el) => el.child(this.showPill(a, r, key, t, (this.width ?? 0) >= WORDS_FROM)))
         .child(xPill))
-      .when(Boolean(said?.tip), (el) => el.child(this.launchLine(t, `run-why-${key}`, said)))
-      .when(Boolean(st?.tip) && !said, (el) => el.child(this.launchLine(t, `run-stop-${key}`, st)))
+      .children([said?.tip ? this.launchLine(t, `run-why-${key}`, said) : null, st?.tip && !said ? this.launchLine(t, `run-stop-${key}`, st) : null].filter(Boolean))
       .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
       .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start, r.label)));
   }
@@ -560,14 +565,14 @@ export default class Rail extends View {
       .child(h_flex().gap(5).items_center().pt(4).border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.muted).child(head))
         .when(Boolean(live), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
-        .when(Boolean(said), (el) => el.child(div().flex_none().text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
+        .when(Boolean(said), (el) => el.child(this.statusTip(div().flex_none(), `runs-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
         .when(!this.share, (el) => el.child(pill(t, `run-read-${key}`, readLabel(seq.length, (this.width ?? 0) >= WORDS_FROM), () => this.read(a, seq, `run-read-${key}`), null, readSay(seq.length))
           .tooltip("Read every step, where they run and in which folder")))
         .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, `all ${seq.length} steps`, ranClean(seq) ? PILL_INK : undefined))))
       .when(!whole, (el) => el.child(div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(t.needsInk ?? ORANGE)
         .tooltip("The steps after it wait on it. Ask the agent to post the set again.")
         .child(`⚠ ${gapText(g.gaps)}`)))
-      .when(Boolean(said?.tip), (el) => el.child(this.launchLine(t, `run-all-why-${key}`, said)))
+      .children([said?.tip ? this.launchLine(t, `run-all-why-${key}`, said) : null].filter(Boolean))
       .when(armed, (el) => el.child(this.againLine(t, `run-all-again-${key}`, key, start, `all ${seq.length} steps`)))
       .when(Boolean(lost), (el) => el.child(this.lostLine(t, key, lost)))
       .children(seq.map((r, i) => (only && r !== only ? null : this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held))).filter(Boolean));
@@ -579,10 +584,11 @@ export default class Rail extends View {
    * out from this (herdr-signals/grid.js stripHeight).
    */
   stripRuns(a, t, plan, hidden) {
-    const [g] = plan;
+    const g = plan.find((x) => x.card || firstOpenRun(x.seq)) ?? plan[0]; // a set that all ran clean keeps its place in the plan
     const step = g.seq ? firstOpenRun(g.seq) ?? g.seq[0] : null;
     const shown = step ?? g.card ?? g.done[0];
     const rest = plan.flatMap((x) => x.seq ?? x.done ?? [x.card]).filter((r) => r !== shown);
+    // A status's own line (why nothing started, a closed terminal) is its tooltip here.
     const row = step ? this.runSeq(a, g, t, step) : this.runRow(a, shown, 0, t);
     if (!rest.length && !hidden) return [row];
     const text = [rest.length ? `+${rest.length} more on the rail` : null, hidden ? hiddenText(hidden) : null].filter(Boolean).join(" · ");
@@ -721,6 +727,7 @@ export default class Rail extends View {
       .when(a.attention.kind !== "blocked" && Boolean(a.card) && Boolean(a.ask_text), (el) => el.child(div().id(`ask-${a.address}`).truncate().text_size(11)
         .text_color(a.card_stale && !current ? t.muted : a.attention.kind === "done" ? t.doneInk ?? BLUE : t.foreground).tooltip(a.ask_text).child(withCard(a.card, a.ask_text))))
       .when(Boolean(a.stopped), (el) => el.children(stoppedRows(a, t, {
+        short: Boolean(props()?.strip),
         reply: expandable && !isRemote(a.address) ? (cx) => { this.answer.remember(); this.answer.expand(a, cx); } : null,
         open: (_e, cx) => click(a, cx, true),
         leave: (_e, cx) => this.answer.leave(a, cx),

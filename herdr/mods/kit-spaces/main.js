@@ -515,7 +515,7 @@ export default class KitSpaces extends View {
     if (!text) return [];
     const id = `machine-strain-${m ?? "local"}`;
     if (collapsed) {
-      return [railCell(div().id(id).w(RAIL_CELL).h(20).flex().items_center().justify_center().text_size(12).text_color(ORANGE)
+      return [railCell(div().id(id).w(RAIL_CELL).h(20).flex().items_center().justify_center().text_size(12).text_color(t.needsInk ?? ORANGE)
         .tooltip(strainTip(text, m)).child("⚠"))];
     }
     return [div().id(id).flex_none().pl(headed ? 28 : 8).pr(8).pb(4).text_size(11).text_color(t.needsInk ?? ORANGE).truncate()

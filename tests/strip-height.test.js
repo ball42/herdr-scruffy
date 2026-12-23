@@ -124,6 +124,30 @@ test("a finished agent's card with its question, last words and two Run cards fi
   assert.ok(needs(a, { hover: true }) <= block([a]).px, `${needs(a, { hover: true })} px in ${block([a]).px}`);
 });
 
+test("the rows a card adds when something went wrong fit too, with the pointer on it", () => {
+  const lost = { state: "done", exit: 1, ended: 1, note: { sent: "no", message: "m" } };
+  const stopped = { status: "done", attention: { kind: "blocked", since: 1, pulse: true }, card: null, ask: null, stopped: { since: 1, words: "x".repeat(170) } };
+  for (const [what, a] of [
+    ["stopped without finishing", waiting(stopped)],
+    ["stopped, with a hint and two Run cards", waiting({ ...stopped, hint: "ABC-1", runs: [RUN, RUN2] })],
+    ["a run whose terminal closed", waiting({ runs: [{ ...RUN, state: { state: "stopped" } }] })],
+    ["a run that failed", waiting({ runs: [{ ...RUN, state: { state: "done", exit: 1, ended: 1, log: "/x" } }] })],
+    ["a result that didn't arrive", waiting({ runs: [{ ...RUN, state: lost }] })],
+    ["a set with a result that didn't arrive", waiting({ runs: [{ ...SET[0], state: lost }, SET[1], SET[2]] })],
+    ["little context left", waiting({ status: "done", attention: { kind: "done", since: 1, pulse: true }, ask: null, ctx_left: 9, hint: "ABC-1", runs: [RUN] })],
+  ]) for (const hover of [false, true]) {
+    const need = needs(a, { hover });
+    assert.ok(need <= block([a]).px, `${what}${hover ? ", hovered" : ""}: ${need} px in ${block([a]).px}`);
+  }
+});
+
+test("a set that all ran clean doesn't hide the Run card still to run", () => {
+  const a = waiting({ runs: [...SET.map((r) => ({ ...r, state: clean })), RUN] });
+  assert.ok(needs(a, { hover: true }) <= block([a]).px);
+  const drawn = words(needs.card);
+  assert.ok(drawn.includes("▶ Build the site") && drawn.includes("+3 more on the rail"), drawn.join(" | "));
+});
+
 test("hidden Run cards keep their Show button beside the count of the rest", () => {
   const a = waiting({ runs: [RUN, RUN2, { ...RUN, id: "c" }] });
   const dismissed = { "t2:c": true };
