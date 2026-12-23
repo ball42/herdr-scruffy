@@ -88,7 +88,8 @@ export default class KitPane extends View {
     const kind = kit?.attention.kind ?? null;
     // A pane title can hold a path or a command, so sharing shows only the program.
     const fallback = ((p.program?.agent || p.program?.shell) && p.program.name) || (share ? null : p.title) || p.program?.name || "shell";
-    const name = kit?.name ?? fallback;
+    // A name someone gave the pane, or a Run or log terminal's own (look.js splitNamed), says more than its shell.
+    const name = kit?.name ?? ((share ? null : p.name) || fallback);
     const pic = icon(p.program, 14, t.dim);
     const pane = p.pane;
     // The first Run card that hasn't finished gets its buttons here (and Run

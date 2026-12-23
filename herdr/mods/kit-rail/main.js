@@ -500,7 +500,7 @@ export default class Rail extends View {
     const strip = Boolean(props()?.strip);
     const after = shared("kit.afterView");
     const opening = said?.held ? askText(after, a.address, { launch: runKey(a.address, r), what: "Run" }) : null;
-    const logText = r.state?.log ? askText(after, a.address, { log: r.state.log, what: strip ? "log" : "Open log" }) : null;
+    const logText = r.state?.log ? askText(after, a.address, { log: r.state.log, what: "log" }) : null;
     // While its Run waits, the last run's log is still the one to open.
     const asked = !running && Boolean(askText(after, a.address, { launch: runKey(a.address, launchOf), what: "" }));
     // A strip card is 220 px wide: what waits takes the room of the command, Copy and ✕.

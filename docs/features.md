@@ -48,7 +48,7 @@ Answering from the rail needs the agent to be on this Mac. Below, "agent" means 
 <table>
 <tr>
 <td><img src="shots/grid.jpg" alt="The grid view: two agents tiled, the one waiting on a permission prompt outlined in the scene's needs-you colour"></td>
-<td><img src="shots/picker.jpg" alt="The scene picker: eighteen scenes, each with its picture and glyph"></td>
+<td><img src="shots/picker.jpg" alt="The scene picker: a list of scenes to search and star, beside the chosen one by night and by day"></td>
 </tr>
 <tr><td>The grid (<code>cmd-shift-g</code>)</td><td>The scene picker (<code>cmd-shift-s</code>)</td></tr>
 </table>

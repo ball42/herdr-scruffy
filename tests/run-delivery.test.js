@@ -339,7 +339,7 @@ test("two agents' cards: each runs under its own agent", () => {
 
 test("Run then Open log on one card, and the other way round: each once, in the order pressed", () => {
   const runs = [card("a", { ...DONE, exit: 2, log: "/r/x.log" })];
-  for (const [ids, second, order] of [[["run-go-t1-a", "run-log-t1-a"], "2nd: Open log", ["a", "log"]], [["run-log-t1-a", "run-go-t1-a"], "2nd: Run", ["log", "a"]]]) {
+  for (const [ids, second, order] of [[["run-go-t1-a", "run-log-t1-a"], "2nd: log", ["a", "log"]], [["run-log-t1-a", "run-go-t1-a"], "2nd: Run", ["log", "a"]]]) {
     const r = shown(runs, { view: "grid" });
     for (const id of ids) r.press(id);
     const w = words(r.draw());
