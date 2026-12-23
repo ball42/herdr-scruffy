@@ -37,7 +37,7 @@ In an open card, before you Tab to a button (`tab` used to deny a permission wit
 
 | Key | What it does |
 | --- | --- |
-| `1` to `9` | Pick that option of a permission or menu; a permission's No opens a box for the reason |
+| `1` to `9` | Pick that option of a permission or menu; a permission's No and a menu's Other open a box to type in, scrolled into view |
 | `enter` | Send the answer or reply |
 | `up` / `down` | Move between a menu's questions |
 | `]` | Open the next agent that needs you |

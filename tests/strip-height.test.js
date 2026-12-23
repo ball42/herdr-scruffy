@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
+import { layout } from "./support/layout.js";
 import { STRIP, gridLayout, gridSignature, gridSpec, stripHeight } from "../herdr/mods/herdr-signals/grid.js";
 import { shownRuns } from "../herdr/mods/herdr-signals/launch.js";
 
@@ -10,19 +11,6 @@ const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 
 const last = (el, k) => el.calls.filter(([n]) => n === k).at(-1)?.[1];
 const num = (v) => (typeof v === "number" ? v : 0);
-/** An element's height as laid out: the text in it at its size times the line height, its boxes, gaps, padding and borders. Nothing in a strip card wraps. */
-function height(el, line, size = 14) {
-  line = last(el, "line_height") ?? line;
-  size = last(el, "text_size") ?? size;
-  const all = (k) => num(last(el, k));
-  const kids = el.calls.flatMap(([k, ...a]) => (k === "child" ? a : k === "children" ? a.flat() : [])).filter((x) => typeof x === "string" || (Array.isArray(x?.calls) && !x.calls.some(([k]) => k === "absolute")));
-  const own = kids.map((x) => (typeof x === "string" ? size * line : height(x, line, size)));
-  const inner = el.across ? Math.max(0, ...own) : own.reduce((a, b) => a + b, 0) + num(last(el, "gap")) * Math.max(0, own.length - 1);
-  const fixed = last(el, "h") ?? last(el, "size");
-  const [top, bottom] = [last(el, "pt") ?? all("py"), last(el, "pb") ?? all("py")];
-  const box = typeof fixed === "number" ? fixed : inner + top + bottom + all("border") * 2 + all("border_t") + (el.calls.some(([k]) => k === "border_1") ? 2 : 0);
-  return box + all("mt");
-}
 
 const RUN = { id: "a", label: "Build the site", command: "npm run build", state: null };
 const waiting = (over = {}) => ({
@@ -54,7 +42,7 @@ function needs(a, { hover = false, dismissed = null } = {}) {
   needs.card = card;
   assert.ok(card, "the card is drawn in the strip");
   assert.equal(typeof last(card, "line_height"), "number", "its line height is the kit's own, so its height is known");
-  return height(card) + num(last(root, "py")) * 2 + num(last(root, "border_t"));
+  return layout(card) + num(last(root, "py")) * 2 + num(last(root, "border_t"));
 }
 const block = (cards, dismissed) => {
   const spec = gridSpec([spot, ...cards], "s1", [], "t1");
