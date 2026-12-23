@@ -18,7 +18,7 @@
           "hidden": true
         }
       ],
-      "background": "#14111fb8"
+      "background": "#14111fdb"
     },
     {
       "id": "work",
@@ -33,7 +33,7 @@
           "content": {
             "mod": "kit-tabs"
           },
-          "background": "#14111f99"
+          "background": "#14111fcc"
         },
         {
           "id": "work-body",
@@ -83,7 +83,7 @@
               }
             }
           ],
-          "background": "#14111f99"
+          "background": "#14111fcc"
         }
       ]
     }

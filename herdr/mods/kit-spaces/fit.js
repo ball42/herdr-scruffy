@@ -253,9 +253,9 @@ export function tileFill(color, t) {
 
 /**
  * Text for a quiet or idle row: the theme's dim colour, moved toward its
- * foreground until it clears 4.5:1 on the theme's background. That is the
- * glass's colour; the glass itself is that colour at 72% over the picture, so
- * the ratio is exact only where the glass is solid.
+ * foreground until it clears 4.5:1 on the theme's background, the glass's own
+ * colour. main.js passes a theme whose dim already reads on the glass over any
+ * picture (bars.js), which this then keeps.
  */
 export function quietInk(t) {
   const from = t.dim ?? t.muted ?? t.foreground;

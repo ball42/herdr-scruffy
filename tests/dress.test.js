@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dress, DEFAULT_LOOK } from "../herdr/mods/herdr-signals/dress.js";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
-import { GLASS_AREAS, glassTint } from "../herdr/mods/herdr-signals/glass.js";
+import { GLASS, GLASS_AREAS, glassTint } from "../herdr/mods/herdr-signals/glass.js";
 
 const tree = () => ({
   id: "root", type: "row", background: { image: "backgrounds/old.jpg", fit: "cover" },
@@ -27,7 +27,7 @@ test("dark endor gets its themes, night picture and clear chrome", () => {
 test("light gets the day picture and the light sidebar tint", () => {
   const out = dress(tree(), { scene: "endor", light: true });
   assert.equal(out.background.image, SCENES.endor.walls.light);
-  assert.equal(kid(out, "sidebar").background, glassTint("endor", true, 0.6, "sidebar"));
+  assert.equal(kid(out, "sidebar").background, glassTint("endor", true, GLASS, "sidebar"));
 });
 
 test("a custom wallpaper stays for every scene and appearance", () => {
@@ -83,7 +83,7 @@ test("the main pane frame turns see-through but keeps its other fields", () => {
 
 test("every glass area gets its tint, the rail a lighter one", () => {
   const out = dress(tree(), { scene: "hoth" });
-  for (const id of GLASS_AREAS) assert.equal(kid(out, id).background, glassTint("hoth", false, 0.6, id));
+  for (const id of GLASS_AREAS) assert.equal(kid(out, id).background, glassTint("hoth", false, GLASS, id));
   assert.notEqual(kid(out, "rail").background, kid(out, "tabs").background);
 });
 

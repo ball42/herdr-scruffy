@@ -73,15 +73,32 @@ export function gridSpec(agents, currentSpace, prevOrder = [], spotlight = null,
 }
 
 /**
- * The card strip's height under a spotlight: room for a card's name, hint, question and wait, and
- * with a Run card showing on any of `cards`, for that too, its buttons and the row the pointer adds
- * (kit-rail cell() fixes the line height; tests/strip-height.test.js adds it up).
- * `shown` is launch.js shownRuns: a dismissed Run card takes no room.
+ * The card strip's height under a spotlight: `plain` has room for a card's name, hint, question and wait;
+ * `runs` for two lines under the name, one Run card with its buttons, and the row the pointer adds.
+ * A card with a Run card also takes a `line` for each further line under its name, a `set` for a numbered
+ * set's header, a `gap` for the set's missing steps, and a `more` for "+2 more on the rail": the strip draws
+ * one Run card and counts the rest (kit-rail stripRuns), so however many there are it stops at `most`.
+ * The tallest card sets it (kit-rail cell() fixes the line height; tests/strip-height.test.js adds it up).
+ * `shown` is launch.js shownRuns: a dismissed Run card takes no room of its own.
  */
-export const STRIP = { plain: 104, runs: 148 };
+export const STRIP = { plain: 104, runs: 148, line: 17, set: 24, gap: 16, more: 21, most: 240 };
 export function stripHeight(cards, shown = null) {
-  const has = (cards ?? []).some((a) => (a.runs ?? []).some((r) => !shown || !r.id || shown.has(`${a.address}-${r.id}`)));
-  return has ? STRIP.runs : STRIP.plain;
+  return Math.max(STRIP.plain, ...(cards ?? []).map((a) => cardHeight(a, shown)));
+}
+
+/** What one strip card needs (STRIP). */
+function cardHeight(a, shown) {
+  const all = a.runs ?? [];
+  const runs = all.filter((r) => !shown || !r.id || shown.has(`${a.address}-${r.id}`));
+  if (!runs.length) return STRIP.plain;
+  const kind = a.attention?.kind;
+  const under = [
+    a.hint, a.pr?.state === "OPEN",
+    ...(kind === "blocked" ? [a.ask, a.attention.since] : [a.card && a.ask_text, kind === "done" && a.said, kind === "done" && a.attention.since, !kind]), // !kind: a tool line comes and goes as it works, so it always counts
+  ].filter(Boolean).length;
+  const steps = runs.filter((r) => r.step);
+  return Math.min(STRIP.most, STRIP.runs + Math.max(0, under - 2) * STRIP.line
+    + (steps.length ? STRIP.set : 0) + (steps.length && steps.length < steps[0].of ? STRIP.gap : 0) + (all.length > 1 ? STRIP.more : 0));
 }
 
 /** What a re-layout depends on; names and hints redraw on their own. */

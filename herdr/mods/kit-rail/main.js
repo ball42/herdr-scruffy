@@ -12,7 +12,7 @@ import { checking, focused, home, nextCommand, notify, openOverlay, panes, props
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
 import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
-import { CARD_PAD, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, hoverFill, railRows, restTheme, scrollStep } from "./here.js";
+import { CARD_FLARE, CARD_PAD, CHIP_FLARE, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, hoverFill, railRows, restTheme, scrollStep, OPEN_FLARE } from "./here.js";
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_RADIUS, ground, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
@@ -26,7 +26,7 @@ import { focusRing, lineRing, rowRing } from "./ring.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
-import { BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the keyboard comes first
 // Herdr's window, and a text box, take Tab before on_key_down hears it: the box types it. Bindings in the
@@ -373,7 +373,7 @@ export default class Rail extends View {
       meta,
       runs: this.runRows(a, t),
       font: typeof settings()?.font_family === "string" ? settings().font_family : null,
-      overlay: this.flares.overlay(a.address),
+      overlay: this.flares.overlay(a.address, OPEN_FLARE),
       here: current ? hereBar(shared("kit.here"), t) : null,
       current,
       hereTones: shared("kit.here"),
@@ -540,9 +540,9 @@ export default class Rail extends View {
   /**
    * A numbered set: a header with ▶ Run all, then its steps. A set with a step
    * missing or dismissed says which, offers no Run all, and its later steps
-   * can't run.
+   * can't run. `only` draws just that step of it (stripRuns).
    */
-  runSeq(a, g, t) {
+  runSeq(a, g, t, only = null) {
     const seq = g.seq;
     const live = seq.find((r) => r.state?.state === "running");
     const launch = live ? null : launchStatus(shared("kit.runLaunch"), a.address, seq[0]);
@@ -570,14 +570,33 @@ export default class Rail extends View {
       .when(Boolean(said?.tip), (el) => el.child(this.launchLine(t, `run-all-why-${key}`, said)))
       .when(armed, (el) => el.child(this.againLine(t, `run-all-again-${key}`, key, start, `all ${seq.length} steps`)))
       .when(Boolean(lost), (el) => el.child(this.lostLine(t, key, lost)))
-      .children(seq.map((r, i) => this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held)));
+      .children(seq.map((r, i) => (only && r !== only ? null : this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held))).filter(Boolean));
+  }
+
+  /**
+   * The Run cards of a strip card, which is short and doesn't scroll: the first that hasn't run clean, whole (a set
+   * with its header, so Run all and Read all too), then how many more the rail has. The strip's height is worked
+   * out from this (herdr-signals/grid.js stripHeight).
+   */
+  stripRuns(a, t, plan, hidden) {
+    const [g] = plan;
+    const step = g.seq ? firstOpenRun(g.seq) ?? g.seq[0] : null;
+    const shown = step ?? g.card ?? g.done[0];
+    const rest = plan.flatMap((x) => x.seq ?? x.done ?? [x.card]).filter((r) => r !== shown);
+    const row = step ? this.runSeq(a, g, t, step) : this.runRow(a, shown, 0, t);
+    if (!rest.length && !hidden) return [row];
+    const text = [rest.length ? `+${rest.length} more on the rail` : null, hidden ? hiddenText(hidden) : null].filter(Boolean).join(" · ");
+    return [row, h_flex().id(`runs-more-${a.address}`).gap(5).items_center()
+      .child(div().id(`runs-more-tx-${a.address}`).flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted)
+        .tooltip([...rest.map((r) => (r.step ? `${r.step}/${r.of} ${r.label}` : `▶ ${r.label}`)), "The rail in the focus view shows them all."].join("\n")).child(text))
+      .when(hidden > 0, (el) => el.child(pill(t, `runs-show-${a.address}`, "Show", () => showHidden(a.address), PILL_INK, "Show the hidden Run cards")))];
   }
 
   /**
    * The Claude's Run cards that aren't dismissed: open cards and numbered sets
    * first, the ones that ran clean last. With two or more, a line above them
    * counts them and offers Clear, and, while another mod offers to open Run
-   * cards (docs/addons.md), a button that asks it to.
+   * cards (docs/addons.md), a button that asks it to. The spotlight's strip has room for one (stripRuns).
    */
   runRows(a, t) {
     const plan = planRuns(a, shared("kit.runsDismissed"));
@@ -585,6 +604,7 @@ export default class Rail extends View {
     const { open, done } = planCounts(plan);
     // Cards hidden with ✕ or Clear stay hidden while the session lists them, so say how many.
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
+    if (props()?.strip && plan.length) return this.stripRuns(a, t, plan, hidden);
     const more = hidden ? [h_flex().id(`runs-hidden-${a.address}`).gap(5).items_center().mt(4)
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(`▶ ${hiddenText(hidden)}`))
       .child(pill(t, `runs-show-${a.address}`, "Show", () => showHidden(a.address), PILL_INK, "Show the hidden Run cards"))] : [];
@@ -714,7 +734,7 @@ export default class Rail extends View {
       .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
       .when(this.active(a), (el) => el.child(this.hoverRow(a, t)))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
-      .child(this.flares.overlay(a.address));
+      .child(this.flares.overlay(a.address, CARD_FLARE));
     const out = outline(body, a.attention.kind, t);
     return hereOutline(out, current, a.attention.kind, shared("kit.here"), t, CARD_PAD);
   }
@@ -817,7 +837,7 @@ export default class Rail extends View {
       .child(div().max_w(160).truncate().text_size(12).text_color(t.foreground).child(a.name))
       .child(modelChip(a.model ?? null, t, "letter"))
       .when(current, (e) => e.child(hereBar(shared("kit.here"), t)))
-      .child(this.flares.overlay(a.address));
+      .child(this.flares.overlay(a.address, CHIP_FLARE));
     const out = outline(el, a.attention.kind, t);
     return hereOutline(out, current, a.attention.kind, shared("kit.here"), t, CHIP_PAD);
   }

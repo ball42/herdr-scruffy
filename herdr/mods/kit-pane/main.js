@@ -199,6 +199,6 @@ export default class KitPane extends View {
         .child(this.button(t, `kp-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
         .child(this.button(t, `kp-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
         .child(this.button(t, `kp-x-${pane}`, "close", "pane.close", { pane })))
-      .child(this.flares.overlay(pane));
+      .child(this.flares.overlay(pane, { l: 8, r: 8, y: 2 }));
   }
 }

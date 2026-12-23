@@ -3,6 +3,7 @@
 // twin suns (flaring once), a done tab a blue outline and a check.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { barTheme, tintOf } from "./bars.js";
 import { BLUE, Flares, ORANGE, maskModel, maskTab, useTheme, mark, snoozeGlyph, tabKind } from "./look.js";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 
@@ -51,8 +52,10 @@ export default class Tabs extends View {
   }
 
   render(cx) {
-    const t = theme();
-    useTheme(t, shared("kit.scene"), shared("kit.tones"));
+    const root = layout();
+    const plain = theme();
+    useTheme(plain, shared("kit.scene"), shared("kit.tones"));
+    const t = barTheme(plain, tintOf(root, "tabs")); // words that read on the bar's glass
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     const share = shared("kit.share") === true;
@@ -90,9 +93,9 @@ export default class Tabs extends View {
         .when(Boolean(kind) && !sleeping, el => el.child(mark(kind, kit?.pulse ?? false)))
         .when(Boolean(kind) && sleeping, el => el.child(snoozeGlyph(t.dim)))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))
-        .child(this.flares.overlay(c.id));
+        .child(this.flares.overlay(c.id, { l: 8, r: 8, y: 3 }));
     };
-    const root = layout(), sidebar = find(root, "sidebar"), w = window();
+    const sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))

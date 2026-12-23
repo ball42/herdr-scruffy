@@ -327,9 +327,9 @@ test("main.js: the compact rail draws each space's avatar and glyph, and no inde
   assert.deepEqual(texts(cells[0]), ["H", "\u270b"], "blocked: the letter and ✋");
   assert.deepEqual(texts(cells[1]), ["B"], "idle: the letter alone, dimmed");
   assert.deepEqual(texts(cells[2]), ["🚀", "\u2713"], "done: ✓");
-  assert.ok(withCall(cells[1], "opacity", 0.55).length, "the idle tile dims");
-  // The avatar's fill is the space's stored colour.
-  assert.ok(withCall(cells[1], "bg", "#e3814f").length, "bb-memoria's avatar is ansi3's mark");
+  // The avatar's fill is the space's stored colour; an idle one's is taken toward the background, never faded, so its letter reads.
+  assert.ok(withCall(cells[1], "bg", mix(T.background, "#e3814f", 0.55)).length, "bb-memoria's idle avatar is a dimmed ansi3 mark");
+  assert.equal(withCall(cells[1], "opacity", 0.55).length, 0);
 });
 
 test("main.js: at 200px a long-named row drops its tail and keeps its whole name", async () => {
@@ -464,9 +464,10 @@ test("main.js: the activity line, from the configured command in the background;
   assert.ok(withCall(row("a"), "tooltip", barLabel(new Date(now).getHours(), 2)).length, "the current hour's bar names its hour and turns");
   assert.ok(texts(row("b")).includes("quiet today"), "calm: no turns today");
   assert.equal(sparkIds("b").length, 0);
-  assert.ok(withCall(row("b"), "opacity", 0.55).length, "a quiet space dims");
+  const tile = (id, letter) => { const found = []; const walk = (el) => { for (const [k, ...a] of el?.calls ?? []) { if (k === "child" && a[0] === letter) found.push(el); for (const x of a.flat()) if (Array.isArray(x?.calls)) walk(x); } }; walk(row(id)); return found[0].calls.find(([k]) => k === "bg")[1]; };
+  assert.equal(tile("b", "C"), mix(T.background, "#e3814f", 0.55), "a quiet space's tile dims");
   assert.ok(texts(row("q")).includes("quiet today"), "a blocked space with no turns today is still quiet");
-  assert.equal(withCall(row("q"), "opacity", 0.55).length, 0, "but its tile doesn't dim: the ✋ keeps its strength");
+  assert.notEqual(tile("q", "W"), mix(T.background, tileFill("ansi4", T), 0.55), "but its tile doesn't dim: the ✋ keeps its strength");
   assert.ok(!texts(row("r")).includes("quiet today") && sparkIds("r").length === 0, "another machine's space has no line");
   await cx.advance(15_000);
   assert.equal(host.execs.filter(([c]) => c === "turns-tool").length, 2, "not again within three minutes");

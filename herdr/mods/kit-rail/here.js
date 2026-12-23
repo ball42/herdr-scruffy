@@ -54,6 +54,11 @@ export const QUIET_PAD = { l: HERE_PAD.card, r: 10, y: 3 };
 export const CHIP_PAD = { l: HERE_PAD.chip, r: 8 };
 export const OPEN_PAD = { l: HERE_PAD.open, r: 11, y: 10 };
 
+// The flare's frame (look.js Flares.overlay) on each: inside the padding above, so it covers no word.
+export const CARD_FLARE = { l: CARD_PAD.l - 2, r: CARD_PAD.r - 2, y: CARD_PAD.y - 1 };
+export const OPEN_FLARE = { l: OPEN_PAD.l - 2, r: OPEN_PAD.r - 2, y: OPEN_PAD.y - 2 };
+export const CHIP_FLARE = { l: CHIP_PAD.l - 2, r: CHIP_PAD.r - 2, y: 2 };
+
 /** An open card's fill: the theme's selected tint on a card's own fill, so it is solid and no picture shows through. */
 export function openFill(t) {
   return flat(t.selected, t.raised) ?? t.raised;

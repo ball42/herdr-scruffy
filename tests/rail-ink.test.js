@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
+import { hoverFill, last, over, words } from "./support/ink.js";
 import { DONE, contrast, hereTones } from "../herdr/mods/herdr-signals/colour.js";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
 
@@ -16,35 +17,6 @@ const { trayLook } = await import("../herdr/mods/kit-rail/tray.js");
 
 const PANELS = JSON.parse(readFileSync(new URL("./fixtures/theme-panels.json", import.meta.url), "utf8"));
 const channels = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-/** `top` (#rrggbb or #rrggbbaa) at `opacity` laid over the solid `base`. */
-const over = (top, base, opacity = 1) => {
-  const a = (top.length === 9 ? parseInt(top.slice(7, 9), 16) / 255 : 1) * opacity;
-  const b = channels(base);
-  return "#" + channels(top).map((c, i) => Math.round(c * a + b[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
-};
-const last = (el, k) => el.calls.filter(([n]) => n === k).at(-1)?.[1];
-const hoverFill = (el) => {
-  const set = {};
-  const s = new Proxy({}, { get: (_, k) => (v) => { set[k] = v; return s; } });
-  for (const [k, fn] of el.calls) if (k === "hover") fn(s);
-  return set.bg;
-};
-
-/** Every word drawn under `el`: {text, ink, bg, ratio}, with fills and fades laid over each other as drawn, with the pointer on all of it when `hovered`. */
-function words(el, under, out = []) {
-  if (Array.isArray(el)) { for (const x of el) words(x, under, out); return out; }
-  if (!Array.isArray(el?.calls)) return out;
-  const opacity = under.opacity * (last(el, "opacity") ?? 1);
-  const fill = (under.hovered && hoverFill(el)) || last(el, "bg");
-  const at = { bg: fill ? over(fill, under.bg, opacity) : under.bg, ink: last(el, "text_color") ?? under.ink, opacity, hovered: under.hovered };
-  for (const [k, ...args] of el.calls) {
-    if (k === "child" && typeof args[0] === "string") {
-      if (args[0].trim()) out.push({ text: args[0], ink: at.ink, bg: at.bg, ratio: contrast(over(at.ink, at.bg, opacity), at.bg) });
-    } else if (k === "virtual_list") words(args[4]({ start: 0, end: args[1] }), at, out);
-    else for (const x of args) if (typeof x !== "function") words(x, at, out);
-  }
-  return out;
-}
 
 const agent = (over = {}) => ({
   address: "t1", name: "alpha", space: "s1", space_name: "S", status: "idle", tool: null, ctx_left: 25, subagents: 2, plan_progress: { done: 1, total: 3 }, cold: 400,
@@ -164,7 +136,7 @@ test("no picture shows through an open card, a closed one, a tray or a chip, wit
 
 test("the whole rail, its strip and its chip row: every word reads 4.5:1 over any picture", () => {
   const list = [
-    agent({ ...blocked, address: "t1", name: "alpha" }), agent({ ...working, address: "t2", name: "bravo", hint: "note" }),
+    agent({ ...blocked, address: "t1", name: "alpha" }), agent({ ...working, address: "t2", name: "bravo", hint: "note", runs: [...SET, ...RUNS] }),
     agent({ ...done, address: "t3", name: "carol", space: "s2", space_name: "Two", ask_text: "Ship it?", card: "ask" }), agent({ address: "t4", name: "delta", space: "s2", space_name: "Two", snoozed: true }),
   ];
   const model = {
@@ -201,6 +173,37 @@ test("a question keeps its state's hue as it is made to read, and a quiet row st
       assert.notEqual(asked.ink, closing.ink, file);
       const tool = find(r.quiet(agent(working), t, false), "Edit hourly.ts");
       assert.ok(tool.ratio < contrast(t.foreground, tool.bg), `${file}: ${tool.ink}`);
+    }
+  });
+});
+
+/** The flare's sheet among `el`'s own children, lit. */
+const flareOf = (el) => el.calls.filter(([k]) => k === "child").map(([, x]) => x).find((x) => String(last(x ?? { calls: [] }, "id")).startsWith("flare-"));
+
+test("a waiting card at its flare's strongest: every word still reads, and the flare shows as a wide solid frame in the card's own padding", () => {
+  eachTheme((t, scene, file, behind) => {
+    for (const current of [true, false]) for (const [what, draw] of [
+      ["card", (r) => r.card(agent({ ...blocked, runs: RUNS, hint: "note" }), t, current, true)],
+      ["strip card", (r) => r.cell(agent({ ...blocked, runs: SET }), t, current)],
+      ["chip", (r) => r.chip(agent(blocked), t, current)],
+      ["open card", (r) => open(r, agent(blocked), t, current, { shown: { kind: "permission" }, perm: PERM })],
+    ]) {
+      const r = rail(t, scene);
+      r.flares.lit.t1 = true;
+      const el = draw(r);
+      const where = `${file}: ${what}${current ? ", the row you're in" : ""}`;
+      const drawn = words(el, { bg: trays(t, behind)[0], ink: t.foreground, opacity: 1 });
+      assert.deepEqual(unread(drawn), [], where);
+      const flare = flareOf(el);
+      assert.equal(last(flare, "opacity"), 1, where);
+      assert.equal(last(flare, "border_color"), look.ORANGE, where);
+      // Inside the padding, so no word is under it; the left edge is the widest.
+      const [l, rt, y] = [last(flare, "border_l"), last(flare, "border_r"), last(flare, "border_t")];
+      assert.equal(last(flare, "border_b"), y);
+      assert.ok(l >= 10 && rt >= 5 && y >= 2, `${where}: ${l} ${rt} ${y}`);
+      const h = last(el, "h");
+      assert.ok(l < last(el, "pl") && rt < last(el, "pr"), where);
+      assert.ok(h ? y * 2 + 16 <= h - 4 : y < last(el, "py"), where);
     }
   });
 });

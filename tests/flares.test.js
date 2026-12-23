@@ -5,7 +5,8 @@ import { fakeCx } from "./support/gpui-stub.js";
 
 const { Flares, cardGlyph, withCard, cardMark } = await import("../herdr/mods/kit-rail/look.js");
 
-const opacity = (f, key) => f.overlay(key).calls.find((c) => c[0] === "opacity")[1];
+const FRAME = { l: 8, r: 8, y: 3 };
+const opacity = (f, key) => f.overlay(key, FRAME).calls.find((c) => c[0] === "opacity")[1];
 const blocked = (pulse, since = 100) => [{ key: "a", kind: "blocked", since, pulse }];
 
 test("a new block flares once, then goes dark", () => {
@@ -15,6 +16,23 @@ test("a new block flares once, then goes dark", () => {
   assert.ok(opacity(f, "a") > 0.5);
   cx.advance(1000);
   assert.equal(opacity(f, "a"), 0);
+});
+
+test("the flare is a solid frame with nothing over the words between its edges", () => {
+  const f = new Flares();
+  f.lit.a = true;
+  const calls = f.overlay("a", FRAME).calls;
+  const at = (k) => calls.find((c) => c[0] === k)?.[1];
+  assert.deepEqual([at("border_l"), at("border_r"), at("border_t"), at("border_b")], [8, 8, 3, 3]);
+  assert.equal(at("opacity"), 1);
+  assert.equal(at("bg"), undefined);
+  // The tab and the pane header keep it inside their own 10 px side padding.
+  for (const mod of ["kit-tabs", "kit-pane"]) {
+    const src = readFileSync(new URL(`../herdr/mods/${mod}/main.js`, import.meta.url), "utf8");
+    const [, l, r, y] = src.match(/flares\.overlay\([^{]*\{ l: (\d+), r: (\d+), y: (\d+) \}/).map(Number);
+    assert.ok(l < 10 && r < 10 && y <= 3 && l >= 6, mod);
+    assert.match(src, /\.px\(10\)/, mod);
+  }
 });
 
 test("an unseen block re-flares at 15 s, then 30 s, then every 60 s", () => {

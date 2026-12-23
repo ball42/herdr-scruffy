@@ -18,11 +18,12 @@ import { v_flex, h_flex, ScrollHandle, Avatar, AvatarImage, AvatarFallback } fro
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, appHome, home, readTextFile } from "herdr";
 import {
   AVATAR, BADGE, BAR_GAP, BAR_W, RAIL_CELL, RING_GAP, RING_WIDTH, SPARK_H, TAIL_GAP, TAIL_SIZE,
-  barHeight, barHour, barLabel, bestInk, faviconCandidates, faviconFile, fnv, hourBars, isRail, mostUrgent, quietInk,
+  barHeight, barHour, barLabel, bestInk, faviconCandidates, faviconFile, fnv, hourBars, isRail, mix, mostUrgent, quietInk,
   activityCommand, deepIcons, iconMapPath, ICON_PATHSPECS, mappedIcon, parseIconMap, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
   strainFor, strainLabel, strainTip,
 } from "./fit.js";
 import { BLUE, INK, ORANGE, useTheme } from "./look.js";
+import { CURRENT_TINT, barTheme, tintOf } from "./bars.js";
 
 export { glyph, tone } from "./fit.js";
 
@@ -517,7 +518,7 @@ export default class KitSpaces extends View {
       return [railCell(div().id(id).w(RAIL_CELL).h(20).flex().items_center().justify_center().text_size(12).text_color(ORANGE)
         .tooltip(strainTip(text, m)).child("⚠"))];
     }
-    return [div().id(id).flex_none().pl(headed ? 28 : 8).pr(8).pb(4).text_size(11).text_color(ORANGE).truncate()
+    return [div().id(id).flex_none().pl(headed ? 28 : 8).pr(8).pb(4).text_size(11).text_color(t.needsInk ?? ORANGE).truncate()
       .tooltip(strainTip(text, m)).child(strainLabel(text, m, headed))];
   }
 
@@ -625,20 +626,22 @@ export default class KitSpaces extends View {
   }
 
   // A tile's face: the repo's cached favicon over its letter (the letter shows when the image can't), or the letter alone.
-  face(letter, fill, icon) {
+  // A `dim` one's fill is taken toward the bar's own colour, solid, so its letter still reads; a favicon fades.
+  face(letter, hue, icon, t, dim) {
+    const fill = dim ? mix(t.background, hue, DIM) : hue;
     const ink = bestInk(fill);
     if (!icon) {
       return h_flex().size(AVATAR).flex_none().rounded(5).bg(fill).items_center().justify_center()
         .text_size(10.5).font_bold().text_color(ink).child(letter);
     }
     return Avatar.new().size(AVATAR).flex_none().rounded(5).overflow_hidden()
-      .image(AvatarImage.new(icon).size_full())
+      .image(dim ? AvatarImage.new(icon).size_full().opacity(DIM) : AvatarImage.new(icon).size_full())
       .fallback(AvatarFallback.new().size_full().bg(fill).items_center().justify_center()
         .text_size(10.5).font_bold().text_color(ink).child(letter));
   }
 
   // `face` (`size` px square) in its state: a ring past a surface gap (dashed while working), a
-  // corner badge holding the state's glyph, and dimmed when `dim`. `id`, when given, names the
+  // corner badge holding the state's glyph, and faded when `dim` (a tile dims itself: face). `id`, when given, names the
   // frame so it can say the state on hover.
   stateFrame(face, size, ring, t, dim, id = null) {
     const out = RING_GAP + RING_WIDTH;
@@ -656,7 +659,7 @@ export default class KitSpaces extends View {
 
   // The current space's mark: a faint accent tint and the accent bar at its left edge.
   current(el, t, radius) {
-    return el.child(div().absolute().inset_0().rounded(radius).bg(t.accent).opacity(0.14))
+    return el.child(div().absolute().inset_0().rounded(radius).bg(t.accent).opacity(CURRENT_TINT))
       .child(div().absolute().left(0).top(7).bottom(7).w(3).rounded(3).bg(t.accent));
   }
 
@@ -677,8 +680,9 @@ export default class KitSpaces extends View {
     return this.view.icons && !w.machine && g?.top ? (this.icons[g.top]?.file ?? null) : null;
   }
 
-  row({ w, i, g, tree }, t, sidebar) {
+  row({ w, i, g, tree }, bar, sidebar) {
     const on = w.active;
+    const t = on ? this.inked(true) : bar; // the current row's words sit on its accent too
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
     const fill = tileFill(colors[w.id], t);
@@ -737,7 +741,7 @@ export default class KitSpaces extends View {
           .gap(gap.gap)
           .items_center()
           .when(Boolean(tree), el => el.pl(gap.indent).child(this.stateFrame(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim), 13, ring, t, dim, `state-${w.id}`)))
-          .when(!tree, el => el.child(this.stateFrame(this.face(spaceAvatar(w.name), fill, this.iconOf(w, g)), AVATAR, ring, t, dim, `state-${w.id}`)))
+          .when(!tree, el => el.child(this.stateFrame(this.face(spaceAvatar(w.name), fill, this.iconOf(w, g), t, dim), AVATAR, ring, t, false, `state-${w.id}`)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(h_flex().min_w(0).gap(gap.gap).items_center()
               // The name keeps its whole width while a tail is shown (rowFit checked it fits); alone, it truncates.
@@ -753,6 +757,7 @@ export default class KitSpaces extends View {
   compact({ w, g }, t) {
     const cell = railFor({ name: w.name, status: this.view.status[w.id] ?? w.status, color: (shared("space.colors") ?? {})[w.id], active: w.active }, t, this.view.tones);
     const quiet = Boolean(this.view.sparks[w.id]?.quiet);
+    const dim = cell.ring.dim || (quiet && !cell.ring.ring);
     return railCell(h_flex()
       .id(`space-${w.id}`)
       .relative()
@@ -765,7 +770,7 @@ export default class KitSpaces extends View {
       .when(cell.active, (el) => this.current(el, t, 6))
       .when(!cell.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(this.stateFrame(this.face(cell.avatar, cell.fill, this.iconOf(w, g)), AVATAR, cell.ring, t, cell.ring.dim || (quiet && !cell.ring.ring))));
+      .child(this.stateFrame(this.face(cell.avatar, cell.fill, this.iconOf(w, g), t, dim), AVATAR, cell.ring, t, false)));
   }
 
   // What every row reads this render: each space's state and ring, its activity line, the line's scale.
@@ -803,8 +808,12 @@ export default class KitSpaces extends View {
   }
 
   render() {
-    const t = theme();
-    useTheme(t, shared("kit.scene"), shared("kit.tones"));
+    const plain = theme();
+    useTheme(plain, shared("kit.scene"), shared("kit.tones"));
+    // Words that read on the sidebar's glass (bars.js), and on the current row's accent over it.
+    const tint = tintOf(layout(), "sidebar");
+    this.inked = (current) => barTheme(plain, tint, { current, needs: ORANGE });
+    const t = this.inked(false);
     const sidebar = width();
     const collapsed = isRail(sidebar);
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -819,7 +828,7 @@ export default class KitSpaces extends View {
       changed = true;
     }
     if (changed && !checking()) setShared("space.colors", kept);
-    this.prepare(t, sp);
+    this.prepare(plain, sp);
     const list = this.grouped(t, collapsed, sidebar);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;

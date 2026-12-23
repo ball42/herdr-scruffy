@@ -958,13 +958,16 @@ export class Flares {
 
   /**
    * An overlay that snaps to orange, holds, then fades; put it in a relative
-   * parent. A transition animates the next target change with the policy on
+   * parent. It is a solid frame, never a sheet: `frame` is its width at the left,
+   * the right and above and below, each inside the parent's own padding, so it
+   * is as bright as it can be and no word is under it. A transition animates the next target change with the policy on
    * the element at that render, so rise and fade each get their own speed.
    */
-  overlay(key) {
+  overlay(key, { l, r, y }) {
     const lit = !!this.lit[key];
-    return div().id(`flare-${key}`).absolute().inset_0().rounded(6).bg(ORANGE)
-      .opacity(lit ? 0.7 : 0)
+    return div().id(`flare-${key}`).absolute().inset_0().rounded(6)
+      .border_l(l).border_r(r).border_t(y).border_b(y).border_color(ORANGE)
+      .opacity(lit ? 1 : 0)
       .transition("opacity", lit ? { duration: 120, easing: "ease-out" } : { duration: 1200, easing: "ease-in" });
   }
 }

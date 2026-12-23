@@ -217,13 +217,14 @@ for (const [name, T] of [["dark", DARK], ["light", LIGHT]]) {
   });
 }
 
-test("usageItem: stale is dimmed; no view is no item", () => {
+test("usageItem: stale fades its bar and turns its words italic, which still read; no view is no item", () => {
   assert.equal(usageItem(DARK, null), null);
   const v = U.usageView(lim({ used: 40, resets: at(15) }, null, hm(11, 0) / 1000), null, NOW);
   assert.equal(v.stale, true);
-  assert.ok(call(usageItem(DARK, v), "opacity")[0] < 1);
+  assert.equal(call(usageItem(DARK, v), "opacity"), undefined);
+  assert.ok(call(usageItem(DARK, v), "italic"));
   const fresh = U.usageView(lim({ used: 40, resets: at(15) }, null, NOW / 1000), null, NOW);
-  assert.equal(call(usageItem(DARK, fresh), "opacity"), undefined);
+  assert.equal(call(usageItem(DARK, fresh), "italic"), undefined);
 });
 
 test("paceAdd keeps one reading a minute, so a busy hour still has 30+ minutes of history", () => {

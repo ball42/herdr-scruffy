@@ -92,15 +92,15 @@ function goButton(t, id, label, enabled, action) {
 /**
  * The button (or "sending…") and the key hint. After a send that didn't go
  * through there is no button: the terminal may sit mid-answer, so ↗ open.
- * `more` are the card's other buttons, after the first.
+ * `more` are the card's other buttons, after the first. The hint sits at the right
+ * of the buttons' line, or under them, wrapped, when a narrow rail has no room beside them.
  */
 function actions(t, o, button, hint, more = []) {
-  return h_flex().mt(10).gap(6).items_center()
+  return h_flex().w_full().flex_wrap().mt(10).gap(6).items_center()
     .when(o.sending, (el) => el.child(div().text_size(11.5).text_color(t.muted).child("sending…")))
     .when(!o.sending && !o.error && Boolean(button), (el) => el.child(button))
     .children(more)
-    .child(div().flex_1())
-    .child(div().flex_none().text_size(10.5).text_color(t.dim).child(hint));
+    .child(div().min_w(0).ml_auto().text_size(10.5).text_color(t.dim).child(hint));
 }
 
 /** The last lines of the Claude's screen: open by default, ~6 lines tall, scrolled to the end. */
