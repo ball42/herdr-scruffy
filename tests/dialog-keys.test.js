@@ -61,17 +61,17 @@ for (const [name, make] of Object.entries(ALL)) {
   });
 }
 
-test("the scene picker's round: its setting choices and page button in order, then the scenes again", async () => {
+test("the scene picker's round: its search box, buttons and setting choices in order, then the scenes again", async () => {
   const u = await scenes();
-  const seen = await u.go("tab", 12);
+  const seen = await u.go("tab", 30);
   const lap = seen.slice(0, seen.indexOf("(dialog)") + 1);
-  assert.match(lap[0], /^Scenes page 1 of 2/);
-  assert.match(lap[1], /^Appearance: /);
+  assert.equal(lap[0], "Find a scene by name");
+  assert.match(lap[1], /^Favorite: /);
   assert.match(lap.at(-2), /^Rotate: /);
   assert.deepEqual(seen.slice(lap.length), seen.slice(0, seen.length - lap.length), "round again, the same");
   // Back on the scenes, the arrows and Enter pick as before.
   while (u.at() !== "(dialog)") await u.key("tab");
-  await u.key("right");
+  await u.key("down");
   await u.key("enter");
   assert.equal(host.shared["kit.sceneWant"]?.split(":")[0], "b");
 });

@@ -1,77 +1,9 @@
-// kit-scenes' pure logic: the picker's cursor and the tiles' inputs. No herdr
-// globals here; main.js draws and wires it.
-
-// A page holds eighteen scenes in a 6 by 3 grid of small tiles, 834 px wide: it fits a
-// half-screen window on a 1728 px wide screen (mods can't read the window's width).
-export const COLS = 6;
+// kit-scenes' pure logic: the list with its search and favorites, the cursor, and the dialog's sizes. No herdr
+// globals here; main.js draws and wires it, and preview.js draws a scene's day and night.
 
 /**
- * The tiles in pages: the core scenes first, then (when an overlay adds any)
- * its extra scenes on a second page, trial ones before declined. An extra
- * scene is the one that carries a `status`; no empty page is returned.
- */
-export function splitPages(tiles) {
-  if (!Array.isArray(tiles)) return [];
-  const ours = (t) => t.status === undefined;
-  return [tiles.filter(ours), tiles.filter((t) => !ours(t))].filter((p) => p.length > 0);
-}
-
-/**
- * The picker's starting state: the cursor on `current` (a scene key) when it
- * is listed, else the first tile of the first page. `index` and `count` are
- * the page's own; `page` is 0-based and `pages` how many there are.
- */
-export function pickerStart(tiles, current, light = false) {
-  const pages = splitPages(tiles);
-  const page = Math.max(0, pages.findIndex((p) => p.some((t) => t.key === current)));
-  const i = pages[page]?.findIndex((t) => t.key === current) ?? -1;
-  return { index: i < 0 ? 0 : i, day: !!light, count: pages[page]?.length ?? 0, cols: COLS, page, pages: pages.length };
-}
-
-/**
- * The page keys: `p` and `pagedown` go to the next page, `pageup` to the
- * previous one, wrapping; the cursor lands on the page's first tile. `pages`
- * is splitPages' result. One page (or none) changes nothing.
- */
-export function pageStep(state, key, pages) {
-  const n = Array.isArray(pages) ? pages.length : 0;
-  if (n < 2 || !["p", "pagedown", "pageup"].includes(key)) return state;
-  const page = (state.page + (key === "pageup" ? n - 1 : 1)) % n;
-  return { ...state, page, index: 0, count: pages[page].length };
-}
-
-/**
- * One key press. Arrow keys move within the grid and stop at its edges (no
- * wrap, and never onto a missing tile in a short last row); `enter` picks the
- * tile under the cursor, `escape` closes, `n` and `d` preview the night or day
- * pictures and change nothing else. `pick` is the scene key under the cursor (from `keys`, the scene
- * keys in tile order; also accepted as `state.keys`), null when there is none.
- * Unknown keys change nothing.
- */
-export function pickerStep(state, key, keys = state.keys) {
-  const { index, count, cols } = state;
-  const next = { ...state };
-  if (!(count > 0)) return { state: next, pick: null, close: key === "escape" };
-  const col = index % cols;
-  if (key === "left" && col > 0) next.index = index - 1;
-  else if (key === "right" && col < cols - 1 && index + 1 < count) next.index = index + 1;
-  else if (key === "up" && index - cols >= 0) next.index = index - cols;
-  else if (key === "down" && index + cols < count) next.index = index + cols;
-  else if (key === "n") next.day = false;
-  else if (key === "d") next.day = true;
-  else if (key === "escape") return { state: next, pick: null, close: true };
-  else if (key === "enter") {
-    // ":auto": the scene's own pair, so its look follows Herdr's appearance whichever one is previewed.
-    const k = (Array.isArray(keys) && keys[index]) || null;
-    return { state: next, pick: k && `${k}:auto`, close: true };
-  }
-  return { state: next, pick: null, close: false };
-}
-
-/**
- * Everything a tile draws, worked out once from kit.scenes (main.js does this
- * in init, never in render): the label, both thumbnails and both needs-you
- * colours. Entries that aren't a scene are skipped.
+ * Everything a row and the preview draw, worked out once from kit.scenes (main.js does this in init, never in
+ * render). Entries that aren't a scene are skipped. An overlay's scene is the one that carries a `status`.
  */
 export function tileInputs(scenes) {
   if (!Array.isArray(scenes)) return [];
@@ -82,8 +14,10 @@ export function tileInputs(scenes) {
       label: s.label,
       thumbs: { dark: s.thumbs.dark, light: s.thumbs.light },
       needs: { dark: s.needs.dark, light: s.needs.light },
-      asks: s.asks ?? "",
       glyph: s.glyph ?? s.asks ?? "",
+      theme: s.theme ?? null,
+      walls: s.walls ?? null,
+      shows: s.shows ?? null,
       ...(typeof s.status === "string" ? { status: s.status } : {}),
     })));
 }
@@ -91,6 +25,57 @@ export function tileInputs(scenes) {
 /** Declined tiles after the rest (core's and trial ones), each group in its own order. */
 export function orderTiles(tiles) {
   return [...tiles.filter((t) => t.status !== "declined"), ...tiles.filter((t) => t.status === "declined")];
+}
+
+/** A list of scene keys as kept: strings only, each once. */
+export const favoritesOf = (v) => (Array.isArray(v) ? [...new Set(v.filter((k) => typeof k === "string" && k !== ""))] : []);
+
+/** The favorites with `key` starred, at the end, or no longer starred. */
+export function toggleFavorite(favorites, key) {
+  const list = favoritesOf(favorites);
+  return list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+}
+
+/**
+ * The list as drawn: {rows, keys}. A row is {head} or {tile, fav}; `keys` are the scenes' alone, in the same
+ * order, for the cursor. The favorites come first in the order they were starred, then the rest of the catalog
+ * in its own order, then an overlay's scenes. `query` keeps the names that have every word of it.
+ */
+export function sceneRows(tiles, favorites, query) {
+  const wanted = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = tiles.filter((t) => wanted.every((w) => t.label.toLowerCase().includes(w)));
+  const favs = favoritesOf(favorites).map((k) => hits.find((t) => t.key === k)).filter(Boolean);
+  const rest = hits.filter((t) => !favs.includes(t));
+  const groups = [
+    ["★ Favorites", favs],
+    [favs.length ? "Other scenes" : "All scenes", rest.filter((t) => t.status === undefined)],
+    ["More scenes", rest.filter((t) => t.status !== undefined)],
+  ].filter(([, list]) => list.length);
+  return {
+    rows: groups.flatMap(([head, list]) => [{ head }, ...list.map((tile) => ({ tile, fav: favs.includes(tile) }))]),
+    keys: groups.flatMap(([, list]) => list.map((t) => t.key)),
+  };
+}
+
+const PAGE = 10; // rows a page key moves
+
+/** The scene a cursor key goes to from `at`: it stops at the ends. Another key, or an empty list, moves nothing. */
+export function move(keys, at, key) {
+  const last = keys.length - 1;
+  const i = keys.indexOf(at);
+  const to = { up: i - 1, down: i + 1, pageup: i - PAGE, pagedown: i + PAGE, home: 0, end: last }[key];
+  return to === undefined || last < 0 ? at : keys[Math.max(0, Math.min(last, to))];
+}
+
+/** The scene the cursor is on once the list has changed: the same one, else the first; with none listed it stays. */
+export const nowOn = (keys, at) => (keys.includes(at) ? at : keys[0] ?? at);
+
+/** What a pick asks herdr-signals for: ":auto" is the scene's own pair, so its look follows Herdr's appearance whichever one is previewed. */
+export const pickFor = (key) => (key ? `${key}:auto` : null);
+
+/** A row as a screen reader says it. The selected one ends with the pictures being shown. */
+export function spokenRow(tile, { fav = false, shown = false, here = false, day = false }) {
+  return [tile.label, fav && "favorite", tile.status === "declined" && "declined", shown && "shown now", here && (day ? "day pictures" : "night pictures")].filter(Boolean).join(", ");
 }
 
 /** The Appearance row: Herdr's own light/dark setting (kit.appearance). */
@@ -111,26 +96,26 @@ export function nextChoice(choices, current) {
   return choices[(choices.findIndex((c) => c.key === current) + 1) % choices.length].key;
 }
 
-/** The grid row a tile index sits in: the picker scrolls to it past ROWS rows. */
-export function rowOf(index) {
-  return Math.floor(index / COLS);
-}
+// The sizes, in px. 834 wide fits a half-screen window on a 1728 px wide screen (mods can't read the window's width).
+const SIZE = { width: 834, height: 500 };
+/** The two columns: the dialog's padding, the list's width and the space between them. */
+export const SPLIT = { pad: 16, left: 236, gap: 16 };
+export const RIGHT = SIZE.width - 2 * SPLIT.pad - SPLIT.left - SPLIT.gap;
+export const TITLE_H = 28;
+export const FIND_H = 30;
+export const GAP = 8;
+export const ROW_H = 32;
+export const THUMB = { w: 44, h: 25 };
+export const LIST_H = SIZE.height - 2 * SPLIT.pad - TITLE_H - FIND_H - 2 * GAP;
+export const HEAD_H = 28; // the scene's name and its buttons
+export const PANE = { w: RIGHT, h: 166 }; // one look of the preview
+export const SETTING = 28; // the Appearance row, and the Rotate row
+export const HINT_H = 20;
+/** Each column's height in the dialog. */
+export const BODY = {
+  left: 2 * SPLIT.pad + TITLE_H + FIND_H + 2 * GAP + LIST_H,
+  right: 2 * SPLIT.pad + HEAD_H + 2 * PANE.h + 3 * GAP + 2 * SETTING + HINT_H,
+};
 
-export const TILE = { w: 124, h: 70 }; // 16:9
-export const GAP = 10;
-export const PAD = 20;
-export const HEAD = 56; // px: the heading, the hint and the page button
-export const SETTING = 32; // px: the Appearance row, and the Rotate row
-export const HEADER = HEAD + 2 * SETTING + 20; // px over the tiles, a gap included
-export const LABEL = 30; // px under each picture
-export const ROWS = 3;
-
-/** The grid's exact height: its rows, the gaps between them and the padding. */
-export function gridHeight(rows = ROWS) {
-  return rows * (TILE.h + LABEL) + (rows - 1) * GAP + 2 * PAD;
-}
-
-/** The dialog's exact content size in px: the header over ROWS rows of tiles, so nothing scrolls or clips. */
-export function dialogSize() {
-  return { width: COLS * TILE.w + (COLS - 1) * GAP + 2 * PAD, height: HEADER + gridHeight() };
-}
+/** The dialog's exact content size in px. */
+export const dialogSize = () => ({ ...SIZE });
