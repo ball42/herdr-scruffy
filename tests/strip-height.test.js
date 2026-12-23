@@ -163,9 +163,38 @@ test("Run cards waiting for the focus view fit too, and their words fit the card
   }
 });
 
-test("the strip stops at 240 px, however many lines and Run cards a card has", () => {
-  const a = waiting({ hint: "x", pr: { state: "OPEN", number: 4, url: "https://example.com/4" }, runs: [...SET.slice(1), RUN, RUN2] });
-  assert.ok(block([a]).px <= 240, `${block([a]).px}`);
+const PR = { state: "OPEN", number: 4, url: "https://example.com/4" };
+const STOPPED = { status: "done", attention: { kind: "blocked", since: 1, pulse: true }, card: null, ask: null, stopped: { since: 1, words: "x".repeat(170) } };
+const ENDED = { status: "done", attention: { kind: "done", since: 1, pulse: true }, card: "ask", ask: null, ask_text: "Ship it?", said: "All set." };
+
+test("a card with nearly every line, a set and the pointer on it fits the strip whole", () => {
+  for (const [what, a] of [
+    ["stopped, a hint, a PR and a set", waiting({ ...STOPPED, hint: "ABC-1", pr: PR, runs: SET })],
+    ["finished, a question, last words, a hint, a PR, little context and a set", waiting({ ...ENDED, hint: "ABC-1", pr: PR, ctx_left: 9, runs: SET })],
+  ]) for (const hover of [false, true]) {
+    const need = needs(a, { hover });
+    assert.ok(need <= block([a]).px, `${what}${hover ? ", hovered" : ""}: ${need} px in ${block([a]).px}`);
+  }
+});
+
+test("every mix of lines, Run cards and lost results fits, and the strip's limit is no taller than the tallest needs", () => {
+  const lost = (batch) => ({ state: "done", exit: 1, ended: 1, log: "/x", note: { sent: "no", message: "m", batch } });
+  const as = (state, runs = SET) => runs.map((r) => ({ ...r, state }));
+  const mixes = [[RUN], [RUN, RUN2], SET, SET.slice(1), as(lost(1)), as(lost(3)), as(lost(1), SET.slice(1)), as(lost(3), SET.slice(1)), [{ ...RUN, state: lost(1) }, RUN2], as(clean, [RUN])];
+  let tallest = 0;
+  for (const runs of mixes) for (const over of [{}, STOPPED, ENDED]) for (const hint of [null, "ABC-1"]) for (const pr of [null, PR]) for (const ctx_left of [80, 9]) {
+    const a = waiting({ ...over, runs, hint, pr, ctx_left });
+    const need = needs(a, { hover: true });
+    const { px } = block([a]);
+    assert.ok(need <= px, `${need} px in ${px}: ${words(needs.card).join(" | ")}`);
+    tallest = Math.max(tallest, px);
+  }
+  assert.equal(tallest, STRIP.most);
+});
+
+test("only a card that needs the room makes the strip tall: one Run card still takes 148 px", () => {
+  assert.equal(block([waiting()]).px, 148);
+  assert.ok(block([waiting({ hint: "x", runs: SET })]).px <= 240);
 });
 
 test("the strip grows when a Run card comes and shrinks when the last one is dismissed, and the grid is laid out again", () => {

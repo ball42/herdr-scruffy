@@ -46,6 +46,11 @@ export function behindShort(b) {
   return `▶ ${b.count} · Open`;
 }
 
+/** And in the narrowest: "▶ 2". */
+export function behindCount(b) {
+  return `▶ ${b.count}`;
+}
+
 /** The button's tooltip: the terminals by name (only their count while sharing), where it goes and the view key. */
 export function behindTip(b, who, key, share) {
   const list = share ? [] : b.names.map((n) => `  ${n}`);

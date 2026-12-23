@@ -111,7 +111,7 @@ function make(across) {
 }
 const el = () => make(false);
 export const image = (p) => el().image_path(p);
-export const ScrollHandle = { new: () => ({ scrolled: [], released: false, at: 0, view: 200, size: 200, offset() { return { x: 0, y: this.at }; }, viewport_size() { return { width: 0, height: this.view }; }, content_size() { return { width: 0, height: this.size }; }, scroll_to_item(i) { this.scrolled.push(i); }, release() { this.released = true; return true; } }) };
+export const ScrollHandle = { new: () => ({ scrolled: [], released: false, at: 0, left: 0, view: 200, wide: 0, size: 200, offset() { return { x: this.left, y: this.at }; }, viewport_size() { return { width: this.wide, height: this.view }; }, content_size() { return { width: 0, height: this.size }; }, scroll_to_item(i) { this.scrolled.push(i); }, release() { this.released = true; return true; } }) };
 export const div = el;
 export const svg = (p) => el().svg_path(p);
 export const h_flex = () => make(true); // .across: its children sit side by side

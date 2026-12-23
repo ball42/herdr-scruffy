@@ -5,18 +5,9 @@
 // the header gives things up, in order, before Open is clipped: the repeats,
 // the extra Run buttons, then shorter words. Pure: kit-pane/main.js measures
 // the tile (on_size_change) and draws what the plan keeps.
+import { PILL_SIDES, pillPx, textPx } from "./text-px.js";
 
-/**
- * How wide Herdr draws each character of its UI font, in px at 12 px text, rounded up to the half px.
- * Measured on 2026-12-22 in a Herdr 0.1.23 window: every character six times over in 12 px regular and
- * medium, at zoom 2, read off the picture (day and night draw alike). A row is [px, characters].
- */
-const WIDTHS = [
-  [2.5, "',.·’"], [3, " !`i"], [3.5, "()Ijl|"], [4, ":;ft•"], [4.5, "\"1[\\]r“”"], [5, "/{}"], [5.5, "*-^"], [6, "#s"],
-  [6.5, "7=cvyz~"], [7, "+<>?FJLTZ_aehknoux■✗…éüñ"], [7.5, "&234689EKXYbdgpq"], [8, "$5PSV"], [8.5, "0ABCDGHRU⚲"], [9, "NOQ◆"],
-  [9.5, "✓✕"], [10, "%w"], [10.5, "Mm▶"], [11, "@—"], [11.5, "W"], [12, "⚠"],
-];
-const WIDTH = new Map(WIDTHS.flatMap(([px, chars]) => [...chars].map((c) => [c, px])));
+export { textPx };
 
 /**
  * The header's fixed sizes in px, and its three text sizes. The same window (2026-12-22) drew these
@@ -27,20 +18,16 @@ export const METRICS = {
   TEXT: 12, // the name, the hint, the card's glyph
   SMALL: 11, // the Run card's words, the ask, a button
   TINY: 10.5, // "Needs you", how long, the model chip
-  UNKNOWN: 12, // a character not in WIDTHS, at 12 px: the widest, so Open is never what clips
   GAP: 8, // the header's gap(8)
   PAD: 20, // its px(10) both sides
-  PILL: 14, // a pill's px(6) both sides and its border
+  GAP_SMALL: 4, // and in the narrowest tile
+  PAD_SMALL: 12,
+  PILL: PILL_SIDES,
   CHIP: 10, // a model chip's px(5) both sides
   ICON: 14, // the program's icon
   MARK: 16, // the state's glyph: 14 or 16 by scene
   SPINNER: 12,
 };
-
-/** How wide `s` is drawn at `px` text, from WIDTHS. */
-export function textPx(s, px) {
-  return [...String(s ?? "")].reduce((w, c) => w + (WIDTH.get(c) ?? METRICS.UNKNOWN), 0) * px / 12;
-}
 
 /** The longest the name and the Run card's label may be (main.js's max_w), and how short a plan cuts them. */
 export const NAME_MAX = 260;
@@ -52,20 +39,24 @@ const HINT_MAX = 220;
 const ASK_MAX = 320;
 
 const text = (s, px, max = Infinity) => Math.min(textPx(s, px), max);
-const pill = (s) => textPx(s, METRICS.SMALL) + METRICS.PILL;
 
 /**
  * The order a short tile gives things up. Each step drops a part (its key) or
  * shortens one: `model:short`, `model:letter`, `go:short` (what a button waiting for the focus view says), `label:short`, `name:short`,
  * `name:shortest`, `card` (the card's glyph: the Run button says there is one), `word:short` (the stopped state's long words),
- * `behind:short` (Open keeps its glyph, count and word) and, last of all, `folder` (it has no width left by
- * then, only a gap) and `icon` (the program's). Open itself, the Run button and
- * the name are never dropped, and every state keeps a glyph and a word.
+ * `note:short` (a run's note keeps a glyph and a word: "▶ running", "⚠ step 1"), `behind:short` (Open keeps its
+ * glyph, count and word), `folder` (it has no width left by then, only a gap) and `icon` (the program's).
+ * Under about 280 px: `note` (how the last run went goes to the tooltip of ▶ Retry, which stays), `behind:count`
+ * (Open is a glyph and a count: "▶ 2"), `gap:small` (the header's own gaps), `go:least` (a Run that waits for the focus view: "◌ Run"), `logwait` (a log
+ * that waits for it, to the Run button's tooltip) and, last of all, `name` (to the
+ * tooltip of the state's word). The way to the terminals and the Run button are never dropped, and every state
+ * keeps a glyph and a word.
  */
 export const STEPS = [
   "more", "hint", "ask", "waited", "log", "all", "copy",
-  "model:short", "model:letter", "go:short", "label:short", "name:short", "word:short",
+  "model:short", "model:letter", "go:short", "label:short", "name:short", "word:short", "note:short",
   "x", "label", "card", "model", "name:shortest", "behind:short", "folder", "icon",
+  "note", "behind:count", "gap:small", "go:least", "logwait", "name",
 ];
 
 /**
@@ -78,7 +69,7 @@ export function tileNeed(parts, plan) {
   const items = [];
   if (parts.icon && has("icon")) items.push(M.ICON);
   if (parts.pin) items.push(textPx("⚲", M.TEXT));
-  items.push(text(parts.name, M.TEXT, plan.nameMax));
+  if (has("name")) items.push(text(parts.name, M.TEXT, plan.nameMax));
   if (parts.hint && has("hint")) items.push(text(parts.hint, M.TEXT, HINT_MAX));
   if (parts.folder && has("folder")) items.push(0); // flex_1: it shrinks to nothing, but keeps its gap
   if (parts.model && has("model")) items.push(textPx(parts.model[plan.model], M.TINY) + M.CHIP);
@@ -94,27 +85,34 @@ export function tileNeed(parts, plan) {
   const r = parts.run;
   if (r) {
     if (has("label")) items.push(text(r.label, M.SMALL, plan.labelMax));
-    for (const n of r.notes ?? []) items.push(textPx(n, M.SMALL));
-    if (r.go) items.push(pill(plan.go === "short" ? r.goShort ?? r.go : r.go));
-    if (r.all && has("all")) items.push(pill(r.all));
-    if (r.logShort) items.push(pill(plan.go === "short" ? r.logShort : r.log));
-    else if (r.log && has("log")) items.push(pill("log"));
-    if (r.copy && has("copy")) items.push(pill(r.copy));
-    if (r.x && has("x")) items.push(pill("✕"));
+    for (const n of r.notes ?? []) if (!n.onGo || has("note")) items.push(textPx(noteText(n, plan), M.SMALL));
+    if (r.go) items.push(pillPx(goText(r, plan)));
+    if (r.all && has("all")) items.push(pillPx(r.all));
+    if (r.logShort) { if (has("logwait")) items.push(pillPx(plan.go === "full" ? r.log : r.logShort)); } else if (r.log && has("log")) items.push(pillPx("log"));
+    if (r.copy && has("copy")) items.push(pillPx(r.copy));
+    if (r.x && has("x")) items.push(pillPx("✕"));
     if (r.more && has("more")) items.push(textPx(r.more, M.SMALL));
   }
-  if (parts.behind) items.push(pill(parts.behind[plan.behind]));
-  return Math.ceil(M.PAD + items.reduce((s, x) => s + x, 0) + M.GAP * Math.max(0, items.length - 1));
+  if (parts.behind) items.push(pillPx(parts.behind[plan.behind]));
+  const [pad, gap] = plan.small ? [M.PAD_SMALL, M.GAP_SMALL] : [M.PAD, M.GAP];
+  return Math.ceil(pad + items.reduce((s, x) => s + x, 0) + gap * Math.max(0, items.length - 1));
 }
 
+/** What the Run button says under `plan`, or the text that waits in its place. */
+export const goText = (r, plan) => (plan?.go === "least" && r.goLeast) || (plan && plan.go !== "full" && r.goShort) || r.go;
+
+/** What a run's note says under `plan`. */
+export const noteText = (n, plan) => (plan?.note === "short" && n.short) || n.full;
+
 /**
- * What a tile's header draws at `width` px: `{drop, model, nameMax, labelMax, word, go, behind, need}`,
+ * What a tile's header draws at `width` px: `{drop, model, nameMax, labelMax, word, note, go, behind, small, need}`,
  * `drop` the set of parts left out (STEPS' keys), `model` the chip's size ("full", "short", "letter"),
- * `word` the blocked state's words ("full" or "short"), `behind` Open's words ("full" or "short").
+ * `word` the blocked state's words ("full" or "short"), `note` the run's notes' ("full" or "short"),
+ * `behind` Open's ("full", "short" or "count"), `small` whether the header's gaps are the small ones.
  * Null while the width is unknown: the header is drawn as it always was.
  * @param parts {icon, pin, name, hint, folder, model: {full, short, letter}|null, spinner,
  *   blocked: {card, word, short, waited, ask}|null,
- *   run: {label, notes, go, goShort, all, log, logShort, copy, x, more}|null (the shorts: a button that waits), behind: {full, short}|null}
+ *   run: {label, notes: [{full, short, onGo}] (onGo: it can move to the Run button's tooltip), go, goShort, goLeast, all, log, logShort, copy, x, more}|null (the shorts: a button that waits), behind: {full, short, count}|null}
  */
 export function tilePlan(width, parts) {
   if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return null;
@@ -141,7 +139,7 @@ export function tilePlan(width, parts) {
 
 /** The plan with the `given` steps (in STEPS' order) taken, and the px it needs. */
 function planOf(given, parts) {
-  const plan = { drop: new Set(), model: "full", nameMax: NAME_MAX, labelMax: LABEL_MAX, word: "full", go: "full", behind: "full", need: 0 };
+  const plan = { drop: new Set(), model: "full", nameMax: NAME_MAX, labelMax: LABEL_MAX, word: "full", note: "full", go: "full", behind: "full", small: false, need: 0 };
   for (const step of given) {
     const [key, how] = step.split(":");
     if (!how) plan.drop.add(key);
@@ -149,8 +147,10 @@ function planOf(given, parts) {
     else if (key === "label") plan.labelMax = LABEL_SHORT;
     else if (key === "name") plan.nameMax = how === "short" ? NAME_SHORT : NAME_SHORTEST;
     else if (key === "word") plan.word = "short";
-    else if (key === "go") plan.go = "short";
-    else if (key === "behind") plan.behind = "short";
+    else if (key === "note") plan.note = "short";
+    else if (key === "gap") plan.small = true;
+    else if (key === "go") plan.go = how;
+    else if (key === "behind") plan.behind = how;
   }
   plan.need = tileNeed(parts, plan);
   return plan;
@@ -165,10 +165,12 @@ function present(parts, key) {
     case "ask": return Boolean(b.ask);
     case "waited": return Boolean(b.waited);
     case "log": return Boolean(r.log);
+    case "logwait": return Boolean(r.logShort);
     case "all": return Boolean(r.all);
     case "copy": return Boolean(r.copy);
     case "card": return Boolean(b.card);
     case "x": return Boolean(r.x);
+    case "note": return (r.notes ?? []).some((n) => n.onGo);
     case "label": return Boolean(r.label);
     case "model": return Boolean(parts.model);
     case "folder": return Boolean(parts.folder);

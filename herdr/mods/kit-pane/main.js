@@ -7,8 +7,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { notify, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
-import { behindShort, behindText, behindTile, behindTip } from "./behind.js";
-import { LABEL_MAX, NAME_MAX, tilePlan } from "./fit.js";
+import { behindCount, behindShort, behindText, behindTile, behindTip } from "./behind.js";
+import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, tilePlan } from "./fit.js";
 import { askText, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
 
 function icon(p, size, color) {
@@ -124,6 +124,14 @@ export default class KitPane extends View {
     // A grid tile is narrow: what its header gives up so Open stays whole (fit.js). The focus view's header has room.
     const stopWord = kit?.stopped ? "■ Stopped without finishing" : "Needs you";
     const runLabel = r0 ? (r0.step ? `▶ ${r0.step}/${r0.of} ${r0.label}` : `▶ ${r0.label}`) : null;
+    // What a run's note says: how it runs, how it went, why a press came to nothing, or the step it waits on.
+    const liveNote = live ? { full: runningText(live.state), short: "▶ running" } : null;
+    const stopNote = !going && !launch0 && st0?.tip ? { full: st0.text, onGo: wait0 == null } : null;
+    const launchNote = launch0 && !goText ? { full: launch0.text, onGo: !going && wait0 == null } : null;
+    const waitNote = !going && wait0 != null ? { full: `⚠ waits on step ${wait0}`, short: `⚠ step ${wait0}` } : null;
+    const behindWords = openText ? { full: openText, short: short(openText), count: behind ? `◌ ${behindCount(behind)}` : "◌ Open" }
+      : behind ? { full: behindText(behind), short: behindShort(behind), count: behindCount(behind) } : null;
+    const goWord = { go: goText ?? (!going && wait0 == null ? goLabel(st0) : null), goShort: goText ? short(goText) : null, goLeast: goText ? "◌ Run" : null };
     this.plan = tile ? tilePlan(this.width, {
       icon: Boolean(pic), pin: pinned, name, hint: kit?.hint ?? null, folder: true,
       model: kit ? { full: kit.model?.label ?? "model ?", short: kit.model?.short ?? "?", letter: kit.model?.letter ?? "?" } : null,
@@ -134,20 +142,24 @@ export default class KitPane extends View {
       } : null,
       run: r0 ? {
         label: runLabel,
-        notes: [live ? runningText(live.state) : null, !going && !launch0 && st0?.tip ? st0.text : null, goText ? null : launch0?.text ?? null,
-          !going && wait0 != null ? `⚠ waits on step ${wait0}` : null].filter(Boolean),
-        go: goText ?? (!going && wait0 == null ? goLabel(st0) : null), goShort: goText ? short(goText) : null, all: !going && seq0 ? `▶ Run all ${seq0.length}` : null,
+        notes: [liveNote, stopNote, launchNote, waitNote].filter(Boolean),
+        ...goWord, all: !going && seq0 ? `▶ Run all ${seq0.length}` : null,
         log: logText ?? (logs ? "log" : null), logShort: logText ? short(logText) : null, copy: "Copy", x: true, more: runs.length > 1 ? `+${runs.length - 1} on the rail` : null,
       } : null,
-      behind: openText ? { full: openText, short: short(openText) } : behind ? { full: behindText(behind), short: behindShort(behind) } : null,
+      behind: behindWords,
     }) : null;
     const plan = this.plan;
     const keep = (k) => !plan?.drop.has(k);
+    const note = (n) => noteText(n, plan);
+    // A note with no room is in the Run button's tooltip, and spoken with it.
+    const moved = [!keep("logwait") && `Log: ${logText}`, ...(keep("note") ? [] : [stopNote && `${st0.text}. ${st0.tip}`, launchNote?.onGo && `${launch0.text}. ${launch0.tip ?? ""}`])].filter(Boolean).join("\n").trim();
+    const nameCut = !keep("name") || (plan?.nameMax ?? NAME_MAX) < NAME_MAX;
     const fit = (el) => el.on_size_change((size, scx) => {
       const w = size.width / (settings()?.zoom || 1);
       if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
     });
     return fit(h_flex().id(`kit-pane-${pane}`)).relative().size_full().px(10).gap(8).items_center()
+      .when(Boolean(plan?.small), (el) => el.px(METRICS.PAD_SMALL / 2).gap(METRICS.GAP_SMALL))
       .bg(t.background)
       .border_b(kind === "blocked" ? 2 : 1)
       .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : t.border)
@@ -156,7 +168,7 @@ export default class KitPane extends View {
       .on_click(() => (tile ? toggleSpot() : run("pane.focus", { pane })))
       .when(Boolean(pic) && keep("icon"), (el) => el.child(pic))
       .when(tile && pinned, (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
-      .child(div().flex_none().truncate().max_w(plan?.nameMax ?? NAME_MAX).font_medium().text_color(t.foreground).child(name))
+      .when(keep("name"), (el) => el.child(div().flex_none().truncate().max_w(plan?.nameMax ?? NAME_MAX).font_medium().text_color(t.foreground).child(name)))
       .when(Boolean(kit?.hint) && keep("hint"), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
       .when(keep("folder"), (el) => el.child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd))))
       .when(Boolean(kit) && keep("model"), (el) => el.child(modelChip(kit.model ?? null, t, plan?.model ?? "full")))
@@ -164,27 +176,28 @@ export default class KitPane extends View {
       .when(kind === "blocked", (el) => el
         .child(mark("blocked", kit.attention.pulse))
         .when(Boolean(kit.card) && !kit.stopped && keep("card"), (e) => e.child(cardMark(kit.card, ORANGE)))
-        .child(div().flex_none().text_size(10.5).font_semibold().text_color(ORANGE).tooltip(stopWord).child(plan?.word === "short" && kit.stopped ? "■ Stopped" : stopWord))
+        .child(div().id(`kp-need-${pane}`).flex_none().text_size(10.5).font_semibold().text_color(ORANGE).tooltip(nameCut ? `${name}\n${stopWord}` : stopWord).child(plan?.word === "short" && kit.stopped ? "■ Stopped" : stopWord))
         .when(Boolean(kit.attention.since) && keep("waited"), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`· ${waited(kit.attention.since)}`)))
         .when(Boolean(kit.ask) && keep("ask"), (e) => e.child(div().truncate().max_w(320).text_size(11).text_color(ORANGE).child(withCard(kit.card, kit.ask)))))
       .when(Boolean(r0), (el) => el
         .when(keep("label"), (e) => e.child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(plan?.labelMax ?? LABEL_MAX).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(runLabel)))
-        .when(Boolean(live), (e) => e.child(div().flex_none().text_size(11).text_color(t.foreground).child(runningText(live.state))))
-        .when(!going && !launch0 && Boolean(st0?.tip), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(st0.tip).child(st0.text)))
-        .when(Boolean(goText), (e) => e.child(waitPill(t, `kp-run-wait-${pane}`, plan?.go === "short" ? short(goText) : goText)))
-        .when(Boolean(launch0) && !goText, (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
+        .when(Boolean(live), (e) => e.child(div().id(`kp-live-${pane}`).flex_none().text_size(11).text_color(t.foreground).tooltip(`${liveNote.full}\n${runLabel}`).child(note(liveNote))))
+        .when(Boolean(stopNote) && (keep("note") || !stopNote.onGo), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(st0.tip).child(st0.text)))
+        .when(Boolean(goText), (e) => e.child(waitPill(t, `kp-run-wait-${pane}`, goWords(goWord, plan)).tooltip(`${goText}\n${runLabel}`)))
+        .when(Boolean(launchNote) && (keep("note") || !launchNote.onGo), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
         .when(!going && wait0 == null, (e) => e.child(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE)
-          .when(!keep("label"), (b) => b.tooltip(`${r0.label}\n\n${r0.command}`))))
-        .when(!going && wait0 != null, (e) => e.child(div().flex_none().text_size(11).text_color(ORANGE).child(`⚠ waits on step ${wait0}`)))
+          .when(!keep("label") || Boolean(moved), (b) => b.tooltip([moved, r0.label, "", r0.command].filter((x, i) => x || i === 2).join("\n")))
+          .when(Boolean(moved), (b) => b.role("button").accessibility_label(`${goLabel(st0).slice(2)} ${r0.label}. ${moved.replace("\n", " ")}`))))
+        .when(!going && wait0 != null, (e) => e.child(div().id(`kp-wait-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(`${waitNote.full}\n${runLabel}`).child(note(waitNote))))
         .when(!going && Boolean(seq0) && keep("all"), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
-        .when(Boolean(logText), (e) => e.child(waitPill(t, `kp-log-wait-${pane}`, plan?.go === "short" ? short(logText) : logText)))
+        .when(Boolean(logText) && keep("logwait"), (e) => e.child(waitPill(t, `kp-log-wait-${pane}`, plan && plan.go !== "full" ? short(logText) : logText)))
         .when(logs && !logText && keep("log"), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }, r0.label))))
         .when(keep("copy"), (e) => e.child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2))))
         .when(keep("x"), (e) => e.child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), HEADER_INK)))
         .when(runs.length > 1 && keep("more"), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
-      .when(Boolean(openText), (el) => el.child(waitPill(t, `kp-open-wait-${pane}`, plan?.behind === "short" ? short(openText) : openText)))
-      .when(Boolean(behind) && !openText, (el) => el.child(pill(t, `kp-behind-${pane}`, plan?.behind === "short" ? behindShort(behind) : behindText(behind), openFocus)
-        .role("button").accessibility_label(behindText(behind)).tab_index(0)
+      .when(Boolean(openText), (el) => el.child(waitPill(t, `kp-open-wait-${pane}`, behindWords[plan?.behind ?? "full"]).tooltip([openText, behind ? behindText(behind).replace(/ · Open$/, " behind this tile") : null].filter(Boolean).join("\n"))))
+      .when(Boolean(behind) && !openText, (el) => el.child(pill(t, `kp-behind-${pane}`, behindWords[plan?.behind ?? "full"], openFocus)
+        .role("button").accessibility_label(keep("name") ? behindText(behind) : `${name}: ${behindText(behind)}`).tab_index(0)
         .focus((s) => s.border_color(t.foreground))
         .tooltip(behindTip(behind, name, viewKey, share))))
       .when(Boolean(lost), (el) => el.child(pill(t, `kp-note-${pane}`, this.copied === `note-${pane}` ? "✓ Copied" : "⚠ Copy result", (_e, cx2) => copyCommand(this, `note-${pane}`, lost.message, cx2), ORANGE).tooltip(`${lost.text}\n${lost.tip}`)))
@@ -208,6 +221,6 @@ export default class KitPane extends View {
         .child(this.button(t, `kp-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
         .child(this.button(t, `kp-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
         .child(this.button(t, `kp-x-${pane}`, "close", "pane.close", { pane })))
-      .child(this.flares.overlay(pane, { l: 8, r: 8, y: 2 }));
+      .child(this.flares.overlay(pane, !plan?.small ? { l: 8, r: 8, y: 2 } : { l: 4, r: 4, y: 2 })); // inside the header's side padding
   }
 }

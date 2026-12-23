@@ -11,7 +11,7 @@ import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, focused, home, nextCommand, notify, openOverlay, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
 import { chipSize } from "./fit.js";
-import { alertArrows, arrowAction, arrowButton, switchVia } from "./arrow.js";
+import { CELL, CELL_GAP, alertArrows, arrowAction, arrowButton, flaring, stripArrows, switchVia } from "./arrow.js";
 import { CARD_FLARE, CARD_PAD, CHIP_FLARE, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, hoverFill, railRows, restTheme, scrollStep, OPEN_FLARE } from "./here.js";
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_PAD, TRAY_RADIUS, ground, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
@@ -23,6 +23,7 @@ import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
 import { focusRing, lineRing, rowRing } from "./ring.js";
+import { donePlan, openPlan, runRoom } from "./run-fit.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
@@ -187,6 +188,8 @@ export default class Rail extends View {
     // Scrolls the focused Claude's card into view when focus moves (here.js).
     this.scroll = ScrollHandle.new();
     this.lastFocus = undefined;
+    this.stripAt = null; // where the strip's cards are: {left, view, full} (arrow.js stripArrows)
+    this.looking = null; // the timer that looks, while a card there waits
     this.markAt = null; // the row the text box's mark is drawn after (markBox)
     this.markSeen = null; // the place last scrolled to for it
     this.answer = new OpenCard(this.handle, (a, jcx) => click(a, jcx, true));
@@ -482,7 +485,7 @@ export default class Rail extends View {
    * One Run card. Line one is the label (full width, so it isn't cut for the
    * buttons) and its last result; line two is the command's first working line (commandPreview) with
    * ▶ Run, Copy and ✕. A card that ran clean folds to one quiet line:
-   * ✓, the label, log, ▶ Again and ✕. Hover the label or command for the full text, or press ▸ to
+   * ✓, the label, log, ▶ Again and ✕, or two where they don't fit beside the label (run-fit.js). Hover the label or command for the full text, or press ▸ to
    * unfold a card on its own (a set's steps are read in its dialog).
    * A press that hasn't shown up as a run yet unfolds it and says how it stands; `held`
    * is a set whose own press is still starting (`launchOf` its first step). A result that never reached the agent has its own line.
@@ -517,29 +520,42 @@ export default class Rail extends View {
     const alone = !r.step && !this.share;
     const whole = alone && !props()?.strip && this.unfolded.has(runKey(a.address, r));
     const stuck = whole && (going || !runPlace(a.address, panes()));
+    const room = runRoom(this.width, { strip, open: !strip && !this.share && this.answer.open?.address === a.address });
+    const logWords = logText ?? (logPill ? "log" : null);
     if (clean && !said && !whole) {
       const label = r.step ? `${r.step}/${r.of} ${r.label}` : r.label;
-      return v_flex().id(`run-${key}`).mt(2).pt(3).border_t(1).border_color(t.border)
+      const ago = ranAgo(r.state);
+      const fit = donePlan(room, { label, ago, log: logWords, go: going ? null : "▶ Again", show: alone ? showLabel(runText(r), false) : null, x: "✕" });
+      const buttons = (el) => el
+        .when(Boolean(logPill), (e) => e.child(logPill))
+        .when(!going, (e) => e.child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, r.label, PILL_INK)))
+        .when(alone && fit.show, (e) => e.child(this.showPill(a, r, key, t, false)))
+        .when(!fit.up, (e) => e.child(xPill));
+      return v_flex().id(`run-${key}`).gap(2).mt(2).pt(3).border_t(1).border_color(t.border)
         .child(h_flex().gap(5).items_center()
           .child(div().flex_none().text_size(11).font_semibold().text_color(BLUE).child("✓"))
-          .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(`${head}\n✓ exit 0\n\n${r.command}`).child(label))
-          .when(Boolean(ranAgo(r.state)), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(ranAgo(r.state))))
-          .when(Boolean(logPill), (el) => el.child(logPill))
-          .when(!going, (el) => el.child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, r.label, PILL_INK)))
-          .when(alone, (el) => el.child(this.showPill(a, r, key, t, false)))
-          .child(xPill))
+          .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(`${head}\n✓ exit 0${ago ? `, ${ago}` : ""}\n\n${r.command}`).child(label))
+          .when(fit.age, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(ago)))
+          .when(fit.up, (el) => el.child(xPill))
+          .when(!fit.own, buttons))
+        .when(fit.own, (el) => el.child(buttons(h_flex().gap(5).items_center().justify_end().flex_wrap())))
         .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
         .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start, r.label)));
     }
-    return v_flex().id(`run-${key}`).gap(2).mt(2).pt(4).border_t(1).border_color(t.border)
+    const showWide = (this.width ?? 0) >= WORDS_FROM;
+    const fit = whole || tight ? { cmd: true, up: false, copied: "✓ Copied" } : openPlan(room, {
+      before: [going ? null : wait == null ? goLabel(st) : `waits on ${wait}`, logWords], show: alone ? showLabel(runText(r), showWide) : null, x: "✕",
+    });
+    return v_flex().id(`run-${key}`).gap(fit.up ? 1 : 2).mt(2).pt(4).border_t(1).border_color(t.border)
       .child(h_flex().gap(5).items_center()
-        .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(head).child(head))
+        .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(fit.cmd ? head : `${head}\n\n${r.command}`).child(head))
         .when(Boolean(said) && !opening, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
-        .when(Boolean(st) && !said, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, st.tip).text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
+        .when(Boolean(st) && !said, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, st.tip).text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text)))
+        .when(fit.up, (el) => el.child(xPill)))
       .when(whole, (el) => el.child(this.wholeCommand(a, r, key, t)))
-      .child(h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap())
+      .child(h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap()).when(!fit.cmd, (el) => el.justify_end().flex_wrap())
         .when(!whole && tight && strip, (el) => el.child(div().flex_1().min_w(0)))
-        .when(!whole && !(tight && strip), (el) => el.child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
+        .when(!whole && fit.cmd && !(tight && strip), (el) => el.child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
           .when(typeof settings()?.font_family === "string", (el) => el.font_family(settings().font_family))
           .child(first)))
         // A step after a missing or dismissed one can't run: it says what it waits on.
@@ -548,9 +564,9 @@ export default class Rail extends View {
         .when(!going && wait != null, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`waits on ${wait}`)))
         .when(Boolean(opening), (el) => el.child(waitPill(t, `run-wait-${key}`, opening)))
         .when(Boolean(logPill), (el) => el.child(logPill))
-        .when(!tight, (el) => el.child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, runText(r), cx), null, `Copy the command of ${r.label}`)))
-        .when(alone && !tight, (el) => el.child(this.showPill(a, r, key, t, (this.width ?? 0) >= WORDS_FROM)))
-        .when(!tight, (el) => el.child(xPill)))
+        .when(!tight, (el) => el.child(pill(t, `run-cp-${key}`, this.copied === key ? fit.copied : "Copy", (_e, cx) => copyCommand(this, key, runText(r), cx), null, `Copy the command of ${r.label}`)))
+        .when(alone && !tight, (el) => el.child(this.showPill(a, r, key, t, showWide)))
+        .when(!tight && !fit.up, (el) => el.child(xPill)))
       .children([said?.tip ? this.launchLine(t, `run-why-${key}`, said) : null, st?.tip && !said ? this.launchLine(t, `run-stop-${key}`, st) : null].filter(Boolean))
       .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
       .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start, r.label)));
@@ -866,13 +882,12 @@ export default class Rail extends View {
   }
 
   /**
-   * The flaring-Claude arrows for one view (arrow.js): `shown` in its order,
+   * The flaring-Claude arrows for one view: `pick` its two targets (arrow.js),
    * `rowOf` its address -> scroll-child index, `dirs` [before, after] glyph
-   * directions, `skip` Claudes placed but never pointed at. A click scrolls,
+   * directions. A click scrolls,
    * flares and/or switches as config alert_arrow says.
    */
-  arrows(shown, here, rowOf, t, dirs, skip = []) {
-    const pick = alertArrows(shown, here, skip);
+  arrows(pick, rowOf, t, dirs) {
     const one = (target, dir) => target && arrowButton({
       dir, target, t, lit: Boolean(this.flares.lit[target.address]),
       onClick: (_e, cx) => {
@@ -906,6 +921,20 @@ export default class Rail extends View {
     const step = scrollStep(this.lastFocus, focus ?? null, index);
     this.lastFocus = step.prev;
     if (step.index !== null) this.toRow(step.index);
+  }
+
+  /** Reads where the strip's cards are, and redraws when that changed. Not while drawing: Herdr has it after layout. */
+  lookStrip(cx) {
+    const at = { left: this.scroll.offset().x, view: this.scroll.viewport_size().width, full: this.stripFull ?? null };
+    const was = this.stripAt;
+    if (was && at.full === was.full && Math.abs(at.left - was.left) < 1 && Math.abs(at.view - was.view) < 1) return;
+    this.stripAt = at;
+    cx.notify();
+  }
+
+  /** While a card on the strip waits, looks where the strip is: nothing tells a mod it was scrolled. */
+  watchStrip(cards, cx) {
+    if (!cards.some(flaring)) { this.looking?.cancel(); this.looking = null; } else this.looking ??= cx.timer.every(LOOK_MS, (acx) => this.lookStrip(acx));
   }
 
   /** Scrolls the list's row `n` into view. */
@@ -970,20 +999,21 @@ export default class Rail extends View {
       this.lastListed = others;
       this.rowOf = Object.fromEntries(others.map((a, i) => [a.address, i]));
       this.scrollTo(here, others.findIndex((a) => a.address === here));
-      // The spotlight has no card in the row but keeps its slot, so the arrows place around it.
-      const ends = this.arrows(shown, here, Object.fromEntries(others.map((a, i) => [a.address, i])), t, ["left", "right"], spot ? [spot] : []);
-      const list = h_flex().id("kit-cards-list").flex_1().min_w_0().h_full().gap(6).items_stretch()
+      this.watchStrip(others, cx);
+      const ends = this.arrows(stripArrows(others, here, this.stripAt), this.rowOf, t, ["left", "right"]);
+      const list = h_flex().id("kit-cards-list").flex_1().min_w_0().h_full().gap(CELL_GAP).items_stretch()
         .overflow_x_scrollbar().track_scroll(this.scroll)
-        .children(others.map((a) => div().id(`cell-${a.address}`).w(220).flex_none().child(this.cell(a, t, a.address === here))));
+        .children(others.map((a) => div().id(`cell-${a.address}`).w(CELL).flex_none().child(this.cell(a, t, a.address === here))));
       this.keepKeyboard(cx);
-      return keys(h_flex().id("kit-cards")).size_full().px(8).py(6).gap(6).items_center().bg(t.chrome).border_t(1).border_color(t.border)
+      // Its width with no arrow in it, inside its px(8); size is in window px, the zoom divides out.
+      return keys(h_flex().id("kit-cards").on_size_change((size, scx) => { this.stripFull = size.width / (settings()?.zoom || 1) - 16; this.lookStrip(scx); })).size_full().px(8).py(6).gap(6).items_center().bg(t.chrome).border_t(1).border_color(t.border)
         .children([ends.before, list, ends.after].filter(Boolean));
     }
 
     if (props()?.compact) {
       this.lastListed = agents;
       this.rowOf = Object.fromEntries(agents.map((a, i) => [a.address, i]));
-      const ends = this.arrows(agents, here, Object.fromEntries(agents.map((a, i) => [a.address, i])), t, ["left", "right"]);
+      const ends = this.arrows(alertArrows(agents, here), this.rowOf, t, ["left", "right"]);
       const list = h_flex().id("kit-chips-list").flex_1().min_w_0().h_full().gap(4).items_center()
         .overflow_x_scrollbar().track_scroll(this.scroll)
         .children(agents.map((a) => this.chip(a, t, a.address === here)));
@@ -1034,7 +1064,7 @@ export default class Rail extends View {
     }
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;
     // the list is always its own element, so an arrow appearing keeps its scroll.
-    const ends = this.arrows(listed, here, rowOf, t, ["up", "down"]);
+    const ends = this.arrows(alertArrows(listed, here), rowOf, t, ["up", "down"]);
     const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(8)
       .overflow_y_scrollbar().track_scroll(this.scroll).children(rows);
     const edge = (el, top) => el && div().flex_none().w_full().px(8).when(top, (d) => d.pt(8)).when(!top, (d) => d.pb(8)).child(el);
