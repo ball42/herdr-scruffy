@@ -45,6 +45,11 @@ machine) it reads `? no sign of it`. When nothing could start (the agent's pane
 closed, say), it reads `✗ didn't start` with the reason, a notification says the same, and Copy
 still has the command.
 
+In the grid, ▶ Run, a log and Open wait for the focus view, and the button you
+pressed says `◌ Opening in Focus…` until it shows (`◌ Focus…` on a narrow tile).
+A second press lines up behind the first and says `2nd: Run` or `2nd: Open log`
+(`2nd: log` on the rail); each one happens once, in the order you pressed.
+
 When a run ends, its result is typed to the agent once. If that fails (the agent
 is stopped at a prompt of its own, or gone), the card keeps the exit code and
 log and adds `⚠ Result didn't reach the agent` with **Copy result**, to paste

@@ -1,6 +1,8 @@
 // The strip's update button. Pure: no herdr globals, no I/O. main.js reads the install
 // record (~/.config/herdr-kit/update-source), runs `scripts/update.sh check` and draws the button.
 
+import { contrast } from "./colour.js";
+
 export const UPDATE_EVERY_MS = 10_800_000; // 3 hours between checks
 
 /** The value of the first `key=` line in `text`, or null. */
@@ -56,4 +58,13 @@ export function updateButton(found) {
     short: "↑ update", // on a narrow strip: a bare ↑ is too easy to miss
     tip: "A newer version is ready. Click to see what changed.",
   };
+}
+
+const isHex = (h) => typeof h === "string" && /^#[0-9a-fA-F]{6}$/.test(h);
+
+/** The button's look, {fill, ink}: a chip filled with the theme's accent, its words in the first of the theme's background, its text colour, black and white that reads 4.5:1 on it. */
+export function updateChip(t) {
+  const fill = [t?.accent, t?.foreground].find(isHex) ?? "#ffffff";
+  const ink = [t?.background, t?.foreground, "#000000", "#ffffff"].find((c) => isHex(c) && contrast(c, fill) >= 4.5);
+  return { fill, ink };
 }

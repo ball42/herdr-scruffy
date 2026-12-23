@@ -26,7 +26,7 @@ import { focusRing, lineRing, rowRing } from "./ring.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
-import { firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { askText, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the keyboard comes first
 // Herdr's window, and a text box, take Tab before on_key_down hears it: the box types it. Bindings in the
@@ -485,9 +485,9 @@ export default class Rail extends View {
    * ✓, the label, log, ▶ Again and ✕. Hover the label or command for the full text, or press ▸ to
    * unfold a card on its own (a set's steps are read in its dialog).
    * A press that hasn't shown up as a run yet unfolds it and says how it stands; `held`
-   * is a set whose own press is still starting. A result that never reached the agent has its own line.
+   * is a set whose own press is still starting (`launchOf` its first step). A result that never reached the agent has its own line.
    */
-  runRow(a, r, i, t, wait = null, held = false) {
+  runRow(a, r, i, t, wait = null, held = false, launchOf = r) {
     const key = `${a.address}-${r.id ?? i}`;
     const first = commandPreview(r.command);
     const st = runStatus(r.state);
@@ -496,6 +496,15 @@ export default class Rail extends View {
     const said = launch?.n === 1 ? launch : null;
     const running = st?.tone === "run";
     const going = running || held || Boolean(launch?.held);
+    // In the grid a press waits for the focus view: its button says so, and a second one lines up behind it (look.js viewThen).
+    const strip = Boolean(props()?.strip);
+    const after = shared("kit.afterView");
+    const opening = said?.held ? askText(after, a.address, { launch: runKey(a.address, r), what: "Run" }) : null;
+    const logText = r.state?.log ? askText(after, a.address, { log: r.state.log, what: "log" }) : null;
+    // While its Run waits, the last run's log is still the one to open.
+    const asked = !running && Boolean(askText(after, a.address, { launch: runKey(a.address, launchOf), what: "" }));
+    // A strip card is 220 px wide: what waits takes the room of the command, Copy and ✕.
+    const tight = Boolean(opening || logText);
     const lost = undelivered(r.state);
     const own = lost?.batch === 1 && !running ? lost : null;
     const tone = { run: t.foreground, ok: t.doneInk ?? BLUE, bad: t.needsInk ?? ORANGE, dim: t.dim };
@@ -503,7 +512,7 @@ export default class Rail extends View {
     const clean = st?.tone === "ok";
     const start = () => runCard(a.address, [r], { panes, shared, setShared, run, notify });
     const armed = !going && this.gate.armed(key, Date.now());
-    const logPill = Boolean(r.state?.log) && !going ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }, r.label), PILL_INK, `Open the log of ${r.label}`) : null;
+    const logPill = logText ? waitPill(t, `run-log-wait-${key}`, logText) : Boolean(r.state?.log) && (!going || asked) ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }, r.label), PILL_INK, `Open the log of ${r.label}`) : null;
     const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), PILL_INK, `Hide ${r.label}`);
     const alone = !r.step && !this.share;
     const whole = alone && !props()?.strip && this.unfolded.has(runKey(a.address, r));
@@ -525,21 +534,23 @@ export default class Rail extends View {
     return v_flex().id(`run-${key}`).gap(2).mt(2).pt(4).border_t(1).border_color(t.border)
       .child(h_flex().gap(5).items_center()
         .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(head).child(head))
-        .when(Boolean(said), (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
+        .when(Boolean(said) && !opening, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
         .when(Boolean(st) && !said, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, st.tip).text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text))))
       .when(whole, (el) => el.child(this.wholeCommand(a, r, key, t)))
       .child(h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap())
-        .when(!whole, (el) => el.child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
+        .when(!whole && tight && strip, (el) => el.child(div().flex_1().min_w(0)))
+        .when(!whole && !(tight && strip), (el) => el.child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
           .when(typeof settings()?.font_family === "string", (el) => el.font_family(settings().font_family))
           .child(first)))
         // A step after a missing or dismissed one can't run: it says what it waits on.
         .when(stuck, (el) => el.child(heldRun(t, `run-held-${key}`, "▶ Run").px(6).py(1).rounded(4).text_size(11).font_medium()))
         .when(!going && !stuck && wait == null, (el) => el.child(this.goPill(t, `run-go-${key}`, key, goLabel(st), clean, start, r.label)))
         .when(!going && wait != null, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`waits on ${wait}`)))
+        .when(Boolean(opening), (el) => el.child(waitPill(t, `run-wait-${key}`, opening)))
         .when(Boolean(logPill), (el) => el.child(logPill))
-        .child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, runText(r), cx), null, `Copy the command of ${r.label}`))
-        .when(alone, (el) => el.child(this.showPill(a, r, key, t, (this.width ?? 0) >= WORDS_FROM)))
-        .child(xPill))
+        .when(!tight, (el) => el.child(pill(t, `run-cp-${key}`, this.copied === key ? "✓ Copied" : "Copy", (_e, cx) => copyCommand(this, key, runText(r), cx), null, `Copy the command of ${r.label}`)))
+        .when(alone && !tight, (el) => el.child(this.showPill(a, r, key, t, (this.width ?? 0) >= WORDS_FROM)))
+        .when(!tight, (el) => el.child(xPill)))
       .children([said?.tip ? this.launchLine(t, `run-why-${key}`, said) : null, st?.tip && !said ? this.launchLine(t, `run-stop-${key}`, st) : null].filter(Boolean))
       .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
       .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start, r.label)));
@@ -556,6 +567,7 @@ export default class Rail extends View {
     const launch = live ? null : launchStatus(shared("kit.runLaunch"), a.address, seq[0]);
     const said = launch && launch.n > 1 ? launch : null;
     const held = Boolean(launch?.held);
+    const opening = said?.held ? askText(shared("kit.afterView"), a.address, { launch: runKey(a.address, seq[0]), what: `Run all ${seq.length}` }) : null;
     const going = Boolean(live) || held;
     // One result for the whole run, however many of its steps carry it.
     const lost = live ? null : seq.map((r) => undelivered(r.state)).find((l) => l && l.batch > 1) ?? null;
@@ -568,7 +580,8 @@ export default class Rail extends View {
       .child(h_flex().gap(5).items_center().pt(4).border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.muted).child(head))
         .when(Boolean(live), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
-        .when(Boolean(said), (el) => el.child(this.statusTip(div().flex_none(), `runs-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
+        .when(Boolean(opening), (el) => el.child(waitPill(t, `run-all-wait-${key}`, opening)))
+        .when(Boolean(said) && !opening, (el) => el.child(this.statusTip(div().flex_none(), `runs-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
         .when(!this.share, (el) => el.child(pill(t, `run-read-${key}`, readLabel(seq.length, (this.width ?? 0) >= WORDS_FROM), () => this.read(a, seq, `run-read-${key}`), null, readSay(seq.length))
           .tooltip("Read every step, where they run and in which folder")))
         .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, `all ${seq.length} steps`, ranClean(seq) ? PILL_INK : undefined))))
@@ -578,7 +591,7 @@ export default class Rail extends View {
       .children([said?.tip ? this.launchLine(t, `run-all-why-${key}`, said) : null].filter(Boolean))
       .when(armed, (el) => el.child(this.againLine(t, `run-all-again-${key}`, key, start, `all ${seq.length} steps`)))
       .when(Boolean(lost), (el) => el.child(this.lostLine(t, key, lost)))
-      .children(seq.map((r, i) => (only && r !== only ? null : this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held))).filter(Boolean));
+      .children(seq.map((r, i) => (only && r !== only ? null : this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held, held ? seq[0] : r))).filter(Boolean));
   }
 
   /**

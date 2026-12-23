@@ -20,12 +20,12 @@ const waiting = (over = {}) => ({
 const spot = { ...waiting(), address: "t1", name: "alpha", runs: [] };
 
 /** How much of the strip block a card needs: the card, with the strip's own padding and border around it. */
-function needs(a, { hover = false, dismissed = null } = {}) {
+function needs(a, { hover = false, dismissed = null, more = {} } = {}) {
   resetHost();
   host.props = { strip: true };
   host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", raised: "#222222", chrome: "#111111", muted: "#aaaaaa", dim: "#888888", hover: "#ffffff0e", selected: "#ffffff17", border: "#444444", accent: "#8fbf6a" });
   host.panes = [{ pane: "p2", terminal: "t2", cwd: "/x" }];
-  host.shared = { "herdr-kit": { agents: [spot, a], current_space: "s1" }, "kit.grid": { spotlight: "t1" }, "kit.view": "grid", ...(dismissed ? { "kit.runsDismissed": dismissed } : {}) };
+  host.shared = { "herdr-kit": { agents: [spot, a], current_space: "s1" }, "kit.grid": { spotlight: "t1" }, "kit.view": "grid", ...more, ...(dismissed ? { "kit.runsDismissed": dismissed } : {}) };
   const cx = { ...fakeCx(), focus_handle: () => ({ focus() {}, is_focused: () => false }) };
   const r = new Rail();
   r.init({}, cx);
@@ -143,6 +143,24 @@ test("hidden Run cards keep their Show button beside the count of the rest", () 
   assert.ok(need <= block([a], dismissed).px, `${need} px in ${block([a], dismissed).px}`);
   const drawn = words(needs.card);
   assert.ok(drawn.includes("+1 more on the rail · 1 hidden") && drawn.includes("Show"), drawn.join(" | "));
+});
+
+test("Run cards waiting for the focus view fit too, and their words fit the card's width", async () => {
+  const { textPx, METRICS } = await import("../herdr/mods/kit-pane/fit.js");
+  const failed = { state: "done", exit: 1, ended: 1, log: "/x" };
+  const ask = (o) => ({ view: "focus", address: "t2", argv: ["zsh"], ...o });
+  const log = ask({ argv: ["less", "-R", "/x"], log: "/x" });
+  for (const [runs, n, key, wide] of [[[{ ...RUN, state: failed }], 1, "t2:a", ["◌ Opening in Focus…", "2nd: log"]], [SET, 3, "t2:s1", ["◌ Opening in Focus…"]]]) {
+    const a = waiting({ runs });
+    const run = ask({ launch: { key, label: "x", at: Date.now() } });
+    const more = { "kit.runLaunch": { [key]: { at: Date.now(), was: n === 1 ? ["done", 1, undefined, undefined, 1].join("|") : "", n } }, "kit.afterView": { ...run, next: [log] } };
+    const need = needs(a, { hover: true, more });
+    assert.ok(need <= block([a]).px, `${need} px in ${block([a]).px}`);
+    const drawn = words(needs.card);
+    for (const w of wide) assert.ok(drawn.includes(w), `"${w}" in ${drawn.join(" | ")}`);
+    const px = wide.reduce((s, w) => s + textPx(w, METRICS.SMALL) + METRICS.PILL + 5, 0);
+    assert.ok(px <= 200, `the buttons need ${px} px of the card's 200`);
+  }
 });
 
 test("the strip stops at 240 px, however many lines and Run cards a card has", () => {

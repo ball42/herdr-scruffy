@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
-import { over, words } from "./support/ink.js";
+import { last, over, words } from "./support/ink.js";
 import { contrast } from "../herdr/mods/herdr-signals/colour.js";
 import { GLASS, glassTint } from "../herdr/mods/herdr-signals/glass.js";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
@@ -141,6 +141,36 @@ test("the status bar: every count, note, meter and button, at each width", async
       v.agy = { ...v.agy, present: true, reading: null, failed: false };
       v.stripButtons = () => [{ id: "x", glyph: "◔", label: "Rounds", tip: "Rounds", alert: "2 late" }];
       reads(v.render(cxOf()), behind("status"), t, `${where} at ${px}px, ${on ? "busy" : "quiet"}`, on ? ["✋ 1"] : px === 1600 ? ["◎ focus", "all quiet", "Claude", "Rounds", "Antigravity"] : []);
+    }
+  });
+});
+
+test("the update button is a filled chip while an update waits: it reads 4.5:1, and its shape stands out from the bar", async () => {
+  const v = await strip();
+  const find = (el, id) => (Array.isArray(el) ? el.map((x) => find(x, id)).find(Boolean) : !Array.isArray(el?.calls) ? null : last(el, "id") === id ? el : el.calls.flatMap(([, ...x]) => x).map((x) => find(x, id)).find(Boolean)) ?? null;
+  eachBar((t, scene, where, layout, behind) => {
+    for (const [px, text] of [[2400, "↑ update v0.1.115"], [300, "↑ update"]]) {
+      stage(t, scene, layout);
+      Object.assign(v, { stripPx: px, usage: null, model: { agents: [] }, digest: null, noHooks: false, layoutNote: null, problem: null });
+      v.stripButtons = () => [{ id: "x", glyph: "◔", label: "Rounds", tip: "Rounds" }];
+      v.updates.found = { version: "v0.1.115", count: 2 };
+      const drawn = v.render(cxOf());
+      const chip = find(drawn, "strip-update");
+      for (const hovered of [false, true]) {
+        const [w] = words(chip, { bg: behind("status"), ink: t.foreground, opacity: 1, hovered });
+        assert.equal(w.text, text);
+        assert.equal(w.bg, t.accent, `${where}: filled in the theme's accent`);
+        assert.ok(w.ratio >= 4.5, `${where}: ${w.shown} on ${w.bg} is ${w.ratio.toFixed(2)}:1`);
+      }
+      // More than a colour: a shape none of the strip's other words has, seen on the bar, in heavier letters.
+      assert.ok(chip.calls.some(([k]) => k === "font_semibold"), where);
+      assert.equal(last(find(drawn, "addon-x"), "bg"), undefined);
+      const edge = contrast(t.accent, behind("status"));
+      assert.ok(edge >= 2.8, `${where}: the chip is ${edge.toFixed(2)}:1 on the bar`);
+      v.updates.found = null;
+      const none = v.render(cxOf());
+      assert.equal(find(none, "strip-update"), null, "no update waiting: no chip");
+      assert.ok(!words(none, { bg: behind("status"), ink: t.foreground, opacity: 1 }).some((w) => w.bg === t.accent), `${where}: nothing else is filled`);
     }
   });
 });

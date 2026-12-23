@@ -1287,24 +1287,58 @@ export function runArgv(steps, cwd, note = null) {
   return ["zsh", "-lc", L.join("\n")];
 }
 
+/** The requests waiting for the focus view (kit.afterView), first first: the first one holds the rest as its `next`. */
+export function waitingAsks(after) {
+  if (typeof after?.address !== "string") return [];
+  const { next, ...first } = after;
+  return [first, ...(Array.isArray(next) ? next : [])];
+}
+
+/** What a button says while its request is the first to wait for the focus view, and the same for a narrow tile. */
+export const OPENING = "◌ Opening in Focus…";
+export const OPENING_SHORT = "◌ Focus…";
+
+/**
+ * What the button of a waiting request says, or null when it isn't waiting: OPENING for the first,
+ * "2nd: <what>" for the one behind it. `launch` (a runKey) finds a Run card's, `log` (its path) a
+ * log's; with neither it is the pane header's Open.
+ */
+export function askText(after, address, { launch = null, log = null, what }) {
+  const at = waitingAsks(after).findIndex((x) => x.address === address
+    && (launch ? x.launch?.key === launch : log ? Boolean(x.log) && x.argv?.at(-1) === log : !x.argv));
+  return at < 0 ? null : at === 0 ? OPENING : `${{ 2: "2nd", 3: "3rd" }[at + 1] ?? `${at + 1}th`}: ${what}`;
+}
+
+/** Whether a press goes to herdr-signals: from the grid, and in the focus view while one from the grid still waits its turn there. */
+const handsOver = (h) => h.shared("kit.view") === "grid" || Boolean(h.shared("kit.afterView")?.queued);
+
+/** That text where the button was: it can't be pressed again. */
+export const waitPill = (t, id, text) => heldRun(t, id, text).px(6).py(1).rounded(4).text_size(11).font_medium().text_color(t.foreground);
+
+const sameAsk = (a, b) => a.address === b.address && JSON.stringify(a.argv ?? null) === JSON.stringify(b.argv ?? null);
+
 /**
  * In the grid: asks herdr-signals for the focus view, then to focus `address`
- * and split `argv` under it. afterView goes first, so it is there when the
+ * and split `argv` under it (no `argv`: only focus it). A request made while others wait
+ * lines up behind them, and herdr-signals takes them one at a time (runAfter), each once; the same
+ * one pressed again keeps its place. afterView goes first, so it is there when the
  * viewWant is handled. `launch` ({key, label, at}) marks a Run card's press, so
  * herdr-signals can say when it came to nothing; `log` (logWhere) does the same
  * for a log. `name` is the pane name the split gets (splitNamed). Returns true.
  */
 function viewThen(address, argv, h, launch = null, log = null, name = null) {
-  // One handoff waits at a time: a press still waiting gives way, and its card says so.
-  const was = h.shared("kit.afterView")?.launch;
-  const entry = was && was.key !== launch?.key ? h.shared("kit.runLaunch")?.[was.key] : null;
-  if (entry) h.setShared("kit.runLaunch", { ...h.shared("kit.runLaunch"), [was.key]: { ...entry, why: "Another press took its place, so it didn't run." } });
-  const lostLog = h.shared("kit.afterView")?.log;
-  if (lostLog && lostLog !== log) h.notify?.(logToast("Another press took its place.", lostLog));
-  h.setShared("kit.afterView", { view: "focus", address, argv, ...(launch ? { launch } : {}), ...(log ? { log } : {}), ...(name ? { name } : {}) });
+  const ask = { view: "focus", address, ...(argv ? { argv } : {}), ...(launch ? { launch } : {}), ...(log ? { log } : {}), ...(name ? { name } : {}) };
+  const asks = waitingAsks(h.shared("kit.afterView"));
+  const at = asks.findIndex((x) => sameAsk(x, ask));
+  if (at < 0) asks.push(ask); else asks[at] = { ...asks[at], ...ask };
+  const [first, ...next] = asks;
+  h.setShared("kit.afterView", next.length ? { ...first, next } : first);
   h.setShared("kit.viewWant", "focus");
   return true;
 }
+
+/** Leaves the grid for the focus view, on the agent at `address`; behind what already waits for it. */
+export const openInFocus = (address, h) => viewThen(address, null, h);
 
 /**
  * How long a press on ▶ may take to show as running before the card says there
@@ -1399,7 +1433,7 @@ export function runCard(address, steps, h) {
   const argv = runArgv(Array.isArray(steps) ? steps.map((r) => ({ ...realRun(r), command: runText(r) })) : steps, place.cwd, note);
   launch();
   const name = runPaneName(list);
-  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, list && { key: runKey(address, list[0]), label: oneLine(list[0].label), at: Date.now() }, null, name);
+  if (handsOver(h)) return viewThen(address, argv, h, list && { key: runKey(address, list[0]), label: oneLine(list[0].label), at: Date.now() }, null, name);
   try {
     h.run("agent.focus", { terminal: address });
     splitNamed(p, argv, name, h);
@@ -1435,7 +1469,7 @@ export function openRunLog(address, log, h, label = null) {
   if (!p) return failed("The agent's pane is gone.");
   const argv = ["less", "-R", log];
   const name = logPaneName(label, log);
-  if (h.shared("kit.view") === "grid") return viewThen(address, argv, h, null, where, name);
+  if (handsOver(h)) return viewThen(address, argv, h, null, where, name);
   try {
     h.run("agent.focus", { terminal: address });
     splitNamed(p, argv, name, h);

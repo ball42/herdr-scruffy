@@ -288,17 +288,179 @@ test("the pane header says it too: a press that failed or is starting, and a res
 
 // --- the launch handed over from the grid ---
 
-test("in the grid the press is handed over with its card; a second one takes its place and the first says so", () => {
-  const r = shown([card("a"), card("b")], { view: "grid" });
+const FIRST = "◌ Opening in Focus…";
+/** herdr-signals' handoff steps once the focus view shows: one a pass, until nothing waits. How many passes it took. */
+function land(view = "focus") {
+  host.shared["kit.viewWant"] = null;
+  const s = new Signals();
+  let n = 0;
+  while (host.shared["kit.afterView"] && n < 20) { s.again = false; Signals.prototype.runAfter.call(s, view); n++; }
+  return n;
+}
+/** The card each split was for, in order: its command, or "log". */
+const ran = () => host.runs.filter(([a]) => a === "pane.split").map(([, o]) => (o.argv[0] === "less" ? "log" : /command-(\w+)/.exec(o.argv[2])[1]));
+
+test("in the grid the press is handed over with its card, and its button says what it waits for", () => {
+  const r = shown([card("a")], { view: "grid" });
   r.press("run-go-t1-a");
   assert.deepEqual(r.splits(), []);
   const { launch } = host.shared["kit.afterView"];
   assert.deepEqual(launch, { key: "t1:a", label: "label-a", at: host.now });
-  assert.ok(words(r.draw()).includes("starting…"));
+  const w = words(r.draw());
+  assert.ok(w.includes(FIRST) && !w.includes("starting…"), w.join(" | "));
+  assert.equal(byId(r.draw(), "run-go-t1-a"), undefined, "it can't be pressed again");
+  land();
+  assert.ok(words(r.draw()).includes("starting…"), "then it says so as any run does");
+});
+
+test("quick clicks on two cards line up: the second says 2nd, and each runs once, in order", () => {
+  const r = shown([card("a"), card("b"), card("c")], { view: "grid" });
+  for (const id of ["a", "b", "c"]) r.press(`run-go-t1-${id}`);
+  const w = words(r.draw());
+  for (const x of [FIRST, "2nd: Run", "3rd: Run"]) assert.equal(w.filter((y) => y === x).length, 1, `${x} in ${w.join(" | ")}`);
+  assert.ok(!w.includes("✗ didn't start"));
+  assert.equal(host.shared["kit.viewWant"], "focus");
+  assert.deepEqual(ran(), [], "nothing runs before the focus view shows");
+  land();
+  assert.deepEqual(ran(), ["a", "b", "c"]);
+  land();
+  assert.deepEqual(ran(), ["a", "b", "c"], "and never again");
+  assert.deepEqual(host.notes, []);
+});
+
+test("two agents' cards: each runs under its own agent", () => {
+  const r = shown([card("a")], { view: "grid" });
+  host.panes.push({ pane: "p2", terminal: "t2", cwd: "/x" });
+  r.press("run-go-t1-a");
+  runCard("t2", [card("b")], { panes: () => host.panes, shared: (k) => host.shared[k], setShared: (k, v) => { host.shared[k] = v; }, run() {}, notify() {} });
+  land();
+  assert.deepEqual(host.runs.map(([a, o]) => [a, o.terminal ?? o.pane]), [["agent.focus", "t1"], ["pane.split", "p1"], ["agent.focus", "t2"], ["pane.split", "p2"]]);
+});
+
+test("Run then Open log on one card, and the other way round: each once, in the order pressed", () => {
+  const runs = [card("a", { ...DONE, exit: 2, log: "/r/x.log" })];
+  for (const [ids, second, order] of [[["run-go-t1-a", "run-log-t1-a"], "2nd: log", ["a", "log"]], [["run-log-t1-a", "run-go-t1-a"], "2nd: Run", ["log", "a"]]]) {
+    const r = shown(runs, { view: "grid" });
+    for (const id of ids) r.press(id);
+    const w = words(r.draw());
+    assert.ok(w.includes(FIRST) && w.includes(second), w.join(" | "));
+    for (const id of ids) assert.equal(byId(r.draw(), id), undefined, `${id} can't be pressed twice`);
+    land();
+    assert.deepEqual(ran(), order);
+  }
+});
+
+test("the pane header says the same: Run, Open log and Open line up", () => {
+  const r = shown([card("a", { ...DONE, exit: 2, log: "/r/x.log" })], { View: Pane, view: "grid" });
+  host.props = "t1";
+  host.panes = [{ pane: "p1", terminal: "t1", tab: "b", cwd: "/w" }, { pane: "p2", terminal: "t2", tab: "b", program: { name: "zsh", shell: true } }];
+  for (const id of ["kp-run-p1", "kp-log-p1", "kp-behind-p1"]) r.press(id);
+  const w = words(r.draw());
+  assert.ok(w.includes(FIRST) && w.includes("2nd: Open log") && w.includes("3rd: Open"), w.join(" | "));
+  for (const id of ["kp-run-p1", "kp-log-p1", "kp-behind-p1"]) assert.equal(byId(r.draw(), id), undefined, id);
+  host.onRun = (a) => { if (a === "pane.split") host.panes.push({ pane: `n${host.panes.length}`, terminal: `x${host.panes.length}`, tab: "b" }); };
+  land();
+  assert.deepEqual(ran(), ["a", "log"]);
+  assert.equal(host.runs.filter(([a]) => a === "agent.focus").length, 3, "Open only goes to it");
+});
+
+test("the same press twice before the button is redrawn is one request, with the later one's time", () => {
+  const r = shown([card("a", { ...DONE, exit: 2, log: "/r/x.log" })], { view: "grid" });
+  const click = last(byId(r.draw(), "run-log-t1-a"), "on_click");
+  click({}, r.cx);
+  click({}, r.cx);
+  const h = { panes: () => host.panes, shared: (k) => host.shared[k], setShared: (k, v) => { host.shared[k] = v; }, run() {}, notify() {} };
+  runCard("t1", [card("b")], h);
+  host.now += RUN_START_FOR + 1;
+  runCard("t1", [card("b")], h);
+  land();
+  assert.deepEqual(ran(), ["log", "b"]);
+  assert.deepEqual(host.notes, []);
+});
+
+test("a first request that can't start says why, and the ones behind it still run", () => {
+  const r = shown([card("a"), card("b")], { view: "grid" });
+  r.press("run-go-t1-a");
   r.press("run-go-t1-b");
-  assert.equal(host.shared["kit.afterView"].launch.key, "t1:b");
+  let n = 0;
+  host.onRun = (a) => { if (a === "pane.split" && n++ === 0) throw new Error("no such pane"); };
+  land();
+  assert.deepEqual(ran(), ["a", "b"], "each was tried once");
+  assert.deepEqual(host.notes.map((x) => x.title), ["Run didn't start"]);
   const w = words(r.draw());
   assert.ok(w.includes("✗ didn't start") && w.includes("starting…"), w.join(" | "));
+});
+
+test("when the focus view doesn't open, every waiting request says so and none runs later", () => {
+  const r = shown([card("a", { ...DONE, exit: 2, log: "/r/x.log" }), card("b")], { view: "grid" });
+  for (const id of ["run-go-t1-a", "run-log-t1-a", "run-go-t1-b"]) r.press(id);
+  land("grid");
+  assert.deepEqual(ran(), []);
+  assert.deepEqual(host.notes.map((x) => x.title), ["Run didn't start", "The log didn't open", "Run didn't start"]);
+  land();
+  assert.deepEqual(ran(), []);
+});
+
+test("a press in the focus view while one still waits its turn lines up behind it, and is named too", () => {
+  const r = shown([card("a"), card("b"), card("c", { ...DONE, exit: 2, log: "/r/x.log" })], { view: "grid" });
+  host.panes = [{ pane: "p1", terminal: "t1", tab: "b1", cwd: "/w" }];
+  r.press("run-go-t1-a");
+  r.press("run-go-t1-b");
+  host.shared["kit.viewWant"] = null;
+  const s = new Signals();
+  Signals.prototype.runAfter.call(s, "focus");
+  host.shared["kit.view"] = "focus";
+  r.press("run-go-t1-c");
+  r.press("run-log-t1-c");
+  assert.deepEqual(ran(), ["a"], "none goes ahead of b");
+  host.panes.push({ pane: "p2", terminal: "t2", tab: "b1" });
+  Signals.prototype.namePanes.call(s);
+  host.onRun = (a) => { if (a === "pane.split") host.panes.push({ pane: `q${host.panes.length}`, terminal: `q${host.panes.length}`, tab: "b1" }); };
+  land();
+  assert.deepEqual(ran(), ["a", "b", "c", "log"]);
+  assert.equal(host.runs.filter(([a]) => a === "pane.rename").length, 4);
+  host.shared["kit.runLaunch"] = {}; // c's run has shown up
+  r.press("run-log-t1-c");
+  assert.equal(ran().length, 5, "with nothing waiting, the focus view opens it at once");
+});
+
+test("back in the grid before its turn: it says that, not that the focus view never opened", () => {
+  const r = shown([card("a"), card("b", { ...DONE, exit: 2, log: "/r/x.log" })], { view: "grid" });
+  for (const id of ["run-go-t1-a", "run-go-t1-b", "run-log-t1-b"]) r.press(id);
+  host.shared["kit.viewWant"] = null;
+  Signals.prototype.runAfter.call(new Signals(), "focus");
+  land("grid");
+  assert.deepEqual(ran(), ["a"]);
+  assert.deepEqual(host.notes.map((x) => /You left the focus view before its turn/.test(x.body)), [true, true]);
+});
+
+test("one that waited its turn gets its full time to start: its card doesn't offer ▶ while it still may", () => {
+  const r = shown([card("a"), card("b")], { view: "grid" });
+  r.press("run-go-t1-a");
+  r.press("run-go-t1-b");
+  host.now += RUN_START_FOR - 1000;
+  land();
+  assert.deepEqual(ran(), ["a", "b"]);
+  host.now += 2000;
+  assert.equal(launchStatus(host.shared["kit.runLaunch"], "t1", card("b")).text, "starting…");
+});
+
+test("the second waits until the first one's terminal has its name, so both are named", () => {
+  const r = shown([card("a"), card("b")], { view: "grid" });
+  host.panes = [{ pane: "p1", terminal: "t1", tab: "b1", cwd: "/w" }];
+  r.press("run-go-t1-a");
+  r.press("run-go-t1-b");
+  host.shared["kit.viewWant"] = null;
+  const s = new Signals();
+  for (let i = 0; i < 3; i++) Signals.prototype.runAfter.call(s, "focus");
+  assert.deepEqual(ran(), ["a"], "Herdr hasn't listed its terminal yet");
+  assert.ok(host.shared["kit.afterView"], "the second still waits");
+  host.panes.push({ pane: "p2", terminal: "t2", tab: "b1" });
+  Signals.prototype.namePanes.call(s);
+  host.onRun = (a) => { if (a === "pane.split") host.panes.push({ pane: "p3", terminal: "t3", tab: "b1" }); };
+  Signals.prototype.runAfter.call(s, "focus");
+  assert.deepEqual(ran(), ["a", "b"]);
+  assert.deepEqual(host.runs.filter(([a]) => a === "pane.rename").map(([, o]) => [o.pane, o.name]), [["p2", "▶ label-a"], ["p3", "▶ label-b"]]);
 });
 
 /** herdr-signals at its handoff step, without starting it. */
@@ -384,14 +546,13 @@ test("a log handed over from the grid opens, or says why it didn't and where it 
   }
 });
 
-test("a log still waiting for the grid to close says so when another press takes its place", () => {
+test("a log waiting for the grid to close keeps its place when a Run is pressed after it", () => {
   const r = shown([card("a", { ...DONE, exit: 2, log: LOG }), card("b")], { view: "grid" });
   r.press("run-log-t1-a");
-  r.press("run-log-t1-a");
-  assert.equal(host.notes.length, 0, "the same log again is no news");
   r.press("run-go-t1-b");
-  assert.equal(host.notes.length, 1);
-  assert.ok(host.notes[0].body.includes(LOG));
+  assert.deepEqual(host.notes, []);
+  land();
+  assert.deepEqual(ran(), ["log", "b"]);
 });
 
 // --- results whose agent is gone ---

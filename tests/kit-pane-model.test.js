@@ -49,6 +49,21 @@ test("an agent with no model record shows model ?", () => {
   assert.ok(w.includes("model ?"));
 });
 
+test("a renamed terminal shows its name, and share mode hides it", () => {
+  const draw = (share, name) => {
+    header({ props: { pane: "p1" }, agents: [] });
+    host.panes = [{ pane: "p1", terminal: "t1", cwd: "/home/test/repo", title: "zsh", name, status: null, program: { name: "zsh", shell: true } }];
+    host.shared["kit.share"] = share;
+    const v = new KitPane();
+    const cx = fakeCx();
+    v.init({}, cx);
+    return words(v.render(cx));
+  };
+  assert.ok(draw(false, "▶ Build the site").includes("▶ Build the site"));
+  assert.ok(!draw(true, "▶ Build the site").some((x) => /Build the site/.test(x)), "a card's label can say what the work is");
+  assert.ok(draw(false, null).includes("zsh"));
+});
+
 test("a header with no published agent (a plain shell) has no chip", () => {
   const w = header({ props: { pane: "p1" }, agents: [] });
   assert.ok(!w.includes("model ?") && !w.some((x) => /Codex/.test(x)));
