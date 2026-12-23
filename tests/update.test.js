@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buttonTexts } from "../herdr/mods/herdr-signals/strip-fit.js";
-import { UPDATE_EVERY_MS, checkNotes, parseCheck, parseSource, updateButton, updateDue } from "../herdr/mods/herdr-signals/update.js";
+import { UPDATE_EVERY_MS, checkNotes, parseCheck, parseSource, updateButton, updateChip, updateDue } from "../herdr/mods/herdr-signals/update.js";
 
 test("checkNotes: a fetch that failed and a reason there is no telling, beside the answer", () => {
   assert.deepEqual(checkNotes(""), { offline: false, problem: null });
@@ -47,6 +47,13 @@ test("updateDue: at once, then every 3 hours, and never while switched off", () 
   assert.equal(updateDue(0, null, false), false);
   assert.equal(updateDue(999, 1000, true), true, "a clock set back would otherwise put the next check off by as much");
   assert.equal(updateDue(999, 1000, false), false);
+});
+
+test("updateChip: the accent, in the first ink that reads on it; the text colour when a theme has no plain accent", () => {
+  const t = { accent: "#7fd4b0", background: "#0c1a18", foreground: "#cfe3d8" };
+  assert.deepEqual(updateChip(t), { fill: "#7fd4b0", ink: "#0c1a18" });
+  assert.deepEqual(updateChip({ ...t, background: "#7fd4b0" }), { fill: "#7fd4b0", ink: "#000000" }, "neither of the theme's own reads");
+  assert.deepEqual(updateChip({ ...t, accent: null }), { fill: "#cfe3d8", ink: "#0c1a18" });
 });
 
 test("updateButton: names the version, else counts the changes", () => {

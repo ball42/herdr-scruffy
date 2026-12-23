@@ -9,7 +9,7 @@ import { h_flex } from "gpui-base";
 import { notify, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
 import { behindShort, behindText, behindTile, behindTip } from "./behind.js";
 import { LABEL_MAX, NAME_MAX, tilePlan } from "./fit.js";
-import { BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, withCard } from "./look.js";
+import { askText, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -78,10 +78,11 @@ export default class KitPane extends View {
     const pinned = Boolean(kit?.pinned);
     // In the grid: the terminals in this agent's tab the grid doesn't show, and one button to them.
     const viewKey = shared("kit.viewKey") ?? null;
-    const openFocus = () => {
-      setShared("kit.afterView", { view: "focus", address: p.terminal });
-      setShared("kit.viewWant", "focus");
-    };
+    const openFocus = () => openInFocus(p.terminal, { shared, setShared });
+    // What waits for the focus view says so where its button was, first in line or 2nd (look.js viewThen).
+    const after = shared("kit.afterView");
+    const short = (text) => (text === OPENING ? OPENING_SHORT : text.replace("Open log", "log"));
+    const openText = tile ? askText(after, p.terminal, { what: "Open" }) : null;
     const shownHere = (shared("herdr-kit")?.agents ?? []).map((a) => a.address);
     const behind = tile ? behindTile(panes(), p, [p.terminal, ...shownHere, ...(shared("kit.grid")?.tiles ?? [])], kit?.runs ?? []) : null;
     const kind = kit?.attention.kind ?? null;
@@ -109,6 +110,10 @@ export default class KitPane extends View {
     const held = runs.some((r) => r === r0 || (r0?.step && r.step && r.of === r0.of)
       ? launchStatus(launches, p.terminal, r)?.held : false);
     const going = Boolean(live) || held;
+    const goText = launch0?.held ? askText(after, p.terminal, { launch: runKey(p.terminal, r0), what: launch0.n > 1 ? `Run all ${launch0.n}` : "Run" }) : null;
+    const logText = r0?.state?.log ? askText(after, p.terminal, { log: r0.state.log, what: "Open log" }) : null;
+    // While its Run waits, the last run's log is still the one to open.
+    const logs = Boolean(r0?.state?.log) && (!going || Boolean(goText));
     const lost = runs.filter((r) => r.state?.state !== "running").map((r) => undelivered(r.state)).find(Boolean) ?? null;
     runTick(this, Boolean(live), cx);
     // The header only shows a card that hasn't run clean, so ▶ never needs a
@@ -128,12 +133,12 @@ export default class KitPane extends View {
       } : null,
       run: r0 ? {
         label: runLabel,
-        notes: [live ? runningText(live.state) : null, !going && !launch0 && st0?.tip ? st0.text : null, launch0?.text ?? null,
+        notes: [live ? runningText(live.state) : null, !going && !launch0 && st0?.tip ? st0.text : null, goText ? null : launch0?.text ?? null,
           !going && wait0 != null ? `⚠ waits on step ${wait0}` : null].filter(Boolean),
-        go: !going && wait0 == null ? goLabel(st0) : null, all: !going && seq0 ? `▶ Run all ${seq0.length}` : null,
-        log: !going && Boolean(r0.state?.log), copy: "Copy", x: true, more: runs.length > 1 ? `+${runs.length - 1} on the rail` : null,
+        go: goText ?? (!going && wait0 == null ? goLabel(st0) : null), goShort: goText ? short(goText) : null, all: !going && seq0 ? `▶ Run all ${seq0.length}` : null,
+        log: logText ?? (logs ? "log" : null), logShort: logText ? short(logText) : null, copy: "Copy", x: true, more: runs.length > 1 ? `+${runs.length - 1} on the rail` : null,
       } : null,
-      behind: behind ? { full: behindText(behind), short: behindShort(behind) } : null,
+      behind: openText ? { full: openText, short: short(openText) } : behind ? { full: behindText(behind), short: behindShort(behind) } : null,
     }) : null;
     const plan = this.plan;
     const keep = (k) => !plan?.drop.has(k);
@@ -165,16 +170,19 @@ export default class KitPane extends View {
         .when(keep("label"), (e) => e.child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(plan?.labelMax ?? LABEL_MAX).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(runLabel)))
         .when(Boolean(live), (e) => e.child(div().flex_none().text_size(11).text_color(t.foreground).child(runningText(live.state))))
         .when(!going && !launch0 && Boolean(st0?.tip), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(st0.tip).child(st0.text)))
-        .when(Boolean(launch0), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
+        .when(Boolean(goText), (e) => e.child(waitPill(t, `kp-run-wait-${pane}`, plan?.go === "short" ? short(goText) : goText)))
+        .when(Boolean(launch0) && !goText, (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
         .when(!going && wait0 == null, (e) => e.child(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE)
           .when(!keep("label"), (b) => b.tooltip(`${r0.label}\n\n${r0.command}`))))
         .when(!going && wait0 != null, (e) => e.child(div().flex_none().text_size(11).text_color(ORANGE).child(`⚠ waits on step ${wait0}`)))
         .when(!going && Boolean(seq0) && keep("all"), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
-        .when(!going && Boolean(r0.state?.log) && keep("log"), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }, r0.label))))
+        .when(Boolean(logText), (e) => e.child(waitPill(t, `kp-log-wait-${pane}`, plan?.go === "short" ? short(logText) : logText)))
+        .when(logs && !logText && keep("log"), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }, r0.label))))
         .when(keep("copy"), (e) => e.child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2))))
         .when(keep("x"), (e) => e.child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), HEADER_INK)))
         .when(runs.length > 1 && keep("more"), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
-      .when(Boolean(behind), (el) => el.child(pill(t, `kp-behind-${pane}`, plan?.behind === "short" ? behindShort(behind) : behindText(behind), openFocus)
+      .when(Boolean(openText), (el) => el.child(waitPill(t, `kp-open-wait-${pane}`, plan?.behind === "short" ? short(openText) : openText)))
+      .when(Boolean(behind) && !openText, (el) => el.child(pill(t, `kp-behind-${pane}`, plan?.behind === "short" ? behindShort(behind) : behindText(behind), openFocus)
         .role("button").accessibility_label(behindText(behind)).tab_index(0)
         .focus((s) => s.border_color(t.foreground))
         .tooltip(behindTip(behind, name, viewKey, share))))
@@ -192,7 +200,7 @@ export default class KitPane extends View {
         .when(Boolean(kit), snoozeButtons)
         .child(this.textButton(t, `kp-p-${pane}`, pinned ? "unpin" : "⚲ pin", togglePin))
         .child(this.textButton(t, `kp-s-${pane}`, lit ? "▦ grid" : "⤢ spotlight", toggleSpot))
-        .child(this.textButton(t, `kp-o-${pane}`, "↗ open", openFocus).tooltip(viewKey ? `Open in the focus view (${viewKey} switches views)` : "Open in the focus view")))
+        .when(!openText, (e) => e.child(this.textButton(t, `kp-o-${pane}`, "↗ open", openFocus).tooltip(viewKey ? `Open in the focus view (${viewKey} switches views)` : "Open in the focus view"))))
       .when(this.hovered && !tile, (el) => el
         .when(Boolean(kit), snoozeButtons)
         .child(this.button(t, `kp-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))

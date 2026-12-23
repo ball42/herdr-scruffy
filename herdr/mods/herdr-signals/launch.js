@@ -13,19 +13,39 @@ const SHOWN_AFTER = 5000;
 /** How long a result may be on its way (look.js SEND_FOR). */
 export const SEND_FOR = 2 * 60_000;
 
+/** Why a request's view isn't there: it never came, or it went while the request (`queued`) waited its turn in it. */
+const notShown = (after) => (after?.queued ? "You left the focus view before its turn" : "The focus view didn't open");
+
 /**
  * Why the Run card launch in `after` (kit.afterView) doesn't start, or null when
  * it does. `step` is view.js afterStep's answer, `pane` the agent's pane, if any.
  */
 export function launchProblem(after, step, pane, now) {
-  if (step !== "run") return "The focus view didn't open, so nothing ran.";
+  if (step !== "run") return `${notShown(after)}, so nothing ran.`;
   if (after?.launch && !(now - after.launch.at < LAUNCH_FOR)) return "The grid took too long to close, so nothing ran.";
   return pane ? null : "The agent's pane is gone, so nothing ran.";
 }
 
+/**
+ * The kit.afterView that follows `after`: the request next in line with the rest behind it, or null. It is
+ * marked `queued` once the focus view has shown (`landed`). Each Run still in time gets its time to start anew, as the wait wasn't its own.
+ */
+export function nextAsk(after, now, landed) {
+  const [first, ...rest] = (Array.isArray(after?.next) ? after.next : [])
+    .map((x) => (x.launch && now - x.launch.at < LAUNCH_FOR ? { ...x, launch: { ...x.launch, at: now } } : x));
+  return first ? { ...first, ...(landed ? { queued: true } : {}), ...(rest.length ? { next: rest } : {}) } : null;
+}
+
+/** kit.runLaunch with the times nextAsk gave the Runs in `after`, so a card holds its button as long as its Run may start. */
+export function launchesOf(after, launches, now) {
+  const next = { ...(launches ?? {}) };
+  for (const x of [after, ...(after?.next ?? [])]) if (x?.launch?.at === now && next[x.launch.key]) next[x.launch.key] = { ...next[x.launch.key], at: now };
+  return next;
+}
+
 /** Why the log in `after` (kit.afterView's `log`) doesn't open, or null when it does. `step` and `pane` as for launchProblem. */
-export function logProblem(step, pane) {
-  if (step !== "run") return "The focus view didn't open.";
+export function logProblem(after, step, pane) {
+  if (step !== "run") return `${notShown(after)}.`;
   return pane ? null : "The agent's pane is gone.";
 }
 

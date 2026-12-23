@@ -83,6 +83,24 @@ test("a 4-column tile (about 300 px) gives up all it can, and Open keeps its gly
   assert.ok(hasIcon(tileAt(400).el) && hasFolder(tileAt(400).el));
 });
 
+test("a narrow tile whose Run and Open wait for the focus view keeps both, in shorter words", () => {
+  const now = Date.now();
+  const at = (width) => {
+    const { view } = tileAt(null);
+    host.shared["kit.runLaunch"] = { "t1:Build the production site bundle": { at: now, was: "", n: 1 } };
+    host.shared["kit.afterView"] = { view: "focus", address: "t1", argv: ["zsh"], launch: { key: "t1:Build the production site bundle", label: "x", at: now }, next: [{ view: "focus", address: "t1" }] };
+    call(view.render(fakeCx()), "on_size_change")({ width, height: 28 }, { notify() {} });
+    const el = view.render(fakeCx());
+    assert.ok(view.plan.need <= width, `${view.plan.need} px of ${width}`);
+    assert.equal(byId(el, "kp-run-p1"), undefined);
+    assert.equal(byId(el, "kp-behind-p1"), undefined);
+    return words(el);
+  };
+  assert.ok(at(1600).includes("◌ Opening in Focus…"));
+  const w = at(300);
+  assert.ok(w.includes("◌ Focus…") && w.includes("2nd: Open"), w.join(" | "));
+});
+
 test("a wide tile gives nothing up", () => {
   const { el, view } = tileAt(1600);
   assert.equal(view.plan.drop.size, 0);

@@ -32,7 +32,7 @@ import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, s
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
-import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, logProblem, logToast, lostResults, lostToast, shownRuns } from "./launch.js";
+import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
 import { viewKey, viewTip } from "./view-key.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
@@ -63,7 +63,7 @@ import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } 
 import { permFiles, permStep } from "./perms.js";
 import { chooseRailOrder, openCard, railList, readRailOrder, validRailOrder, withRailConfig } from "./rail-order.js";
 import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups, withGuestButtons } from "./addons.js";
-import { checkNotes, parseCheck, parseSource, updateButton, updateDue } from "./update.js";
+import { checkNotes, parseCheck, parseSource, updateButton, updateChip, updateDue } from "./update.js";
 
 const DEFAULTS = {
   discord_webhook: "",
@@ -1804,13 +1804,20 @@ export default class Signals extends View {
     return Object.hasOwn(activeScenes(), scene) ? scene : defaultScene();
   }
 
-  /** kit.afterView ({view, address, argv?, launch?, log?, name?}): once `view` is shown, focus that Claude and maybe split under it, the split named `name`. A Run card's (`launch`) that can't start says why, and a log's (`log`, where it is) that can't open says that and where. */
+  /** kit.afterView ({view, address, argv?, launch?, log?, name?}): once `view` is shown, focus that Claude and maybe split under it, the split named `name`. A Run card's (`launch`) that can't start says why, and a log's (`log`, where it is) that can't open says that and where. Those lined up behind it (`next`) follow one a pass, each once. */
   runAfter(view) {
     const after = shared("kit.afterView") ?? null;
     const step = afterStep(after, view, (shared("kit.viewWant") ?? null) !== null);
     if (!step || step === "wait") return;
-    setShared("kit.afterView", null);
     const p = Array.isArray(after.argv) ? panes().find((x) => x.terminal === after.address) : null;
+    // The one before it is done once its terminal has its name (or none is coming): two unnamed ones in a tab can't be told apart.
+    if (after.queued && step === "run" && p && claimTab(shared("kit.paneNames"), p.tab, Date.now()).busy) return;
+    const next = nextAsk(after, Date.now(), step === "run" || after.queued);
+    setShared("kit.afterView", next);
+    if (next) {
+      setShared("kit.runLaunch", launchesOf(next, shared("kit.runLaunch"), Date.now()));
+      this.again = true;
+    }
     // The card says why, and a toast too: the card may have gone with the agent.
     const failed = (why) => {
       setShared("kit.runLaunch", launchFailed(shared("kit.runLaunch"), after.launch, why, Date.now()));
@@ -1818,7 +1825,7 @@ export default class Signals extends View {
     };
     const why = after.launch ? launchProblem(after, step, p, Date.now()) : null;
     if (why) { failed(why); return; }
-    const noLog = after.log ? logProblem(step, p) : null;
+    const noLog = after.log ? logProblem(after, step, p) : null;
     if (noLog) { notify(logToast(noLog, after.log)); return; }
     if (step !== "run") return;
     try {
@@ -2688,11 +2695,12 @@ export default class Signals extends View {
     const pin = pinOf(this.writtenTheme);
     const mode = shared("kit.appearance") ?? null;
     const b = buttonTexts(level, sceneName, grid, sceneLook(pin, mode), buttons, sharing, plan.hide);
-    const btn = (id, text, tip, go, alert = null) => {
+    const btn = (id, text, tip, go, alert = null, chip = null) => {
       const el = div().id(id).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
-        .hover((st) => st.text_color(t.foreground))
+        .hover((st) => (chip ? st.bg(chip.fill).text_color(chip.ink) : st.text_color(t.foreground)))
         .child(text)
         .when(Boolean(alert), (e) => e.flex().gap(4).child(div().text_color(t.blocked).child(`· ${alert}`)))
+        .when(Boolean(chip), (e) => e.py(1).bg(chip.fill).text_color(chip.ink).font_semibold())
         .on_click((_e, bcx) => go(bcx));
       return level === "full" ? el : el.tooltip(tip);
     };
@@ -2724,7 +2732,7 @@ export default class Signals extends View {
     right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
     const extraTexts = [...b.addons]; // in the order of `buttons`
-    if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx)));
+    if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx), null, updateChip(t)));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     addonButtons.forEach((ab, i) => {
       const words = ab.alert ? extraTexts[i].slice(0, -(ALERT_SEP.length + ab.alert.length)) : extraTexts[i];
