@@ -463,7 +463,7 @@ export function cardFills(t, here = null) {
 }
 
 /**
- * A pane header button's label (the run ✕, Show, the hover buttons): as PILL_INK, but worked
+ * A pane header button's label (the run ✕, Show, the ⋯): as PILL_INK, but worked
  * out for the header's own fill, the theme's background, plain and hovered. Set by useTheme.
  */
 export let HEADER_INK = "#8b949e";

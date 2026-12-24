@@ -166,7 +166,7 @@ test("a header's text is estimated from measured widths: never narrower than Her
 });
 
 test("a tile gives up no more than it must: a part given up early comes back when a later one made the room", () => {
-  const { el, view } = tileAt(400);
+  const { el, view } = tileAt(430);
   assert.ok(words(el).includes("O"), "the model's letter is back once the Run card's words went");
   assert.ok(hasIcon(el) && words(el).includes("▶ 2 terminals · Open"));
   // Whatever is still left out has no room: adding it back alone would clip Open.
@@ -176,7 +176,7 @@ test("a tile gives up no more than it must: a part given up early comes back whe
     assert.ok(v.plan.need <= width, `${width}: needs ${v.plan.need}`);
     for (const k of v.plan.drop) if (PX[k]) assert.ok(v.plan.need + PX[k] > width - 1, `${width}: ${k} would fit in the ${width - v.plan.need} px left`);
   }
-  assert.equal(view.width, 400);
+  assert.equal(view.width, 430);
 });
 
 const NOW = 1_000_000;
@@ -228,7 +228,7 @@ test("at 190 px a blocked tile keeps its state, its Run and a glyph and a count 
 });
 
 test("at 190 px it holds for a stopped agent, a pinned one, and requests that wait for the focus view", () => {
-  for (const a of [blocked({ stopped: { since: 1, words: "x" } }), blocked({ pinned: true })]) {
+  for (const a of [blocked({ stopped: { since: 1, words: "x" } }), blocked({ pinned: true }), blocked({ pinned: true, runs: [{ ...card("Build"), state: { state: "stopped", ended: 1, log: "/x" } }] })]) {
     const { el, view } = tileAt(190, [a]);
     assert.ok(view.plan.need <= 190, `needs ${view.plan.need}`);
     assert.ok(words(el).includes(a.stopped ? "■ Stopped" : "Needs you"));
@@ -241,7 +241,7 @@ test("at 190 px it holds for a stopped agent, a pinned one, and requests that wa
   const el = view.render(fakeCx());
   assert.ok(view.plan.need <= 190, `needs ${view.plan.need}`);
   const w = words(byId(el, "kp-open-wait-p1"));
-  assert.deepEqual(w, ["◌ ▶ 2"]);
+  assert.deepEqual(w, ["◌ 2"]);
   assert.ok(call(byId(el, "kp-open-wait-p1"), "tooltip").includes("2nd: Open"));
   assert.deepEqual(words(byId(el, "kp-run-wait-p1")), ["◌ Run"]);
   assert.ok(call(byId(el, "kp-run-wait-p1"), "tooltip").includes("◌ Opening in Focus…"));
@@ -270,9 +270,14 @@ test("the flare stays inside the narrowest tile's smaller side padding, off its 
 });
 
 test("the Run row's own words never outgrow what the plan counted: the header is drawn no wider than its tile", async () => {
-  const { across } = await import("./support/across.js");
+  const { across, around } = await import("./support/across.js");
+  const { kidsOf } = await import("./support/layout.js");
   for (const [what, state, over] of [["is new", null, {}], ...HELD]) for (const width of [190, 230, 300, 340, 400]) {
     const { el, view } = withRun(width, state, over);
-    assert.ok(across(el) <= width + 1, `${what} at ${width}: drawn ${across(el)}, planned ${view.plan.need}`);
+    // The bar's words are in a part of their own that gives way; its children and the ⋯ are what must fit.
+    const [said, dots] = kidsOf(el);
+    const wide = around(el) + kidsOf(said).reduce((s, k) => s + across(k) + call(el, "gap"), 0) + across(dots);
+    assert.ok(wide <= width + 1, `${what} at ${width}: drawn ${wide}, planned ${view.plan.need}`);
+    assert.equal(call(dots, "id"), "kp-menu-p1");
   }
 });

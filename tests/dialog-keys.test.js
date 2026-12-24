@@ -136,6 +136,6 @@ test("every dialog the kit opens binds Tab itself", () => {
   for (const mod of readdirSync(mods)) for (const f of readdirSync(new URL(`${mod}/`, mods)).filter((x) => x.endsWith(".js"))) {
     for (const [, m] of readFileSync(new URL(`${mod}/${f}`, mods), "utf8").matchAll(/mod: "(kit-[a-z-]+)", kind: "(?:dialog|popup)"/g)) opened.add(m);
   }
-  assert.deepEqual([...opened].sort(), ["kit-jump", "kit-keys", "kit-preview", "kit-scenes", "kit-update"]);
-  for (const m of opened) assert.match(readFileSync(new URL(`${m}/main.js`, mods), "utf8"), /bind_keys|new DialogKeys\(/, m);
+  assert.deepEqual([...opened].sort(), ["kit-jump", "kit-keys", "kit-pane", "kit-preview", "kit-scenes", "kit-update"]);
+  for (const m of opened) assert.ok(["main.js", "menu-view.js"].some((f) => existsSync(new URL(`${m}/${f}`, mods)) && /bind_keys|new DialogKeys\(/.test(readFileSync(new URL(`${m}/${f}`, mods), "utf8"))), m);
 });

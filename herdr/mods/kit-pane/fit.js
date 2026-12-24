@@ -5,7 +5,7 @@
 // the header gives things up, in order, before Open is clipped: the repeats,
 // the extra Run buttons, then shorter words. Pure: kit-pane/main.js measures
 // the tile (on_size_change) and draws what the plan keeps.
-import { PILL_SIDES, pillPx, textPx } from "./text-px.js";
+import { PILL_SIDES, pillPx as fullPill, textPx } from "./text-px.js";
 
 export { textPx };
 
@@ -27,6 +27,10 @@ export const METRICS = {
   ICON: 14, // the program's icon
   MARK: 16, // the state's glyph: 14 or 16 by scene
   SPINNER: 12,
+  MENU: 20, // the ⋯ at its right end, which is always there
+  MENU_TIGHT: 16, // and in the narrowest tile, where a button's px(6) sides are px(3)
+  PILL_TIGHT: 3,
+  GAP_TIGHT: 3,
 };
 
 /** The longest the name and the Run card's label may be (main.js's max_w), and how short a plan cuts them. */
@@ -46,29 +50,30 @@ const text = (s, px, max = Infinity) => Math.min(textPx(s, px), max);
  * `name:shortest`, `card` (the card's glyph: the Run button says there is one), `word:short` (the stopped state's long words),
  * `note:short` (a run's note keeps a glyph and a word: "▶ running", "⚠ step 1"), `behind:short` (Open keeps its
  * glyph, count and word), `folder` (it has no width left by then, only a gap) and `icon` (the program's).
- * Under about 280 px: `note` (how the last run went goes to the tooltip of ▶ Retry, which stays), `behind:count`
- * (Open is a glyph and a count: "▶ 2"), `gap:small` (the header's own gaps), `go:least` (a Run that waits for the focus view: "◌ Run"), `logwait` (a log
- * that waits for it, to the Run button's tooltip) and, last of all, `name` (to the
- * tooltip of the state's word). The way to the terminals and the Run button are never dropped, and every state
+ * Under about 300 px: `note` (how the last run went goes to the tooltip of ▶ Retry, which stays), `gap:small` (the
+ * header's own gaps), `behind:count` (Open is a glyph and a count: "▶ 2"), `go:least` (a Run that waits for the focus view: "◌ Run"), `logwait` (a log
+ * that waits for it, to the Run button's tooltip), `pin` (its mark, to the ⋯'s tooltip), `tight` (the gaps again and the buttons' own sides, the ⋯'s too) and, last of all, `name` (to the
+ * tooltip of the state's word). The way to the terminals, the Run button and the ⋯ are never dropped, and every state
  * keeps a glyph and a word.
  */
 export const STEPS = [
   "more", "hint", "ask", "waited", "log", "all", "copy",
   "model:short", "model:letter", "go:short", "label:short", "name:short", "word:short", "note:short",
   "x", "label", "card", "model", "name:shortest", "behind:short", "folder", "icon",
-  "note", "behind:count", "gap:small", "go:least", "logwait", "name",
+  "note", "gap:small", "behind:count", "go:least", "logwait", "pin", "tight", "name",
 ];
 
 /**
  * The px the header needs, from `parts` (what main.js would draw, see tilePlan) under `plan`.
- * Everything up to and including Open counts: what comes after it can only clip itself.
+ * Everything up to and including Open counts, and the ⋯: what comes between those two can only clip itself.
  */
 export function tileNeed(parts, plan) {
   const M = METRICS;
   const has = (k) => !plan.drop.has(k);
   const items = [];
+  const pillPx = (s) => fullPill(s) - (plan.tight ? 2 * (6 - M.PILL_TIGHT) : 0);
   if (parts.icon && has("icon")) items.push(M.ICON);
-  if (parts.pin) items.push(textPx("⚲", M.TEXT));
+  if (parts.pin && has("pin")) items.push(textPx("⚲", M.TEXT));
   if (has("name")) items.push(text(parts.name, M.TEXT, plan.nameMax));
   if (parts.hint && has("hint")) items.push(text(parts.hint, M.TEXT, HINT_MAX));
   if (parts.folder && has("folder")) items.push(0); // flex_1: it shrinks to nothing, but keeps its gap
@@ -94,7 +99,8 @@ export function tileNeed(parts, plan) {
     if (r.more && has("more")) items.push(textPx(r.more, M.SMALL));
   }
   if (parts.behind) items.push(pillPx(parts.behind[plan.behind]));
-  const [pad, gap] = plan.small ? [M.PAD_SMALL, M.GAP_SMALL] : [M.PAD, M.GAP];
+  items.push(plan.tight ? M.MENU_TIGHT : M.MENU);
+  const [pad, gap] = plan.small ? [M.PAD_SMALL, plan.tight ? M.GAP_TIGHT : M.GAP_SMALL] : [M.PAD, M.GAP];
   return Math.ceil(pad + items.reduce((s, x) => s + x, 0) + gap * Math.max(0, items.length - 1));
 }
 
@@ -108,7 +114,7 @@ export const noteText = (n, plan) => (plan?.note === "short" && n.short) || n.fu
  * What a tile's header draws at `width` px: `{drop, model, nameMax, labelMax, word, note, go, behind, small, need}`,
  * `drop` the set of parts left out (STEPS' keys), `model` the chip's size ("full", "short", "letter"),
  * `word` the blocked state's words ("full" or "short"), `note` the run's notes' ("full" or "short"),
- * `behind` Open's ("full", "short" or "count"), `small` whether the header's gaps are the small ones.
+ * `behind` Open's ("full", "short" or "count"), `small` whether the header's gaps are the small ones, `tight` whether its buttons' sides are.
  * Null while the width is unknown: the header is drawn as it always was.
  * @param parts {icon, pin, name, hint, folder, model: {full, short, letter}|null, spinner,
  *   blocked: {card, word, short, waited, ask}|null,
@@ -139,10 +145,11 @@ export function tilePlan(width, parts) {
 
 /** The plan with the `given` steps (in STEPS' order) taken, and the px it needs. */
 function planOf(given, parts) {
-  const plan = { drop: new Set(), model: "full", nameMax: NAME_MAX, labelMax: LABEL_MAX, word: "full", note: "full", go: "full", behind: "full", small: false, need: 0 };
+  const plan = { drop: new Set(), model: "full", nameMax: NAME_MAX, labelMax: LABEL_MAX, word: "full", note: "full", go: "full", behind: "full", small: false, tight: false, need: 0 };
   for (const step of given) {
     const [key, how] = step.split(":");
-    if (!how) plan.drop.add(key);
+    if (step === "tight") plan.tight = true;
+    else if (!how) plan.drop.add(key);
     else if (key === "model") plan.model = how;
     else if (key === "label") plan.labelMax = LABEL_SHORT;
     else if (key === "name") plan.nameMax = how === "short" ? NAME_SHORT : NAME_SHORTEST;
@@ -173,6 +180,7 @@ function present(parts, key) {
     case "note": return (r.notes ?? []).some((n) => n.onGo);
     case "label": return Boolean(r.label);
     case "model": return Boolean(parts.model);
+    case "pin": return Boolean(parts.pin);
     case "folder": return Boolean(parts.folder);
     case "icon": return Boolean(parts.icon);
     default: return true;
