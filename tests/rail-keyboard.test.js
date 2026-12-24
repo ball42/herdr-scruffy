@@ -468,6 +468,7 @@ function windowed(u, view, zoom = 1) {
   const draw = u.draw;
   let asked = 0;
   host.settings = { zoom };
+  u.r.scroll.view = view;
   u.draw = () => {
     for (let i = 0; i < 9; i++) {
       draw();
@@ -591,4 +592,93 @@ test("scrolling to a text box moves no row, and with it open the other rows are 
   host.focused = { terminal: "t6", pane: "p6" };
   u.draw();
   assert.ok(port.shows(u.byId("row-t6")));
+});
+
+/** A rail 320 px tall by default, seven agents, the `i`th one `over`; its card opened with `key` from the keyboard. */
+async function opened(i, over, { view = 320, zoom = 1, key = "enter" } = {}) {
+  const u = rail(Array.from({ length: 7 }, (_, n) => agent(`t${n}`, n === i ? over : {})), { focused: { terminal: "zz", pane: "p9" } });
+  const kind = over.menu ? "question" : "permission";
+  host.exec = async (_c, args) => ({ code: 0, stderr: "", stdout: args.includes("get") ? JSON.stringify({ status: { app: "claude-code", state: over.status, kind, msg: "p" } }) : over.perm ? CLAUDE : "" });
+  const port = windowed(u, view, zoom);
+  u.draw();
+  enter(u);
+  for (let n = 0; n < i; n++) await u.key("down");
+  await u.key(key);
+  await u.cx.settle(); u.draw();
+  return { u, port };
+}
+const optionsOf = (u, i) => walk(u.root).filter((e) => new RegExp(`^(perm|menu)-t${i}-[\\d-]+$`).test(call(e, "id") ?? ""));
+
+test("a card opened from the keyboard shows its options, on the first, a middle and the last row", async () => {
+  for (const [what, over, n] of [["permission", PICKS.Deny.over, 3], ["menu", PICKS.Other.over, 3]]) for (const runs of [[], CARDS]) for (const zoom of [1, 1.25]) for (const i of [0, 3, 6]) {
+    const { u, port } = await opened(i, { ...over, runs }, { zoom });
+    assert.equal(u.at(), "(rail)");
+    const opts = optionsOf(u, i);
+    assert.equal(opts.length, n);
+    for (const el of opts) assert.ok(port.shows(el), `${what}, row ${i + 1}, ${runs.length} Run cards: ${call(el, "id")} is at ${JSON.stringify(port.at.get(el))}, the window at ${port.top}`);
+  }
+});
+
+test("] brings the next card's options into view too, and a card with no options shows from its head", async () => {
+  const list = Array.from({ length: 7 }, (_, n) => agent(`t${n}`, n === 1 || n === 6 ? PICKS.Other.over : {}));
+  const u = rail(list, { focused: { terminal: "zz", pane: "p9" } });
+  host.exec = async (_c, args) => ({ code: 0, stderr: "", stdout: args.includes("get") ? JSON.stringify({ status: { app: "claude-code", state: "blocked", kind: "question", msg: "p" } }) : "" });
+  const port = windowed(u, 320);
+  u.draw(); enter(u);
+  await u.key("down"); await u.key("enter"); await u.cx.settle(); u.draw();
+  await u.key("]"); await u.cx.settle(); u.draw();
+  assert.equal(u.r.answer.open.address, "t6");
+  for (const el of optionsOf(u, 6)) assert.ok(port.shows(el), call(el, "id"));
+  const tall = await opened(5, { runs: CARDS, status: "working", tool: "Bash" });
+  assert.ok(tall.port.shows(tall.u.byId("rail-head-t5")));
+});
+
+test("a menu taller than the rail shows the question the numbers answer, and the arrows bring the next one", async () => {
+  const over = PICKS["Other on a later question"].over;
+  const { u, port } = await opened(3, over);
+  for (let q = 0; q < 3; q++) {
+    const own = optionsOf(u, 3).filter((e) => call(e, "id").startsWith(`menu-t3-${q}-`));
+    assert.ok(own.length > 3);
+    for (const el of own) assert.ok(port.shows(el), `question ${q + 1}: ${call(el, "id")}`);
+    await u.key("down");
+  }
+});
+
+const LONG = { ...RUN, id: "long", label: "Long", command: Array.from({ length: 30 }, (_, n) => `echo ${n}`).join("\n") };
+const DEEP = {
+  permission: PICKS.Deny.over,
+  menu: PICKS["Other on a later question"].over,
+  "six Run cards": { status: "done", attention: { kind: "done", since: 1 }, pr: { state: "OPEN", number: 4, url: "https://example.com" }, said: "• one\n• two", runs: CARDS },
+  "a set of six": { status: "working", tool: "Bash", runs: CARDS.map((r, n) => ({ ...r, step: n + 1, of: 6 })) },
+  "a run that failed and one unfolded": { status: "working", tool: "Bash", runs: [{ ...RUN, state: { state: "done", code: 1, log: "/l", at: 1 } }, LONG] },
+};
+for (const [what, over] of Object.entries(DEEP)) {
+  test(`Tab and Shift-Tab through an open card with ${what} never leave the keyboard off screen`, async () => {
+    for (const zoom of [1, 1.25]) for (const i of [0, 3, 6]) {
+      const { u, port } = await opened(i, over, { zoom });
+      if (over.runs?.includes(LONG)) { await u.tabTo(/^Show the whole command of Long/); await u.key("enter"); }
+      const inside = new Set();
+      for (const key of ["tab", "shift-tab"]) for (let n = 0; n < 45; n++) {
+        await u.key(key);
+        const box = u.r.answer.typing ? walk(u.root).find((e) => /^(deny|reply|other)-/.test(call(e, "id") ?? "") && call(e, "cursor_text") !== undefined) : null;
+        const el = u.el() ?? box;
+        if (!el || !port.at.has(el) || u.r.stops.current()?.row !== `t${i}`) continue;
+        inside.add(call(el, "id"));
+        assert.ok(port.shows(el), `${what}, row ${i + 1}, ${key}: ${call(el, "id")} is at ${JSON.stringify(port.at.get(el))}, the window at ${port.top}`);
+      }
+      assert.ok(inside.size > 5, `Tab went through the card: ${[...inside]}`);
+      assert.ok(inside.has(`open-t${i}`) && inside.has(`fold-t${i}`));
+    }
+  });
+}
+
+test("the mouse is left alone: a card opened by a click, or the pointer moving over the rail, scrolls nothing", async () => {
+  const { u } = await opened(3, PICKS.Deny.over);
+  await u.key("escape");
+  call(u.root, "on_mouse_move")({}, u.cx);
+  const before = u.r.scroll.scrolled.length;
+  call(u.byId("rail-t3"), "on_click")({ click_count: 1 }, u.cx);
+  u.draw(); await u.cx.settle(); u.draw();
+  assert.equal(u.r.answer.open.address, "t3");
+  assert.equal(u.r.scroll.scrolled.length, before);
 });
