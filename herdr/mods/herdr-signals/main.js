@@ -35,6 +35,7 @@ import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemo
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
 import { viewKey, viewTip } from "./view-key.js";
+import { ClickGuard } from "./click-guard.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend, windowLate } from "./layout.js";
 import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
@@ -194,6 +195,7 @@ export default class Signals extends View {
     this.retired = typeof blockProps?.layout === "string" && blockProps.layout !== "" && blockProps.layout !== KIT_LAYOUT;
     this.retiredLayout = this.retired ? blockProps.layout : null;
     this.retiredAsked = false;
+    this.clicks = new ClickGuard(() => Date.now());
     this.sceneSig = null; // the scene file's text and its themes', as last checked
     this.sceneProblems = []; // the scene file's own problems; the core scenes work without it
     this.sceneNote = null; // {text, at}: a scene request this layout lacks, shown briefly
@@ -2741,10 +2743,23 @@ export default class Signals extends View {
     right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes")));
     if (b.view !== null) right.push(btn("view-switch", b.view, viewTip(grid, shared("kit.viewKey") ?? null), (bcx) => this.command("view-toggle", bcx)));
 
-    return h_flex().id("root").size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()
+    return h_flex().id("root").relative().size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()
       .text_size(12)
       .child(h_flex().flex_1().min_w(leftFloor).overflow_hidden().gap(16).items_center().children(parts))
       .when(meters.length > 0, (el) => el.child(h_flex().min_w(0).flex_shrink_1().overflow_hidden().gap(compact ? 6 : 12).items_center().children(meters)))
-      .child(h_flex().flex_none().gap(compact ? 4 : 16).items_center().children(right));
+      .child(h_flex().flex_none().gap(compact ? 4 : 16).items_center().children(right))
+      .when(!this.retired, (el) => el.child(this.clickGuard(shared("kit.view") ?? null)));
+  }
+
+  /**
+   * Holds clicks for a moment after `view` shows (click-guard.js). "Outside" this pixel is the whole window, and Herdr
+   * hands such a press here before anything under it, so stopping it there keeps it from Herdr's own controls too. The
+   * old view's screen keeps the element drawn for it, which lets its clicks through.
+   */
+  clickGuard(view) {
+    this.clicks.drawn(view);
+    return div().id(`clicks-${view}`).absolute().top(0).left(0).w(1).h(1)
+      .on_size_change(() => this.clicks.shown(view))
+      .on_mouse_down_out((_e, cx) => { if (this.clicks.holds(view)) cx.stop_propagation(); });
   }
 }

@@ -8,6 +8,7 @@ import { checking, exec, focused, home, readTextFile, run, setShared, settings, 
 import { BLUE, INK, ORANGE, PILL_INK, canCompact, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
 import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline, openFill } from "./here.js";
+import { Ladder, fitSpan, onLadder, piece } from "./ladder.js";
 import { focusRing } from "./ring.js";
 import { named, rowId, spoken, stateWords, stop as tabStop } from "./stops.js";
 import {
@@ -42,6 +43,9 @@ function statusOf(r) {
 
 const PART_GAP = 2;  // px between the open card's parts
 const BOX_MT = 6;    // px above a text box
+const OPTS_MT = 9;   // px above a prompt's options
+const OPT_GAP = 5;   // px between options
+const Q_MT = 10;     // px above a menu's question
 const TAIL_ROW = 15;  // px per tail line (10.5 px mono)
 const TAIL_SHOW = 6;  // lines visible before it scrolls
 
@@ -91,9 +95,6 @@ function goButton(t, id, label, enabled, action) {
     .child(label);
 }
 
-/** `els` as the part `name` of `a`'s open card, its height kept for OpenCard.boxAt. A part is drawn whatever is in it, so nothing changes place as a box comes. */
-const part = (rail, a, name, els) => rail.measure(v_flex().id(`card-${name}-${a.address}`).w_full().gap(PART_GAP).children(els), name);
-
 /**
  * The button (or "sending…") and the key hint. After a send that didn't go
  * through there is no button: the terminal may sit mid-answer, so ↗ open.
@@ -134,41 +135,42 @@ function permControls(rail, a, t, font) {
   const codex = p.app === "codex";
   const pick = o.permPick;
   const current = () => rail.open === o && o.perm === p;
-  const rows = p.options.map((opt) => {
+  const rows = () => p.options.map((opt) => {
     const deny = !codex && opt.n === p.deny;
-    return optRow(t, `perm-${a.address}-${opt.n}`, [numKey(t, opt.n, font)], deny ? "Deny…" : opt.label, null,
+    return piece(`opt${opt.n}`, () => optRow(t, `perm-${a.address}-${opt.n}`, [numKey(t, opt.n, font)], deny ? "Deny…" : opt.label, null,
       o.permPick === opt.n, opt.n === 1,
       (_e, cx) => {
         if (codex && !current()) return;
         if (deny) rail.openDeny(cx);
         else rail.permAnswer(opt.n, cx);
-      }, `${opt.n}. ${deny ? "Deny, with a reason" : opt.label}`);
+      }, `${opt.n}. ${deny ? "Deny, with a reason" : opt.label}`));
   });
-  const out = [part(rail, a, "options", [v_flex().mt(9).gap(5).children(rows)])];
-  if (o.denyOpen) out.push(rail.measure(box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny"), "deny"));
+  const out = [piece("options", () => v_flex().mt(OPTS_MT).gap(OPT_GAP).children(rows()), { pad: OPTS_MT, gap: OPT_GAP })];
+  if (o.denyOpen) out.push(piece("deny", () => box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny")));
   const hint = `1–${p.options.length} pick · ⏎ send · Esc close`;
-  const go = o.denyOpen || pick ? goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
+  const go = () => (o.denyOpen || pick ? goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
     if (!codex || (current() && o.permPick === pick)) rail.send(cx);
-  }) : null;
-  out.push(actions(t, o, go, hint));
+  }) : null);
+  out.push(piece("send", () => actions(t, o, go(), hint)));
   return out;
 }
 
 function antigravityControls(rail, a, t, font) {
   const o = rail.open;
   const question = o.agyQuestion;
-  const rows = question.options.map((label, i) =>
+  const rows = () => question.options.map((label, i) => piece(`opt${i + 1}`, () =>
     optRow(t, `agy-choice-${a.address}-${i}`, [numKey(t, i + 1, font)], label, null,
       o.agyPick === i, false, (_e, cx) => {
         if (rail.open !== o || o.sending || !sameAntigravityQuestion(question, o.agyQuestion)) return;
         o.agyPick = i;
         cx.notify();
-      }, `${i + 1}. ${label}`));
+      }, `${i + 1}. ${label}`)));
   const pick = o.agyPick;
-  const button = goButton(t, `agy-go-${a.address}`, "Submit ⏎", pick !== null, (_e, cx) => {
+  const button = () => goButton(t, `agy-go-${a.address}`, "Submit ⏎", pick !== null, (_e, cx) => {
     if (rail.open === o && o.agyPick === pick && sameAntigravityQuestion(question, o.agyQuestion)) rail.send(cx);
   });
-  return [v_flex().mt(9).gap(5).children(rows), actions(t, o, button, "numbers pick · ⏎ submit")];
+  return [piece("options", () => v_flex().mt(OPTS_MT).gap(OPT_GAP).children(rows()), { pad: OPTS_MT, gap: OPT_GAP }),
+    piece("send", () => actions(t, o, button(), "numbers pick · ⏎ submit"))];
 }
 
 function menuControls(rail, a, t, font, ready) {
@@ -181,42 +183,42 @@ function menuControls(rail, a, t, font, ready) {
     const row = (n, label, desc) => {
       const on = ans.picks.includes(n);
       const keys = q.multi ? [numKey(t, n, font), checkKey(on, font)] : [numKey(t, n, font)];
-      return optRow(t, `menu-${a.address}-${qi}-${n}`, keys, label, desc, on, false, (_e, cx) => rail.menuPick(qi, n, cx), `${n}. ${label}`);
+      return piece(`q${qi}-${n}`, () => optRow(t, `menu-${a.address}-${qi}-${n}`, keys, label, desc, on, false, (_e, cx) => rail.menuPick(qi, n, cx), `${n}. ${label}`));
     };
-    return part(rail, a, `q${qi}`, [v_flex().mt(10)
-      .child(h_flex().gap(6).items_center()
+    return piece(`q${qi}`, () => v_flex().mt(Q_MT)
+      .child(piece(`q${qi}-ask`, () => h_flex().gap(6).items_center()
         .when(here, (el) => el.child(div().flex_none().text_size(12).font_semibold().text_color(BLUE).child("›")))
         .child(div().flex_1().min_w(0).text_size(12.5).font_semibold().text_color(here || qs.length === 1 ? t.foreground : t.muted)
           .child(q.question || q.header))
-        .when(q.multi, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("pick any"))))
-      .child(v_flex().mt(5).gap(5)
+        .when(q.multi, (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child("pick any")))))
+      .child(piece(`q${qi}-options`, () => v_flex().mt(OPT_GAP).gap(OPT_GAP)
         .children(q.options.map((op, i) => row(i + 1, op.label, op.description)))
-        .child(row(otherN, "Other…", null)))
-      .when(ans.picks.includes(otherN) && Boolean(rail.inputs.other[qi]), (el) => el.child(rail.measure(box(t, `other-${a.address}-${qi}`, Input.new(rail.inputs.other[qi]), rail.typing === `other${qi}`), `other${qi}`)))]);
+        .child(row(otherN, "Other…", null)), { pad: OPT_GAP, gap: OPT_GAP }))
+      .when(ans.picks.includes(otherN) && Boolean(rail.inputs.other[qi]), (el) => el.child(piece(`other${qi}`, () => box(t, `other-${a.address}-${qi}`, Input.new(rail.inputs.other[qi]), rail.typing === `other${qi}`)))), { pad: Q_MT });
   });
   const hint = qs.length > 1 ? "numbers pick · ↓ next question" : "numbers pick · ⏎ submit";
-  return [...blocks, actions(t, o, goButton(t, `menu-go-${a.address}`, "Submit ⏎", ready, (_e, cx) => rail.send(cx)), hint)];
+  return [...blocks, piece("send", () => actions(t, o, goButton(t, `menu-go-${a.address}`, "Submit ⏎", ready, (_e, cx) => rail.send(cx)), hint))];
 }
 
 function replyControls(rail, a, t, hasText) {
   const o = rail.open;
   return [
-    rail.measure(box(t, `reply-${a.address}`, Textarea.new(rail.inputs.reply), rail.typing === "reply"), "reply"),
-    actions(t, o, goButton(t, `reply-go-${a.address}`, "Send ⏎", hasText, (_e, cx) => rail.send(cx)), a.stopped ? "⇧⏎ new line" : "⇧⏎ new line · Esc close",
-      a.stopped ? stoppedPills(a, t, { open: (_e, cx) => rail.jump(a, cx), leave: (_e, cx) => rail.leave(a, cx) }) : []),
+    piece("reply", () => box(t, `reply-${a.address}`, Textarea.new(rail.inputs.reply), rail.typing === "reply")),
+    piece("send", () => actions(t, o, goButton(t, `reply-go-${a.address}`, "Send ⏎", hasText, (_e, cx) => rail.send(cx)), a.stopped ? "⇧⏎ new line" : "⇧⏎ new line · Esc close",
+      a.stopped ? stoppedPills(a, t, { open: (_e, cx) => rail.jump(a, cx), leave: (_e, cx) => rail.leave(a, cx) }) : [])),
   ];
 }
 
 /** A menu the rail can't answer: its questions and options, read-only. */
 function menuReadOnly(a, t) {
-  return (a.menu?.questions ?? []).map((q) => v_flex().mt(8)
+  return (a.menu?.questions ?? []).map((q, qi) => piece(`q${qi}`, () => v_flex().mt(8)
     .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(q.question || q.header))
-    .children(q.options.map((op, i) => div().text_size(11.5).text_color(t.muted).child(`${i + 1}. ${op.label}`))));
+    .children(q.options.map((op, i) => div().text_size(11.5).text_color(t.muted).child(`${i + 1}. ${op.label}`)))));
 }
 
 /**
  * The open card. `x` carries what main.js draws for every card: {glyph, mark,
- * chip, ctx, edge, meta: [elements], runs: [elements], font, overlay}, plus ready (menu
+ * chip, ctx, edge, meta: [functions that draw one line], runs: a function that draws the Run cards' pieces, font, overlay}, plus ready (menu
  * answers complete) and hasText (a reply typed).
  */
 function expandedCard(rail, agent, t, x) {
@@ -235,21 +237,21 @@ function expandedCard(rail, agent, t, x) {
   else if (kind === "reply") question = a.ask_text;
   else if (blocked) question = a.ask ?? o.shown?.msg ?? null;
   const detail = kind === "permission" ? o.perm?.detail ?? a.perm?.detail ?? null : null;
-  const said = replyBlock(t, a.address, saidLines(a), rail.copied, (key, text, cx) => copyCommand(rail, key, text, cx));
+  const said = saidLines(a).length ? () => replyBlock(t, a.address, saidLines(a), rail.copied, (key, text, cx) => copyCommand(rail, key, text, cx)) : null;
 
-  let controls = [];
-  if (can && kind === "permission") controls = permControls(rail, a, t, x.font);
-  else if (agy) controls = antigravityControls(rail, a, t, x.font);
-  else if (can && kind === "menu") controls = menuControls(rail, a, t, x.font, x.ready);
-  else if (can && kind === "reply") controls = replyControls(rail, a, t, x.hasText);
-  else if (kind === "menu") controls = menuReadOnly(a, t);
-  if (!can && (kind || blocked)) {
-    controls.push(div().mt(9).text_size(11).text_color(t.dim)
-      .child(isRemote(a.address) ? "On another machine: ↗ open to answer there" : "↗ open to answer in the terminal"));
-  }
+  // Drawn after the parts over them: a piece's place is worked out from the ones drawn before it (ladder.js).
+  const answers = () => {
+    if (can && kind === "permission") return permControls(rail, a, t, x.font);
+    if (agy) return antigravityControls(rail, a, t, x.font);
+    if (can && kind === "menu") return menuControls(rail, a, t, x.font, x.ready);
+    if (can && kind === "reply") return replyControls(rail, a, t, x.hasText);
+    return [...(kind === "menu" ? menuReadOnly(a, t) : []), piece("elsewhere", () => div().mt(9).text_size(11).text_color(t.dim)
+      .child(isRemote(a.address) ? "On another machine: ↗ open to answer there" : "↗ open to answer in the terminal"))];
+  };
+  const asks = Boolean(can || kind || blocked);
 
   // The head is the open row's own Tab stop: it carries the row's handle, so the keyboard stays on it as the card opens and closes.
-  const head = focusRing(tabStop(h_flex().id(`rail-head-${a.address}`), rowId(a.address), `${stateWords(a)}: card open, press to close it`), t).rounded(5).gap(7).items_center().cursor_pointer()
+  const head = () => focusRing(tabStop(h_flex().id(`rail-head-${a.address}`), rowId(a.address), `${stateWords(a)}: card open, press to close it`), t).rounded(5).gap(7).items_center().cursor_pointer()
     .on_mouse_down("left", () => rail.remember())
     .on_click((e, cx) => rail.clicked(a, e, cx))
     .when(Boolean(x.glyph), (el) => el.child(x.glyph))
@@ -260,26 +262,32 @@ function expandedCard(rail, agent, t, x) {
     .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), PILL_INK, "Open the terminal"))
     .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), PILL_INK, "Close the card"));
 
-  // Everything above the controls is one part: a text box's place in the card is worked out from the parts over it (boxAt).
-  const top = [head, ...x.meta, said || null,
-    label ? div().mt(8).text_size(11).font_semibold().text_color(tone).child(label) : null,
-    question ? div().mt(3).text_size(13).text_color(t.foreground).child(question) : null,
-    detail ? mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
+  const top = [head, ...x.meta, said,
+    label ? () => div().mt(8).text_size(11).font_semibold().text_color(tone).child(label) : null,
+    question ? () => div().mt(3).text_size(13).text_color(t.foreground).child(question) : null,
+    detail ? () => mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
       .bg(t.background).text_size(11.5).text_color(t.foreground), x.font).child(detail) : null,
     // The focused terminal is on screen already.
-    x.current ? null : tail(rail, a, t, x.font)].filter(Boolean);
-  o.border = a.attention.kind === "blocked" ? 2 : 1; // outline()'s, px
-  const body = rail.measure(v_flex().id(`rail-${a.address}`), "card").relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(PART_GAP).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : openFill(t))
-    .child(part(rail, a, "top", top))
-    .children(controls)
-    .when(Boolean(o.moved), (el) => el.child(div().mt(8).text_size(11).text_color(t.muted).child("↻ The prompt changed: check it and send again")))
-    .when(Boolean(o.error), (el) => el.child(div().mt(8).text_size(11.5).font_medium().text_color(t.needsInk ?? ORANGE).child(`✗ ${o.error}`)))
-    .children(x.runs)
-    .when(Boolean(x.edge), (el) => el.child(x.edge))
-    // The focused card's bar, inside the outline (here.js).
-    .when(Boolean(x.here), (el) => el.child(x.here))
-    .child(x.overlay);
-  return hereOutline(outline(body, a.attention.kind, t), x.current, a.attention.kind, x.hereTones, t, OPEN_PAD);
+    x.current ? null : () => tail(rail, a, t, x.font)].filter(Boolean);
+  const border = a.attention.kind === "blocked" ? 2 : 1; // outline()'s, px
+  rail.ladder.begin(border + OPEN_PAD.y, PART_GAP);
+  onLadder(rail.ladder);
+  try {
+    // In the card's order: each piece's place comes from the ones drawn before it. What isn't a piece takes no room.
+    const body = rail.measure(v_flex().id(`rail-${a.address}`), "card").relative().w_full().pl(OPEN_PAD.l).pr(OPEN_PAD.r).py(OPEN_PAD.y).gap(PART_GAP).rounded(7).bg(x.current ? hereFill(x.hereTones, t) : openFill(t))
+      .children(top.map((make, i) => piece(`top${i}`, make)))
+      .when(asks, (el) => el.child(piece("answers", () => v_flex().gap(PART_GAP).children(answers()), { gap: PART_GAP })))
+      .when(Boolean(o.moved), (el) => el.child(piece("moved", () => div().mt(8).text_size(11).text_color(t.muted).child("↻ The prompt changed: check it and send again"))))
+      .when(Boolean(o.error), (el) => el.child(piece("error", () => div().mt(8).text_size(11.5).font_medium().text_color(t.needsInk ?? ORANGE).child(`✗ ${o.error}`))))
+      .children(x.runs())
+      .when(Boolean(x.edge), (el) => el.child(x.edge))
+      // The focused card's bar, inside the outline (here.js).
+      .when(Boolean(x.here), (el) => el.child(x.here))
+      .child(x.overlay);
+    return hereOutline(outline(body, a.attention.kind, t), x.current, a.attention.kind, x.hereTones, t, OPEN_PAD);
+  } finally {
+    onLadder(null);
+  }
 }
 
 /**
@@ -304,6 +312,8 @@ export class OpenCard {
     this.back = null;   // the terminal to give the keyboard back to
     this.typing = null; // which text box has the keyboard: "deny", "reply", "other<qi>"
     this.tailTask = null;
+    this.following = false; // whether the rail keeps a piece of the card in view (boxAt), so a new height needs a draw
+    this.ladder = new Ladder((el, key) => this.measure(v_flex().id(`card-${key}-${this.open.address}`), key).w_full().child(el), {});
     this.replyPrev = "";
     this.replyNow = "";
     this.tailScroll = VirtualListScrollHandle.new();
@@ -388,8 +398,9 @@ export class OpenCard {
     this.open = {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
       keys, tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
-      tall: {}, // each measured part's height (measure)
+      tall: {}, // each measured piece's height (measure)
     };
+    this.ladder.tall = this.open.tall;
     // herdr-signals holds a due scene rotation while a card is open.
     this.flag = `${a.address} ${Date.now()}`;
     setShared("kit.railOpen", this.flag);
@@ -557,26 +568,33 @@ export class OpenCard {
       const h = size.height / (settings()?.zoom || 1);
       if (this.open !== o || Math.abs(h - (o.tall[name] ?? -1)) < 0.5) return;
       o.tall[name] = h;
-      if (this.typing) cx.notify();
+      if (this.following) cx.notify();
     });
   }
 
   /**
-   * Where the text box with the keyboard is: {address, down, up, h}, its top edge's distance from the open card's top
-   * and bottom edges, and its height. Null without one, and until the card's parts have been measured.
+   * What of the open card to keep in a view `view` px tall: {address, what, down, up, h}, its top edge's distance from
+   * the card's top and bottom edges, and its height, never over `view`. That is the text box with the keyboard, else
+   * the piece holding the button that has it, else, when keys opened the card and the rail itself has the keyboard, the
+   * answers its numbers pick. Null for the mouse, and until the card's pieces have been measured.
    */
-  boxAt() {
+  boxAt(view) {
     const o = this.open;
-    const name = this.typing;
-    if (!o || !name) return null;
-    const qi = name.startsWith("other") ? Number(name.slice(5)) : -1;
-    // An Other box ends its question's part; the two others are parts of the card themselves.
-    const over = ["top", ...(name === "deny" ? ["options"] : Array.from({ length: qi + 1 }, (_, i) => `q${i}`))];
-    const h = o.tall[name];
-    if (![h, o.tall.card, ...over.map((p) => o.tall[p])].every(Number.isFinite)) return null;
-    const parts = over.reduce((sum, p) => sum + o.tall[p] + PART_GAP, 0);
-    const down = o.border + OPEN_PAD.y + parts + (qi < 0 ? BOX_MT : -PART_GAP - h);
-    return { address: o.address, down, up: o.tall.card - down, h };
+    this.following = false;
+    if (!o || !this.ladder.pieces.size) return null;
+    const at = this.nav.current();
+    const byKeys = this.nav.byKeys();
+    const what = this.typing ?? (byKeys && at?.row === o.address ? at.part : byKeys && o.keys && this.handle.is_focused?.() ? "answers" : null);
+    if (!what) return null;
+    this.following = true; // the heights are told after the draw, which then has to come again
+    const card = o.tall.card;
+    const spot = (key) => { const p = this.ladder.place(key); return p && { from: p.down, to: p.down + p.h }; };
+    const all = spot("answers");
+    const spans = what !== "answers" ? [spot(what)] : this.ladder.pieces.has("answers")
+      // The card down to its answers, else the answers, else the question the numbers are on.
+      ? all && [{ from: 0, to: all.to }, all, spot(`q${o.q}`)] : [spot("card")];
+    const fit = Number.isFinite(card) && spans ? fitSpan(spans, view > 0 ? view : Infinity) : null;
+    return fit && { address: o.address, what, up: card - fit.down, ...fit };
   }
 
   openDeny(cx) {
@@ -754,7 +772,7 @@ export class OpenCard {
     else this.settle(address, keys);
   }
 
-  /** The open card. `x`: {glyph, mark, ctx, edge, meta, runs, font, overlay} from main.js. */
+  /** The open card. `x`: {glyph, mark, ctx, edge, meta, runs, font, overlay} from main.js (expandedCard). */
   draw(a, t, x) {
     return expandedCard(this, a, t, {
       ...x,
