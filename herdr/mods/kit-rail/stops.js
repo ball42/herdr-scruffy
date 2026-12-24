@@ -115,7 +115,7 @@ export function stepRow(list, at, dir, rowOf = {}) {
 /** A row's state in words. */
 export function stateWords(a) {
   const kind = a.attention?.kind;
-  const state = a.settled ? "settled" : a.snoozed ? "snoozed" : a.stopped ? "stopped without finishing"
+  const state = a.away ? `can't reach ${a.away.machine} since ${a.away.when}` : a.settled ? "settled" : a.snoozed ? "snoozed" : a.stopped ? "stopped without finishing"
     : kind === "blocked" || a.status === "blocked" ? "needs you" : kind === "done" ? "done" : a.status;
   const runs = a.runs?.length ?? 0;
   return [a.name, state, kind === "blocked" ? a.ask : null, runs ? `${runs} Run ${runs === 1 ? "card" : "cards"}` : null].filter(Boolean).join(", ");

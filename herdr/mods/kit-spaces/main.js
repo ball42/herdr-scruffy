@@ -22,7 +22,7 @@ import {
   activityCommand, deepIcons, iconMapPath, ICON_PATHSPECS, mappedIcon, parseIconMap, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
   strainFor, strainLabel, strainTip,
 } from "./fit.js";
-import { BLUE, INK, ORANGE, useTheme } from "./look.js";
+import { BLUE, INK, ORANGE, awayText, awayTip, useTheme } from "./look.js";
 import { CURRENT_TINT, barTheme, tintOf } from "./bars.js";
 
 export { glyph, tone } from "./fit.js";
@@ -522,6 +522,24 @@ export default class KitSpaces extends View {
       .tooltip(strainTip(text, m)).child(strainLabel(text, m, headed))];
   }
 
+  // The machine `m` when Herdr can't reach it, else null: {machine, when, why}. herdr-signals' kit.machinesDown
+  // says since when; where it isn't loaded, Herdr's own list still says that it is.
+  down(m, machine) {
+    if (!m || this.rebuilt(machine)) return null;
+    const feed = shared("kit.machinesDown");
+    const d = Array.isArray(feed) ? feed.find((x) => x?.machine === m && typeof x.when === "string") : null;
+    if (d) return { machine: m, when: d.when, why: d.why ?? machine?.why ?? null };
+    return machine?.state === "unreachable" ? { machine: m, when: null, why: machine.why ?? null } : null;
+  }
+
+  // Its line, where a strained machine's goes: an unreachable one's strain isn't known.
+  downLine(t, collapsed, d) {
+    const id = `machine-down-${d.machine}`;
+    const [text, tip] = [awayText(d, "it"), awayTip(d)];
+    if (collapsed) return railCell(div().id(id).w(RAIL_CELL).h(20).flex().items_center().justify_center().text_size(12).text_color(t.foreground).tooltip(tip).child("⊘"));
+    return div().id(id).flex_none().pl(28).pr(8).pb(4).text_size(11).text_color(t.foreground).truncate().tooltip(tip).child(text);
+  }
+
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed, sidebar) {
     const rows = this.ordered();
@@ -552,11 +570,13 @@ export default class KitSpaces extends View {
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
+      const down = login || repair ? null : this.down(m, machine);
       const folded = this.folded.has(m);
       const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
-      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
+      const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected && !down ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
-        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
+        .when(!collapsed && Boolean(down), el => el.tooltip(awayTip(down)))
+        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : down ? awayTip(down) : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
@@ -570,7 +590,7 @@ export default class KitSpaces extends View {
         .when(!collapsed, el => el.child(icon))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
         .when(!collapsed, el => el.child(div().flex_1().truncate().child(m ?? "This computer"))
-          .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
+          .when(!connected && !rebuilt && !login && !down, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
             .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
             .child(div().id(`machine-connect-${m}`).text_color(repair?.error ? t.blocked : t.muted)
@@ -578,9 +598,9 @@ export default class KitSpaces extends View {
               .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
-          .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .when(connected && !down, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
-          .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
+          .child(div().size(6).rounded(3).flex_none().bg(connected && !down ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -599,8 +619,8 @@ export default class KitSpaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const strain = this.strainLine(t, collapsed, m, true);
-      const items = [cell(head), ...strain, ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const strain = down ? [this.downLine(t, collapsed, down)] : this.strainLine(t, collapsed, m, true);
+      const items = [cell(head), ...strain, ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : down ? [] : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = folded ? -1 : mine.findIndex(r => r.w.active);
       if (first >= 0) this.activeAt = before + 1 + strain.length + guidance.length + first;
       before += items.length;
@@ -755,7 +775,7 @@ export default class KitSpaces extends View {
 
   // A rail cell: the space's avatar in its state, as its full row shows it, the name and state on hover.
   compact({ w, g }, t) {
-    const cell = railFor({ name: w.name, status: this.view.status[w.id] ?? w.status, color: (shared("space.colors") ?? {})[w.id], active: w.active }, t, this.view.tones);
+    const cell = railFor({ name: w.name, status: w.id in this.view.status ? this.view.status[w.id] : w.status, color: (shared("space.colors") ?? {})[w.id], active: w.active }, t, this.view.tones);
     const quiet = Boolean(this.view.sparks[w.id]?.quiet);
     const dim = cell.ring.dim || (quiet && !cell.ring.ring);
     return railCell(h_flex()
@@ -778,6 +798,7 @@ export default class KitSpaces extends View {
     const now = Date.now();
     const tones = { orange: ORANGE, blue: BLUE, ink: INK };
     const by = {};
+    const down = new Set((Array.isArray(shared("kit.machinesDown")) ? shared("kit.machinesDown") : []).map((d) => d?.machine));
     // One that stopped without finishing waits on you, though Herdr calls it done (docs/addons.md).
     const stopped = new Set((shared("herdr-kit")?.agents ?? []).filter((a) => a.stopped && !a.snoozed).map((a) => a.address));
     for (const a of agents()) (by[a.space] ??= []).push(stopped.has(a.address) && a.status !== "working" ? "blocked" : a.status);
@@ -787,7 +808,7 @@ export default class KitSpaces extends View {
     if (this.memo?.turns !== this.turns || this.memo.hour !== hour) this.memo = { turns: this.turns, hour, lines: new Map() };
     const memo = this.memo;
     for (const s of sp) {
-      const status = mostUrgent([s.status, ...(by[s.id] ?? [])]);
+      const status = s.machine && down.has(s.machine) ? null : mostUrgent([s.status, ...(by[s.id] ?? [])]); // what it was last known to do isn't what it does
       view.status[s.id] = status;
       view.rings[s.id] = ringFor(status, t, tones);
       if (!this.turns || s.machine) continue;

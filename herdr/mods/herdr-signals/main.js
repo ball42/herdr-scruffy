@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
-  agents, appHome, checking, exec, focused, home, keys, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
+  agents, appHome, checking, exec, focused, hc, home, keys, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
@@ -32,6 +32,7 @@ import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, s
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
+import { WHY_EVERY_MS, downList, downStep, holdRows, markAway, parseMachines, readDown, withReasons } from "./machines-down.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
 import { viewKey, viewTip } from "./view-key.js";
@@ -295,6 +296,11 @@ export default class Signals extends View {
     this.usageSig = "";
     // The Antigravity weekly meter: agy's latest reading, and the poll's own state (antigravity.js).
     this.agy = { reading: null, failed: false, busy: false, last: 0, was: false, present: false, path: null };
+    // The machines out of reach (machines-down.js), kept over a reload by kit.machinesDown, and each one's last rows.
+    this.down = readDown(shared("kit.machinesDown"));
+    this.keptRows = {};
+    this.whyAt = -Infinity;
+    this.whyBusy = false;
     // Each machine's strain (strain.js): "" for this one, else the machine's name -> {busy, last, token, state}.
     this.strain = {};
     this.programs = {}; // Herdr's program table by key (knownAgents), for the footer's icons
@@ -532,6 +538,35 @@ export default class Signals extends View {
       exec("sh", ["-c", SAVE_STOPPED, "sh", ...args], { ...(m === null ? {} : { on: m }), timeout: REMOTE_TIMEOUT_MS })
         .catch((e) => console.log(`herdr-signals: stopped runs not saved: ${e}`));
     }
+  }
+
+  /**
+   * The agents' rows, with those of a machine Herdr can't reach as they last were (machines-down.js holdRows).
+   * Which those are is published as kit.machinesDown, for kit-spaces, and asked about while there are any.
+   */
+  heldRows(cx, raw) {
+    const now = Date.now();
+    let list;
+    try { list = machines(); } catch { return raw; } // older Herdr
+    this.down = downStep(this.down, list, now);
+    if (Object.keys(this.down).length && !this.whyBusy && (now - this.whyAt >= WHY_EVERY_MS || Object.values(this.down).some((d) => !d.asked))) {
+      this.whyBusy = true;
+      this.whyAt = now;
+      cx.spawn(async () => {
+        let said = {};
+        try {
+          const r = await hc(["machine", "ls", "--json"]);
+          if (r.code === 0) said = parseMachines(r.stdout);
+        } catch { /* the layout's word stands */ }
+        this.whyBusy = false;
+        this.down = withReasons(this.down, said);
+      });
+    }
+    const want = downList(this.down, now);
+    if (JSON.stringify(want) !== JSON.stringify(shared("kit.machinesDown") ?? null)) setShared("kit.machinesDown", want);
+    const held = holdRows(raw, this.keptRows, list, this.down, now);
+    this.keptRows = held.kept;
+    return held.rows;
   }
 
   // Whether a machine is strained (strain.js): this one, and each other machine with an agent on it, one
@@ -1246,7 +1281,8 @@ export default class Signals extends View {
     const { list, held } = railList(model.agents, this.railOrder.order, openCard(shared("kit.railOpen")), this.railHeld);
     this.railHeld = held;
     if (JSON.stringify(shared("kit.railList") ?? null) !== JSON.stringify(list)) setShared("kit.railList", list);
-    const order = this.railOrder.order === "active" ? list : railOrder(model);
+    const gone = new Set(model.agents.filter((a) => a.away?.gone).map((a) => a.address)); // no terminal to step to
+    const order = (this.railOrder.order === "active" ? list : railOrder(model)).filter((x) => !gone.has(x));
     const sig = JSON.stringify(order);
     if (!fresh && sig === this.keyOrder) return;
     this.keyOrder = sig;
@@ -2092,7 +2128,8 @@ export default class Signals extends View {
       if (this.polls % NAMES_RELOAD_POLLS === 0) reads.push(this.reloadNames(), this.reloadCtx(), this.reloadRunState());
       if (this.polls % MODELS_RELOAD_POLLS === 0) reads.push(this.reloadModels());
       if (reads.length) await Promise.all(reads);
-      const raw = rawAgents();
+      const raw = this.heldRows(cx, rawAgents());
+      const awayAt = new Set(raw.filter((a) => a.away).map((a) => a.address));
       // Not awaited: a slow machine mustn't hold the rail; the next poll draws what it read.
       if ((this.polls - 1) % REMOTE_POLLS === 0) cx.spawn(async (cx) => { await this.reloadRemote(raw); });
       cx.spawn(async () => { await this.readStrain(raw); });
@@ -2112,7 +2149,7 @@ export default class Signals extends View {
       if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
       const resolved = resolveNames(this.namesMemo, { agents: raw, files, now });
       this.namesMemo = resolved.memo;
-      for (const r of resolved.renames) run("tab.rename", { id: r.tab, name: r.name });
+      for (const r of resolved.renames.filter((r) => !raw.some((a) => a.away && a.tab === r.tab))) run("tab.rename", { id: r.tab, name: r.name });
 
       await this.readPlans(raw, resolved.names);
       const prWanted = this.prWanted(raw, resolved.names);
@@ -2157,7 +2194,7 @@ export default class Signals extends View {
       if (pruned.changed) setShared("kit.snooze", snooze);
       const states = this.runStates();
       const model = {
-        ...withGroups(buildModel(live, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, states, shared("kit.focus"), settle), this.groupedData()),
+        ...markAway(withGroups(buildModel(live, names, this.attention, focused()?.space ?? null, snooze, now, pins, {}, states, shared("kit.focus"), settle), this.groupedData()), raw),
         // Add-on rows: work no Claude is on, under the rail's Claudes, and `top` rows above them.
         rows: addon.rows,
         // Agents that went without being closed, to start again in their own terminal (resume.js).
@@ -2196,7 +2233,7 @@ export default class Signals extends View {
       if (this.cfg.readme_tabs) this.syncReadmeTabs(now);
 
       const snap = live.map((a) => ({
-        address: a.address, status: needStatus(a), since: a.stopped?.since ?? a.since, focused: a.focused, name: cardName(names[a.address]), snoozed: snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), needStatus(a)) || settledNow(settle[a.address], a.status),
+        address: a.address, status: needStatus(a), since: a.stopped?.since ?? a.since, focused: a.focused, name: cardName(names[a.address]), snoozed: awayAt.has(a.address) || snoozeActive(snooze[a.address], now) || focusHolds(shared("kit.focus"), needStatus(a)) || settledNow(settle[a.address], a.status),
         // What a blocked Claude needs, for the Discord card (same as the rail).
         ask: a.stopped ? stoppedAsk(lastWords(resolved.names[a.address])) : a.status === "blocked" ? (resolved.names[a.address].ask ?? null) : null,
         card: a.stopped ? "stopped" : a.status === "blocked" ? (resolved.names[a.address].card ?? null) : null,

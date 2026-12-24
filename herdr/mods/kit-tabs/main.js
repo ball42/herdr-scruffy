@@ -71,7 +71,7 @@ export default class Tabs extends View {
     const item = (c, i) => {
       const program = panes().find(p => p.tab === c.id && p.program?.agent)?.program ?? panes().find(p => p.tab === c.id)?.program;
       const kit = kitTabs[c.id];
-      const kind = tabKind(kit?.kind, c.status);
+      const kind = kit?.away ? null : tabKind(kit?.kind, c.status);
       const sleeping = asleep(c.id);
       // Sharing: a one-Claude tab shows its Claude's placeholder, any other "Tab N".
       const name = share ? kit?.name ?? maskTab(i) : kit?.name ?? (/^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name);
@@ -90,7 +90,8 @@ export default class Tabs extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(kit?.away === true, el => el.child(div().flex_none().text_size(11).text_color(t.muted).child("⊘")))
+        .when(c.status === "working" && !kit?.away, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(Boolean(kind) && !sleeping, el => el.child(mark(kind, kit?.pulse ?? false)))
         .when(Boolean(kind) && sleeping, el => el.child(snoozeGlyph(t.dim)))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))

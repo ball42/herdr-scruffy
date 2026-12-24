@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { checking, exec, focused, home, readTextFile, run, setShared, settings, shared, writeTextFile } from "herdr";
-import { BLUE, INK, ORANGE, PILL_INK, canCompact, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
+import { BLUE, INK, ORANGE, PILL_INK, canCompact, compactPill, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
 import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline, openFill } from "./here.js";
 import { Ladder, fitSpan, onLadder, piece } from "./ladder.js";
@@ -16,10 +16,11 @@ import {
   matchesAntigravityQuestion, parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permOnScreen, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
+import { COMPACT_WORDS, failWords, sentWords } from "./failed.js";
 
 const TAIL_EVERY = 2000; // ms between screen reads while a card is open
 const MENU_MAX = 4;      // the name hook keeps at most 4 questions
-const NOT_SENT = "didn't go through, ↗ open to finish";
+const TAIL_MISSES = 2;   // screen reads in a row that fail before the card says it can't be read
 
 /** hc without HC_TERMINAL_ID, so a reply arrives as typed, not wrapped in <hc from=…>. Never rejects. */
 export function hcPlain(args) {
@@ -40,6 +41,9 @@ function statusOf(r) {
     return s && typeof s === "object" ? { app: s.app, state: s.state, kind: s.kind, msg: s.msg } : null;
   } catch { return null; }
 }
+
+/** The permission prompt on `a`'s screen, or null. */
+const permOf = (a, screen) => (a.app === "codex" ? parseCodexPermission : parsePermission)(screen);
 
 const PART_GAP = 2;  // px between the open card's parts
 const BOX_MT = 6;    // px above a text box
@@ -97,7 +101,7 @@ function goButton(t, id, label, enabled, action) {
 
 /**
  * The button (or "sending…") and the key hint. After a send that didn't go
- * through there is no button: the terminal may sit mid-answer, so ↗ open.
+ * through there is neither: failedPart has the buttons that fit what happened.
  * `more` are the card's other buttons, after the first. The hint sits at the right
  * of the buttons' line, or under them, wrapped, when a narrow rail has no room beside them.
  */
@@ -106,7 +110,27 @@ function actions(t, o, button, hint, more = []) {
     .when(o.sending, (el) => el.child(div().text_size(11.5).text_color(t.muted).child("sending…")))
     .when(!o.sending && !o.error && Boolean(button), (el) => el.child(button))
     .children(more)
-    .child(div().min_w(0).ml_auto().text_size(10.5).text_color(t.dim).child(hint));
+    .when(!o.error, (el) => el.child(div().min_w(0).ml_auto().text_size(10.5).text_color(t.dim).child(hint)));
+}
+
+/**
+ * What became of a send that didn't go through, or that the terminal can't be read (failed.js), and what to do
+ * about it. Try again is there only where nothing can have been typed.
+ */
+function failedPart(rail, a, t) {
+  const f = rail.open.error;
+  const again = f.kind !== "stuck";
+  const go = (first) => {
+    const [id, label, act] = first === "again" ? [`fail-again-${a.address}`, "Try again", (_e, cx) => rail.again(cx)]
+      : [`fail-open-${a.address}`, again ? "↗ Open" : "↗ Open to check", (_e, cx) => rail.jump(a, cx)];
+    return { id, label, act };
+  };
+  const [one, two] = f.kind === "failed" ? [go("again"), go("open")] : [go("open"), again ? go("again") : null];
+  return v_flex().mt(8).gap(6)
+    .child(div().text_size(11.5).font_medium().text_color(t.needsInk ?? ORANGE).child(failWords(f, a.name)))
+    .child(h_flex().id(`fail-acts-${a.address}`).w_full().flex_wrap().gap(6).items_center()
+      .child(goButton(t, one.id, one.label, true, one.act))
+      .when(Boolean(two), (el) => el.child(pill(t, two?.id, two?.label, two?.act))));
 }
 
 /** The last lines of the Claude's screen: open by default, ~6 lines tall, scrolled to the end. */
@@ -120,6 +144,7 @@ function tail(rail, a, t, font) {
     .child(`${o.tailOpen ? "▾" : "▸"} last ${lines.length || 15} lines`);
   const el = v_flex().mt(8).pt(6).border_t(1).border_color(t.border).child(head);
   if (!o.tailOpen) return el;
+  if (!lines.length && o.error?.kind === "unread") return null; // the card's own line says so
   if (!lines.length) return el.child(div().mt(4).text_size(10.5).text_color(t.dim).child(o.read ? "(nothing on screen)" : "reading…"));
   return el.child(div().relative().mt(4).h(Math.min(lines.length, TAIL_SHOW) * TAIL_ROW)
     .child(v_virtual_list(id, lines.length, TAIL_ROW, (i) => String(i),
@@ -245,8 +270,9 @@ function expandedCard(rail, agent, t, x) {
     if (agy) return antigravityControls(rail, a, t, x.font);
     if (can && kind === "menu") return menuControls(rail, a, t, x.font, x.ready);
     if (can && kind === "reply") return replyControls(rail, a, t, x.hasText);
-    return [...(kind === "menu" ? menuReadOnly(a, t) : []), piece("elsewhere", () => div().mt(9).text_size(11).text_color(t.dim)
-      .child(isRemote(a.address) ? "On another machine: ↗ open to answer there" : "↗ open to answer in the terminal"))];
+    const why = o.error?.kind !== "unread" || isRemote(a.address);
+    return [...(kind === "menu" ? menuReadOnly(a, t) : []), why && piece("elsewhere", () => div().mt(9).text_size(11).text_color(t.dim)
+      .child(isRemote(a.address) ? "On another machine: ↗ open to answer there" : "↗ open to answer in the terminal"))].filter(Boolean);
   };
   const asks = Boolean(can || kind || blocked);
 
@@ -268,7 +294,7 @@ function expandedCard(rail, agent, t, x) {
     detail ? () => mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
       .bg(t.background).text_size(11.5).text_color(t.foreground), x.font).child(detail) : null,
     // The focused terminal is on screen already.
-    x.current ? null : () => tail(rail, a, t, x.font)].filter(Boolean);
+    x.current || a.away ? null : () => tail(rail, a, t, x.font)].filter(Boolean);
   const border = a.attention.kind === "blocked" ? 2 : 1; // outline()'s, px
   rail.ladder.begin(border + OPEN_PAD.y, PART_GAP);
   onLadder(rail.ladder);
@@ -278,7 +304,7 @@ function expandedCard(rail, agent, t, x) {
       .children(top.map((make, i) => piece(`top${i}`, make)))
       .when(asks, (el) => el.child(piece("answers", () => v_flex().gap(PART_GAP).children(answers()), { gap: PART_GAP })))
       .when(Boolean(o.moved), (el) => el.child(piece("moved", () => div().mt(8).text_size(11).text_color(t.muted).child("↻ The prompt changed: check it and send again"))))
-      .when(Boolean(o.error), (el) => el.child(piece("error", () => div().mt(8).text_size(11.5).font_medium().text_color(t.needsInk ?? ORANGE).child(`✗ ${o.error}`))))
+      .when(Boolean(o.error) && !a.away, (el) => el.child(piece("error", () => failedPart(rail, a, t))))
       .children(x.runs())
       .when(Boolean(x.edge), (el) => el.child(x.edge))
       // The focused card's bar, inside the outline (here.js).
@@ -293,7 +319,7 @@ function expandedCard(rail, agent, t, x) {
 /**
  * The open card's state and actions, rail-private (never a shared key). One
  * card open at a time: {address, key, q, answers, perm, shown, tail, read,
- * error, moved, sending, denyOpen, permPick, tailOpen, gen, asked, tall}. Build it
+ * error (failed.js), misses, moved, sending, denyOpen, permPick, tailOpen, gen, asked, tall}. Build it
  * in the view's init: it makes the text boxes, which need a live host call.
  * `handle` is the rail's focus handle; `jumpTo(a, cx)` spotlights a Claude
  * and puts the keyboard on its terminal.
@@ -309,6 +335,8 @@ export class OpenCard {
     this.wentBack = 0; // when the keyboard last left for a terminal
     this.copied = null; // flash key for the reply's Copy pill
     this.compacting = new Set(); // addresses with a /compact in flight
+    this.unsure = new Map(); // address -> {key, error}: an answer that may have arrived, until its prompt changes or you go and look
+    this.compactSaid = new Map(); // address -> sendCompact's result, when it didn't go through
     this.back = null;   // the terminal to give the keyboard back to
     this.typing = null; // which text box has the keyboard: "deny", "reply", "other<qi>"
     this.tailTask = null;
@@ -397,9 +425,12 @@ export class OpenCard {
     this.clearInputs();
     this.open = {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
-      keys, tail: [], read: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
+      keys, tail: [], read: false, misses: 0, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
       tall: {}, // each measured piece's height (measure)
     };
+    const unsure = this.unsure.get(a.address);
+    if (unsure?.key === this.open.key) this.open.error = unsure.error;
+    else this.unsure.delete(a.address);
     this.ladder.tall = this.open.tall;
     // herdr-signals holds a due scene rotation while a card is open.
     this.flag = `${a.address} ${Date.now()}`;
@@ -453,17 +484,27 @@ export class OpenCard {
   reread(cx) {
     const o = this.open;
     if (!o) return;
+    if (this.agent(o.address)?.away) return; // read again when it is back: its prompt is a new one then
     const gen = ++o.gen;
     cx.spawn(async (acx) => {
-      const [g, r] = await Promise.all([hcPlain(["get", o.address, "--json"]), hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES])]);
+      const [g, r] = await this.look(o.address);
       if (this.open !== o || o.gen !== gen) return;
       // `asked` stays: hc says "done" for good where Herdr says "idle" once someone has looked, so clearing
       // it here read the terminal again on every redraw, without end.
-      o.shown = statusOf(g) ?? o.shown;
-      o.error = null;
+      const now = statusOf(g);
+      o.shown = now ?? o.shown;
       this.takeScreen(o, r);
+      const a = this.agent(o.address);
+      const blind = !now || (r.code !== 0 && (!o.read || (a && blockKind(a, o.shown) === "permission" && !o.perm)));
+      // What may have been typed stays said until the prompt changes: a status read again is no proof it didn't arrive.
+      if (!o.sending && o.error?.kind !== "stuck") o.error = blind ? { kind: "unread" } : null;
       acx.notify();
     });
+  }
+
+  /** Herdr's status and the screen of the terminal at `address`, as hc's two answers. */
+  look(address) {
+    return Promise.all([hcPlain(["get", address, "--json"]), hcPlain(["read", address, "--lines", PERMISSION_READ_LINES])]);
   }
 
   readTail(cx) {
@@ -471,10 +512,17 @@ export class OpenCard {
     if (!o || o.sending) return;
     // Its own terminal has the focus, so it's on screen: following it would redraw the rail as the person
     // types there. A blocked agent's is still read, for the prompt's options.
-    if (focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
+    if (this.agent(o.address)?.away) return;
+    const blind = o.error?.kind === "unread";
+    if (!blind && focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
+    if (blind) { this.reread(cx); return; } // the card is itself again once this answers
     cx.spawn(async (acx) => {
       const r = await hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES]);
-      if (this.open === o && this.takeScreen(o, r)) acx.notify();
+      if (this.open !== o) return;
+      o.misses = r.code === 0 ? 0 : o.misses + 1;
+      const lost = o.misses >= TAIL_MISSES && !o.error && !o.sending;
+      if (lost) o.error = { kind: "unread" };
+      if (this.takeScreen(o, r) || lost) acx.notify();
     });
   }
 
@@ -484,8 +532,7 @@ export class OpenCard {
     const lines = tailLines(r.stdout);
     const tailChanged = lines.join("\n") !== o.tail.join("\n");
     const a = this.agent(o.address);
-    const parser = a?.app === "codex" ? parseCodexPermission : parsePermission;
-    const perm = a && blockKind(a, o.shown) === "permission" ? parser(r.stdout) : null;
+    const perm = a && blockKind(a, o.shown) === "permission" ? permOf(a, r.stdout) : null;
     const parsed = a?.status === "blocked" && o.shown?.app === "antigravity" &&
       o.shown.kind === "question" ? parseAntigravityQuestion(r.stdout) : null;
     const agyQuestion = matchesAntigravityQuestion(parsed, o.shown) ? parsed : null;
@@ -497,7 +544,7 @@ export class OpenCard {
     o.read = true;
     if (permChanged) {
       // Another prompt than the one picked for: the pick goes with it, wherever the keyboard is.
-      if (o.perm) { this.offAnswers(o); o.permPick = null; o.denyOpen = false; }
+      if (o.perm) { this.offAnswers(o); o.permPick = null; o.denyOpen = false; if (perm) o.error = null; }
       o.perm = perm;
     }
     if (tailChanged) this.tailScroll.scroll_to_bottom();
@@ -540,7 +587,7 @@ export class OpenCard {
 
   /** A new prompt: fresh picks, empty boxes, read it again. */
   refresh(o, a, cx) {
-    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, asked: a?.status ?? null });
+    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, error: null, asked: a?.status ?? null });
     cx.timer.after(0, (acx) => {
       if (this.open !== o) return;
       this.offAnswers(o);
@@ -550,6 +597,7 @@ export class OpenCard {
   }
 
   jump(a, cx) {
+    this.unsure.delete(a.address);
     this.collapse(cx, false);
     this.jumpTo(a, cx);
   }
@@ -694,7 +742,9 @@ export class OpenCard {
   /** Builds the answer's steps and sends them; nothing to send does nothing. */
   send(cx) {
     const o = this.open;
-    if (!o || o.sending || o.error || !o.shown) return;
+    if (!o || o.sending) return;
+    if (o.error) { this.again(cx); return; }
+    if (!o.shown) return;
     const a = permOnScreen(this.agent(o.address), o.shown);
     if (!a) return;
     const kind = blockKind(a, o.shown);
@@ -725,6 +775,7 @@ export class OpenCard {
     o.moved = false;
     cx.notify();
     const { address, shown } = o;
+    const sent = sentWords(kind, agyQuestion ? agyPick + 1 : kind === "permission" ? choice : null);
     cx.spawn(async (acx) => {
       const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
       let res;
@@ -734,31 +785,101 @@ export class OpenCard {
           : codexPermission
           ? await sendCodexPermission(address, codexPermission, choice, shown, h)
           : await sendAnswer(address, steps, shown, h);
-      } catch { res = "failed"; }
+      } catch { res = "stuck"; } // it can't be told how far it got
       if (res === "sent") { logDecision(decided, who); }
       if (this.open !== o) return;
       o.sending = false;
       if (res === "sent") this.afterSent(address, acx);
-      else if (res === "moved") {
-        this.refresh(o, this.agent(address), acx);
-        o.moved = true;
+      else if (res === "moved") this.changed(o, acx);
+      else {
+        o.error = { kind: res, sent, reply: kind === "reply" };
+        if (res === "stuck") this.unsure.set(address, { key: o.key, error: o.error });
       }
-      else o.error = NOT_SENT;
       acx.notify();
     });
+  }
+
+  /** Another prompt than the one the card showed: it starts over, and says so. */
+  changed(o, cx) {
+    const a = this.agent(o.address);
+    if (a) o.key = promptKey(a);
+    this.refresh(o, a, cx);
+    o.moved = true;
+  }
+
+  /**
+   * Try again. A terminal that couldn't be read is read. An answer nothing was typed for is sent, once the
+   * prompt has been read and is still the one it was picked for. One that may have arrived never is.
+   */
+  again(cx) {
+    const o = this.open;
+    if (!o?.error || o.sending || o.error.kind === "stuck") return;
+    if (o.error.kind === "unread") {
+      Object.assign(o, { error: null, read: false, misses: 0 });
+      this.reread(cx);
+      cx.notify();
+      return;
+    }
+    o.sending = true;
+    cx.notify();
+    cx.spawn(async (acx) => {
+      const [g, r] = await this.look(o.address);
+      if (this.open !== o) return;
+      o.sending = false;
+      const now = statusOf(g);
+      if (!now || r.code !== 0) o.error = { kind: "unread" };
+      else if (!this.samePrompt(o, now, r.stdout)) this.changed(o, acx);
+      else {
+        o.error = null;
+        this.send(acx);
+      }
+      acx.notify();
+    });
+  }
+
+  /** Whether the status and screen just read show the prompt the open card's answer is for. */
+  samePrompt(o, now, screen) {
+    const a = this.agent(o.address);
+    if (!a || promptKey(a) !== o.key || !o.shown) return false;
+    if (["state", "kind", "msg"].some((k) => now[k] !== o.shown[k])) return false;
+    if (o.agyQuestion) return sameAntigravityQuestion(parseAntigravityQuestion(screen), o.agyQuestion);
+    return !o.perm || JSON.stringify(permOf(a, screen)) === JSON.stringify(o.perm);
   }
 
   /** The "⟲ compact" pill: types /compact for a Claude at critical context. The card shows "sending…" until it moves on. */
   compact(a, cx) {
     if (!canCompact(a) || this.compacting.has(a.address)) return;
     this.compacting.add(a.address);
+    this.compactSaid.delete(a.address);
     cx.notify();
     cx.spawn(async (acx) => {
       const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
-      try { await sendCompact(a.address, h); } catch { /* the pill comes back below */ }
+      let res;
+      try { res = await sendCompact(a.address, h); } catch { res = "stuck"; }
       this.compacting.delete(a.address);
+      if (COMPACT_WORDS[res]) this.compactSaid.set(a.address, res);
       acx.notify();
     });
+  }
+
+  /** The compact button and, when the last press didn't go through, what happened. One that may have arrived has Open in the button's place. `short`: a strip card. */
+  compactRow(a, t, short) {
+    const res = this.compactSaid.get(a.address);
+    const button = compactPill(t, a, this.compacting.has(a.address), (_e, cx) => this.compact(a, cx));
+    if (!res) return button;
+    const [line, few] = COMPACT_WORDS[res];
+    const open = (_e, cx) => { this.compactSaid.delete(a.address); this.jump(a, cx); };
+    return h_flex().w_full().min_w(0).gap(6).items_center().when(!short, (el) => el.flex_wrap())
+      .child(res === "stuck" ? pill(t, `compact-open-${a.address}`, short ? "↗ Open" : "↗ Open to check", open) : button)
+      .child(div().id(`compact-said-${a.address}`).min_w(0).text_size(11).font_medium().text_color(t.needsInk ?? ORANGE).tooltip(line).when(short, (el) => el.truncate()).child(short ? few : line));
+  }
+
+  /** Forgets what became of a compact once its agent has gone, or gone on to something. */
+  tidyCompact(agents) {
+    for (const address of this.compactSaid.keys()) {
+      const a = agents.find((x) => x.address === address);
+      if (!a || !canCompact(a)) this.compactSaid.delete(address);
+    }
   }
 
   /** Sent: the next Claude that needs you opens, or the keyboard goes back. */

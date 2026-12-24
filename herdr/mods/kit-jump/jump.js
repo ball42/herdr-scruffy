@@ -22,10 +22,12 @@ export const STATES = {
   idle: { glyph: "·", word: "idle" },
   settled: { glyph: "✓", word: "settled" },
   stopped: { glyph: "■", word: "stopped" },
+  away: { glyph: "⊘", word: "offline" },
 };
 
 /** The state a row shows: settled beats the rest, one that stopped without finishing isn't done or idle, and anything unknown reads as idle. */
 export function stateOf(a) {
+  if (a.away) return "away";
   if (a.settled) return "settled";
   if (a.stopped) return "stopped";
   return STATES[a.status] ? a.status : "idle";

@@ -47,6 +47,7 @@ const open = (r, a, t, current, o = {}) => {
   r.answer.open = { address: "t1", key: "k", q: 0, answers: [{ picks: [1] }, { picks: [] }], shown: null, tail: ["npm test", "41 passed"], tailOpen: true, read: true, error: null, moved: true, sending: false, perm: null, ...o };
   return r.expanded(a, t, current);
 };
+const AWAY = { status: "away", away: { machine: "studio", since: 1, when: "3:40p", why: null, wanted: true }, attention: { kind: null, since: null, pulse: false }, said: "I pushed it.", runs: [{ ...RUNS[0], state: { state: "away" } }] };
 const rows = {
   quiet: (r, t, on) => r.quiet(agent(working), t, on),
   "quiet, idle": (r, t, on) => r.quiet(agent(), t, on),
@@ -55,6 +56,8 @@ const rows = {
   "card with a set": (r, t, on) => r.card(agent({ ...working, runs: SET }), t, on, true),
   "card, done": (r, t, on) => r.card(agent({ ...done, said: "All set.", card: "ask", ask_text: "Ship it?", asks: ["Which name?"], card_stale: true }), t, on, true),
   "card, waiting": (r, t, on) => r.card(agent(blocked), t, on, true),
+  "card, out of reach": (r, t, on) => r.card(agent(AWAY), t, on, true),
+  "card, a compact not sent": (r, t, on) => { r.answer.compactSaid = new Map([["t1", "stuck"]]); return r.card(agent({ ...done, ctx_left: 5 }), t, on, true); },
   "card, stopped": (r, t, on) => r.card(agent({ ...done, stopped: { since: 1, words: "I will wait." } }), t, on, true),
   chip: (r, t, on) => r.chip(agent({ snoozed: true }), t, on),
   line: (_r, t, on) => agentLine({ line: { address: "t1", text: "alpha", sub: "weather-app", since: 1 }, a: agent() }, t, { current: on, tones: host.shared["kit.here"], open() {} }),
@@ -65,6 +68,9 @@ const cards = {
   nothing: [agent(), { tail: [] }],
   permission: [agent(blocked), { shown: { kind: "permission" }, perm: PERM }],
   menu: [agent({ ...blocked, menu: MENU }), {}],
+  "nothing was typed": [agent(blocked), { shown: { kind: "permission" }, perm: PERM, error: { kind: "failed" } }],
+  "sent, still asking": [agent(blocked), { shown: { kind: "permission" }, perm: PERM, error: { kind: "stuck", sent: "“1”" } }],
+  "out of reach": [agent(AWAY), {}],
   elsewhere: [agent({ ...blocked, address: "studio/t1", menu: MENU }), {}],
 };
 

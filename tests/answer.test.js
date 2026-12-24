@@ -217,9 +217,9 @@ test("sendAnswer: a failed poll counts as same and polling continues", async () 
   assert.deepEqual(h.sleeps, [400, 400, 400]);
 });
 
-test("sendAnswer: a failing hc stops and reports failed", async () => {
+test("sendAnswer: an hc that errors while typing stops, and is stuck: the key may have arrived", async () => {
   const h = fakeH([st("blocked")], { failOn: (a) => a[0] === "send" && a[1] === "--force" });
-  assert.equal(await sendAnswer("w:1", STEPS, SHOWN, h), "failed");
+  assert.equal(await sendAnswer("w:1", STEPS, SHOWN, h), "stuck");
   assert.deepEqual(h.calls, [GET, ["keys", "w:1", "down", "tab"], ["send", "--force", "w:1", "why"]]);
   assert.deepEqual(h.sleeps, [120]);
 });

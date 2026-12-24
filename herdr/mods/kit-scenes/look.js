@@ -1501,6 +1501,7 @@ export function runningText(state, now = Date.now()) {
 export function runStatus(state, now = Date.now()) {
   if (!state) return null;
   if (state.state === "running") return { text: runningText(state, now), tone: "run" };
+  if (state.state === "away") return { text: "? can't tell", tone: "dim", tip: "Its machine can't be reached, so whether it is still running isn't known." };
   if (state.state === "stopped") return { text: "✗ stopped", tone: "bad", tip: "Its terminal closed before it finished." };
   if (state.state === "skipped") return { text: "– skipped", tone: "dim" };
   if (state.exit === 0) return { text: "✓ exit 0", tone: "ok" };
@@ -1892,6 +1893,11 @@ function maskRun(address, r, i) {
   return { id: runKey(address, r).slice(address.length + 1), label: `Run ${i + 1}`, command: "command hidden", state, step, of, real: r };
 }
 
+/** An agent (or a sidebar machine) out of reach: "⊘ can't reach studio since 3:40p". */
+export const awayText = (d, name = d.machine) => `⊘ can't reach ${name}${d.when ? ` since ${d.when}` : ""}`;
+/** Its tooltip: Herdr's own reason, when it gave one. */
+export const awayTip = (d, name = d.machine) => `Herdr can't reach ${name}${d.when ? ` since ${d.when}` : ""}${d.why ? `: ${d.why}` : "."}\nWhat is shown here is from before then.`;
+
 /** The original of a Run card, masked or not. */
 export const realRun = (r) => r?.real ?? r;
 
@@ -1922,6 +1928,7 @@ export function maskRow(a, index, space) {
     perm: a.perm ? { tool: "tool", detail: HIDDEN } : a.perm,
     runs: (a.runs ?? []).map((r, i) => maskRun(a.address, r, i)),
     tool: a.tool ? "tool" : a.tool,
+    ...(a.away ? { away: { ...a.away, machine: "its machine", why: null } } : {}),
     plan_progress: plan ? { ...plan, file: "plan", next: plan.next ? "next task" : null } : plan,
   };
 }

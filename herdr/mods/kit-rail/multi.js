@@ -7,7 +7,7 @@ import { h_flex } from "gpui-base";
 import { BLUE, INK, ORANGE, PILL_INK, pill } from "./look.js";
 import { focusRing } from "./ring.js";
 import { named, stop } from "./stops.js";
-import { isRemote, promptKey, readStatus, replySteps, sendAnswer } from "./answer.js";
+import { isRemote, promptKey, sendReply } from "./answer.js";
 
 export const QUICK = ["continue", "yes"];
 
@@ -39,21 +39,8 @@ export function buildQueue(sel, agents, keys = {}) {
   });
 }
 
-/**
- * Types `text` into a done or idle agent's terminal. Resolves as sendAnswer
- * does, but "failed" only when nothing was typed: once `hc send` has been
- * tried, an error means the text may still have arrived, so that is "stuck".
- * An agent hc finds busy or blocked is "moved", whatever the model said.
- */
-export async function sendDraft(address, text, h) {
-  const shown = await readStatus(address, h);
-  if (!shown) return "failed";
-  if (shown.state !== "done" && shown.state !== "idle") return "moved";
-  let typed = false;
-  const hc = (args) => { if (args[0] !== "get") typed = true; return h.hc(args); };
-  const res = await sendAnswer(address, replySteps(text), shown, { ...h, hc });
-  return res === "failed" && typed ? "stuck" : res;
-}
+/** Types `text` into a done or idle agent's terminal (answer.js sendReply). */
+export const sendDraft = sendReply;
 
 /** sendAnswer's result as the card shows it: "sent", "changed", "stuck" or "failed". */
 export function resultOf(res) {
