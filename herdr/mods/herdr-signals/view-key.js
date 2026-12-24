@@ -32,12 +32,18 @@ export function chordCaps(chord) {
   return caps;
 }
 
-/** The view key ("herdr-signals.view-toggle") as keycaps, "⇧⌘G", from Herdr's keys() list; null when it isn't bound. */
-export function viewKey(list) {
-  const b = (Array.isArray(list) ? list : []).find((k) => k?.action === "herdr-signals.view-toggle" && k.keys);
+/** The key bound to `action` as keycaps, "⇧⌘G", from Herdr's keys() list; null when it isn't bound. */
+export function keyFor(list, action) {
+  const b = (Array.isArray(list) ? list : []).find((k) => k?.action === action && k.keys);
   if (!b) return null;
   return String(b.keys).trim().split(/\s+/).map((c) => chordCaps(c).join("")).join(" ");
 }
+
+/** The view key's keycaps. */
+export const viewKey = (list) => keyFor(list, "herdr-signals.view-toggle");
+
+/** The key sheet's keycaps: the empty rail points at it. */
+export const sheetKey = (list) => keyFor(list, "herdr-signals.keys");
 
 /** The strip's view button tooltip: where it goes, and its key when bound. */
 export function viewTip(grid, key) {

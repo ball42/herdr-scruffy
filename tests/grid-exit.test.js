@@ -7,7 +7,7 @@ import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 
 const { default: KitPane } = await import("../herdr/mods/kit-pane/main.js");
 const { behindTile, behindText, behindTip } = await import("../herdr/mods/kit-pane/behind.js");
-const { chordCaps, viewKey, viewTip } = await import("../herdr/mods/herdr-signals/view-key.js");
+const { chordCaps, sheetKey, viewKey, viewTip } = await import("../herdr/mods/herdr-signals/view-key.js");
 const keysJs = await import("../herdr/mods/kit-keys/keys.js");
 const { buttonTexts } = await import("../herdr/mods/herdr-signals/strip-fit.js");
 
@@ -147,6 +147,8 @@ test("viewKey reads the view key from Herdr's keys(), as keycaps", () => {
   assert.equal(viewKey([{ section: "layout:scruffy", keys: "cmd-shift-g", action: "herdr-signals.view-toggle" }]), "⇧⌘G");
   assert.equal(viewKey([{ section: "global", keys: "cmd-k", action: "agent.next" }]), null);
   assert.equal(viewKey(null), null);
+  assert.equal(sheetKey([{ section: "layout:scruffy", keys: "cmd-.", action: "herdr-signals.keys" }]), "⌘.");
+  assert.equal(sheetKey([]), null);
 });
 
 test("viewTip says where the button goes and its key", () => {

@@ -27,7 +27,7 @@ import { prunePins } from "./pins.js";
 import { favoritesText, readFavorites } from "./favorites.js";
 import { withLook } from "./preview-look.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
-import { HOOKS_NOTE, HOOKS_TIP, hooksMissing, isClaude, trackSeen } from "./hooks-note.js";
+import { HOOKS_NOTES, hooksFolder, hooksInstalled, hooksMissing, isClaude, isLocal, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
@@ -35,15 +35,15 @@ import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemo
 import { WHY_EVERY_MS, downList, downStep, holdRows, markAway, parseMachines, readDown, withReasons } from "./machines-down.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
-import { viewKey, viewTip } from "./view-key.js";
+import { sheetKey, viewKey, viewTip } from "./view-key.js";
 import { ClickGuard } from "./click-guard.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend, windowLate } from "./layout.js";
-import { APPLY_PROBLEM, applyOutcome, validLook } from "./dress.js";
+import { APPLY_PROBLEM, LOOK_KEYS, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
 import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
 import { readAppearance, setAppearance } from "./appearance.js";
-import { configChanged, reloadConfig, validArrowMode } from "./config.js";
+import { OTHER_KEYS, configChanged, configNote, readKeyList, reloadConfig, unknownKeys, unknownProblem, validArrowMode, valueProblem } from "./config.js";
 import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { barTheme, tintOf } from "./bars.js";
 import { hereTones } from "./colour.js";
@@ -232,6 +232,12 @@ export default class Signals extends View {
     // The core scenes are listed at once; the file's come on its first good read.
     if (this.owns()) setShared("kit.scenes", withLook(sceneList()));
     this.cfg = null;
+    this.configProblem = this.alertProblem = this.arrowProblem = null;
+    this.configGood = false; // config.json was read whole at least once, so there are last settings to keep
+    this.lookProblems = [];
+    this.unknown = []; // config.json's keys nothing reads (checkKeys)
+    this.missed = []; // the ones the last look found in no list
+    this.keysUnsure = false; // a key is still unaccounted for: look again at the next reread
     this.badge = undefined; // the Dock badge text last set (badge.js); undefined until the first poll sets or clears it
     this.problem = null;
     this.state = initialCardState();
@@ -256,7 +262,11 @@ export default class Signals extends View {
     this.namesMemo = initialNamesMemo();
     this.files = {};
     this.seenAt = {}; // address -> when this copy first saw that Claude (hooks-note.js)
-    this.noHooks = false;
+    this.hooks = null; // "off" or "waiting" while the hooks look missing (hooks-note.js HOOKS_NOTES)
+    this.hooksAwayPath = `${home()}/.config/herdr-kit/hooks-away.json`; // there once the card was put away
+    this.hooksAwaySaved = false;
+    // Shared state outlives a restart: what a past session found out about the hooks isn't known yet in this one.
+    if (this.owns() && !checking()) setShared("kit.hooks", null);
     this.namesLoaded = false; // the names folder has been read once
     this.layoutNote = null; // LAYOUT_NOTE while kit.json is older than Herdr's main.json
     this.namesStamps = {}; // names file -> "mtime size" at its last read (folder.js)
@@ -367,6 +377,7 @@ export default class Signals extends View {
         setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.railOrderWant", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
       await this.loadRotate();
       await this.loadFavorites();
+      await this.loadHooksAway();
       await this.loadRailOrder();
       await this.loadSleep();
       cx.notify();
@@ -388,6 +399,7 @@ export default class Signals extends View {
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.railOrderWant")) this.chooseRailOrder();
+        if (shared("kit.hooksAway") && !this.hooksAwaySaved) { this.saveHooksAway(); cx.notify(); }
         // A card opened or closed on the rail holds its row, or lets it go.
         if (openCard(shared("kit.railOpen")) !== this.railCard) { this.railCard = openCard(shared("kit.railOpen")); this.placeRail(); }
         if (shared("kit.resumeWant")) this.resumePress(cx);
@@ -983,6 +995,28 @@ export default class Signals extends View {
     }
   }
 
+  /** Whether the missing-hooks card was put away, in this run or an earlier one: the file is there. Published as kit.hooksAway, which the card's Not now sets. */
+  async loadHooksAway() {
+    const text = await readTextFile(this.hooksAwayPath).catch(() => null);
+    this.hooksAwaySaved = text !== null;
+    if (this.owns() && Boolean(shared("kit.hooksAway")) !== this.hooksAwaySaved) setShared("kit.hooksAway", this.hooksAwaySaved);
+  }
+
+  /** Keeps Not now across restarts. A failure is logged once: the card is then back after a restart. */
+  async saveHooksAway() {
+    if (!this.owns() || checking()) return;
+    this.hooksAwaySaved = true;
+    await writeTextFile(this.hooksAwayPath, '{"away":true}\n', null).catch((e) => console.log(`herdr-signals: hooks-away.json not saved: ${e}`));
+  }
+
+  /** What the strip and the rail say of the hooks: `missing` is hooksMissing's, and Claude Code's settings tell hooks that were never added from ones no session has run yet. */
+  async checkHooks(cx, missing) {
+    const said = missing ? (hooksInstalled(await readTextFile(`${home()}/.claude/settings.json`).catch(() => null)) ? "waiting" : "off") : null;
+    if (said !== this.hooks) { this.hooks = said; cx.notify(); }
+    const card = said === "off" ? { folder: hooksFolder(this.updates.source, home()) } : null;
+    if (JSON.stringify(shared("kit.hooks") ?? null) !== JSON.stringify(card)) setShared("kit.hooks", card);
+  }
+
   // The kit layout is built from Herdr's main.json by install.sh; say so when main.json moved on.
   // Also (re)reads the focus shape when layout-source.json changed (a reinstall), and
   // keeps main.json's `main` node for a focus rebuilt without it (view.js viewTree).
@@ -1188,16 +1222,18 @@ export default class Signals extends View {
     const path = `${home()}/.config/herdr-kit/config.json`;
     const text = await readTextFile(path).catch(() => null);
     this.useScenes();
-    if (!configChanged(this.configText, text)) return scenesChanged;
+    // A key nothing knew is looked at again: an install links an add-on's list of keys after the strip has started.
+    if (!configChanged(this.configText, text)) return (this.keysUnsure && await this.checkKeys()) || scenesChanged;
     this.configText = text;
     // A reread that can't parse keeps the last good config; a later good read clears its problem.
-    const { cfg, problem } = reloadConfig(this.cfg, text, DEFAULTS);
+    const { cfg, problem } = reloadConfig(this.cfg, text, DEFAULTS, this.configGood);
     this.cfg = cfg;
+    if (!problem && text !== null) this.configGood = true;
     this.configProblem = problem;
     // One check of config `look`: a bad value falls back to its default and says so on the strip.
     const v = validLook(this.cfg.look);
     this.look = v.look;
-    this.lookProblem = v.problems[0] ?? null;
+    this.lookProblems = v.problems;
     // alert_colors: a bad value is skipped and named on the strip; the picker previews the resolved colours.
     this.checkAlerts();
     // alert_arrow: what clicking the rail's arrow does (kit-rail/arrow.js).
@@ -1213,7 +1249,52 @@ export default class Signals extends View {
     this.railOrderProblem = ro.problem;
     if (this.railOrder) this.setRailOrder(withRailConfig(this.railOrder, ro.order));
     this.publishConfigKeys();
+    await this.checkKeys();
     return true;
+  }
+
+  /** The keys the add-ons and an overlay read, from each mod's config-keys.json (docs/addons.md). Null when a list can't be read, so no key can be called unknown. */
+  async addonKeys() {
+    const r = await exec("find", ["-L", `${appHome()}/mods`, "-maxdepth", "2", "-name", "config-keys.json"]).catch(() => null);
+    if (r?.code !== 0) return null;
+    const lists = await Promise.all(r.stdout.split("\n").filter(Boolean).map((p) => readTextFile(p).then(readKeyList, () => null)));
+    return lists.includes(null) ? null : lists.flat();
+  }
+
+  /**
+   * Names config.json's keys that nothing reads (config.js unknownKeys); true when the names changed. The add-ons' lists
+   * are read only for a key the core doesn't know, and such a key is named at the second look that misses it: an install
+   * takes each mod's link away and puts it back while this mod reloads, so one look can find a list gone.
+   */
+  async checkKeys() {
+    const was = JSON.stringify(this.unknown);
+    const names = Object.keys(this.cfg);
+    const core = [...Object.keys(DEFAULTS), ...OTHER_KEYS];
+    let odd = unknownKeys(names, core);
+    this.keysUnsure = odd.length > 0;
+    if (odd.length) {
+      const theirs = await this.addonKeys();
+      odd = theirs === null ? [] : unknownKeys(names, [...core, ...theirs]);
+      this.keysUnsure = theirs === null || odd.length > 0;
+    }
+    const before = this.missed;
+    this.missed = odd.map((u) => u.key);
+    odd = odd.filter((u) => before.includes(u.key));
+    const look = this.cfg.look;
+    const inLook = look && typeof look === "object" && !Array.isArray(look) ? unknownKeys(Object.keys(look), LOOK_KEYS) : [];
+    this.unknown = [...odd, ...inLook.map((u) => ({ key: `look.${u.key}`, near: u.near && `look.${u.near}` }))];
+    return JSON.stringify(this.unknown) !== was;
+  }
+
+  /** Everything wrong with config.json, the file itself first (config.js configNote). */
+  configProblems() {
+    return [
+      this.configProblem,
+      ...this.unknown.map(unknownProblem),
+      ...this.lookProblems.map((p) => valueProblem(/look\.\w+/.exec(p)?.[0] ?? "look", p.replace(/^⚠ /, ""))),
+      valueProblem("alert_colors", this.alertProblem), valueProblem("alert_arrow", this.arrowProblem),
+      valueProblem("rail_order", this.railOrderProblem), valueProblem("rotate_minutes", this.rotateProblem),
+    ];
   }
 
   /** Rotation's state from rotate.json, at start. Written back only when the config's interval changed it. */
@@ -1917,11 +1998,11 @@ export default class Signals extends View {
     setShared("kit.paneNames", left.length ? left : null);
   }
 
-  /** The view key as keycaps (view-key.js), as kit.viewKey: the tooltips that leave the grid name it. */
+  /** The view key and the key sheet's as keycaps (view-key.js), as kit.viewKey and kit.sheetKey: the tooltips that leave the grid name one, the empty rail the other. */
   publishViewKey() {
-    let key = null;
-    try { key = viewKey(keys()); } catch { /* no key in the tooltips */ }
-    if ((shared("kit.viewKey") ?? null) !== key) setShared("kit.viewKey", key);
+    let list = [];
+    try { list = keys(); } catch { /* no key in the tooltips */ }
+    for (const [name, key] of [["kit.viewKey", viewKey(list)], ["kit.sheetKey", sheetKey(list)]]) if ((shared(name) ?? null) !== key) setShared(name, key);
   }
 
   /** A toast for a run's result that reached no agent and has no card left to say so (launch.js lostResults). */
@@ -2145,8 +2226,8 @@ export default class Signals extends View {
       this.permState = perms.state;
       const files = permFiles(homed, perms.shown);
       this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
-      const noHooks = this.namesLoaded && hooksMissing(raw.filter(isClaude).map((a) => a.address), this.seenAt, files, now);
-      if (noHooks !== this.noHooks) { this.noHooks = noHooks; cx.notify(); }
+      const noHooks = this.namesLoaded && hooksMissing(raw.filter((a) => isClaude(a) && isLocal(a)).map((a) => a.address), this.seenAt, files, now);
+      cx.spawn((cx) => this.checkHooks(cx, noHooks));
       const resolved = resolveNames(this.namesMemo, { agents: raw, files, now });
       this.namesMemo = resolved.memo;
       for (const r of resolved.renames.filter((r) => !raw.some((a) => a.away && a.tab === r.tab))) run("tab.rename", { id: r.tab, name: r.name });
@@ -2690,9 +2771,9 @@ export default class Signals extends View {
     // The model's rows carry snooze and wait times; raw agents() only until the first poll.
     const s = summary(this.model?.agents ?? agents());
     const parts = [];
-    // A layout or scene-picker problem first; a bad config `look` stays until the config is fixed.
+    // A layout or scene-picker problem first; config.json's come after the counts and stay until it is fixed.
     if (this.sceneNote && Date.now() - this.sceneNote.at > 8000) this.sceneNote = null;
-    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? (this.appearanceUnsaved ? "herdr-signals: appearance not saved" : null) ?? this.sceneProblem() ?? this.configProblem ?? this.lookProblem ?? this.alertProblem ?? this.arrowProblem ?? this.railOrderProblem ?? this.rotateProblem;
+    const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? (this.appearanceUnsaved ? "herdr-signals: appearance not saved" : null) ?? this.sceneProblem();
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");
@@ -2702,8 +2783,12 @@ export default class Signals extends View {
     const fullCounts = stripCounts(...countArgs(false));
     const digest = digestLine(t, this.digest, Date.now(), (cx) => this.goDigest(cx));
     if (digest) parts.push(digest);
-    const quiet = parts.length === 0 && fullCounts.length === 0;
-    if (this.noHooks) parts.push(div().id("hooks-note").text_color(t.muted).tooltip(HOOKS_TIP).child(HOOKS_NOTE));
+    const wrong = this.retired ? null : configNote(this.configProblems());
+    const quiet = parts.length === 0 && fullCounts.length === 0 && !wrong;
+    const warn = (id, text, tip) => div().id(id).flex_none().text_color(t.foreground).tooltip(tip).child(text);
+    const hooks = shared("kit.hooksAway") ? null : HOOKS_NOTES[this.hooks] ?? null;
+    const configAt = parts.length; // its words too wait for the strip's level
+    if (hooks) parts.push(warn("hooks-note", hooks.text, hooks.tip));
     if (this.layoutNote) {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip("Herdr changed its main layout, so the kit layout is out of date. Rerun ./install.sh from the main checkout.").child(this.layoutNote));
     } else if (this.focusFallback && !this.focusTree) {
@@ -2714,10 +2799,11 @@ export default class Signals extends View {
     const sceneKey = shared("kit.scene") ?? null;
     const sceneName = Object.hasOwn(activeScenes(), sceneKey) ? activeScenes()[sceneKey].label : null;
     const width = this.stripPx ?? signalsWidth(null);
-    const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : this.noHooks ? HOOKS_NOTE : null;
+    const note = this.layoutNote || (this.focusFallback && !this.focusTree) ? LAYOUT_NOTE : hooks?.text ?? null;
     const asksN = deckAsks(this.model?.agents ?? [], null).count;
     const textsAt = (lvl) => leftTexts({
       problem, note,
+      config: wrong && (lvl === "icons" ? wrong.icons : wrong.text),
       counts: countLabels(s, Date.now(), asksN, lvl === "icons", shared("kit.scene") ?? null),
       digest: digest ? "✓ 00 finished while you focused (00m)" : null,
       short: lvl === "icons",
@@ -2741,6 +2827,8 @@ export default class Signals extends View {
     const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs), s.blocked > 0);
     const level = plan.level;
     const shortCounts = level === "icons";
+    const wrongText = wrong && (shortCounts ? wrong.icons : wrong.text);
+    if (wrong) parts.splice(configAt, 0, warn("config-note", wrongText, wrong.tip));
     parts.splice(countsAt, 0, ...(shortCounts ? stripCounts(...countArgs(true)) : fullCounts));
     if (quiet && !shortCounts) parts.splice(countsAt, 0, div().text_color(t.dim).child("all quiet"));
     const pin = pinOf(this.writtenTheme);
@@ -2777,8 +2865,9 @@ export default class Signals extends View {
         : null,
       codex.focused ? codexContextItem(t, codex.ctxLeft, compact) : null,
     ].filter(Boolean);
-    // The needs-you count never shrinks away: the left group keeps at least its text's width.
-    const leftFloor = s.blocked > 0 ? Math.ceil((level === "icons" ? `✋ ${s.blocked}` : blockedLabel(s, Date.now())).length * METRICS.CHAR_PX + 8) : 0;
+    // The needs-you count never shrinks away: the left group keeps at least its text's width, and config.json's problem after it.
+    const floorOf = (text) => Math.ceil(text.length * METRICS.CHAR_PX + 8);
+    const leftFloor = (s.blocked > 0 ? floorOf(level === "icons" ? `✋ ${s.blocked}` : blockedLabel(s, Date.now())) : 0) + (wrong ? floorOf(wrongText) + (s.blocked > 0 ? METRICS.GAP : 0) : 0);
     const right = [];
     right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));

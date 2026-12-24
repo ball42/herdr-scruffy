@@ -21,6 +21,9 @@ const LOOK_CHECKS = {
   glass: (v) => v === false || (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1),
 };
 
+/** The keys config `look` can hold. */
+export const LOOK_KEYS = Object.keys(LOOK_CHECKS);
+
 /**
  * Config `look`, checked once: each known key keeps a good value; a bad one
  * falls back to its default (terminal_opacity to DEFAULT_LOOK's, the others

@@ -638,6 +638,7 @@ fi
 echo '{"focus":{},"grid":{}}' > "$HOME/.config/herdr-kit/sizes.json"
 echo '{"choice":"hourly","seen":0,"at":1}' > "$HOME/.config/herdr-kit/rotate.json"
 echo '{"favorites":["endor"]}' > "$HOME/.config/herdr-kit/scene-favorites.json"
+echo '{"away":true}' > "$HOME/.config/herdr-kit/hooks-away.json"
 [ -f "$HOME/.config/herdr-kit/glyphs-seen" ] || fail "install wrote the glyph record"
 "$REPO/install.sh" --uninstall >/dev/null 2>&1
 if grep -q "name-hook" "$HOME/.claude/settings.json" || grep -q "layout:" "$HERDR_APP_HOME/keys.json" || ! grep -q guard.sh "$HOME/.claude/settings.json"; then
@@ -646,10 +647,10 @@ else
   pass "uninstall removes hooks and keys"
 fi
 if [ ! -e "$HERDR_APP_HOME/layouts/scruffy.json" ] && [ ! -e "$HOME/.config/herdr-kit/layout-focus-scruffy.json" ] \
-  && [ ! -e "$HOME/.config/herdr-kit/sizes.json" ] && [ ! -e "$HOME/.config/herdr-kit/rotate.json" ] && [ ! -e "$HOME/.config/herdr-kit/scene-favorites.json" ] && [ -f "$HOME/.config/herdr-kit/config.json" ]; then
-  pass "uninstall removes scruffy.json, layout-focus-scruffy.json, sizes.json, rotate.json and scene-favorites.json"
+  && [ ! -e "$HOME/.config/herdr-kit/sizes.json" ] && [ ! -e "$HOME/.config/herdr-kit/rotate.json" ] && [ ! -e "$HOME/.config/herdr-kit/scene-favorites.json" ] && [ ! -e "$HOME/.config/herdr-kit/hooks-away.json" ] && [ -f "$HOME/.config/herdr-kit/config.json" ]; then
+  pass "uninstall removes scruffy.json, layout-focus-scruffy.json, sizes.json, rotate.json, scene-favorites.json and hooks-away.json"
 else
-  fail "uninstall removes scruffy.json, layout-focus-scruffy.json, sizes.json, rotate.json and scene-favorites.json"
+  fail "uninstall removes scruffy.json, layout-focus-scruffy.json, sizes.json, rotate.json, scene-favorites.json and hooks-away.json"
 fi
 if [ ! -e "$HOME/.config/herdr-kit/glyphs-seen" ]; then
   pass "uninstall removes the glyph record"

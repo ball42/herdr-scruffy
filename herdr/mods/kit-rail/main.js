@@ -27,6 +27,7 @@ import { focusRing, lineRing, rowRing } from "./ring.js";
 import { donePlan, openPlan, runRoom } from "./run-fit.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { listedAgents, nextOrder, orderButton } from "./order.js";
+import { FIRST_STOP, HOOKS_COMMAND, emptyCard, hooksCard } from "./first-open.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
 import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
@@ -264,7 +265,7 @@ export default class Rail extends View {
   toHome() {
     const list = this.lastListed ?? [];
     const at = list.find((a) => a.address === focused()?.terminal) ?? list[0];
-    return Boolean(at) && this.stops.focus(rowId(at.address));
+    return this.stops.focus(at ? rowId(at.address) : FIRST_STOP);
   }
 
   /** The keyboard goes back to the terminal it came from, else the one you're in. */
@@ -936,6 +937,15 @@ export default class Rail extends View {
       .child(div().flex_none().rounded(4).bg(ground(t)).child(button)); // solid under its words, over a picture too
   }
 
+  /** The missing-hooks card (first-open.js). Not now sets kit.hooksAway, which herdr-signals keeps across restarts. */
+  hooksRow(hooks, t) {
+    const font = typeof settings()?.font_family === "string" ? settings().font_family : null;
+    return hooksCard(t, { folder: this.share ? null : hooks.folder ?? null, copied: this.copied === "hooks", font }, {
+      copy: (_e, cx) => copyCommand(this, "hooks", HOOKS_COMMAND, cx),
+      away: (_e, cx) => { setShared("kit.hooksAway", true); cx.notify(); },
+    });
+  }
+
   /** Scroll row `index` into view when the focused terminal has changed (here.js). */
   scrollTo(focus, index) {
     const step = scrollStep(this.lastFocus, focus ?? null, index);
@@ -1052,7 +1062,8 @@ export default class Rail extends View {
     if (!this.share) this.multi.sync(listed, cx);
     const bar = this.share ? null : this.multi.bar(restTheme(t, "card"));
     const onRail = restTheme(t, "rail");
-    const plan = railRows(listed, { bar: Boolean(bar), loose: model?.rows ?? [], resume: model?.resume ?? [] });
+    const hooks = agents.length && !shared("kit.hooksAway") ? shared("kit.hooks") ?? null : null;
+    const plan = railRows(listed, { bar: Boolean(bar), hooks: Boolean(hooks), loose: model?.rows ?? [], resume: model?.resume ?? [] });
     const rowOf = plan.rowOf;
     this.rowOf = rowOf;
     const hereRow = rowOf[here] ?? -1;
@@ -1068,7 +1079,9 @@ export default class Rail extends View {
       if (r.kind === "claude") return this.trayRow(r, listed, model?.current_space, t, drawClaude);
       if (r.kind === "resume") return this.trayRow(r, listed, model?.current_space, t, (a) => resumeRow(a, onRail));
       if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t, linesFor(r.r, agents, listed), here));
-      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).rounded(6).bg(ground(t)).text_size(12).text_color(onRail.dim).child(agents.length ? "No other agents" : "No agents yet"));
+      if (r.kind === "hooks") return div().pb(TRAY_GAP).child(this.hooksRow(hooks, onRail));
+      if (r.kind === "empty" && model && !agents.length) return div().pb(ROW_GAP).child(emptyCard(onRail, shared("kit.sheetKey") ?? null, { keys: () => run("herdr-signals.keys"), scenes: () => run("herdr-signals.scenes") }));
+      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).rounded(6).bg(ground(t)).text_size(12).text_color(onRail.dim).child(agents.length ? "No other agents" : "Looking for agents…"));
       if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(["claude", "resume"].includes(plan.rows[n - 1]?.kind) ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).text_size(10.5).font_semibold().text_color(onRail.muted)
         .child(h_flex().child(div().px(2).rounded(3).bg(ground(t)).child("No agent on these"))));
       return div().pb(ROW_GAP).child(this.looseRow(r.r, onRail));

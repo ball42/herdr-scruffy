@@ -75,7 +75,7 @@ test("the old name is only where a machine reads it", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.stdout.trim().split("\n").sort(), [
     ".claude-plugin/marketplace.json", ".claude-plugin/plugin.json", "CLAUDE.md", "claude/statusline.mjs", "docs/addons.md", "docs/install.md",
-    "herdr/RECIPE.md", "herdr/mods/herdr-signals/scenes.js", "install.sh", "scripts/make-layout.js", "scripts/merge-config.js",
+    "herdr/RECIPE.md", "herdr/mods/herdr-signals/hooks-note.js", "herdr/mods/herdr-signals/scenes.js", "install.sh", "scripts/make-layout.js", "scripts/merge-config.js",
   ]);
   for (const f of ["docs/install.md", "herdr/RECIPE.md", "docs/addons.md"]) {
     for (const line of readFileSync(join(ROOT, f), "utf8").split("\n").filter((l) => l.includes("scruffyherdr"))) assert.match(line, /plugin/, f);

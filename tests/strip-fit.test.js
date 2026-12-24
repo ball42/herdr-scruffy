@@ -87,6 +87,8 @@ test("leftTexts: 'all quiet' counts when nothing else shows", () => {
   assert.deepEqual(leftTexts({ counts: [null, "✓ 1 DONE"] }), ["✓ 1 DONE"]);
   assert.deepEqual(leftTexts({ note: "n" }), ["all quiet", "n"]);
   assert.deepEqual(leftTexts({ problem: "p", digest: "d" }), ["p", "d"]);
+  assert.deepEqual(leftTexts({ config: "⚠ c", note: "n", counts: ["✋ 1"] }), ["✋ 1", "⚠ c", "n"]);
+  assert.deepEqual(leftTexts({ config: "⚠ c" }), ["⚠ c"]);
 });
 
 test("strip fit: at 300px with only 'all quiet' and no meter it is icons", () => {

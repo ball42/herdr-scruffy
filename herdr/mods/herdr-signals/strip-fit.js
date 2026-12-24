@@ -138,12 +138,12 @@ export const UPDATE_DIALOG = { width: 513, height: 500 };
 
 /**
  * The strings drawn left of the buttons: a problem line, the counts, the
- * focus digest and the layout note, or "all quiet" when none of the first
- * three shows (main.js draws it then). `short` (icons) draws no "all quiet":
+ * focus digest, config.json's problem and the layout note, or "all quiet" when none of the first
+ * four shows (main.js draws it then). `short` (icons) draws no "all quiet":
  * the counts there are the short forms (strip.js countLabels), never clipped.
  */
-export function leftTexts({ problem = null, note = null, counts = [], digest = null, short = false } = {}) {
-  const shown = [problem, ...counts, digest].filter(Boolean);
+export function leftTexts({ problem = null, config = null, note = null, counts = [], digest = null, short = false } = {}) {
+  const shown = [problem, ...counts, digest, config].filter(Boolean);
   return [...(shown.length ? shown : short ? [] : ["all quiet"]), ...(note ? [note] : [])];
 }
 
