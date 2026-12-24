@@ -12,7 +12,7 @@ import { behindCount, behindShort, behindText, behindTile, behindTip } from "./b
 import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, tilePlan } from "./fit.js";
 import { menuGroups, menuSpec } from "./menu.js";
 import { HeaderMenu } from "./menu-view.js";
-import { askText, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
+import { askText, awayText, awayTip, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -144,6 +144,7 @@ export default class KitPane extends View {
     const shownHere = (shared("herdr-kit")?.agents ?? []).map((a) => a.address);
     const behind = tile ? behindTile(panes(), p, [p.terminal, ...shownHere, ...(shared("kit.grid")?.tiles ?? [])], kit?.runs ?? []) : null;
     const kind = kit?.attention.kind ?? null;
+    const hint = kit?.away ? awayText(kit.away).slice(2) : kit?.hint ?? null; // the ⊘ is drawn beside it, and stays when the words have no room
     const name = this.name(p, kit);
     const pic = icon(p.program, 14, t.dim);
     const pane = p.pane;
@@ -165,7 +166,7 @@ export default class KitPane extends View {
     const launch0 = r0 && !live ? launchStatus(launches, p.terminal, r0) : null;
     const held = runs.some((r) => r === r0 || (r0?.step && r.step && r.of === r0.of)
       ? launchStatus(launches, p.terminal, r)?.held : false);
-    const going = Boolean(live) || held;
+    const going = Boolean(live) || held || Boolean(kit?.away);
     const goText = launch0?.held ? askText(after, p.terminal, { launch: runKey(p.terminal, r0), what: launch0.n > 1 ? `Run all ${launch0.n}` : "Run" }) : null;
     const logText = r0?.state?.log ? askText(after, p.terminal, { log: r0.state.log, what: "Open log" }) : null;
     // While its Run waits, the last run's log is still the one to open.
@@ -188,9 +189,9 @@ export default class KitPane extends View {
       : behind ? { full: behindText(behind), short: behindShort(behind), count: behindCount(behind) } : null;
     const goWord = { go: goText ?? (!going && wait0 == null ? goLabel(st0) : null), goShort: goText ? short(goText) : null, goLeast: goText ? "◌ Run" : null };
     this.plan = tilePlan(this.width, {
-      icon: Boolean(pic), pin: tile && pinned, name, hint: kit?.hint ?? null, folder: true,
+      icon: Boolean(pic), pin: tile && pinned, name, hint, folder: true,
       model: kit ? { full: kit.model?.label ?? "model ?", short: kit.model?.short ?? "?", letter: kit.model?.letter ?? "?" } : null,
-      spinner: p.status === "working",
+      spinner: p.status === "working" || Boolean(kit?.away),
       blocked: kind === "blocked" ? {
         card: Boolean(kit.card) && !kit.stopped, word: stopWord, short: kit.stopped ? "■ Stopped" : stopWord,
         waited: kit.attention.since ? `· ${waited(kit.attention.since)}` : null, ask: kit.ask ? withCard(kit.card, kit.ask) : null,
@@ -228,10 +229,11 @@ export default class KitPane extends View {
       .when(Boolean(pic) && keep("icon"), (el) => el.child(pic))
       .when(tile && pinned && keep("pin"), (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
       .when(keep("name"), (el) => el.child(div().flex_none().truncate().max_w(plan?.nameMax ?? NAME_MAX).font_medium().text_color(t.foreground).child(name)))
-      .when(Boolean(kit?.hint) && keep("hint"), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
+      .when(Boolean(hint) && keep("hint"), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(hint)))
       .when(keep("folder"), (el) => el.child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd))))
       .when(Boolean(kit) && keep("model"), (el) => el.child(modelChip(kit.model ?? null, t, plan?.model ?? "full")))
-      .when(p.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+      .when(Boolean(kit?.away), (el) => el.child(div().id(`kp-away-${pane}`).w(12).flex_none().text_center().text_color(t.muted).tooltip(awayTip(kit.away)).child("⊘")))
+      .when(p.status === "working" && !kit?.away, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(kind === "blocked", (el) => el
         .child(mark("blocked", kit.attention.pulse))
         .when(Boolean(kit.card) && !kit.stopped && keep("card"), (e) => e.child(cardMark(kit.card, ORANGE)))

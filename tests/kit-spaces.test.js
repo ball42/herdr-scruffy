@@ -782,3 +782,25 @@ test("main.js: a strained machine shows its reason under its name; all well draw
   ({ view } = await start({ width: 300, spaces: one }));
   assert.ok(!texts(view.render()).some((s) => s.startsWith("⚠")));
 });
+
+test("main.js: a machine Herdr can't reach says so under its name, since when, with Herdr's reason on both", async () => {
+  const sp = [{ id: "a", name: "herdr", status: "idle", active: true, tabs: [] }, { id: "m", name: "garden", status: "working", active: false, tabs: [], machine: "mini" }];
+  const feed = { "kit.machinesDown": [{ machine: "mini", since: 1, when: "3:40p", why: "ssh timed out" }], "kit.strain": [{ machine: "mini", text: "disk 94% full" }] };
+  let { view } = await start({ width: 300, spaces: sp, shared: feed });
+  let out = view.render();
+  assert.ok(texts(out).includes("⊘ can't reach it since 3:40p"), String(texts(out)));
+  assert.ok(!texts(out).some((s) => s.includes("disk 94%")), "how full its disk is isn't known now");
+  for (const id of ["machine-mini", "machine-down-mini"]) assert.ok(withCall(out, "id", id)[0].calls.some(([k, a]) => k === "tooltip" && /can't reach mini since 3:40p: ssh timed out/.test(a)), id);
+  assert.equal(view.view.status.m, null, "its space isn't called working");
+  assert.equal(withCall(out, "id", "machine-add-mini").length, 0);
+  // The narrow rail: ⊘, which says it on hover.
+  ({ view } = await start({ width: 120, spaces: sp, shared: feed }));
+  out = view.render();
+  assert.deepEqual(texts(withCall(out, "id", "machine-down-mini")[0]), ["⊘"]);
+  // Back: the line goes.
+  ({ view } = await start({ width: 300, spaces: sp, shared: { "kit.machinesDown": null } }));
+  assert.ok(!texts(view.render()).some((s) => s.includes("can't reach")));
+  // Without herdr-signals' word, Herdr's own list is enough.
+  view.machines = [{ name: "mini", state: "unreachable", why: "no route" }];
+  assert.ok(texts(view.render()).includes("⊘ can't reach it"));
+});

@@ -420,13 +420,13 @@ const plain = (s) => String(s ?? "").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(
  * reply box is left out, so it doesn't read twice.
  */
 export function saidLines(a) {
-  if (!(a?.status === "done" || a?.status === "idle") || typeof a.said !== "string") return [];
+  if (!(a?.status === "done" || a?.status === "idle" || a?.status === "away") || typeof a.said !== "string") return [];
   const ask = plain(a.ask_text);
   return a.said.split("\n").map((l) => l.trim()).filter((l) => l && !(ask && plain(l) === ask));
 }
 
-/** The one-line peek on a collapsed done card: the reply's first paragraph, or null. */
+/** The one-line peek on a collapsed done card, or on one that wanted you before its machine went: the reply's first paragraph, or null. */
 export function saidGist(a) {
-  if (a?.attention?.kind !== "done") return null;
+  if (a?.attention?.kind !== "done" && !a?.away?.wanted) return null;
   return saidLines({ ...a, ask_text: null })[0] ?? null;
 }

@@ -16,7 +16,7 @@ const MAX_DECK_AGENTS = 5;
  */
 export function summary(snapshot, snoozed = []) {
   const muted = new Set(snoozed);
-  const live = snapshot.filter((a) => !a.snoozed && !a.group && !muted.has(a.address));
+  const live = snapshot.filter((a) => !a.snoozed && !a.group && !a.away && !muted.has(a.address));
   // Done Claudes held back by focus mode: counted apart, muted, never alerting.
   const held = snapshot.filter((a) => a.snooze_focus && !a.group && a.status === "done").length;
   const blocked = live.filter((a) => needStatus(a) === "blocked");

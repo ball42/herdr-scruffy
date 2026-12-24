@@ -122,6 +122,7 @@ test("the rows a card adds when something went wrong fit too, with the pointer o
     ["a run that failed", waiting({ runs: [{ ...RUN, state: { state: "done", exit: 1, ended: 1, log: "/x" } }] })],
     ["a result that didn't arrive", waiting({ runs: [{ ...RUN, state: lost }] })],
     ["a set with a result that didn't arrive", waiting({ runs: [{ ...SET[0], state: lost }, SET[1], SET[2]] })],
+    ["a machine out of reach", waiting({ status: "away", away: { machine: "studio", since: 1, when: "3:40p", why: null, wanted: true }, attention: { kind: null }, card: null, ask: null, said: "May I?", hint: "ABC-1", runs: [{ ...RUN, state: { state: "away" } }, RUN2] })],
     ["little context left", waiting({ status: "done", attention: { kind: "done", since: 1, pulse: true }, ask: null, ctx_left: 9, hint: "ABC-1", runs: [RUN] })],
   ]) for (const hover of [false, true]) {
     const need = needs(a, { hover });

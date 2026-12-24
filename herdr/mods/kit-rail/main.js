@@ -28,7 +28,7 @@ import { donePlan, openPlan, runRoom } from "./run-fit.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
-import { askText, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the keyboard comes first
 // Herdr's window, and a text box, take Tab before on_key_down hears it: the box types it. Bindings in the
@@ -49,7 +49,7 @@ const STRIP_LINE = 1.3; // a strip card's line height, times each line's text si
  */
 function asksFor(a, current = false) {
   const items = openItems(a);
-  if (a.status === "working" || a.stopped || items.length === 0) return null;
+  if (a.status === "working" || a.away || a.stopped || items.length === 0) return null;
   const blocked = !a.snoozed && a.attention.kind === "blocked";
   return asksBadge(items, a.card_stale && !blocked && !current, blocked && a.attention.pulse);
 }
@@ -68,11 +68,15 @@ function marks(a, t) {
   return out;
 }
 
+/** What stands for an agent whose machine can't be reached: that it can't, since when, and Herdr's reason on hover. */
+const awayLine = (a, t, id) => div().id(`${id}-${a.address}`).truncate().text_size(11).font_medium().text_color(t.foreground).tooltip(awayTip(a.away)).child(awayText(a.away));
+
 /** The glyph for what an agent wants of you: ■ for one that stopped without finishing, else look.js's mark. */
 const needMark = (a) => (a.stopped ? stoppedMark() : mark(a.attention.kind, a.attention.pulse));
 
 function statusGlyph(a, t) {
   if (a.status === "working") return svg(SPINNER).size(11).flex_none().text_color(t.working).spin(900);
+  if (a.away) return div().flex_none().text_size(11).text_color(t.muted).child("⊘");
   if (a.status === "idle") return div().flex_none().text_color(t.dim).child("·");
   return null;
 }
@@ -131,6 +135,10 @@ function saidPeek(a, t) {
  * and `tab` opens its own tab (lines.js tabClick).
  */
 function click(a, cx = null, spot = false, tab = false) {
+  if (a.away?.gone) {
+    notify({ title: `Can't reach ${a.away.machine}`, body: `${a.name}'s terminal opens again when it is back.`, level: "info" });
+    return;
+  }
   const g = { ...(shared("kit.grid") ?? {}), view: shared("kit.view") };
   const act = (spot ? spotClick : tab ? tabClick : cardClick)(a.address, a.space, g);
   const land = cx ? keyboardLanding(act, a.space) : null;
@@ -368,6 +376,7 @@ export default class Rail extends View {
     const t = cardTheme(base, shared("kit.here"), current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : needMark(a) ?? statusGlyph(a, t);
     const meta = [
+      a.away ? () => awayLine(a, t, "away-open") : null,
       a.stopped ? () => stoppedLine(a, t) : null,
       a.attention.kind === "blocked" && !a.stopped && a.attention.since ? () => div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`) : null,
       a.attention.kind === "done" && a.attention.since ? () => div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`) : null,
@@ -503,7 +512,7 @@ export default class Rail extends View {
     // A Run all is said on the set's header, not on its first step.
     const said = launch?.n === 1 ? launch : null;
     const running = st?.tone === "run";
-    const going = running || held || Boolean(launch?.held);
+    const going = running || held || Boolean(launch?.held) || Boolean(a.away); // nothing runs, and no log opens, where it can't be reached
     // In the grid a press waits for the focus view: its button says so, and a second one lines up behind it (look.js viewThen).
     const strip = Boolean(props()?.strip);
     const after = shared("kit.afterView");
@@ -592,7 +601,7 @@ export default class Rail extends View {
     const said = launch && launch.n > 1 ? launch : null;
     const held = Boolean(launch?.held);
     const opening = said?.held ? askText(shared("kit.afterView"), a.address, { launch: runKey(a.address, seq[0]), what: `Run all ${seq.length}` }) : null;
-    const going = Boolean(live) || held;
+    const going = Boolean(live) || held || Boolean(a.away);
     // One result for the whole run, however many of its steps carry it.
     const lost = live ? null : seq.map((r) => undelivered(r.state)).find((l) => l && l.batch > 1) ?? null;
     const key = `${a.address}-seq-${seq[0].id ?? seq[0].label}`;
@@ -736,7 +745,7 @@ export default class Rail extends View {
 
   /** True when a Claude has nothing for you: drawn as a slim quiet() line. */
   isQuiet(a) {
-    return !a.attention.kind && !a.card && !a.ask && !a.ask_text && !a.hint && !(a.pr?.state === "OPEN") &&
+    return !a.attention.kind && !a.away?.wanted && !a.card && !a.ask && !a.ask_text && !a.hint && !(a.pr?.state === "OPEN") &&
       visibleRuns(a, shared("kit.runsDismissed")).length === 0 && a.status !== "blocked";
   }
 
@@ -773,7 +782,8 @@ export default class Rail extends View {
         leave: (_e, cx) => this.answer.leave(a, cx),
       })))
       .when(a.attention.kind === "blocked" && !a.stopped && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`)))
-      .when(Boolean(saidGist(a)), (el) => el.child(saidPeek(a, t)))
+      .when(Boolean(a.away) && Boolean(props()?.strip), (el) => el.child(awayLine(a, t, "away-cell")))
+      .when(Boolean(saidGist(a)) && !(a.away && props()?.strip), (el) => el.child(saidPeek(a, t)))
       .when(a.attention.kind === "done" && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`)))
       .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(a.tool)))
       .children(this.runRows(a, t))
@@ -821,7 +831,8 @@ export default class Rail extends View {
     const w = look.border;
     const chrome = v_flex().id(`tray-${row.a.address}`).w_full().px(look.pad).gap(ROW_GAP)
       .border_l(w).border_r(w).border_color(look.edge).bg(look.fill)
-      .when(top, (el) => el.border_t(w).rounded_t(TRAY_RADIUS).pt(look.pad).child(this.spaceHeader(row.tray.a, agents, current, t, row.a.address)))
+      .when(top, (el) => el.border_t(w).rounded_t(TRAY_RADIUS).pt(look.pad).child(this.spaceHeader(row.tray.a, agents, current, t, row.a.address))
+        .when(Boolean(row.tray.a.away), (e) => e.child(div().px(4).child(awayLine(row.tray.a, restTheme(t, "rail"), "away")))))
       .when(!top, (el) => el.pt(ROW_GAP))
       .when(bottom, (el) => el.border_b(w).rounded_b(TRAY_RADIUS).pb(look.pad))
       .child(draw(row.a));
@@ -883,6 +894,7 @@ export default class Rail extends View {
       .when(Boolean(badge), (e) => e.child(badge))
       .child(div().max_w(160).truncate().text_size(12).text_color(t.foreground).child(a.name))
       .child(modelChip(a.model ?? null, t, "letter"))
+      .when(Boolean(a.away), (e) => e.child(div().flex_none().child(awayLine(a, t, "away-chip"))))
       .when(current, (e) => e.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address, CHIP_FLARE));
     const out = outline(el, a.attention.kind, t);

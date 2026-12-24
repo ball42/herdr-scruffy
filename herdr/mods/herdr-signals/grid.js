@@ -43,10 +43,13 @@ export function isLight(hex) {
  * @returns {{cols, tiles, chips, cards, spotlight, all}} for `currentSpace`.
  */
 export function gridSpec(agents, currentSpace, prevOrder = [], spotlight = null, all = false) {
-  const here = all ? agents : agents.filter((a) => a.space === currentSpace);
+  const inView = all ? agents : agents.filter((a) => a.space === currentSpace);
+  // One on a machine out of reach that Herdr doesn't list has no terminal to tile: it is a chip, or a card on the strip.
+  const gone = inView.filter((a) => a.away?.gone);
+  const here = inView.filter((a) => !a.away?.gone);
   const spot = here.find((a) => a.address === spotlight);
   if (spot) {
-    return { cols: 1, tiles: [spot], chips: [], cards: here.filter((a) => a !== spot), spotlight: spot.address, all };
+    return { cols: 1, tiles: [spot], chips: [], cards: inView.filter((a) => a !== spot), spotlight: spot.address, all };
   }
   // Stable: pinned, then blocked, then done, then the model's own order.
   const tier = (a) => (a.pinned ? -1 : URGENT[a.attention.kind] ?? 2);
@@ -69,7 +72,7 @@ export function gridSpec(agents, currentSpace, prevOrder = [], spotlight = null,
     .sort((x, y) => place(x.a) - place(y.a) || x.i - y.i)
     .map(({ a }) => a);
   const n = tiles.length;
-  return { cols: colsFor(n), tiles, chips: ordered.slice(cap), cards: [], spotlight: null, all };
+  return { cols: colsFor(n), tiles, chips: [...ordered.slice(cap), ...gone], cards: [], spotlight: null, all };
 }
 
 /**
@@ -180,7 +183,7 @@ function refold(node) {
 
 /** Addresses the grid cycles through: pinned first, then the model's order. */
 export function gridAddresses(agents, currentSpace, all = false) {
-  const here = all ? agents : agents.filter((a) => a.space === currentSpace);
+  const here = (all ? agents : agents.filter((a) => a.space === currentSpace)).filter((a) => !a.away?.gone);
   return [...here.filter((a) => a.pinned), ...here.filter((a) => !a.pinned)].map((a) => a.address);
 }
 

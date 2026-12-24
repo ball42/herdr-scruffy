@@ -294,7 +294,7 @@ function expandedCard(rail, agent, t, x) {
     detail ? () => mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
       .bg(t.background).text_size(11.5).text_color(t.foreground), x.font).child(detail) : null,
     // The focused terminal is on screen already.
-    x.current ? null : () => tail(rail, a, t, x.font)].filter(Boolean);
+    x.current || a.away ? null : () => tail(rail, a, t, x.font)].filter(Boolean);
   const border = a.attention.kind === "blocked" ? 2 : 1; // outline()'s, px
   rail.ladder.begin(border + OPEN_PAD.y, PART_GAP);
   onLadder(rail.ladder);
@@ -304,7 +304,7 @@ function expandedCard(rail, agent, t, x) {
       .children(top.map((make, i) => piece(`top${i}`, make)))
       .when(asks, (el) => el.child(piece("answers", () => v_flex().gap(PART_GAP).children(answers()), { gap: PART_GAP })))
       .when(Boolean(o.moved), (el) => el.child(piece("moved", () => div().mt(8).text_size(11).text_color(t.muted).child("↻ The prompt changed: check it and send again"))))
-      .when(Boolean(o.error), (el) => el.child(piece("error", () => failedPart(rail, a, t))))
+      .when(Boolean(o.error) && !a.away, (el) => el.child(piece("error", () => failedPart(rail, a, t))))
       .children(x.runs())
       .when(Boolean(x.edge), (el) => el.child(x.edge))
       // The focused card's bar, inside the outline (here.js).
@@ -484,6 +484,7 @@ export class OpenCard {
   reread(cx) {
     const o = this.open;
     if (!o) return;
+    if (this.agent(o.address)?.away) return; // read again when it is back: its prompt is a new one then
     const gen = ++o.gen;
     cx.spawn(async (acx) => {
       const [g, r] = await this.look(o.address);
@@ -511,6 +512,7 @@ export class OpenCard {
     if (!o || o.sending) return;
     // Its own terminal has the focus, so it's on screen: following it would redraw the rail as the person
     // types there. A blocked agent's is still read, for the prompt's options.
+    if (this.agent(o.address)?.away) return;
     const blind = o.error?.kind === "unread";
     if (!blind && focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
     if (blind) { this.reread(cx); return; } // the card is itself again once this answers

@@ -1,6 +1,6 @@
 // kit-preview's pure logic: what the dialog says about the steps it was opened with, and whether they can run
 // now. The text is the one it was opened with; the model only says how those same cards stand.
-import { PANE_GONE, gapText, launchStatus, placeFolder, planRuns, ranClean, runKey, runPlace, runStatus, runText } from "./look.js";
+import { PANE_GONE, awayText, gapText, launchStatus, placeFolder, planRuns, ranClean, runKey, runPlace, runStatus, runText } from "./look.js";
 
 /**
  * @param o {address, steps (as opened), model (herdr-kit), dismissed, launches, panes, home, now}
@@ -23,6 +23,7 @@ export function previewView({ address, steps, model, dismissed = null, launches 
       : !place ? `⚠ ${PANE_GONE.replace("so nothing ran", "so nothing here can run")}`
         : running ? `◌ ${runStatus(running, now).text}`
           : launch ? [launch.text, launch.tip].filter(Boolean).join(": ")
+            : a?.away ? `${awayText(a.away)}.`
             : !whole ? `⚠ ${group?.gaps.length ? gapText(group.gaps) : "Part of the set is hidden"}, so they can't run together.` : null;
   const going = Boolean(running) || Boolean(launch?.held);
   const n = steps.length;
@@ -36,7 +37,7 @@ export function previewView({ address, steps, model, dismissed = null, launches 
       ["· stops at the first failure"],
     ],
     marks: live.map((r) => runStatus(r?.state, now)),
-    why, going, canRun: Boolean(a && place) && whole && !going, clean: known && ranClean(live),
+    why, going, canRun: Boolean(a && place) && !a.away && whole && !going, clean: known && ranClean(live),
   };
 }
 

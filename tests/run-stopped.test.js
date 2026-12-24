@@ -271,12 +271,12 @@ test("on another machine, a result that can't be read yet isn't taken for a stop
   assert.deepEqual(s.runs(), [null, "done", null]);
 });
 
-test("another machine out of reach: the run stays as it was, and a closed terminal is told once it's back", async () => {
+test("another machine out of reach: whether the run still goes isn't known, and a closed terminal is told once it's back", async () => {
   const s = await signals(true);
   s.down(true);
   host.terminals = live("t1");
   await s.cx.advance(120_000);
-  assert.deepEqual(s.runs(), [null, "running", null]);
+  assert.deepEqual(s.runs(), [null, "away", null]);
   s.down(false);
   s.open();
   await s.cx.advance(30_000);

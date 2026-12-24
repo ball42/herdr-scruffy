@@ -33,10 +33,10 @@ export function tabClick(address, space, g) {
 export function agentLine({ line, a }, t, { current, tones, open }) {
   t = current ? cardTheme(t, tones, true) : restTheme(t, "card");
   const working = a.status === "working";
-  const state = a.snoozed ? "snoozed" : working ? "working" : "quiet";
+  const state = a.away ? `can't reach ${a.away.machine}` : a.snoozed ? "snoozed" : working ? "working" : "quiet";
   const age = ageText(line.since);
   const where = [line.sub, working && !a.snoozed ? null : state].filter(Boolean).map((w) => `· ${w}`).join(" ");
-  const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a))
+  const glyph = a.away ? div().w(11).flex_none().text_center().text_size(10.5).text_color(t.muted).child("⊘") : a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a))
     : working ? svg(SPINNER).size(11).flex_none().text_color(t.working).spin(900)
       : div().w(11).flex_none().text_center().text_color(t.muted).child("·");
   const said = [line.text, line.sub, state, age].filter(Boolean);
