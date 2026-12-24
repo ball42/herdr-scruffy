@@ -5,7 +5,7 @@
 | `cmd-shift-g` | scruffy | Switch between focus and grid |
 | `cmd-alt-]` / `cmd-alt-[` | scruffy, in the grid | Spotlight the next or previous agent |
 | `cmd-shift-a` | scruffy, in the grid | Show every space's agents |
-| `cmd-shift-s` | scruffy | Open the scene picker; from another layout, switch to scruffy |
+| `cmd-shift-s` | scruffy | Open the scene picker, where typing a name finds a scene; from another layout, switch to scruffy |
 | `cmd-shift-.` / `cmd-shift-,` | scruffy | Next or previous scene |
 | `cmd-shift-u` | scruffy, any pane | Go to the most urgent agent |
 | `cmd-shift-f` | scruffy, any pane | Focus mode: hold back finished agents while you're heads-down |

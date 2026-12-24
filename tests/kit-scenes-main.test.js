@@ -86,8 +86,8 @@ test("a click on a scene only selects it; Use this scene applies it", async () =
 test("Cancel and esc close with nothing asked, whatever was moved, searched, starred or previewed", async () => {
   for (const leave of [(u) => u.click("scene-cancel"), (u) => u.key("escape")]) {
     const u = await open();
-    await u.key("down"); await u.key("d"); await u.key("f");
-    await u.key("/"); await u.type("hoth"); await u.key("down");
+    await u.key("down"); await u.click("look-day"); await u.click("scene-favorite");
+    await u.type("hoth"); await u.key("down");
     await leave(u);
     assert.deepEqual(host.closed, ["ov1"]);
     untouched();
@@ -106,6 +106,69 @@ test("the scene already shown says so in place of the button, and Enter on it ju
   assert.ok(kept.texts().includes("this scene is kept in its day look"));
   await kept.key("enter");
   assert.equal(host.shared["kit.sceneWant"], "endor:auto");
+});
+
+test("typing a scene's name finds it from the list, as in the jump picker, and changes no setting, star or look", async () => {
+  for (const k of KEYS) {
+    const u = await open({ scene: k === "endor" ? "hoth" : "endor" });
+    const name = SCENES[k].label.toLowerCase();
+    for (const c of name) await u.key(c === " " ? "space" : c);
+    assert.equal(u.v.search.value(), name, "the box shows what was typed");
+    assert.ok(u.names().includes(k), `${name}: ${u.names()}`);
+    assert.equal(u.at(), "(dialog)", "the keyboard stays on the list, so its rows are read out");
+    untouched(name);
+    assert.deepEqual(host.shared["kit.sceneFavorites"] ?? [], []);
+    assert.equal(u.said("look-night"), "Night pictures, selected");
+    assert.deepEqual(host.closed, []);
+  }
+});
+
+test("no single key that types changes a setting, a star or the look, on the list or on a button; it goes to the search", async () => {
+  for (const c of "abcdefghijklmnopqrstuvwxyz0123456789") {
+    for (const stop of [null, "Day pictures", "Rotate: Hourly"]) {
+      const u = await open();
+      while (stop && u.at() !== stop) await u.key("tab");
+      await u.key(c);
+      assert.equal(u.v.search.value(), c);
+      assert.equal(u.at(), "(dialog)", "Enter now uses the match, not the button left behind");
+      untouched(`${c} on ${stop}`);
+      assert.deepEqual(host.shared["kit.sceneFavorites"] ?? [], []);
+      assert.equal(u.said("look-night"), "Night pictures, selected");
+    }
+  }
+});
+
+test("typing on the list: backspace takes back a letter, Enter uses the match, a chord types nothing", async () => {
+  const u = await open();
+  await u.type("hox"); await u.key("backspace");
+  assert.equal(u.v.search.value(), "ho");
+  assert.deepEqual(u.here(), ["hoth"]);
+  call(u.root, "on_key_down")({ keystroke: "cmd-a", key_char: "a" }, u.cx);
+  call(u.root, "on_key_down")({ keystroke: "alt-r", key_char: "®" }, u.cx);
+  assert.equal(u.v.search.value(), "ho");
+  await u.key("enter");
+  assert.equal(host.shared["kit.sceneWant"], "hoth:auto");
+  assert.deepEqual(host.sets.filter(([k]) => k === "kit.appearanceWant" || k === "kit.rotateWant"), []);
+  const v = await open();
+  await v.key("backspace"); await v.key("space");
+  assert.equal(v.v.search.value(), "", "nothing to take back, and a first space finds nothing");
+});
+
+test("space on a button is the button's, never a letter", async () => {
+  const u = await open();
+  await u.type("ho");
+  while (u.at() !== "Day pictures") await u.key("tab");
+  await u.key("space");
+  assert.equal(u.v.search.value(), "ho");
+  assert.equal(u.at(), "Day pictures");
+});
+
+test("the hint says typing finds, Tab reaches the rest, and names no letter", async () => {
+  const u = await open();
+  const hint = u.texts().find((x) => x.includes("esc cancels"));
+  assert.match(hint, /^type to find · /);
+  assert.match(hint, /tab/);
+  assert.doesNotMatch(hint, /f star|n\/d|a\/r/);
 });
 
 test("search: / or a click reaches it, letters type and are no shortcut there, and the first match is selected", async () => {
@@ -167,16 +230,16 @@ test("search: no match says so and offers them all; Enter then applies nothing",
   await u.click("scene-show-all");
   assert.deepEqual(u.names(), KEYS);
   const v = await open();
-  await v.key("down"); await v.key("/"); await v.type("zzz");
+  await v.key("down"); await v.type("zzz");
   assert.equal(v.byId("scene-use"), undefined, "a scene not shown now, and not in the list");
-  v.v.press("f", v.cx); v.v.press("enter", v.cx);
+  v.v.press("enter", v.cx);
   untouched();
   assert.deepEqual(host.shared["kit.sceneFavorites"] ?? [], []);
 });
 
-test("favorites: f, the row's star and the ★ button all star; they list first in the order starred and stay selected", async () => {
+test("favorites: the row's star and the ★ button both star; they list first in the order starred and stay selected", async () => {
   const u = await open();
-  await u.key("f");
+  await u.click("scene-favorite");
   await u.click("scene-star-kessel");
   assert.deepEqual(u.here(), ["endor"], "starring another row selects nothing");
   await u.click("scene-hoth");
@@ -186,7 +249,7 @@ test("favorites: f, the row's star and the ★ button all star; they list first 
   assert.deepEqual(u.names().slice(3), KEYS.filter((k) => !["endor", "kessel", "hoth"].includes(k)));
   assert.deepEqual(u.here(), ["hoth"]);
   assert.ok(u.texts().includes("★ Favorites"));
-  await u.key("f");
+  await u.click("scene-favorite");
   assert.deepEqual(host.shared["kit.sceneFavorites"], ["endor", "kessel"]);
   untouched();
 });
@@ -194,7 +257,7 @@ test("favorites: f, the row's star and the ★ button all star; they list first 
 test("favorites: a picker opened later lists them, and a scene since gone stays starred", async () => {
   const u = await open({ shared: { "kit.sceneFavorites": ["gone", "naboo"] } });
   assert.equal(u.names()[0], "naboo");
-  await u.key("f");
+  await u.click("scene-favorite");
   assert.deepEqual(host.shared["kit.sceneFavorites"], ["gone", "naboo", "endor"]);
 });
 
@@ -265,7 +328,7 @@ test("large pictures load only for a scene the keyboard rests on; the list draws
   assert.deepEqual(large(), [], "moving on drops them");
 });
 
-test("Night and Day: a click or n and d choose the list's pictures, and nothing else", async () => {
+test("Night and Day: a click chooses the list's pictures, and nothing else", async () => {
   const u = await open();
   const list = () => walk(u.byId("scene-list")).map((e) => call(e, "image_path")).filter(Boolean);
   assert.ok(list().every((p) => !p.endsWith("-day.jpg")));
@@ -276,7 +339,7 @@ test("Night and Day: a click or n and d choose the list's pictures, and nothing 
   assert.equal(u.said("look-day"), "Day pictures, selected");
   assert.equal(call(u.byId("look-day"), "aria_selected"), true);
   assert.equal(call(u.byId("look-night"), "aria_selected"), false);
-  await u.key("n");
+  await u.click("look-night");
   assert.equal(u.said("look-night"), "Night pictures, selected");
   untouched();
 });
@@ -287,7 +350,7 @@ test("the pictures follow the look on screen until Night or Day is chosen", asyn
   host.themeJson = JSON.stringify(colorsOf("endor-night"));
   u.draw();
   assert.equal(u.said("look-night"), "Night pictures, selected");
-  await u.key("d");
+  await u.click("look-day");
   assert.equal(u.said("look-day"), "Day pictures, selected");
 });
 
@@ -347,7 +410,8 @@ test("a favorite in words and shape: its star is filled and the button says so",
   const u = await open();
   const word = () => u.byId("scene-favorite").calls.filter(([k]) => k === "child").map(([, c]) => c).join("");
   assert.equal(word(), "☆ Add to favorites");
-  await u.key("f");
+  while (u.at() !== "Favorite: Endor") await u.key("tab");
+  await u.key("enter");
   assert.equal(word(), "★ Favorite");
   assert.equal(call(u.byId("scene-star-endor"), "child"), "★");
   assert.equal(call(u.byId("scene-star-hoth"), "child"), "☆");
@@ -369,7 +433,7 @@ test("the selected row is scrolled to: on opening, on a move, and when a star mo
   await u.key("home");
   assert.equal(u.v.scroll.scrolled.at(-1), 0, "the heading over the first shows too");
   await u.key("end");
-  await u.key("f");
+  await u.click("scene-favorite");
   assert.equal(u.v.scroll.scrolled.at(-1), 0, "it is the first favorite now");
   // A lower group's first row: asking for the heading over it could leave the row itself under the fold.
   await u.key("down");
@@ -399,12 +463,12 @@ test("the Appearance and Rotate rows: the setting shown by shape and word, a cho
   const word = (id) => call(u.byId(id), "child");
   assert.deepEqual(["system", "light", "dark"].map((k) => word(`appearance-${k}`)), ["Follow Mac", "Light", "● Dark"]);
   assert.equal(word("rotate-custom"), "Every 45 min");
-  await u.key("a");
+  await u.click("appearance-system");
   assert.equal(host.shared["kit.appearanceWant"], "system");
   assert.equal(word("appearance-system"), "● Follow Mac", "before herdr-signals has written it");
-  await u.key("a");
+  await u.click("appearance-light");
   assert.equal(host.shared["kit.appearanceWant"], "light");
-  await u.key("r");
+  await u.click("rotate-custom");
   assert.equal(host.shared["kit.rotateWant"], "custom");
   await u.rest(3_500);
   assert.equal(word("appearance-dark"), "● Dark", "it never landed, so the setting as it is");
@@ -421,5 +485,6 @@ test("scenes published by an older herdr-signals, with no colours to show, still
   assert.deepEqual(none.names(), []);
   await none.key("enter");
   await none.key("f");
+  await none.key("backspace");
   untouched();
 });

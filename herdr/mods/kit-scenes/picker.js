@@ -91,9 +91,14 @@ export function rotateChoices(minutes) {
   ];
 }
 
-/** The choice after `current`, wrapping; the first from an unknown one. */
-export function nextChoice(choices, current) {
-  return choices[(choices.findIndex((c) => c.key === current) + 1) % choices.length].key;
+/**
+ * The search after a key outside its box, or null for a key that types nothing: a character joins it (never a first
+ * space), backspace takes the last one off. As in the jump picker and the key sheet, a chord types nothing.
+ */
+export function typedQuery(query, keystroke, char) {
+  if (keystroke === "backspace") return query === "" ? null : [...query].slice(0, -1).join("");
+  if (typeof char !== "string" || [...char].length !== 1 || char < " " || /^(ctrl|cmd|alt)-/.test(keystroke)) return null;
+  return char === " " && query === "" ? null : query + char;
 }
 
 // The sizes, in px. 834 wide fits a half-screen window on a 1728 px wide screen (mods can't read the window's width).

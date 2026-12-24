@@ -41,7 +41,7 @@ export async function windowed(cx, make, flush = async () => {}) {
       const e = el();
       const box = u.on?.fire ? u.on : null;
       let stopped = false;
-      call(u.root, "on_key_down")({ keystroke: ks }, { ...cx, stop_propagation() { stopped = true; } });
+      call(u.root, "on_key_down")({ keystroke: ks, ...([...ks].length === 1 ? { key_char: ks } : ks === "space" ? { key_char: " " } : {}) }, { ...cx, stop_propagation() { stopped = true; } });
       if (ks === "enter" && box) box.fire("submit", cx);
       else if (ks === "enter" && e !== u.root) call(e, "on_click")?.({ click_count: 1 }, cx);
       else if (box && !stopped && [...ks].length === 1) { box.text += ks; box.fire("change", cx); }

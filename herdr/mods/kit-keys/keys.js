@@ -47,7 +47,7 @@ export const KIT_LABELS = {
   "herdr-signals.view-toggle": "Switch between focus and grid",
   "herdr-signals.view-focus": "Show the focus view",
   "herdr-signals.view-grid": "Show the grid",
-  "herdr-signals.scenes": "Open the scene picker",
+  "herdr-signals.scenes": "Open the scene picker: type a name to find a scene",
   "herdr-signals.scene-next": "Next scene",
   "herdr-signals.scene-prev": "Previous scene",
   "herdr-signals.spot-next": "Spotlight the next agent",

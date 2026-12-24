@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { SCENES, sceneList } from "../herdr/mods/herdr-signals/scenes.js";
 import {
-  BODY, LIST_H, PANE, RIGHT, ROW_H, SPLIT, appearanceChoices, dialogSize, favoritesOf, move, nextChoice, nowOn, orderTiles, pickFor, rotateChoices, sceneRows, spokenRow, tileInputs, toggleFavorite,
+  BODY, LIST_H, PANE, RIGHT, ROW_H, SPLIT, appearanceChoices, dialogSize, favoritesOf, move, nowOn, orderTiles, pickFor, rotateChoices, sceneRows, spokenRow, tileInputs, toggleFavorite, typedQuery,
 } from "../herdr/mods/kit-scenes/picker.js";
 
 const keys = Object.keys(SCENES);
@@ -131,8 +131,12 @@ test("picker: the Appearance and Rotate rows' choices, the config's own interval
   assert.deepEqual(rotateChoices(45).map((c) => [c.key, c.label]), [...fixed, ["custom", "Every 45 min"]]);
 });
 
-test("picker: nextChoice wraps, and starts at the first from an unknown one", () => {
-  assert.equal(nextChoice(appearanceChoices(), "system"), "light");
-  assert.equal(nextChoice(appearanceChoices(), "dark"), "system");
-  assert.equal(nextChoice(appearanceChoices(), null), "system");
+test("typedQuery: a character joins the search, backspace takes one off, and a chord or a named key types nothing", () => {
+  assert.equal(typedQuery("cr", "a", "a"), "cra");
+  assert.equal(typedQuery("", "shift-c", "C"), "C");
+  assert.equal(typedQuery("small", "space", " "), "small ");
+  assert.equal(typedQuery("", "space", " "), null, "a first space finds nothing");
+  assert.equal(typedQuery("cr", "backspace", undefined), "c");
+  assert.equal(typedQuery("", "backspace", undefined), null);
+  for (const [k, c] of [["cmd-a", "a"], ["alt-r", "®"], ["ctrl-n", "n"], ["left", undefined], ["left", "left"], ["f5", "f5"]]) assert.equal(typedQuery("x", k, c), null, k);
 });
