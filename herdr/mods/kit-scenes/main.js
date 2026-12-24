@@ -9,7 +9,7 @@ import { Input, InputState, ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, nextCommand, props, setShared, settings, shared, theme, themes } from "herdr";
 import {
   FIND_H, GAP, HEAD_H, HINT_H, LIST_H, PANE, RIGHT, ROW_H, SETTING, SPLIT, THUMB, TITLE_H,
-  appearanceChoices, favoritesOf, move, nextChoice, nowOn, pickFor, rotateChoices, sceneRows, spokenRow, tileInputs, toggleFavorite,
+  appearanceChoices, favoritesOf, move, nowOn, pickFor, rotateChoices, sceneRows, spokenRow, tileInputs, toggleFavorite, typedQuery,
 } from "./picker.js";
 import { flat, isLight, quietInk, useTheme } from "./look.js";
 import { DialogKeys } from "./dialog-keys.js";
@@ -163,19 +163,25 @@ export default class KitScenes extends View {
     cx.notify();
   }
 
-  /** One key's act; false for a key that has none. */
-  press(key, cx) {
+  /** Letters typed outside the search box: the list is searched, and the keyboard goes on to it, so Enter uses the match. */
+  find(query, cx) {
+    this.search.set_value(query);
+    this.query = query;
+    this.handle.focus();
+    this.settle(cx);
+  }
+
+  /** One key's act; false for a key that has none. Every letter goes to the search, so no letter is a shortcut. */
+  press(key, cx, char = key) {
     if (MOVES.includes(key)) this.go(move(this.list().keys, this.at, key), cx);
     else if (key === "enter") this.use(cx);
     else if (key === "escape") this.leave();
-    else if (key === "f") this.star(this.listed ? this.at : null, cx);
-    else if (key === "n" || key === "d") this.look(key === "d", cx);
     else if (key === "/") { this.search.focus(); cx.notify(); }
-    else if (key === "a" || key === "r") {
-      const row = key === "a" ? "appearance" : "rotate";
-      const s = this.setting(row);
-      this.choose(row, nextChoice(s.choices, s.on), cx);
-    } else return false;
+    else {
+      const query = typedQuery(this.query, key, char);
+      if (query === null) return false;
+      this.find(query, cx);
+    }
     return true;
   }
 
@@ -186,9 +192,9 @@ export default class KitScenes extends View {
     // so a screen reader reads the rows; esc closes from anywhere.
     if (this.typing && !["up", "down", "escape"].includes(ks)) return;
     const onList = this.handle.is_focused?.() !== false;
-    if (!onList && ks === "enter") return; // the button's own
+    if (!onList && (ks === "enter" || ks === "space")) return; // the button's own
     if (!onList && MOVES.includes(ks)) this.handle.focus();
-    if (this.press(ks, cx)) cx.stop_propagation();
+    if (this.press(ks, cx, e.key_char)) cx.stop_propagation();
   }
 
   /** A button of the dialog's: a Tab stop with a spoken name, and an edge that shows the keyboard. */
@@ -200,7 +206,7 @@ export default class KitScenes extends View {
   }
 
   /** The search box, with a button to clear it once something is typed. */
-  find(t) {
+  searchBox(t) {
     return h_flex().id("scene-find").h(FIND_H).flex_none().pl(8).pr(4).gap(6).items_center().rounded(6).cursor_text()
       .border_1().border_color(this.typing ? t.foreground : t.border)
       .on_click((_e, cx) => { this.search?.focus(); cx.notify(); })
@@ -224,7 +230,7 @@ export default class KitScenes extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(here ? t.foreground : t.muted).child(tile.label))
       .when(tile.status === "declined", (el) => el.child(tag("declined")))
       .when(shown, (el) => el.child(tag("shown")))
-      // For the pointer: by keyboard it is f, or the ★ button beside the scene's name.
+      // For the pointer: by keyboard it is the ★ button beside the scene's name.
       .child(div().id(`scene-star-${tile.key}`).flex_none().px(5).rounded(4).text_size(14).text_color(fav ? t.foreground : t.muted)
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .role("button").accessibility_label(`Favorite: ${tile.label}${fav ? ", selected" : ""}`).aria_selected(fav)
@@ -247,7 +253,7 @@ export default class KitScenes extends View {
     }
     return v_flex().id("scene-side").w(SPLIT.left).flex_none().gap(GAP)
       .child(div().h(TITLE_H).flex_none().text_size(20).font_semibold().text_color(t.foreground).child("Scene"))
-      .child(this.find(t))
+      .child(this.searchBox(t))
       .child(list);
   }
 
@@ -315,7 +321,7 @@ export default class KitScenes extends View {
         .child(this.settingRow(t, "appearance", "Appearance", kept ? `this scene is kept in its ${kept} look` : "all of Herdr"))
         .child(this.settingRow(t, "rotate", "Rotate", null))
         .child(div().h(HINT_H).pt(5).truncate().text_size(11).text_color(t.muted)
-          .child("/ find · ↑↓ move · f star · n/d night or day · a/r settings · enter uses · esc cancels")));
+          .child("type to find · ↑↓ move · enter uses · esc cancels · tab: ☆, Night, Day and the settings")));
     const root = this.tabs.open(v_flex().id("kit-scenes").size_full().min_h(0).bg(base.background).role("dialog").accessibility_label("Scene picker"), (e, kcx) => this.key(e, kcx))
       .child(h_flex().items_start().p(SPLIT.pad).gap(SPLIT.gap).child(this.side(t)).child(right));
     return this.tabs.shut(root, cx);

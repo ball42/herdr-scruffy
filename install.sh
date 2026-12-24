@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Link herdr-scruffy's mods, themes and pictures into Herdr's home so the clone stays the record.
-#   ./install.sh          link everything (backs up any regular file it replaces)
+#   ./install.sh          link everything (backs up any regular file it replaces), a line a step,
+#                         ending on what to do next; --verbose lists every link too
 #   ./install.sh --check  report links that drifted (exit 1 on any), ending on one summary line;
 #                         --verbose lists every ok line too
-#   ./install.sh --uninstall  remove the Claude hooks (name and card) and the prompt tap, our keys and the kit layout,
-#                             and restore the status line install wrapped
+#   ./install.sh --uninstall  remove the Claude hooks (name and card) and the prompt tap, our keys, the kit layout and
+#                             the links install made in Herdr's home, and restore the status line install wrapped.
+#                             Real files, links to anywhere else and config.json stay. --verbose lists the links
 #   --hooks / --no-hooks  add the Claude Code hooks without asking / skip them. With neither, install
 #                         asks once on a terminal and skips without one. When an overlay script
 #                         exists and neither is given, install behaves as --hooks.
@@ -28,8 +30,8 @@ usage() {
 usage: ./install.sh [--check | --uninstall] [--hooks | --no-hooks] [--verbose]
   (no mode)    link everything and build the scruffy layout
   --check      report links that drifted (exit 1 on any), then a summary line
-  --verbose    with --check, list every ok line too
-  --uninstall  remove the Claude hooks, the kit keys and the kit layout
+  --verbose    list every link, or with --check every ok line, too
+  --uninstall  remove the Claude hooks, the kit keys, the kit layout and the links
   --hooks      add the Claude Code hooks without asking
   --no-hooks   skip the Claude Code hooks
 EOF
@@ -100,6 +102,51 @@ CARD_EVENTS=SessionStart,UserPromptSubmit,Stop
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 # The status line install replaced, kept for statusline.mjs and for --uninstall.
 STATUS_PREV="$KIT_HOME/statusline-prev.json"
+
+# What install and --uninstall print: a line a step. "✓" is done; "!" is something the person should know (a
+# failure, a warning, a file of theirs that moved), which --verbose never decides; detail prints only with it.
+done_line() { echo "✓ $1"; }
+note_line() { echo "! $1"; }
+detail() { [ -z "$VERBOSE" ] || echo "  $1"; }
+# A path as a person reads it: ~ for HOME.
+tilde() {
+  case "$1" in
+    "$HOME"/*) printf '~/%s\n' "${1#"$HOME"/}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+# What the kit's scripts said, a line at a time: "updated <file>" is a detail, the rest is for the person.
+said() {
+  printf '%s\n' "$1" | while IFS= read -r line; do
+    case "$line" in
+      "") ;;
+      "updated "*) detail "$line" ;;
+      *) note_line "$line" ;;
+    esac
+  done
+}
+plural() { [ "$1" -eq 1 ] || echo s; }
+# What to do next, numbered, the last thing printed.
+NEXT=""
+next_step() {
+  NEXT="$NEXT$1
+"
+}
+print_next() {
+  [ -n "$NEXT" ] || return 0
+  echo
+  echo "Next:"
+  printf '%s' "$NEXT" | awk '{ print "  " NR ". " $0 }'
+}
+# The Claude settings couldn't be read or written: what to do about it, said once.
+SETTINGS_SAID=""
+settings_step() {
+  [ -z "$SETTINGS_SAID" ] && command -v node >/dev/null 2>&1 || return 0
+  SETTINGS_SAID=1
+  why=""
+  node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$CLAUDE_SETTINGS" 2>/dev/null || why=" (it isn't valid JSON)"
+  next_step "Fix $(tilde "$CLAUDE_SETTINGS")$why, then run ./install.sh again."
+}
 
 # "fresh" when ctx-tap (the only writer there) wrote a ctx file in the last 24 hours, else "stale".
 ctx_fresh() {
@@ -196,15 +243,12 @@ overridden() {
 
 # Herdr reloads assets saved under mods/ live, but new mod folders, themes and glyph art
 # in glyphs/ only on a restart. glyphs_note: on a first install (FIRST, set before the
-# links go in) name all three; otherwise, when the glyph links, or a file behind one,
+# links go in) restart_step names all three; otherwise, when the glyph links, or a file behind one,
 # differ from what the last install saw (~/.config/herdr-kit/glyphs-seen), say so once.
 # Either way remember them. It runs after the overlay script, so it sees its overrides too,
-# and nothing in it stops the install.
+# and nothing in it stops the install. It sets GLYPHS_NEW, which restart_step reads.
 glyphs_note() {
-  if [ ! -d "$APP_HOME/glyphs" ]; then
-    [ -n "$FIRST" ] && echo "restart Herdr to load the new mods, themes and glyph art"
-    return 0
-  fi
+  [ -d "$APP_HOME/glyphs" ] || return 0
   now="$(for f in "$APP_HOME"/glyphs/*; do
     [ -L "$f" ] || continue
     printf '%s %s %s\n' "$(basename "$f")" "$(readlink "$f")" "$({ cksum < "$f"; } 2>/dev/null || echo gone)"
@@ -213,17 +257,32 @@ glyphs_note() {
   [ -f "$KIT_HOME/glyphs-seen" ] && seen="$(cat "$KIT_HOME/glyphs-seen")"
   if [ "$now" != "$seen" ]; then
     { mkdir -p "$KIT_HOME" && printf '%s\n' "$now" > "$KIT_HOME/glyphs-seen"; } 2>/dev/null || true
-    [ -z "$FIRST" ] && [ -n "$now" ] && echo "restart Herdr to load new glyph art"
+    [ -n "$now" ] && GLYPHS_NEW=1
   fi
-  [ -n "$FIRST" ] && echo "restart Herdr to load the new mods, themes and glyph art"
   return 0
 }
 
-# mods_note: a later install that linked a mod folder Herdr hasn't seen (a new kit mod
-# after a pull) says to restart, naming it; the first install's hint (glyphs_note) covers all.
-mods_note() {
-  [ -z "$FIRST" ] && [ -n "$NEW_MODS" ] && echo "restart Herdr to load the new mods:$NEW_MODS"
-  return 0
+# restart_step: what Herdr loads only when it starts, as one of the next steps: everything on a first install, else
+# the mod folders it hasn't seen (a new kit mod after a pull), by name, and new glyph art. An update prints a line
+# starting "restart Herdr" as well: scripts/update.sh reads those out of its log for the update dialog and the
+# on-update hook, and an update runs under the older updater, so their words stay.
+restart_step() {
+  load=""
+  if [ -n "$FIRST" ]; then
+    load="the new mods, themes and glyph art"
+    [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to load $load"
+  else
+    if [ -n "$GLYPHS_NEW" ]; then
+      load="new glyph art"
+      [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to load new glyph art"
+    fi
+    if [ -n "$NEW_MODS" ]; then
+      load="the new mods:$NEW_MODS${load:+, and $load}"
+      [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to load the new mods:$NEW_MODS"
+    fi
+  fi
+  # Herdr hasn't run yet: opening it is already the next step.
+  [ -z "$load" ] || [ -n "$BUILD_LATER" ] || next_step "Quit and reopen Herdr, so it loads $load."
 }
 
 # Keeps the newest few backups of each file and says how to put one back (scripts/backups.mjs). An
@@ -231,23 +290,108 @@ mods_note() {
 tidy_backups() {
   [ -f "$PRIVATE" ] && return 0
   command -v node >/dev/null 2>&1 || return 0
-  node "$REPO/scripts/backups.mjs" tidy || echo "couldn't tidy the backups in $KIT_HOME/backup: they stay as they are"
+  node "$REPO/scripts/backups.mjs" tidy || note_line "couldn't tidy the backups in $KIT_HOME/backup: they stay as they are"
   return 0
 }
 
+# The links install makes, or an older install made: each goes to its own place in this checkout's herdr/. A link of
+# the person's into the checkout under another name isn't one, nor is a gallery file.
+kit_links() {
+  for dst in "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/* "$APP_HOME"/glyphs/* "$APP_HOME"/layouts/*; do
+    [ -L "$dst" ] || continue
+    rel="${dst#"$APP_HOME"/}"
+    if [ "$(readlink "$dst")" = "$SRC/$rel" ] && ! gallery_file "$rel"; then printf '%s\n' "$dst"; fi
+  done
+}
+
 if [ "$MODE" = "--uninstall" ]; then
-  node "$REPO/scripts/merge-config.js" unwrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" || true
-  node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" -- "$CARD_CMD" || true
-  if tap_ours; then rm -f "$TAP_LINK" || true; fi
-  [ -f "$APP_HOME/keys.json" ] && { node "$REPO/scripts/merge-config.js" unkeys "$APP_HOME/keys.json" || true; }
+  GONE="" # something of the kit's was here
+  LEFT="" # something of the kit's couldn't go
+  CLAUDE_GONE=""
+  command -v node >/dev/null 2>&1 || { LEFT=1; note_line "node not found: the hooks, the status line, the keys and the layout stay (install Node, then run this again)"; }
+  if out="$(node "$REPO/scripts/merge-config.js" unwrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV")"; then
+    case "$out" in
+      "") ;;
+      "restored "*|"removed "*) GONE=1; done_line "$out" ;;
+      *) note_line "$out" ;;
+    esac
+  else
+    LEFT=1
+    said "$out"
+  fi
+  if out="$(node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" -- "$CARD_CMD")"; then
+    said "$out"
+    if [ -n "$out" ]; then GONE=1; CLAUDE_GONE=1; done_line "Removed the Claude Code hooks"; fi
+  else
+    LEFT=1
+    said "$out"
+  fi
+  if tap_ours; then
+    if rm -f "$TAP_LINK"; then GONE=1; CLAUDE_GONE=1; done_line "Removed the typing record"; else LEFT=1; note_line "couldn't remove $TAP_LINK"; fi
+  fi
+  if [ -f "$APP_HOME/keys.json" ]; then
+    if out="$(node "$REPO/scripts/merge-config.js" unkeys "$APP_HOME/keys.json")"; then
+      said "$out"
+      if [ -n "$out" ]; then GONE=1; done_line "Removed the kit's keys from Herdr's keys.json"; fi
+    else
+      LEFT=1
+      said "$out"
+    fi
+  fi
   [ -f "$PRIVATE" ] && { bash "$PRIVATE" --uninstall || true; }
   if [ -z "${HERDR_KIT_NO_SWITCH:-}" ] && command -v herdr-app >/dev/null 2>&1; then
     herdr-app do layout.switch --name main >/dev/null 2>&1 || true
   fi
-  for name in $KIT_LAYOUTS $LEGACY_LAYOUTS; do rm -f "$APP_HOME/layouts/$name.json"; done
-  rm -f "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"
-  echo "removed the Claude name and card hooks, the prompt tap, the kit keys and the kit layout (links and config stay; delete them by hand if you want)"
-  tidy_backups
+  had=""
+  for name in $KIT_LAYOUTS $LEGACY_LAYOUTS; do
+    [ -e "$APP_HOME/layouts/$name.json" ] || continue
+    if rm -f "$APP_HOME/layouts/$name.json"; then had=1; else LEFT=1; note_line "couldn't remove $APP_HOME/layouts/$name.json"; fi
+  done
+  if [ -n "$had" ]; then GONE=1; done_line "Removed the kit layout"; fi
+  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
+    [ -e "$f" ] || continue
+    if rm -f "$f"; then GONE=1; else LEFT=1; note_line "couldn't remove $f"; fi
+  done
+  # The links go after the overlay's script: one that puts a file of the kit's back over its own (docs/addons.md,
+  # Overrides) made a link of the kit's.
+  n=0
+  while IFS= read -r dst; do
+    [ -n "$dst" ] || continue
+    if rm "$dst" 2>/dev/null; then n=$((n + 1)); detail "removed $dst"; else LEFT=1; note_line "couldn't remove $dst"; fi
+  done <<EOF
+$(kit_links)
+EOF
+  if [ "$n" -gt 0 ]; then
+    GONE=1
+    if [ -n "$VERBOSE" ]; then more=""; else more=" (--verbose lists them)"; fi
+    done_line "Removed $n link$(plural "$n") from $(tilde "$APP_HOME")$more"
+  fi
+  # An overlay's own links are its script's to remove. Say what it left.
+  if [ -f "$PRIVATE" ]; then
+    ov="$(cd "$(dirname "$PRIVATE")" && pwd)"
+    n=0
+    for dst in "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/* "$APP_HOME"/glyphs/* "$APP_HOME"/layouts/*; do
+      [ -L "$dst" ] || continue
+      case "$(readlink "$dst")" in "$SRC"/*) ;; "$ov"/*) n=$((n + 1)); detail "left $dst" ;; esac
+    done
+    if [ "$n" -eq 1 ]; then
+      note_line "1 link into the overlay at $ov stays: it is the overlay's own to remove"
+    elif [ "$n" -gt 1 ]; then
+      note_line "$n links into the overlay at $ov stay: they are the overlay's own to remove"
+    fi
+  fi
+  kept_config=""
+  [ ! -f "$KIT_HOME/config.json" ] || kept_config=" (your settings stay in $(tilde "$KIT_HOME/config.json"))"
+  if [ -n "$GONE" ]; then
+    [ -z "$kept_config" ] || done_line "Kept your settings: $(tilde "$KIT_HOME/config.json")"
+    tidy_backups
+    next_step "Quit and reopen Herdr, so it lets go of the kit's mods and themes."
+    [ -z "$CLAUDE_GONE" ] || next_step "Restart any Claude Code sessions that are open, so they drop the hooks."
+  elif [ -z "$LEFT" ]; then
+    done_line "Nothing left to remove$kept_config"
+  fi
+  [ -z "$LEFT" ] || next_step "Fix what is marked ! above, then run ./install.sh --uninstall again."
+  print_next
   exit 0
 fi
 
@@ -536,6 +680,7 @@ stamp="$(date -u +%Y%m%d%H%M%S)"
 # no longer links (a leftover herdr/settings.json, a mods/ folder without a
 # mod.json) would load a stale copy: remove both.
 TARGETS="$(targets)"
+swept=0
 for dst in "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/* "$APP_HOME"/glyphs/* "$APP_HOME"/layouts/*; do
   [ -L "$dst" ] || continue
   case "$(readlink "$dst")" in
@@ -543,21 +688,28 @@ for dst in "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/bac
       rel="${dst#"$APP_HOME"/}"
       if [ ! -e "$dst" ]; then
         rm "$dst"
-        echo "removed $dst (its file left herdr/)"
+        swept=$((swept + 1))
+        detail "removed $dst (its file left herdr/)"
       elif ! printf '%s\n' "$TARGETS" | grep -qxF "$rel"; then
         rm "$dst"
-        echo "removed $dst (a leftover install no longer links)"
+        swept=$((swept + 1))
+        detail "removed $dst (a leftover install no longer links)"
       fi
       ;;
   esac
 done
+[ "$swept" -eq 0 ] || done_line "Removed $swept old kit link$(plural "$swept") (--verbose lists them)"
 # Old layouts whose files install keeps below; merge-config keeps their key sections too.
 kept=""
 # Mod folders linked where nothing was this run: a later install names them in mods_note.
 NEW_MODS=""
 # Mod names this run linked (the reload below skips them: a fresh link is already read).
 MADE_MODS=""
+n_links=0
+n_made=0
+taken=0
 for rel in $TARGETS; do
+  n_links=$((n_links + 1))
   dst="$APP_HOME/$rel"
   mkdir -p "$(dirname "$dst")"
   # Nothing there yet: a mod folder Herdr hasn't loaded (a relink of one it has needs no restart).
@@ -566,6 +718,12 @@ for rel in $TARGETS; do
   if [ -L "$dst" ]; then
     [ "$(readlink "$dst")" = "$SRC/$rel" ] && continue
     overridden "$dst" "$rel" && continue
+    # A link of another checkout's (the clone moved, or a second one) is counted; any other is the person's.
+    was="$(readlink "$dst")"
+    case "$was" in
+      */herdr/"$rel") taken=$((taken + 1)); detail "took over $dst (it pointed to $was)" ;;
+      *) note_line "Replaced your link $dst (it pointed to $was)" ;;
+    esac
     rm "$dst"
   elif [ -e "$dst" ]; then
     # Back up outside Herdr's home: a renamed folder left under mods/ would
@@ -573,13 +731,22 @@ for rel in $TARGETS; do
     bak="$KIT_HOME/backup/$stamp/herdr-app/$rel"
     mkdir -p "$(dirname "$bak")"
     mv "$dst" "$bak"
-    echo "backed up $dst -> $bak"
+    note_line "Moved your own $dst to $(tilde "$bak")"
   fi
   ln -s "$SRC/$rel" "$dst"
-  echo "linked $dst"
+  n_made=$((n_made + 1))
+  detail "linked $dst"
   case "$rel" in mods/*) MADE_MODS="$MADE_MODS ${rel#mods/}" ;; esac
   [ -n "$fresh" ] && case "$rel" in mods/*) NEW_MODS="$NEW_MODS ${rel#mods/}" ;; esac
 done
+if [ "$n_made" -eq 0 ]; then
+  done_line "All $n_links mods, themes and pictures are linked into $(tilde "$APP_HOME")"
+elif [ -n "$VERBOSE" ]; then
+  done_line "Linked $n_made mods, themes and pictures into $(tilde "$APP_HOME")"
+else
+  done_line "Linked $n_made mods, themes and pictures into $(tilde "$APP_HOME") (--verbose lists them)"
+fi
+[ "$taken" -eq 0 ] || note_line "Took over $taken link$(plural "$taken") from another copy of the kit"
 
 # Herdr hot-reloads a mod when one of its files is saved, but a git pull swaps
 # the files in without that, so the old code kept running until a restart (on
@@ -600,13 +767,13 @@ if [ -d "$SRC/mods" ]; then
     ln -s "$SRC/mods/$name" "$dst"
     reloaded=$((reloaded + 1))
   done
-  if [ "$reloaded" -gt 0 ]; then echo "reloaded $reloaded kit mods"; fi
+  if [ "$reloaded" -gt 0 ]; then done_line "Reloaded $reloaded kit mods"; fi
 fi
 
 mkdir -p "$KIT_HOME"
 if [ ! -f "$KIT_HOME/config.json" ]; then
   (umask 077 && cp "$REPO/config.example.json" "$KIT_HOME/config.json")
-  echo "created $KIT_HOME/config.json (optional settings: docs/settings.md)"
+  done_line "Created $(tilde "$KIT_HOME/config.json") (optional settings: docs/settings.md)"
 fi
 chmod 600 "$KIT_HOME/config.json"
 
@@ -631,7 +798,7 @@ version_below() {
 if command -v herdr-app >/dev/null 2>&1; then
   found_herdr="$(herdr-app --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
   if [ -n "$found_herdr" ] && { version_below "$found_herdr" "$TESTED_HERDR" || ! version_below "$found_herdr" "$HERDR_BELOW"; }; then
-    echo "warning: tested with Herdr $TESTED_HERDR or newer, below $HERDR_BELOW; found $found_herdr"
+    note_line "warning: tested with Herdr $TESTED_HERDR or newer, below $HERDR_BELOW; found $found_herdr"
   fi
 fi
 
@@ -651,6 +818,7 @@ status_layout() {
 # go only once the window is verified on scruffy. Herdr's own layouts/.state
 # files are left alone, except scruffyherdr's, which goes with its file.
 OPEN_HINT=""
+BUILD_LATER=""
 if [ -f "$APP_HOME/layouts/main.json" ]; then
   if command -v node >/dev/null 2>&1; then
     # 1. The shown layout: Herdr's status (read only, even under HERDR_KIT_NO_SWITCH),
@@ -689,11 +857,26 @@ if [ -f "$APP_HOME/layouts/main.json" ]; then
     esac
     # 3. Build, in the scene the window was on when it names one.
     # The first migration also keeps the old layout's panel sizes (--from; its .state is only read).
+    built_rc=0
     if [ -n "$scene" ]; then
-      node "$REPO/scripts/make-layout.js" "$APP_HOME/layouts/main.json" "$APP_HOME/layouts" "$KIT_HOME/config.json" --scene "$scene" --from "$shown"
+      built="$(node "$REPO/scripts/make-layout.js" "$APP_HOME/layouts/main.json" "$APP_HOME/layouts" "$KIT_HOME/config.json" --scene "$scene" --from "$shown")" || built_rc=$?
     else
-      node "$REPO/scripts/make-layout.js" "$APP_HOME/layouts/main.json" "$APP_HOME/layouts" "$KIT_HOME/config.json"
+      built="$(node "$REPO/scripts/make-layout.js" "$APP_HOME/layouts/main.json" "$APP_HOME/layouts" "$KIT_HOME/config.json")" || built_rc=$?
     fi
+    if [ "$built_rc" -ne 0 ]; then
+      [ -z "$built" ] || printf '%s\n' "$built"
+      echo "install failed: couldn't build the $KIT_LAYOUTS layout" >&2
+      exit "$built_rc"
+    fi
+    # "wrote <file> (<scene>)", and which shape of Herdr's own layout it was built from.
+    printf '%s\n' "$built" | while IFS= read -r line; do
+      case "$line" in
+        "") ;;
+        "wrote "*"("*")") on="${line##*\(}"; done_line "Built the $KIT_LAYOUTS layout, on ${on%)}"; detail "$line" ;;
+        "Herdr's main layout has no status row"*) detail "$line" ;;
+        *) note_line "$line" ;;
+      esac
+    done
     # 4. Land on scruffy, in the grid when the window was in one: from an
     # old kit layout, Herdr's main, or scruffy itself, never from another
     # layout of the user's. Best-effort: herdr-signals has to see the switch
@@ -739,7 +922,7 @@ if [ -f "$APP_HOME/layouts/main.json" ]; then
           kept="$kept $name"
         else
           rm -f "$f"
-          echo "removed $f"
+          done_line "Removed the old layout $name.json"
           # scruffy is the same layout renamed: its old click record goes with it.
           if [ -n "$OLD_KIT_LAYOUT" ] && [ "$name" = "$OLD_KIT_LAYOUT" ]; then rm -f "$APP_HOME/layouts/.state/$name.json"; fi
         fi
@@ -752,24 +935,36 @@ if [ -f "$APP_HOME/layouts/main.json" ]; then
       fi
     done
     if [ -n "$left" ]; then
-      echo "left$left: run ./install.sh again with Herdr open to finish the move"
+      note_line "left$left: run ./install.sh again with Herdr open to finish the move"
+      next_step "Open Herdr and run ./install.sh again while it is open: that finishes the move to $KIT_LAYOUTS."
     fi
   else
-    echo "node not found: skipped the kit layout (the signals strip needs it)"
+    note_line "node not found: skipped the kit layout and Claude Code's part (both need it)"
+    next_step "Install Node, then run ./install.sh again."
   fi
 else
-  echo "no layouts/main.json yet: launch Herdr once, then run install.sh again (the signals strip needs it)"
+  note_line "no kit layout yet: Herdr hasn't written its own, which it is built from"
+  next_step "Open Herdr once, then run ./install.sh again: the layout is built from Herdr's own."
+  BUILD_LATER=1
 fi
 
 # cmd-shift-g toggles the kit layout between focus and grid; the rest are the grid's spotlight and urgent keys.
 # The old per-scene sections go where they still hold exactly the kit's bindings.
 # Editing keys.json makes it yours to Herdr. A key you bound yourself is left alone (and printed).
 if [ -f "$APP_HOME/keys.json" ]; then
-  if HERDR_KIT_KEEP_LAYOUTS="$kept" node "$REPO/scripts/merge-config.js" keys "$APP_HOME/keys.json"; then
-    echo "keys: cmd-shift-g switches focus/grid, cmd-alt-] and cmd-alt-[ spotlight, cmd-shift-a shows all spaces, cmd-shift-u goes to the most urgent agent, cmd-shift-f toggles focus mode, cmd-shift-e settles the focused agent, cmd-shift-k jumps to an agent by name, cmd-shift-h hides names for a screen share, cmd-. opens a sheet of every key, cmd-shift-s opens the scene picker."
-    echo "Note: Herdr now treats keys.json as edited, so it stops automatic shortcut upgrades for that file."
+  if out="$(HERDR_KIT_KEEP_LAYOUTS="$kept" node "$REPO/scripts/merge-config.js" keys "$APP_HOME/keys.json")"; then
+    said "$out"
+    case "$out" in
+      *"updated $APP_HOME/keys.json"*)
+        done_line "Added the kit's keys to Herdr's keys.json (cmd-. in Herdr lists every key)"
+        note_line "Herdr now treats keys.json as yours, so it stops automatic shortcut upgrades for that file"
+        ;;
+      *) done_line "The kit's keys are in Herdr's keys.json (cmd-. in Herdr lists every key)" ;;
+    esac
   else
-    echo "skipped the grid key: $APP_HOME/keys.json isn't valid JSON"
+    said "$out"
+    note_line "skipped the kit's keys: $APP_HOME/keys.json couldn't be read as JSON"
+    next_step "Fix $(tilde "$APP_HOME/keys.json"), then run ./install.sh again."
   fi
 fi
 
@@ -777,6 +972,20 @@ fi
 # card hook injects the card rules at SessionStart and blocks a badly formatted
 # final message once on Stop so Claude rewrites it. Events: NAME_EVENTS and
 # CARD_EVENTS at the top.
+HOOKS_NEW="" # Claude sessions must restart to load what went in
+# hooks_in <what they bring> <what merge-config said>
+hooks_in() {
+  said "$2"
+  case "$2" in
+    *"updated $CLAUDE_SETTINGS"*) HOOKS_NEW=1; done_line "Added the Claude Code hooks ($1) to $(tilde "$CLAUDE_SETTINGS")" ;;
+    *) done_line "The Claude Code hooks ($1) are in $(tilde "$CLAUDE_SETTINGS")" ;;
+  esac
+}
+skipped_hooks() {
+  said "$1"
+  note_line "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
+  settings_step
+}
 if [ "$HOOKS" = "yes" ]; then
   if ! mkdir -p "$(dirname "$CLAUDE_SETTINGS")" 2>/dev/null; then
     echo "install failed: couldn't make $(dirname "$CLAUDE_SETTINGS") for the Claude hooks" >&2
@@ -788,34 +997,36 @@ if [ "$HOOKS" = "yes" ]; then
   [ -f "$CLAUDE_SETTINGS" ] || settings_new=1
   # An overlay brings its own card hook, so the note is only for a checkout without one.
   if [ ! -f "$PRIVATE" ] && [ "$(run_cards_on)" = "yes" ] && [ ! -f "$CARD_HOOK_FILE" ]; then
-    echo "note: run_cards is on, but this checkout has no claude/card-hook.mjs: skipped the card hook"
+    note_line "note: run_cards is on, but this checkout has no claude/card-hook.mjs: skipped the card hook"
   fi
   if [ "$(name_plugin_on)" = "yes" ]; then
     # The plugin runs the name hook, so install adds no second copy and takes out one it
     # added before. The card hook still rides on run_cards, but an update adds none.
-    if node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" \
+    if out="$(node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" \
       && if [ "$(cards_hook_on)" = "yes" ] && { [ -z "$KEEP" ] || grep -qF "$CARD_HOOK_FILE" "$CLAUDE_SETTINGS"; }; then
         node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS"
       else
         node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$CARD_CMD"
-      fi; then
-      echo "the scruffyherdr plugin carries the name hook, so install adds none to $CLAUDE_SETTINGS"
+      fi)"; then
+      said "$out"
+      [ -z "$out" ] || HOOKS_NEW=1
+      done_line "the scruffyherdr plugin carries the name hook and the typing record, so install adds neither"
     else
-      echo "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
+      skipped_hooks "$out"
     fi
   elif [ "$(cards_hook_on)" = "yes" ]; then
-    if node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS"; then
-      echo "Claude name and card hooks are in $CLAUDE_SETTINGS (restart Claude sessions to load them)"
+    if out="$(node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS")"; then
+      hooks_in "names, questions and Run cards" "$out"
     else
-      echo "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
+      skipped_hooks "$out"
     fi
   else
     # run_cards off (or no card hook here): the name hook only, and a card hook the kit added earlier goes.
-    if node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" \
-      && node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$CARD_CMD"; then
-      echo "Claude name hook is in $CLAUDE_SETTINGS (restart Claude sessions to load it)"
+    if out="$(node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" \
+      && node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$CARD_CMD")"; then
+      hooks_in "names and questions" "$out"
     else
-      echo "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
+      skipped_hooks "$out"
     fi
   fi
   # The prompt tap: a link of install's own (or a stray one to another place) is put right; a
@@ -823,15 +1034,16 @@ if [ "$HOOKS" = "yes" ]; then
   # (hooks/hooks.json's modules), so then install's own link goes and none is made.
   if [ "$(name_plugin_on)" = "yes" ]; then
     if tap_ours; then rm -f "$TAP_LINK" || true; fi
-    echo "the scruffyherdr plugin carries the prompt tap, so install links none at $TAP_LINK"
   elif tap_ours; then
     :
   elif [ -e "$TAP_LINK" ] && [ ! -L "$TAP_LINK" ]; then
-    echo "skipped the prompt tap: $TAP_LINK is there and isn't a link (move it away, then rerun ./install.sh)"
+    note_line "skipped the typing record: $TAP_LINK is there and isn't a link (move it away, then rerun ./install.sh)"
   elif mkdir -p "$(dirname "$TAP_LINK")" 2>/dev/null && ln -sfn "$TAP_SRC" "$TAP_LINK" 2>/dev/null; then
-    echo "prompt tap linked at $TAP_LINK (restart Claude sessions to load it)"
+    HOOKS_NEW=1
+    done_line "Added the typing record for Claude Code, so Sleep can tell what you typed from a suggestion"
+    detail "linked $TAP_LINK"
   else
-    echo "skipped the prompt tap: couldn't link $TAP_LINK"
+    note_line "skipped the typing record: couldn't link $TAP_LINK"
   fi
   # Claude Code gives context use only to the status line command, so the rail's
   # context meters need the status line to feed ctx-tap. Wrap it (statusline.mjs runs
@@ -839,14 +1051,20 @@ if [ "$HOOKS" = "yes" ]; then
   # it: a line that names ctx-tap or a statusline.mjs (or Herdr Chat's line chained to
   # one), or a ctx file written in the last day. A status line that is not a command one is left alone too.
   if [ -n "$KEEP" ] && [ "$(node "$REPO/scripts/merge-config.js" statusstate "$CLAUDE_SETTINGS" node "$REPO" "$(ctx_fresh)" "$STATUS_PREV" 2>/dev/null || true)" = "unwrapped" ]; then
-    echo "status line not wrapped: an update leaves it alone (./install.sh --hooks wraps it)"
-  elif HERDR_KIT_NO_BACKUP="$settings_new" node "$REPO/scripts/merge-config.js" wrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" "$(ctx_fresh)"; then
-    :
+    note_line "status line not wrapped: an update leaves it alone (./install.sh --hooks wraps it)"
+  elif out="$(HERDR_KIT_NO_BACKUP="$settings_new" node "$REPO/scripts/merge-config.js" wrapstatus "$CLAUDE_SETTINGS" node "$REPO" "$STATUS_PREV" "$(ctx_fresh)")"; then
+    case "$out" in
+      "") ;;
+      *"isn't a command"*) note_line "$out" ;;
+      *) done_line "$out" ;;
+    esac
   else
-    echo "skipped the status line: fix $CLAUDE_SETTINGS and run install.sh again"
+    said "$out"
+    note_line "skipped the status line: fix $CLAUDE_SETTINGS and run install.sh again"
+    settings_step
   fi
 else
-  echo "hooks skipped: rerun ./install.sh --hooks to add them"
+  note_line "hooks skipped: rerun ./install.sh --hooks to add them"
 fi
 
 # An overlay's parts go on last, over the kit and after every core step that can fail, so a
@@ -861,12 +1079,14 @@ if [ -f "$PRIVATE" ]; then
 fi
 # Only notes from here on, which never fail the install: they come after the overlay so
 # glyphs_note sees its glyph overrides.
+GLYPHS_NEW=""
 glyphs_note || true
-mods_note || true
+restart_step
+[ -z "$HOOKS_NEW" ] || next_step "Restart any Claude Code sessions that are open, so they load the hooks."
+[ -z "$OPEN_HINT" ] || next_step "Open the layout: press cmd-shift-s in Herdr, or pick $KIT_LAYOUTS in Settings > Look."
 tidy_backups
-if [ -n "$OPEN_HINT" ]; then echo "to open the layout: cmd-shift-s, or Settings > Look > scruffy"; fi
 # The update button reads this record to find the checkout and the commit that is installed, so it
-# is written last, only by a run that got here. A core that is a submodule leaves it alone: its overlay
+# is written after everything it vouches for, only by a run that got here. A core that is a submodule leaves it alone: its overlay
 # records its own checkout (docs/addons.md, Overlays). Any other install first removes the older record,
 # so one that can write none (no .git, no git) never leaves the button offering another checkout.
 submodule=""
@@ -880,7 +1100,10 @@ fi
 if [ -z "$submodule" ]; then
   rm -f "$KIT_HOME/update-source" || true
   if [ -f "$REPO/scripts/update.sh" ] && [ -e "$REPO/.git" ]; then
-    bash "$REPO/scripts/update.sh" record "$REPO" release || echo "couldn't write the update record ($KIT_HOME/update-source)"
+    bash "$REPO/scripts/update.sh" record "$REPO" release || note_line "couldn't write the update record ($KIT_HOME/update-source)"
   fi
 fi
+print_next
+# An overlay's own steps may still ask for something, so only an install without one can say this.
+if [ -z "$NEXT" ] && [ ! -f "$PRIVATE" ]; then done_line "Done: nothing to restart"; fi
 exit 0

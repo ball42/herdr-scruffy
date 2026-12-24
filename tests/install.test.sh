@@ -261,17 +261,17 @@ run_fake >/dev/null
 if ! grep -q "layout.switch" "$DOLOG"; then pass "leaves a window on another layout there"; else fail "leaves a window on another layout there"; fi
 
 # when the window isn't left on scruffy, install says how to open it; when it is, it doesn't
-OPENHINT="to open the layout: cmd-shift-s, or Settings > Look > scruffy"
-if run_fake | grep -qxF "$OPENHINT"; then pass "open hint: a window left on another layout is told how to open scruffy"; else fail "open hint: a window left on another layout is told how to open scruffy"; fi
+OPENHINT="Open the layout: press cmd-shift-s in Herdr, or pick scruffy in Settings > Look."
+if run_fake | grep -qF "$OPENHINT"; then pass "open hint: a window left on another layout is told how to open scruffy"; else fail "open hint: a window left on another layout is told how to open scruffy"; fi
 echo main > "$FAKEBIN/shown"
-if ! run_fake | grep -qF "to open the layout"; then pass "open hint: none once the window lands on scruffy"; else fail "open hint: none once the window lands on scruffy"; fi
+if ! run_fake | grep -qF "Open the layout"; then pass "open hint: none once the window lands on scruffy"; else fail "open hint: none once the window lands on scruffy"; fi
 echo main > "$FAKEBIN/shown"; touch "$FAKEBIN/stuck"
-if run_fake | grep -qxF "$OPENHINT"; then pass "open hint: a switch that didn't land is told how to open scruffy"; else fail "open hint: a switch that didn't land is told how to open scruffy"; fi
+if run_fake | grep -qF "$OPENHINT"; then pass "open hint: a switch that didn't land is told how to open scruffy"; else fail "open hint: a switch that didn't land is told how to open scruffy"; fi
 rm -f "$FAKEBIN/stuck"
 fake main; touch "$FAKEBIN/down"   # Herdr closed
-if run_fake | grep -qxF "$OPENHINT"; then pass "open hint: Herdr closed, install says how to open scruffy"; else fail "open hint: Herdr closed, install says how to open scruffy"; fi
+if run_fake | grep -qF "$OPENHINT"; then pass "open hint: Herdr closed, install says how to open scruffy"; else fail "open hint: Herdr closed, install says how to open scruffy"; fi
 echo '{"layout":"scruffy"}' > "$HERDR_APP_HOME/shared.json"
-if ! run_fake | grep -qF "to open the layout"; then pass "open hint: none when Herdr reopens on scruffy"; else fail "open hint: none when Herdr reopens on scruffy"; fi
+if ! run_fake | grep -qF "Open the layout"; then pass "open hint: none when Herdr reopens on scruffy"; else fail "open hint: none when Herdr reopens on scruffy"; fi
 rm -f "$FAKEBIN/down"
 
 # HERDR_KIT_NO_SWITCH: the shown layout still sets the scene and sizes, and its files and key sections stay
@@ -463,7 +463,7 @@ fi
 fresh
 rm "$HERDR_APP_HOME/layouts/main.json"
 OUT="$("$REPO/install.sh" 2>&1)"
-if echo "$OUT" | grep -q "launch Herdr once"; then pass "warns without main layout"; else fail "warns without main layout"; fi
+if echo "$OUT" | grep -qxF "  1. Open Herdr once, then run ./install.sh again: the layout is built from Herdr's own."; then pass "warns without main layout"; else fail "warns without main layout"; fi
 
 # --check flags a missing kit layout
 if "$REPO/install.sh" --check --verbose 2>&1 | grep -q "DRIFT .*layouts/scruffy.json"; then
@@ -550,14 +550,14 @@ fi
 # names all three once (kit and private links together), a rerun that changes nothing says nothing
 fresh
 OUT="$("$REPO/install.sh" 2>&1)"
-if [ "$(echo "$OUT" | grep -cxF "restart Herdr to load the new mods, themes and glyph art")" = "1" ] \
-  && ! echo "$OUT" | grep -qxF "restart Herdr to load new glyph art"; then
+if [ "$(echo "$OUT" | grep -c "Quit and reopen Herdr, so it loads the new mods, themes and glyph art\.$")" = "1" ] \
+  && [ "$(echo "$OUT" | grep -c "reopen Herdr")" = "1" ]; then
   pass "first install: the restart hint names mods, themes and glyph art, once"
 else
   fail "first install: the restart hint names mods, themes and glyph art, once"
 fi
 OUT="$("$REPO/install.sh" 2>&1)"
-if ! echo "$OUT" | grep -q "restart Herdr"; then
+if ! echo "$OUT" | grep -q "restart Herdr\|reopen Herdr"; then
   pass "glyph art: a rerun that changes nothing doesn't ask"
 else
   fail "glyph art: a rerun that changes nothing doesn't ask"
@@ -565,8 +565,8 @@ fi
 # a later install that links a kit mod Herdr hasn't loaded (kit-spaces after a pull) names it once
 rm "$HERDR_APP_HOME/mods/kit-spaces"
 OUT="$("$REPO/install.sh" 2>&1)"
-if [ "$(echo "$OUT" | grep -cxF "restart Herdr to load the new mods: kit-spaces")" = "1" ] \
-  && ! echo "$OUT" | grep -qxF "restart Herdr to load the new mods, themes and glyph art"; then
+if [ "$(echo "$OUT" | grep -cxF "  1. Quit and reopen Herdr, so it loads the new mods: kit-spaces.")" = "1" ] \
+  && ! echo "$OUT" | grep -q "mods, themes and glyph art"; then
   pass "a new kit mod on a later install: the restart hint names it"
 else
   fail "a new kit mod on a later install: the restart hint names it"
@@ -702,7 +702,7 @@ for d in "$REPO"/herdr/mods/*/; do
   L="$HERDR_APP_HOME/mods/$name"
   [ -L "$L" ] && [ "$(readlink "$L")" = "${d%/}" ] && [ "$(stat -f %m "$L")" -gt 1600000000 ] || ok=""
 done
-if [ -n "$ok" ] && [ "$N" -gt 0 ] && echo "$out" | grep -q "reloaded $N kit mods"; then
+if [ -n "$ok" ] && [ "$N" -gt 0 ] && echo "$out" | grep -qxF "✓ Reloaded $N kit mods"; then
   pass "install re-creates each kit mod link and says how many"
 else
   fail "install re-creates each kit mod link and says how many"; echo "$out" | tail -3
@@ -718,7 +718,7 @@ old_links
 out="$("$REPO/install.sh" --hooks 2>&1)"
 if [ -L "$HERDR_APP_HOME/mods/kit-rail" ] && [ "$(readlink "$HERDR_APP_HOME/mods/kit-rail")" = "$REPO/herdr/mods/kit-rail" ] \
   && ls "$HOME"/.config/herdr-kit/backup/*/herdr-app/mods/kit-rail/notes.txt >/dev/null 2>&1 \
-  && echo "$out" | grep -q "reloaded $((N - 1)) kit mods"; then
+  && echo "$out" | grep -qxF "✓ Reloaded $((N - 1)) kit mods"; then
   pass "reload leaves a real folder at a mod's name alone"
 else
   fail "reload leaves a real folder at a mod's name alone"; echo "$out" | tail -3
@@ -972,7 +972,7 @@ if command -v python3 >/dev/null 2>&1; then
   HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
   BEFORE="$(cat "$S")"
   OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun n "$REPO/install.sh" 2>&1)"
-  if ! echo "$OUT" | grep -q "Add them?\|hooks skipped" && echo "$OUT" | grep -q "Claude name hook is in" && [ "$(hookcount "$S")" = "11" ] && [ "$(cat "$S")" = "$BEFORE" ]; then
+  if ! echo "$OUT" | grep -q "Add them?\|hooks skipped" && echo "$OUT" | grep -q "✓ The Claude Code hooks (names and questions) are in" && [ "$(hookcount "$S")" = "11" ] && [ "$(cat "$S")" = "$BEFORE" ]; then
     pass "update: hooks in, no question, hooks still in"
   else
     fail "update: hooks in, no question, hooks still in"
@@ -1107,7 +1107,7 @@ mkdir -p "$HOME/.claude"
 echo '{"statusLine":{"type":"command","command":"~/.claude/line.sh | node ~/kit/claude/ctx-tap.mjs"}}' > "$S"
 OUT="$(HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null 2>&1)"
 if [ "$(jget "$S" statusLine.command)" = "~/.claude/line.sh | node ~/kit/claude/ctx-tap.mjs" ] && [ ! -e "$PREVF" ] \
-  && echo "$OUT" | grep -q "status line already feeds ctx-tap: left alone"; then
+  && echo "$OUT" | grep -q "status line already feeds the rail's context meters: left alone"; then
   pass "a status line that runs ctx-tap is left alone"
 else
   fail "a status line that runs ctx-tap is left alone"
@@ -1120,7 +1120,7 @@ mkdir -p "$HOME/.claude" "$HOME/.config/herdr-kit/ctx"
 echo '{"statusLine":{"type":"command","command":"~/.claude/chain.sh"}}' > "$S"
 echo 40 > "$HOME/.config/herdr-kit/ctx/t9"
 OUT="$(HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null 2>&1)"
-if [ "$(jget "$S" statusLine.command)" = "~/.claude/chain.sh" ] && [ ! -e "$PREVF" ] && echo "$OUT" | grep -q "status line already feeds ctx-tap: left alone"; then
+if [ "$(jget "$S" statusLine.command)" = "~/.claude/chain.sh" ] && [ ! -e "$PREVF" ] && echo "$OUT" | grep -q "status line already feeds the rail's context meters: left alone"; then
   pass "a fresh ctx file: status line left alone"
 else
   fail "a fresh ctx file: status line left alone"
@@ -1205,7 +1205,7 @@ mkdir -p "$HOME/.claude"
 echo '{"statusLine":{"type":"command","command":"node ~/.claude/statusline.mjs"}}' > "$S"
 OUT="$(HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null 2>&1)"
 if [ "$(jget "$S" statusLine.command)" = "node ~/.claude/statusline.mjs" ] && [ ! -e "$PREVF" ] \
-  && echo "$OUT" | grep -q "status line already feeds ctx-tap: left alone"; then
+  && echo "$OUT" | grep -q "status line already feeds the rail's context meters: left alone"; then
   pass "a user's own statusline.mjs is left alone"
 else
   fail "a user's own statusline.mjs is left alone"
@@ -1298,7 +1298,7 @@ mkdir -p "$HOME/.claude"
 echo "{\"statusLine\":{\"type\":\"command\",\"command\":\"node \\\"$HOME/claude/statusline.mjs\\\"\"}}" > "$S"
 OUT="$(HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null 2>&1)"
 if [ "$(jget "$S" statusLine.command)" = "node \"$HOME/claude/statusline.mjs\"" ] && [ ! -e "$PREVF" ] \
-  && echo "$OUT" | grep -q "status line already feeds ctx-tap: left alone" && ! echo "$OUT" | grep -q "moved to this checkout"; then
+  && echo "$OUT" | grep -q "status line already feeds the rail's context meters: left alone" && ! echo "$OUT" | grep -q "moved to this checkout"; then
   pass "a user's own claude/statusline.mjs with no saved line is left alone, nothing saved"
 else
   fail "a user's own claude/statusline.mjs with no saved line is left alone, nothing saved"
@@ -1436,13 +1436,13 @@ if [ "$(readlink "$HERDR_APP_HOME/glyphs/small-moon-body.svg")" = "$REPO/private
 else
   fail "private: install puts a glyph layer's override back"
 fi
-# uninstall takes the overrides off: the kit's own pictures are linked back
+# uninstall takes the overrides off, and the kit's own pictures with them
 "$REPO/install.sh" --uninstall >/dev/null 2>&1
 ok=1
 for rel in $OVR; do
-  [ "$(readlink "$HERDR_APP_HOME/$rel")" = "$REPO/herdr/$rel" ] || ok=""
+  [ ! -L "$HERDR_APP_HOME/$rel" ] || ok=""
 done
-if [ -n "$ok" ]; then pass "private: uninstall removes the picture and glyph overrides, the kit's own linked back"; else fail "private: uninstall removes the picture and glyph overrides, the kit's own linked back"; fi
+if [ -n "$ok" ]; then pass "private: uninstall removes the picture and glyph overrides, and the kit's own"; else fail "private: uninstall removes the picture and glyph overrides, and the kit's own"; fi
 
 # private/keys.json: cmd-shift-j presses day; a user's own binding is left alone and printed; uninstall removes ours
 fresh
@@ -1512,7 +1512,7 @@ fi
 cp "$PUB/herdr/glyphs/small-moon-mover.svg" "$PUB/mover.keep"
 echo '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="currentColor"/>' > "$PUB/herdr/glyphs/small-moon-mover.svg"
 OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
-if [ "$(echo "$OUT" | grep -cxF "restart Herdr to load new glyph art")" = "1" ]; then
+if [ "$(echo "$OUT" | grep -cxF "  1. Quit and reopen Herdr, so it loads new glyph art.")" = "1" ]; then
   pass "no private/: changed glyph art behind a link asks for a restart"
 else
   fail "no private/: changed glyph art behind a link asks for a restart"
@@ -1607,7 +1607,7 @@ rm -f "$FAKEBIN/version"
 # the first install names the config it made, with no Discord hint (Discord is an opt-in extra)
 fresh
 OUT="$("$REPO/install.sh" 2>&1)"
-if echo "$OUT" | grep -q "created $HOME/.config/herdr-kit/config.json (optional settings: docs/settings.md)" && ! echo "$OUT" | grep -qi discord; then
+if echo "$OUT" | grep -qxF "✓ Created ~/.config/herdr-kit/config.json (optional settings: docs/settings.md)" && ! echo "$OUT" | grep -qi discord; then
   pass "first install names the config, no Discord hint"
 else
   fail "first install names the config, no Discord hint"
@@ -1680,7 +1680,7 @@ rc=0; "$REPO/install.sh" --check --verbose --no-hooks </dev/null >/dev/null 2>&1
 rc2=0; "$REPO/install.sh" --no-hooks --check </dev/null >/dev/null 2>&1 || rc2=$?
 if [ "$rc" = 0 ] && [ "$rc2" = 0 ]; then pass "--check takes --no-hooks on either side"; else fail "--check takes --no-hooks on either side (rc $rc, $rc2)"; fi
 OUT="$("$REPO/install.sh" --hooks --uninstall </dev/null 2>&1)"; rc=$?
-if [ "$rc" = 0 ] && echo "$OUT" | grep -q "^removed the Claude name and card hooks"; then
+if [ "$rc" = 0 ] && echo "$OUT" | grep -q "^✓ Removed [0-9]* links from "; then
   pass "--uninstall takes --hooks before it"
 else
   fail "--uninstall takes --hooks before it (rc $rc)"
@@ -1950,7 +1950,7 @@ fi
 OUT="$("$REPO/install.sh" --hooks </dev/null 2>&1)"; RC=$?
 CHK="$("$REPO/install.sh" --check --verbose </dev/null 2>&1)"; CRC=$?
 if [ $RC -eq 0 ] && [ ! -e "$TAP" ] && [ ! -L "$TAP" ] \
-  && echo "$OUT" | grep -qF "the scruffyherdr plugin carries the prompt tap" \
+  && echo "$OUT" | grep -qF "the scruffyherdr plugin carries the name hook and the typing record" \
   && [ $CRC -eq 0 ] && echo "$CHK" | grep -qF "prompt tap from the scruffyherdr plugin"; then
   pass "an enabled scruffyherdr plugin: install's prompt tap link goes and --check is clean"
 else
@@ -2123,12 +2123,160 @@ mkdir -p "$TAP"
 echo mine > "$TAP/note"
 OUT="$("$REPO/install.sh" --hooks </dev/null 2>&1)"
 "$REPO/install.sh" --uninstall </dev/null >/dev/null 2>&1
-if [ -f "$TAP/note" ] && [ ! -L "$TAP" ] && echo "$OUT" | grep -q "skipped the prompt tap"; then pass "prompt tap: a folder of the person's own stays"; else fail "prompt tap: a folder of the person's own stays"; fi
+if [ -f "$TAP/note" ] && [ ! -L "$TAP" ] && echo "$OUT" | grep -q "skipped the typing record"; then pass "prompt tap: a folder of the person's own stays"; else fail "prompt tap: a folder of the person's own stays"; fi
 fresh
 TAP="$HOME/.claude/skills/herdr-prompt-tap"
 "$REPO/install.sh" --no-hooks </dev/null >/dev/null 2>&1
 OUT="$("$REPO/install.sh" --check </dev/null 2>&1)"
 if [ ! -e "$TAP" ] && ! echo "$OUT" | grep -q "prompt tap"; then pass "prompt tap: --no-hooks adds none and --check says nothing"; else fail "prompt tap: --no-hooks adds none and --check says nothing"; fi
+
+# --- what install prints: a line a step, then what to do next, last ---
+fresh
+echo '{"global":{"cmd-q":"app.quit"}}' > "$HERDR_APP_HOME/keys.json"
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --hooks 2>&1)"
+WANT="Next:
+  1. Quit and reopen Herdr, so it loads the new mods, themes and glyph art.
+  2. Restart any Claude Code sessions that are open, so they load the hooks.
+  3. Open the layout: press cmd-shift-s in Herdr, or pick scruffy in Settings > Look."
+if [ "$(echo "$OUT" | tail -n 4)" = "$WANT" ]; then pass "output: a first install ends on the numbered next steps"; else fail "output: a first install ends on the numbered next steps"; echo "$OUT" | tail -5; fi
+links_in() { find "$HERDR_APP_HOME" -type l | while IFS= read -r l; do case "$(readlink "$l")" in "$REPO"/herdr/*) echo "$l" ;; esac; done; }
+N="$(links_in | wc -l | tr -d ' ')"
+if [ "$N" -gt 100 ] && [ "$(echo "$OUT" | wc -l)" -le 20 ] && ! echo "$OUT" | grep -q "^linked " \
+  && echo "$OUT" | grep -qxF "✓ Linked $N mods, themes and pictures into $HERDR_APP_HOME (--verbose lists them)"; then
+  pass "output: the links are one counted line, and the whole of it fits a screen"
+else
+  fail "output: the links are one counted line, and the whole of it fits a screen"; echo "$OUT"
+fi
+if ! echo "$OUT" | grep -qi "ctx-tap\|prompt tap\|signals\|name-hook"; then pass "output: no name of the kit's own that a new user hasn't met"; else fail "output: no name of the kit's own that a new user hasn't met"; echo "$OUT" | grep -i "ctx-tap\|prompt tap\|signals\|name-hook"; fi
+LONG="$(printf '%s\n' "$OUT" | sed "s|$HOME|~|g; s|$REPO|~/kit|g; s|$HERDR_APP_HOME|~/app|g" | awk 'length($0) > 140')"
+if [ -z "$LONG" ]; then pass "output: no line runs past 140 characters"; else fail "output: no line runs past 140 characters"; echo "$LONG"; fi
+# nothing changed: nothing to restart, and the keys caveat isn't said again
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --hooks 2>&1)"
+if ! echo "$OUT" | grep -q "Claude Code sessions\|reopen Herdr\|shortcut upgrades" && echo "$OUT" | grep -qxF "✓ All $N mods, themes and pictures are linked into $HERDR_APP_HOME"; then
+  pass "output: a rerun that changes nothing asks for no restart"
+else
+  fail "output: a rerun that changes nothing asks for no restart"; echo "$OUT"
+fi
+echo '{"layout":"scruffy"}' > "$HERDR_APP_HOME/shared.json"
+if [ "$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --hooks 2>&1 | tail -n 1)" = "✓ Done: nothing to restart" ]; then pass "output: with nothing left to do it says so"; else fail "output: with nothing left to do it says so"; fi
+# --verbose lists every link
+fresh
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --verbose 2>&1)"
+if [ "$(echo "$OUT" | grep -c "^  linked $HERDR_APP_HOME/")" = "$N" ]; then pass "output: --verbose lists every link"; else fail "output: --verbose lists every link"; fi
+# a file of the person's that install moves, and a link of theirs it replaces, are named without --verbose
+fresh
+mkdir -p "$HERDR_APP_HOME/themes" "$HERDR_APP_HOME/mods"
+T="$(cd "$REPO/herdr/themes" && ls | head -n 1)"; T2="$(cd "$REPO/herdr/themes" && ls | sed -n 2p)"; T3="$(cd "$REPO/herdr/themes" && ls | sed -n 3p)"
+echo mine > "$HERDR_APP_HOME/themes/$T"
+ln -s "$HOME/my-theme.json" "$HERDR_APP_HOME/themes/$T2"
+ln -s "$HOME/old-clone/herdr/themes/$T3" "$HERDR_APP_HOME/themes/$T3"
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
+BAK="$(ls "$HOME"/.config/herdr-kit/backup/*/herdr-app/themes/"$T" 2>/dev/null)"
+if [ -n "$BAK" ] && echo "$OUT" | grep -qxF "! Moved your own $HERDR_APP_HOME/themes/$T to ~/${BAK#"$HOME"/}" \
+  && echo "$OUT" | grep -qxF "! Replaced your link $HERDR_APP_HOME/themes/$T2 (it pointed to $HOME/my-theme.json)"; then
+  pass "output: a moved file and a replaced link of the person's are named"
+else
+  fail "output: a moved file and a replaced link of the person's are named"; echo "$OUT"
+fi
+if echo "$OUT" | grep -qxF "! Took over 1 link from another copy of the kit"; then pass "output: links taken over from another checkout are counted"; else fail "output: links taken over from another checkout are counted"; fi
+# settings that can't be read: said where it happens, and again as the first thing to do
+fresh
+mkdir -p "$HOME/.claude"
+printf '{' > "$HOME/.claude/settings.json"
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --hooks 2>&1)"
+if echo "$OUT" | grep -q "^! skipped the Claude hooks: fix " && echo "$OUT" | grep -qxF "  1. Fix ~/.claude/settings.json (it isn't valid JSON), then run ./install.sh again."; then
+  pass "output: a settings file that can't be read is named, and is the first next step"
+else
+  fail "output: a settings file that can't be read is named, and is the first next step"; echo "$OUT"
+fi
+# The update dialog and an overlay's update hook read a line that starts "restart Herdr" out of the update's
+# log (scripts/update.sh), and an update runs under the older updater, so an update still prints it.
+fresh
+OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
+if [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to load the new mods, themes and glyph art" ]; then pass "output: an update prints the restart line the updater reads"; else fail "output: an update prints the restart line the updater reads"; fi
+rm "$HERDR_APP_HOME/mods/kit-spaces"
+OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
+if [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to load the new mods: kit-spaces" ]; then pass "output: an update names a new mod to the updater"; else fail "output: an update names a new mod to the updater"; fi
+OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
+if ! echo "$OUT" | grep -q '^restart Herdr'; then pass "output: an update with nothing new asks the updater for no restart"; else fail "output: an update with nothing new asks the updater for no restart"; fi
+
+# --- --uninstall takes out the links it made, and only those ---
+fresh
+mkdir -p "$HOME/.claude"
+echo '{"model":"x"}' > "$HOME/.claude/settings.json"
+echo '{"global":{"cmd-q":"app.quit"}}' > "$HERDR_APP_HOME/keys.json"
+HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --hooks >/dev/null 2>&1
+mkdir -p "$HERDR_APP_HOME/mods/my-mod" "$HOME/elsewhere"
+echo mine > "$HERDR_APP_HOME/mods/my-mod/main.js"
+echo mine > "$HERDR_APP_HOME/themes/my-theme.json"
+echo x > "$HOME/elsewhere/a.json"
+ln -s "$HOME/elsewhere/a.json" "$HERDR_APP_HOME/themes/a.json"
+ln -s "$HOME/elsewhere/gone.json" "$HERDR_APP_HOME/themes/gone.json"
+ln -s "$REPO/herdr/themes/$T" "$HERDR_APP_HOME/themes/my-name-for-it.json"   # into the checkout, but not one install makes
+rm "$HERDR_APP_HOME/themes/$T2"; echo real > "$HERDR_APP_HOME/themes/$T2"    # the person's file where a link was
+rm "$HERDR_APP_HOME/themes/$T3"; ln -s "$HOME/elsewhere/a.json" "$HERDR_APP_HOME/themes/$T3"
+rm "$HERDR_APP_HOME/mods/kit-spaces"                                            # a link already gone
+ln -s "$REPO/herdr/mods/kit-long-gone" "$HERDR_APP_HOME/mods/kit-long-gone"   # an older install's, its folder gone
+echo '{"mine":1}' > "$HOME/.config/herdr-kit/config.json"
+BEFORE="$(links_in | wc -l | tr -d ' ')"
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --uninstall 2>&1)"; RC=$?
+if [ $RC -eq 0 ] && [ "$BEFORE" -gt 100 ] && [ "$(links_in)" = "$HERDR_APP_HOME/themes/my-name-for-it.json" ]; then
+  pass "uninstall: $((BEFORE - 1)) links before, none of install's after"
+else
+  fail "uninstall: $((BEFORE - 1)) links before, none of install's after (rc $RC)"; links_in | head -5
+fi
+if echo "$OUT" | grep -qxF "✓ Removed $((BEFORE - 1)) links from $HERDR_APP_HOME (--verbose lists them)"; then pass "uninstall: says how many links went"; else fail "uninstall: says how many links went"; echo "$OUT"; fi
+if [ "$(cat "$HERDR_APP_HOME/mods/my-mod/main.js")" = mine ] && [ "$(cat "$HERDR_APP_HOME/themes/my-theme.json")" = mine ] && [ "$(cat "$HERDR_APP_HOME/themes/$T2")" = real ] \
+  && [ "$(readlink "$HERDR_APP_HOME/themes/a.json")" = "$HOME/elsewhere/a.json" ] && [ -L "$HERDR_APP_HOME/themes/gone.json" ] \
+  && [ "$(readlink "$HERDR_APP_HOME/themes/$T3")" = "$HOME/elsewhere/a.json" ] && [ "$(cat "$HOME/.config/herdr-kit/config.json")" = '{"mine":1}' ] \
+  && [ -f "$HERDR_APP_HOME/layouts/main.json" ] && [ -d "$REPO/herdr/mods/kit-rail" ] && [ -f "$REPO/herdr/themes/$T" ]; then
+  pass "uninstall: real files and folders, links elsewhere, config.json and the checkout's own files stay"
+else
+  fail "uninstall: real files and folders, links elsewhere, config.json and the checkout's own files stay"
+fi
+WANT="Next:
+  1. Quit and reopen Herdr, so it lets go of the kit's mods and themes.
+  2. Restart any Claude Code sessions that are open, so they drop the hooks."
+if [ "$(echo "$OUT" | tail -n 3)" = "$WANT" ]; then pass "uninstall: ends on what to do next"; else fail "uninstall: ends on what to do next"; echo "$OUT"; fi
+SNAP="$(find "$HOME" "$HERDR_APP_HOME" | sort | cksum)"
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --uninstall 2>&1)"; RC=$?
+if [ $RC -eq 0 ] && echo "$OUT" | grep -qxF "✓ Nothing left to remove (your settings stay in ~/.config/herdr-kit/config.json)" && ! echo "$OUT" | grep -q "Removed\|Next:" \
+  && [ "$SNAP" = "$(find "$HOME" "$HERDR_APP_HOME" | sort | cksum)" ]; then pass "uninstall: a second run says there is nothing left, and changes nothing"; else fail "uninstall: a second run says there is nothing left, and changes nothing"; echo "$OUT"; fi
+# --verbose names each link
+HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" >/dev/null 2>&1
+if [ "$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --uninstall --verbose 2>&1 | grep -c "^  removed $HERDR_APP_HOME/")" -gt 100 ]; then pass "uninstall: --verbose lists every link"; else fail "uninstall: --verbose lists every link"; fi
+# a link that can't be removed is said, never counted as gone
+fresh
+HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" >/dev/null 2>&1
+chmod 500 "$HERDR_APP_HOME/glyphs"
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --uninstall 2>&1)"; RC=$?
+chmod 700 "$HERDR_APP_HOME/glyphs"
+if [ $RC -eq 0 ] && echo "$OUT" | grep -q "^! couldn't remove $HERDR_APP_HOME/glyphs/" && [ -n "$(links_in)" ]; then pass "uninstall: a link it couldn't remove is named"; else fail "uninstall: a link it couldn't remove is named"; echo "$OUT"; fi
+# with no config of the kit's, and nothing installed at all
+fresh
+OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --uninstall 2>&1)"; RC=$?
+if [ $RC -eq 0 ] && [ "$(echo "$OUT" | grep -v "^no backups")" = "✓ Nothing left to remove" ]; then pass "uninstall: nothing installed says so"; else fail "uninstall: nothing installed says so"; echo "$OUT"; fi
+# an overlay's links are its own: its --uninstall runs first, a core file it links back goes with the rest,
+# and what it leaves is counted, not removed
+fresh
+OV="$(tmpd)"
+mkdir -p "$OV/mods/ov-mod" "$OV/herdr/themes"
+echo '{}' > "$OV/mods/ov-mod/mod.json"; echo '{}' > "$OV/herdr/themes/$T"
+cat > "$OV/install.sh" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+  install) ln -sfn "$OV/mods/ov-mod" "$HERDR_APP_HOME/mods/ov-mod"; ln -sf "$OV/herdr/themes/$T" "$HERDR_APP_HOME/themes/$T" ;;
+  --uninstall) ln -sf "$REPO/herdr/themes/$T" "$HERDR_APP_HOME/themes/$T" ;;
+esac
+EOF
+HERDR_KIT_PRIVATE="$OV/install.sh" "$REPO/install.sh" --no-hooks >/dev/null 2>&1
+OUT="$(HERDR_KIT_PRIVATE="$OV/install.sh" "$REPO/install.sh" --uninstall 2>&1)"
+if [ -z "$(links_in)" ] && [ "$(readlink "$HERDR_APP_HOME/mods/ov-mod")" = "$OV/mods/ov-mod" ] \
+  && echo "$OUT" | grep -qxF "! 1 link into the overlay at $OV stays: it is the overlay's own to remove"; then
+  pass "uninstall: an overlay's own link stays and is counted"
+else
+  fail "uninstall: an overlay's own link stays and is counted"; echo "$OUT"
+fi
 
 echo
 if [ $FAILS -eq 0 ]; then echo "all passed"; exit 0; else echo "$FAILS failed"; exit 1; fi

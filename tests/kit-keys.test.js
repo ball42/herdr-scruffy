@@ -121,6 +121,10 @@ test("cmd-alt-u checks for updates, everywhere, and says so on the sheet", () =>
   assert.equal(kitLabel("herdr-signals.check-update"), "Check for updates");
 });
 
+test("the scene picker's key says that typing finds a scene there", () => {
+  assert.equal(kitLabel("herdr-signals.scenes"), "Open the scene picker: type a name to find a scene");
+});
+
 test("the scene cycle keys say what they do", () => {
   assert.equal(kitLabel("herdr-signals.scene-next"), "Next scene");
   assert.equal(kitLabel("herdr-signals.scene-prev"), "Previous scene");

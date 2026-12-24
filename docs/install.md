@@ -15,7 +15,7 @@ cd herdr-scruffy
 ./install.sh
 ```
 
-Then quit and reopen Herdr: new mods, themes and glyph art load only at start. If the window doesn't open on scruffy, open it with `cmd-shift-s`, or Settings > Look > scruffy (install prints the same line when it couldn't switch the window itself).
+Then quit and reopen Herdr: new mods, themes and glyph art load only at start. If the window doesn't open on scruffy, open it with `cmd-shift-s`, or Settings > Look > scruffy (install's next steps say so when it couldn't switch the window itself).
 
 Install links the files under `herdr/` into `~/.config/herdr-app/`, builds the `scruffy` layout from Herdr's own main layout, and adds its key bindings to Herdr's `keys.json`, touching only its own entries and backing the file up first.
 
@@ -32,9 +32,11 @@ Install links the files under `herdr/` into `~/.config/herdr-app/`, builds the `
 
 The plugin keeps the kit's first name, scruffyherdr, so copies already installed go on working. Then restart your Claude sessions. The plugin brings the name hook and the prompt tap (below): a plugin can't change the status line, so the context meters still need `./install.sh --hooks` (or your status line command piping its JSON to `claude/ctx-tap.mjs`). When the plugin is enabled, `./install.sh` adds no second copy of the name hook, takes out one it added before, and `--check` says the plugin has it.
 
-**Prompt tap.** With the hooks, install also links `claude/prompt-tap` to `~/.claude/skills/herdr-prompt-tap`, where Claude Code loads it as a plugin: it records whether you've typed in a session's prompt or it shows Claude Code's dim suggestion, so Sleep can tell the two apart. A folder of your own at that path is left alone. The gallery plugin brings it too, so while the plugin is enabled install links none, takes out its own link, and `--check` says the plugin has it.
+**Prompt tap** (install calls it the typing record). With the hooks, install also links `claude/prompt-tap` to `~/.claude/skills/herdr-prompt-tap`, where Claude Code loads it as a plugin: it records whether you've typed in a session's prompt or it shows Claude Code's dim suggestion, so Sleep can tell the two apart. A folder of your own at that path is left alone. The gallery plugin brings it too, so while the plugin is enabled install links none, takes out its own link, and `--check` says the plugin has it.
 
 **Context meters.** Claude Code tells only the status line how much context a session has used. With the hooks, install wraps your status line so the rail can read it: your old command still runs and its output still shows, and your old line is saved in `~/.config/herdr-kit/statusline-prev.json`. If your status line already feeds the meters (Herdr Chat's line too, when its chain runs the kit's wrapper), or isn't a command, install leaves it alone and says so. An old line that leads back to the wrapper runs once and stops there, never in a loop.
+
+Install prints one line a step: `✓` is done, and `!` is something you should know, such as a file of yours it moved or a part it skipped. The last thing it prints is a short numbered list of what to do next, or `✓ Done: nothing to restart`. `./install.sh --verbose` also lists every link it makes.
 
 Check the install, or undo it:
 
@@ -47,13 +49,13 @@ Check the install, or undo it:
 
 `--hooks` and `--no-hooks` go with either. Any other argument prints the usage and exits 2 without changing anything.
 
-**Backups.** Before install, `--hooks` or `--uninstall` changes a file of yours, it copies it to `~/.config/herdr-kit/backup/<UTC time>/`, under where it came from: `claude/settings.json` for `~/.claude/settings.json`, and `herdr-app/<path>` for a file in Herdr's home (`keys.json`, or a real file or folder where install puts a link). Install keeps the last 10 copies of each file and says so on its last line. To put one back, list each file's newest copy with the command that restores it, then run the line you want:
+**Backups.** Before install, `--hooks` or `--uninstall` changes a file of yours, it copies it to `~/.config/herdr-kit/backup/<UTC time>/`, under where it came from: `claude/settings.json` for `~/.claude/settings.json`, and `herdr-app/<path>` for a file in Herdr's home (`keys.json`, or a real file or folder where install puts a link). Install keeps the last 10 copies of each file and says so just before its next steps. To put one back, list each file's newest copy with the command that restores it, then run the line you want:
 
 ```sh
 node scripts/backups.mjs list
 ```
 
-Uninstall removes the hooks and the kit's key bindings, and puts your old status line back exactly as it was if it's still the kit's wrapper. It leaves the links in `~/.config/herdr-app/` (`mods/`, `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`) and your config in place: remove the links by hand, or delete them before you delete the clone, or Herdr is left with links to nothing.
+**Uninstall** removes the hooks, the kit's key bindings, the scruffy layout and every link install made in `~/.config/herdr-app/` (`mods/`, `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`), and puts your old status line back exactly as it was if it's still the kit's wrapper. It removes a link only when install made it: a file or folder of your own, a link of yours to anywhere else, your backups and `~/.config/herdr-kit/config.json` stay. It ends on what to do next, and a second run says there is nothing left to remove. `--verbose` lists each link. Run it before you delete the clone, or Herdr is left with links to nothing. With an [overlay](addons.md#overlays), the overlay's own links are its script's to remove; uninstall says how many it left.
 
 ## Updating
 
