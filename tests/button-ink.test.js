@@ -89,15 +89,13 @@ test("a pane header button's label reads 4.5:1 on the header's own fill, plain a
   pane.useTheme(PANELS["tatooine-night"], "tatooine");
 });
 
-test("the pane header draws its run ✕, Show and hover buttons in HEADER_INK, never the theme's dim or muted", async () => {
+test("the pane header draws its run ✕, Show and ⋯ in HEADER_INK, never the theme's dim or muted", async () => {
   const src = readFileSync(new URL("../herdr/mods/kit-pane/main.js", import.meta.url), "utf8");
   const bad = src.split("\n").map((line, i) => [line, i + 1])
     .filter(([line]) => /\b(pill|textButton|button)\(/.test(line) && /\bt\.(dim|muted)\b/.test(line)).map(([, n]) => `main.js:${n}`);
-  // The two methods that draw the hover buttons.
-  for (const m of ["button(t, id", "textButton(t, id"]) {
-    const body = src.slice(src.indexOf(m), src.indexOf("}", src.indexOf(m)));
-    if (/text_color\(t\.(dim|muted)\)/.test(body)) bad.push(m);
-  }
+  const from = src.indexOf("\n  dotsButton(");
+  assert.ok(from > 0);
+  assert.match(src.slice(from, src.indexOf("\n  }\n", from)), /\.text_color\(HEADER_INK\)/);
   assert.deepEqual(bad, []);
 });
 

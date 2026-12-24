@@ -1,15 +1,18 @@
 // The focus view's pane header (based on Herdr's shipped "pane" mod): icon,
-// the Claude's herdr-kit name, folder, status, hover buttons. A Claude that
+// the Claude's herdr-kit name, folder, status, and ⋯ at its right end. A Claude that
 // needs you gets an orange underline, twin suns and "Needs you"; done gets ✓.
 // Props from the app: { pane } or { terminal }. Click: focus the pane. As a
-// grid tile header, click toggles the spotlight; hover adds spotlight and
-// "open in focus view" buttons.
+// grid tile header, click toggles the spotlight. Pointing at the header changes
+// nothing on it: its other actions are in the menu ⋯ opens (menu.js), a popup
+// that is a copy of this mod with { menu, pane, terminal }.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { notify, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
+import { notify, openOverlay, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
 import { behindCount, behindShort, behindText, behindTile, behindTip } from "./behind.js";
 import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, tilePlan } from "./fit.js";
-import { askText, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, SNOOZE_CHOICES, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
+import { menuGroups, menuSpec } from "./menu.js";
+import { HeaderMenu } from "./menu-view.js";
+import { askText, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -28,7 +31,11 @@ export function tileTerminal(pr) {
 }
 
 export default class KitPane extends View {
-  init() { this.hovered = false; this.flares = new Flares(); this.copied = null; this.gate = new RunGate(); }
+  init(_props, cx) {
+    if (props()?.menu) { this.menu = new HeaderMenu(cx); return; }
+    this.dots = null; // where the ⋯ is in the window, while known: Herdr tells a mod only with the pointer's events
+    this.flares = new Flares(); this.copied = null; this.gate = new RunGate();
+  }
 
   // A grid tile's header gets its terminal address as the bare props string
   // (herdr-signals grid.js keeps the tile tree shallow); a pane gets {pane}.
@@ -38,43 +45,94 @@ export default class KitPane extends View {
     return panes().find((p) => (pr.pane && p.pane === pr.pane) || (term && p.terminal === term));
   }
 
-  button(t, id, ic, command, args) {
-    return div().id(id).p(3).rounded(4).text_color(HEADER_INK)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); run(command, args); })
-      .child(svg(`mods/pane/${ic}.svg`).size(14));
+  /** What the ⋯ menu says for this pane, or this tile. */
+  groups(p, kit, { tile, lit, opening }) {
+    return menuGroups({
+      tile, lit, opening, agent: Boolean(kit), snoozed: Boolean(kit?.snoozed), focused: Boolean(kit?.snooze_focus), pinned: Boolean(kit?.pinned),
+      zoomed: Boolean(p.zoomed), viewKey: shared("kit.viewKey") ?? null,
+    });
   }
 
-  textButton(t, id, label, action) {
-    return div().id(id).px(5).py(1).rounded(4).text_size(12).text_color(HEADER_INK)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); action(); })
-      .child(label);
+  /** Does what the menu's row `id` says. */
+  act(id, p, kit, lit) {
+    const pane = p.pane;
+    const snooze = (choice) => setShared("kit.snooze", snoozeSet(shared("kit.snooze"), p.terminal, choice));
+    if (id.startsWith("snooze-")) snooze(id.slice(7));
+    else if (id === "wake") { if (kit?.settled) setShared("kit.settle", settleSet(shared("kit.settle"), p.terminal, kit.status)); else snooze(null); }
+    else if (id === "pin") {
+      const pins = shared("kit.pins") ?? [];
+      setShared("kit.pins", pins.includes(p.terminal) ? pins.filter((x) => x !== p.terminal) : [...pins, p.terminal]);
+    } else if (id === "spotlight") setShared("kit.spotlight", lit ? null : p.terminal);
+    else if (id === "open") openInFocus(p.terminal, { shared, setShared });
+    else if (id === "split-right" || id === "split-down") run("pane.split", { direction: id.slice(6), pane });
+    else if (id === "zoom") run("pane.zoom", { pane });
+    else if (id === "close") run("pane.close", { pane });
+  }
+
+  /** The popup's copy: the menu for its pane. It goes when the pane does, or when the view it was opened in does. */
+  drawMenu(t, p, cx) {
+    const tile = props().menu === "tile";
+    if (!p || tile !== (shared("kit.view") === "grid")) {
+      cx.timer.after(0, () => this.menu.close());
+      return div();
+    }
+    const kit = this.kit(p);
+    const lit = tile && (shared("kit.grid")?.spotlight ?? null) === p.terminal;
+    const opening = tile && Boolean(askText(shared("kit.afterView"), p.terminal, { what: "Open" }));
+    return this.menu.draw(t, cx, this.groups(p, kit, { tile, lit, opening }), this.name(p, kit), (id) => this.act(id, p, kit, lit));
+  }
+
+  /** The model's row for this pane's agent, masked while sharing; undefined for a plain terminal. */
+  kit(p) {
+    return (maskModel(shared("herdr-kit"), shared("kit.share") === true)?.agents ?? []).find((a) => a.address === p.terminal);
+  }
+
+  /** What this pane is called. */
+  name(p, kit) {
+    const share = shared("kit.share") === true;
+    // A pane title can hold a path or a command, so sharing shows only the program.
+    const fallback = ((p.program?.agent || p.program?.shell) && p.program.name) || (share ? null : p.title) || p.program?.name || "shell";
+    // A name someone gave the pane, or a Run or log terminal's own (look.js splitNamed), says more than its shell.
+    return kit?.name ?? ((share ? null : p.name) || fallback);
+  }
+
+  /** The ⋯: always there, `size` px wide (fit.js counts it), at the header's right end. `note` is what the header had no room to say. */
+  dotsButton(t, p, name, kind, groups, { size, note }) {
+    const open = () => {
+      try {
+        openOverlay(menuSpec(this.dots, groups, { menu: kind, pane: p.pane, terminal: p.terminal }, settings()?.zoom || 1));
+      } catch (e) {
+        console.log(`kit-pane: the ⋯ menu failed to open (${e})`);
+        notify({ title: "The menu can't be shown yet", body: "Restart Herdr to load it (kit-pane).", level: "warning" });
+      }
+    };
+    const el = h_flex().id(`kp-menu-${p.pane}`).flex_none().w(size).h(METRICS.MENU).items_center().justify_center().rounded(4)
+      .border(1).border_color("#00000000").text_size(14).text_color(HEADER_INK).cursor_pointer()
+      .role("button").accessibility_label([`More actions for ${name}`, note].filter(Boolean).join(", ")).tab_index(0)
+      .tooltip([note, kind === "tile" ? "More: snooze, pin, spotlight, open" : "More: snooze, split, zoom, close"].filter(Boolean).join("\n"))
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).focus((s) => s.border_color(t.foreground))
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.dots = e?.bounds ?? this.dots; })
+      .on_click((_e, cx) => { cx.stop_propagation(); open(); })
+      .child("⋯");
+    // For the keyboard, which has no place to tell: the pointer's next move says where the ⋯ is.
+    return this.dots ? el : el.on_window_mouse_move((e) => { this.dots ??= e.bounds ?? null; });
   }
 
   render(cx) {
     // "waiting 4m" is relative to now and the model doesn't change as time passes: redraw every 30 s.
-    if (!this.clock) this.clock = cx.timer.every(30_000, (acx) => acx.notify());
+    if (!this.clock && !this.menu) this.clock = cx.timer.every(30_000, (acx) => { this.dots = null; acx.notify(); });
     const t = theme();
     useTheme(t, shared("kit.scene"), shared("kit.tones"));
     const p = this.me();
+    if (this.menu) return this.drawMenu(t, p, cx);
     if (!p) return div();
     const tile = Boolean(tileTerminal(props())) && shared("kit.view") === "grid";
     const spot = shared("kit.grid")?.spotlight ?? null;
     const lit = tile && spot === p.terminal;
     const toggleSpot = () => setShared("kit.spotlight", lit ? null : p.terminal);
     const share = shared("kit.share") === true;
-    const kit = (maskModel(shared("herdr-kit"), share)?.agents ?? []).find((a) => a.address === p.terminal);
+    const kit = this.kit(p);
     const snoozed = Boolean(kit?.snoozed);
-    const snooze = (choice) => setShared("kit.snooze", snoozeSet(shared("kit.snooze"), p.terminal, choice));
-    // The three choices, or "wake" while snoozed (same as the rail).
-    const snoozeButtons = (el) => (snoozed && !kit?.snooze_focus
-      ? el.child(this.textButton(t, `kp-zz-wake-${pane}`, "wake", () => (kit?.settled ? setShared("kit.settle", settleSet(shared("kit.settle"), p.terminal, kit.status)) : snooze(null))))
-      : el.children(SNOOZE_CHOICES.map(([c, label]) => this.textButton(t, `kp-zz-${c}-${pane}`, label, () => snooze(c)))));
-    const togglePin = () => {
-      const pins = shared("kit.pins") ?? [];
-      setShared("kit.pins", pins.includes(p.terminal) ? pins.filter((x) => x !== p.terminal) : [...pins, p.terminal]);
-    };
     const pinned = Boolean(kit?.pinned);
     // In the grid: the terminals in this agent's tab the grid doesn't show, and one button to them.
     const viewKey = shared("kit.viewKey") ?? null;
@@ -86,10 +144,7 @@ export default class KitPane extends View {
     const shownHere = (shared("herdr-kit")?.agents ?? []).map((a) => a.address);
     const behind = tile ? behindTile(panes(), p, [p.terminal, ...shownHere, ...(shared("kit.grid")?.tiles ?? [])], kit?.runs ?? []) : null;
     const kind = kit?.attention.kind ?? null;
-    // A pane title can hold a path or a command, so sharing shows only the program.
-    const fallback = ((p.program?.agent || p.program?.shell) && p.program.name) || (share ? null : p.title) || p.program?.name || "shell";
-    // A name someone gave the pane, or a Run or log terminal's own (look.js splitNamed), says more than its shell.
-    const name = kit?.name ?? ((share ? null : p.name) || fallback);
+    const name = this.name(p, kit);
     const pic = icon(p.program, 14, t.dim);
     const pane = p.pane;
     // The first Run card that hasn't finished gets its buttons here (and Run
@@ -121,7 +176,7 @@ export default class KitPane extends View {
     // confirm here; the gate still drops a second press while the run starts.
     const go = (gk, steps) => (_e, cx2) => pressRun(this.gate, gk, false, () => runCard(p.terminal, steps, { panes, shared, setShared, run, notify }), cx2);
     this.flares.update(kit ? [{ key: pane, kind, since: kit.attention.since, pulse: kit.attention.pulse, snoozed }] : [], cx);
-    // A grid tile is narrow: what its header gives up so Open stays whole (fit.js). The focus view's header has room.
+    // A tile is narrow, and so is a split pane: what the header gives up so Open and Run stay whole (fit.js).
     const stopWord = kit?.stopped ? "■ Stopped without finishing" : "Needs you";
     const runLabel = r0 ? (r0.step ? `▶ ${r0.step}/${r0.of} ${r0.label}` : `▶ ${r0.label}`) : null;
     // What a run's note says: how it runs, how it went, why a press came to nothing, or the step it waits on.
@@ -129,11 +184,11 @@ export default class KitPane extends View {
     const stopNote = !going && !launch0 && st0?.tip ? { full: st0.text, onGo: wait0 == null } : null;
     const launchNote = launch0 && !goText ? { full: launch0.text, onGo: !going && wait0 == null } : null;
     const waitNote = !going && wait0 != null ? { full: `⚠ waits on step ${wait0}`, short: `⚠ step ${wait0}` } : null;
-    const behindWords = openText ? { full: openText, short: short(openText), count: behind ? `◌ ${behindCount(behind)}` : "◌ Open" }
+    const behindWords = openText ? { full: openText, short: short(openText), count: behind ? `◌ ${behind.count}` : "◌ Open" }
       : behind ? { full: behindText(behind), short: behindShort(behind), count: behindCount(behind) } : null;
     const goWord = { go: goText ?? (!going && wait0 == null ? goLabel(st0) : null), goShort: goText ? short(goText) : null, goLeast: goText ? "◌ Run" : null };
-    this.plan = tile ? tilePlan(this.width, {
-      icon: Boolean(pic), pin: pinned, name, hint: kit?.hint ?? null, folder: true,
+    this.plan = tilePlan(this.width, {
+      icon: Boolean(pic), pin: tile && pinned, name, hint: kit?.hint ?? null, folder: true,
       model: kit ? { full: kit.model?.label ?? "model ?", short: kit.model?.short ?? "?", letter: kit.model?.letter ?? "?" } : null,
       spinner: p.status === "working",
       blocked: kind === "blocked" ? {
@@ -147,8 +202,11 @@ export default class KitPane extends View {
         log: logText ?? (logs ? "log" : null), logShort: logText ? short(logText) : null, copy: "Copy", x: true, more: runs.length > 1 ? `+${runs.length - 1} on the rail` : null,
       } : null,
       behind: behindWords,
-    }) : null;
+    });
     const plan = this.plan;
+    const small = Boolean(plan?.small);
+    const gap = !small ? METRICS.GAP : plan.tight ? METRICS.GAP_TIGHT : METRICS.GAP_SMALL;
+    const snug = (el) => (plan?.tight ? el.px(METRICS.PILL_TIGHT) : el);
     const keep = (k) => !plan?.drop.has(k);
     const note = (n) => noteText(n, plan);
     // A note with no room is in the Run button's tooltip, and spoken with it.
@@ -156,18 +214,19 @@ export default class KitPane extends View {
     const nameCut = !keep("name") || (plan?.nameMax ?? NAME_MAX) < NAME_MAX;
     const fit = (el) => el.on_size_change((size, scx) => {
       const w = size.width / (settings()?.zoom || 1);
-      if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
+      if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; this.dots = null; scx.notify(); }
     });
-    return fit(h_flex().id(`kit-pane-${pane}`)).relative().size_full().px(10).gap(8).items_center()
-      .when(Boolean(plan?.small), (el) => el.px(METRICS.PAD_SMALL / 2).gap(METRICS.GAP_SMALL))
+    return fit(h_flex().id(`kit-pane-${pane}`)).relative().size_full().px(10).gap(gap).items_center()
+      .when(small, (el) => el.px(METRICS.PAD_SMALL / 2))
       .bg(t.background)
       .border_b(kind === "blocked" ? 2 : 1)
       .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : t.border)
       .text_size(12)
-      .on_hover((hovered, cx2) => { this.hovered = hovered; cx2.notify(); })
       .on_click(() => (tile ? toggleSpot() : run("pane.focus", { pane })))
+      // What the bar says, cut at its end when there is no room; the ⋯ after it is never cut.
+      .child(h_flex().flex_1().min_w(0).h_full().overflow_hidden().gap(gap).items_center()
       .when(Boolean(pic) && keep("icon"), (el) => el.child(pic))
-      .when(tile && pinned, (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
+      .when(tile && pinned && keep("pin"), (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
       .when(keep("name"), (el) => el.child(div().flex_none().truncate().max_w(plan?.nameMax ?? NAME_MAX).font_medium().text_color(t.foreground).child(name)))
       .when(Boolean(kit?.hint) && keep("hint"), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(kit.hint)))
       .when(keep("folder"), (el) => el.child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd))))
@@ -183,9 +242,9 @@ export default class KitPane extends View {
         .when(keep("label"), (e) => e.child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(plan?.labelMax ?? LABEL_MAX).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(runLabel)))
         .when(Boolean(live), (e) => e.child(div().id(`kp-live-${pane}`).flex_none().text_size(11).text_color(t.foreground).tooltip(`${liveNote.full}\n${runLabel}`).child(note(liveNote))))
         .when(Boolean(stopNote) && (keep("note") || !stopNote.onGo), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(st0.tip).child(st0.text)))
-        .when(Boolean(goText), (e) => e.child(waitPill(t, `kp-run-wait-${pane}`, goWords(goWord, plan)).tooltip(`${goText}\n${runLabel}`)))
+        .when(Boolean(goText), (e) => e.child(snug(waitPill(t, `kp-run-wait-${pane}`, goWords(goWord, plan))).tooltip(`${goText}\n${runLabel}`)))
         .when(Boolean(launchNote) && (keep("note") || !launchNote.onGo), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
-        .when(!going && wait0 == null, (e) => e.child(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE)
+        .when(!going && wait0 == null, (e) => e.child(snug(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE))
           .when(!keep("label") || Boolean(moved), (b) => b.tooltip([moved, r0.label, "", r0.command].filter((x, i) => x || i === 2).join("\n")))
           .when(Boolean(moved), (b) => b.role("button").accessibility_label(`${goLabel(st0).slice(2)} ${r0.label}. ${moved.replace("\n", " ")}`))))
         .when(!going && wait0 != null, (e) => e.child(div().id(`kp-wait-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(`${waitNote.full}\n${runLabel}`).child(note(waitNote))))
@@ -195,8 +254,8 @@ export default class KitPane extends View {
         .when(keep("copy"), (e) => e.child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2))))
         .when(keep("x"), (e) => e.child(pill(t, `kp-x-run-${pane}`, "✕", () => setShared("kit.runsDismissed", dismissRun(shared("kit.runsDismissed"), shared("herdr-kit")?.agents, p.terminal, r0)), HEADER_INK)))
         .when(runs.length > 1 && keep("more"), (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`+${runs.length - 1} on the rail`))))
-      .when(Boolean(openText), (el) => el.child(waitPill(t, `kp-open-wait-${pane}`, behindWords[plan?.behind ?? "full"]).tooltip([openText, behind ? behindText(behind).replace(/ · Open$/, " behind this tile") : null].filter(Boolean).join("\n"))))
-      .when(Boolean(behind) && !openText, (el) => el.child(pill(t, `kp-behind-${pane}`, behindWords[plan?.behind ?? "full"], openFocus)
+      .when(Boolean(openText), (el) => el.child(snug(waitPill(t, `kp-open-wait-${pane}`, behindWords[plan?.behind ?? "full"])).tooltip([openText, behind ? behindText(behind).replace(/ · Open$/, " behind this tile") : null].filter(Boolean).join("\n"))))
+      .when(Boolean(behind) && !openText, (el) => el.child(snug(pill(t, `kp-behind-${pane}`, behindWords[plan?.behind ?? "full"], openFocus))
         .role("button").accessibility_label(keep("name") ? behindText(behind) : `${name}: ${behindText(behind)}`).tab_index(0)
         .focus((s) => s.border_color(t.foreground))
         .tooltip(behindTip(behind, name, viewKey, share))))
@@ -209,18 +268,8 @@ export default class KitPane extends View {
         .when(Boolean(kit.attention.since), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`done ${waited(kit.attention.since)} ago`))))
       // No Run card to show: the closing question it left, so the header says what it wants.
       .when(kind !== "blocked" && !r0 && Boolean(kit?.card) && Boolean(kit?.ask_text), (el) => el
-        .child(div().id(`kp-ask-${pane}`).truncate().max_w(360).text_size(11).text_color(kind === "done" ? BLUE : t.foreground).tooltip(kit.ask_text).child(withCard(kit.card, kit.ask_text))))
-      .when(this.hovered && tile, (el) => el
-        .when(Boolean(kit), snoozeButtons)
-        .child(this.textButton(t, `kp-p-${pane}`, pinned ? "unpin" : "⚲ pin", togglePin))
-        .child(this.textButton(t, `kp-s-${pane}`, lit ? "▦ grid" : "⤢ spotlight", toggleSpot))
-        .when(!openText, (e) => e.child(this.textButton(t, `kp-o-${pane}`, "↗ open", openFocus).tooltip(viewKey ? `Open in the focus view (${viewKey} switches views)` : "Open in the focus view"))))
-      .when(this.hovered && !tile, (el) => el
-        .when(Boolean(kit), snoozeButtons)
-        .child(this.button(t, `kp-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
-        .child(this.button(t, `kp-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
-        .child(this.button(t, `kp-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
-        .child(this.button(t, `kp-x-${pane}`, "close", "pane.close", { pane })))
-      .child(this.flares.overlay(pane, !plan?.small ? { l: 8, r: 8, y: 2 } : { l: 4, r: 4, y: 2 })); // inside the header's side padding
+        .child(div().id(`kp-ask-${pane}`).truncate().max_w(360).text_size(11).text_color(kind === "done" ? BLUE : t.foreground).tooltip(kit.ask_text).child(withCard(kit.card, kit.ask_text)))))
+      .child(this.dotsButton(t, p, name, tile ? "tile" : "pane", this.groups(p, kit, { tile, lit, opening: Boolean(openText) }), { size: plan?.tight ? METRICS.MENU_TIGHT : METRICS.MENU, note: keep("pin") ? null : "Pinned" }))
+      .child(this.flares.overlay(pane, !small ? { l: 8, r: 8, y: 2 } : { l: 4, r: 4, y: 2 })); // inside the header's side padding
   }
 }

@@ -22,6 +22,7 @@ import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
 import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
+import { piece } from "./ladder.js";
 import { focusRing, lineRing, rowRing } from "./ring.js";
 import { donePlan, openPlan, runRoom } from "./run-fit.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
@@ -35,7 +36,7 @@ const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the 
 const KEYS = "KitRail";
 const TABS = { "kit-rail-next": "tab", "kit-rail-prev": "shift-tab" };
 let bound = false; // the keymap is the app's: once is enough
-const BOX_EDGE = 4; // px kept in view over and under a text box scrolled to
+const BOX_EDGE = 4; // px kept in view over and under the part of an open card scrolled to
 const LOOK_MS = 200; // how often the rail looks whether the keyboard is still on it: nothing tells it when it goes
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -98,11 +99,13 @@ function hintLine(a, t) {
       .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(b.url); }));
 }
 
+const hasPr = (a) => a.pr?.state === "OPEN" && Boolean(a.pr.masked || a.pr.url);
+
 /** The PR line for an open or draft PR. Click opens it on GitHub. */
 function prLine(a, t) {
   const pr = a.pr;
-  if (pr?.masked && pr.state === "OPEN") return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted).child(`PR${pr.draft ? " draft" : ""}`);
-  if (!pr?.url || pr.state !== "OPEN") return null;
+  if (!hasPr(a)) return null;
+  if (pr.masked && pr.state === "OPEN") return div().id(`pr-${a.address}`).truncate().text_size(11).text_color(t.muted).child(`PR${pr.draft ? " draft" : ""}`);
   return lineRing(stop(div().id(`pr-${a.address}`), `pr-${a.address}`, named(`Open PR ${pr.number}${pr.draft ? ", a draft" : ""}`), "link"), t).truncate().text_size(11).font_medium().text_color(t.foreground)
     .cursor_pointer().hover((s) => s.underline())
     .on_click((_e, cx) => { cx.stop_propagation(); cx.open_url(pr.url); })
@@ -331,7 +334,8 @@ export default class Rail extends View {
     const now = this.stops.current();
     this.keyAt = now?.id ?? null;
     this.watchKeyboard(cx);
-    if (now && now.n >= 0 && (now.row !== this.keptRow || now.n !== this.keptN)) this.toRow(now.n);
+    // In an open card the mark has it (markBox): asking for the whole card would undo that.
+    if (now && now.n >= 0 && now.n !== this.markAt && (now.row !== this.keptRow || now.n !== this.keptN)) this.toRow(now.n);
     this.keptRow = now?.row ?? null;
     this.keptN = now?.n ?? -1;
     const list = (this.lastListed ?? []).map((a) => a.address);
@@ -363,12 +367,12 @@ export default class Rail extends View {
     const t = cardTheme(base, shared("kit.here"), current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : needMark(a) ?? statusGlyph(a, t);
     const meta = [
-      a.stopped ? stoppedLine(a, t) : null,
-      a.attention.kind === "blocked" && !a.stopped && a.attention.since ? div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`) : null,
-      a.attention.kind === "done" && a.attention.since ? div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`) : null,
-      a.hint ? hintLine(a, t) : null,
-      prLine(a, t),
-      a.status === "working" && a.tool ? div().truncate().text_size(11).text_color(t.dim).child(a.tool) : null,
+      a.stopped ? () => stoppedLine(a, t) : null,
+      a.attention.kind === "blocked" && !a.stopped && a.attention.since ? () => div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`) : null,
+      a.attention.kind === "done" && a.attention.since ? () => div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`) : null,
+      a.hint ? () => hintLine(a, t) : null,
+      hasPr(a) ? () => prLine(a, t) : null,
+      a.status === "working" && a.tool ? () => div().truncate().text_size(11).text_color(t.dim).child(a.tool) : null,
     ].filter(Boolean);
     return this.answer.draw(a, t, {
       glyph,
@@ -377,7 +381,7 @@ export default class Rail extends View {
       ctx: ctxBadge(a, t),
       edge: ctxEdge(ctxMeter(a.ctx_left), base, 7),
       meta,
-      runs: this.runRows(a, t),
+      runs: () => this.runRows(a, t),
       font: typeof settings()?.font_family === "string" ? settings().font_family : null,
       overlay: this.flares.overlay(a.address, OPEN_FLARE),
       here: current ? hereBar(shared("kit.here"), t) : null,
@@ -515,45 +519,48 @@ export default class Rail extends View {
     const clean = st?.tone === "ok";
     const start = () => runCard(a.address, [r], { panes, shared, setShared, run, notify });
     const armed = !going && this.gate.armed(key, Date.now());
-    const logPill = logText ? waitPill(t, `run-log-wait-${key}`, logText) : Boolean(r.state?.log) && (!going || asked) ? pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }, r.label), PILL_INK, `Open the log of ${r.label}`) : null;
-    const xPill = pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), PILL_INK, `Hide ${r.label}`);
+    // Buttons are made where they are drawn: a Tab stop belongs to the piece it is made in (ladder.js).
+    const hasLog = Boolean(logText) || (Boolean(r.state?.log) && (!going || asked));
+    const logPill = () => (logText ? waitPill(t, `run-log-wait-${key}`, logText) : pill(t, `run-log-${key}`, "log", () => openRunLog(a.address, r.state.log, { panes, shared, setShared, run, notify }, r.label), PILL_INK, `Open the log of ${r.label}`));
+    const xPill = () => pill(t, `run-x-${key}`, "✕", () => dismiss(a.address, r), PILL_INK, `Hide ${r.label}`);
     const alone = !r.step && !this.share;
     const whole = alone && !props()?.strip && this.unfolded.has(runKey(a.address, r));
     const stuck = whole && (going || !runPlace(a.address, panes()));
     const room = runRoom(this.width, { strip, open: !strip && !this.share && this.answer.open?.address === a.address });
-    const logWords = logText ?? (logPill ? "log" : null);
+    const logWords = logText ?? (hasLog ? "log" : null);
     if (clean && !said && !whole) {
       const label = r.step ? `${r.step}/${r.of} ${r.label}` : r.label;
       const ago = ranAgo(r.state);
       const fit = donePlan(room, { label, ago, log: logWords, go: going ? null : "▶ Again", show: alone ? showLabel(runText(r), false) : null, x: "✕" });
       const buttons = (el) => el
-        .when(Boolean(logPill), (e) => e.child(logPill))
+        .when(hasLog, (e) => e.child(logPill()))
         .when(!going, (e) => e.child(this.goPill(t, `run-go-${key}`, key, "▶ Again", true, start, r.label, PILL_INK)))
         .when(alone && fit.show, (e) => e.child(this.showPill(a, r, key, t, false)))
-        .when(!fit.up, (e) => e.child(xPill));
-      return v_flex().id(`run-${key}`).gap(2).mt(2).pt(3).border_t(1).border_color(t.border)
-        .child(h_flex().gap(5).items_center()
+        .when(!fit.up, (e) => e.child(xPill()));
+      return piece(`run-${key}`, () => v_flex().id(`run-${key}`).gap(2).mt(2).pt(3).border_t(1).border_color(t.border)
+        .child(piece(`run-${key}-head`, () => h_flex().gap(5).items_center()
           .child(div().flex_none().text_size(11).font_semibold().text_color(BLUE).child("✓"))
           .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(`${head}\n✓ exit 0${ago ? `, ${ago}` : ""}\n\n${r.command}`).child(label))
           .when(fit.age, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(ago)))
-          .when(fit.up, (el) => el.child(xPill))
-          .when(!fit.own, buttons))
-        .when(fit.own, (el) => el.child(buttons(h_flex().gap(5).items_center().justify_end().flex_wrap())))
-        .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
-        .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start, r.label)));
+          .when(fit.up, (el) => el.child(xPill()))
+          .when(!fit.own, buttons)))
+        .when(fit.own, (el) => el.child(piece(`run-${key}-buttons`, () => buttons(h_flex().gap(5).items_center().justify_end().flex_wrap()))))
+        .when(Boolean(own), (el) => el.child(piece(`run-${key}-lost`, () => this.lostLine(t, key, own))))
+        .when(armed, (el) => el.child(piece(`run-${key}-again`, () => this.againLine(t, `run-again-${key}`, key, start, r.label)))), { pad: 2 + 3 + 1, gap: 2 });
     }
     const showWide = (this.width ?? 0) >= WORDS_FROM;
+    const why = said ? (said.tip ? said : null) : st?.tip ? st : null;
     const fit = whole || tight ? { cmd: true, up: false, copied: "✓ Copied" } : openPlan(room, {
       before: [going ? null : wait == null ? goLabel(st) : `waits on ${wait}`, logWords], show: alone ? showLabel(runText(r), showWide) : null, x: "✕",
     });
-    return v_flex().id(`run-${key}`).gap(fit.up ? 1 : 2).mt(2).pt(4).border_t(1).border_color(t.border)
-      .child(h_flex().gap(5).items_center()
+    return piece(`run-${key}`, () => v_flex().id(`run-${key}`).gap(fit.up ? 1 : 2).mt(2).pt(4).border_t(1).border_color(t.border)
+      .child(piece(`run-${key}-head`, () => h_flex().gap(5).items_center()
         .child(div().id(`run-lb-${key}`).flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).tooltip(fit.cmd ? head : `${head}\n\n${r.command}`).child(head))
         .when(Boolean(said) && !opening, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
         .when(Boolean(st) && !said, (el) => el.child(this.statusTip(div().flex_none(), `run-st-${key}`, st.tip).text_size(10.5).font_medium().text_color(tone[st.tone]).child(st.text)))
-        .when(fit.up, (el) => el.child(xPill)))
-      .when(whole, (el) => el.child(this.wholeCommand(a, r, key, t)))
-      .child(h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap()).when(!fit.cmd, (el) => el.justify_end().flex_wrap())
+        .when(fit.up, (el) => el.child(xPill()))))
+      .when(whole, (el) => el.child(piece(`run-${key}-whole`, () => this.wholeCommand(a, r, key, t))))
+      .child(piece(`run-${key}-buttons`, () => h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap()).when(!fit.cmd, (el) => el.justify_end().flex_wrap())
         .when(!whole && tight && strip, (el) => el.child(div().flex_1().min_w(0)))
         .when(!whole && fit.cmd && !(tight && strip), (el) => el.child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
           .when(typeof settings()?.font_family === "string", (el) => el.font_family(settings().font_family))
@@ -563,13 +570,13 @@ export default class Rail extends View {
         .when(!going && !stuck && wait == null, (el) => el.child(this.goPill(t, `run-go-${key}`, key, goLabel(st), clean, start, r.label)))
         .when(!going && wait != null, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`waits on ${wait}`)))
         .when(Boolean(opening), (el) => el.child(waitPill(t, `run-wait-${key}`, opening)))
-        .when(Boolean(logPill), (el) => el.child(logPill))
+        .when(hasLog, (el) => el.child(logPill()))
         .when(!tight, (el) => el.child(pill(t, `run-cp-${key}`, this.copied === key ? fit.copied : "Copy", (_e, cx) => copyCommand(this, key, runText(r), cx), null, `Copy the command of ${r.label}`)))
         .when(alone && !tight, (el) => el.child(this.showPill(a, r, key, t, showWide)))
-        .when(!tight && !fit.up, (el) => el.child(xPill)))
-      .children([said?.tip ? this.launchLine(t, `run-why-${key}`, said) : null, st?.tip && !said ? this.launchLine(t, `run-stop-${key}`, st) : null].filter(Boolean))
-      .when(Boolean(own), (el) => el.child(this.lostLine(t, key, own)))
-      .when(armed, (el) => el.child(this.againLine(t, `run-again-${key}`, key, start, r.label)));
+        .when(!tight && !fit.up, (el) => el.child(xPill()))))
+      .when(Boolean(why) && !strip, (el) => el.child(piece(`run-${key}-why`, () => this.launchLine(t, `run-${said ? "why" : "stop"}-${key}`, why))))
+      .when(Boolean(own), (el) => el.child(piece(`run-${key}-lost`, () => this.lostLine(t, key, own))))
+      .when(armed, (el) => el.child(piece(`run-${key}-again`, () => this.againLine(t, `run-again-${key}`, key, start, r.label)))), { pad: 2 + 4 + 1, gap: fit.up ? 1 : 2 });
   }
 
   /**
@@ -592,22 +599,22 @@ export default class Rail extends View {
     const armed = !going && this.gate.armed(key, Date.now());
     const whole = g.wait == null;
     const head = whole ? `In order · ${g.of} steps${ranClean(seq) ? " · all ran clean" : ""}` : `In order · ${g.of} steps`;
-    return v_flex().id(`runs-${key}`).gap(2).mt(2)
-      .child(h_flex().gap(5).items_center().pt(4).border_t(1).border_color(t.border)
+    return piece(`runs-${key}`, () => v_flex().id(`runs-${key}`).gap(2).mt(2)
+      .child(piece(`runs-${key}-head`, () => h_flex().gap(5).items_center().pt(4).border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.muted).child(head))
         .when(Boolean(live), (el) => el.child(div().flex_none().text_size(10.5).text_color(t.foreground).child(runningText(live.state))))
         .when(Boolean(opening), (el) => el.child(waitPill(t, `run-all-wait-${key}`, opening)))
         .when(Boolean(said) && !opening, (el) => el.child(this.statusTip(div().flex_none(), `runs-st-${key}`, said.tip).text_size(10.5).font_medium().text_color(said.held ? t.foreground : t.needsInk ?? ORANGE).child(said.text)))
         .when(!this.share, (el) => el.child(pill(t, `run-read-${key}`, readLabel(seq.length, (this.width ?? 0) >= WORDS_FROM), () => this.read(a, seq, `run-read-${key}`), null, readSay(seq.length))
           .tooltip("Read every step, where they run and in which folder")))
-        .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, `all ${seq.length} steps`, ranClean(seq) ? PILL_INK : undefined))))
-      .when(!whole, (el) => el.child(div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(t.needsInk ?? ORANGE)
+        .when(!going && whole, (el) => el.child(this.goPill(t, `run-all-${key}`, key, `▶ Run all ${seq.length}`, ranClean(seq), start, `all ${seq.length} steps`, ranClean(seq) ? PILL_INK : undefined)))))
+      .when(!whole, (el) => el.child(piece(`runs-${key}-gap`, () => div().id(`run-gap-${key}`).truncate().text_size(10.5).font_medium().text_color(t.needsInk ?? ORANGE)
         .tooltip("The steps after it wait on it. Ask the agent to post the set again.")
-        .child(`⚠ ${gapText(g.gaps)}`)))
-      .children([said?.tip ? this.launchLine(t, `run-all-why-${key}`, said) : null].filter(Boolean))
-      .when(armed, (el) => el.child(this.againLine(t, `run-all-again-${key}`, key, start, `all ${seq.length} steps`)))
-      .when(Boolean(lost), (el) => el.child(this.lostLine(t, key, lost)))
-      .children(seq.map((r, i) => (only && r !== only ? null : this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held, held ? seq[0] : r))).filter(Boolean));
+        .child(`⚠ ${gapText(g.gaps)}`))))
+      .when(Boolean(said?.tip) && !props()?.strip, (el) => el.child(piece(`runs-${key}-why`, () => this.launchLine(t, `run-all-why-${key}`, said))))
+      .when(armed, (el) => el.child(piece(`runs-${key}-again`, () => this.againLine(t, `run-all-again-${key}`, key, start, `all ${seq.length} steps`))))
+      .when(Boolean(lost), (el) => el.child(piece(`runs-${key}-lost`, () => this.lostLine(t, key, lost))))
+      .children(seq.map((r, i) => (only && r !== only ? null : this.runRow(a, r, i, t, waitsOn(g, r) ? g.wait : null, held, held ? seq[0] : r))).filter(Boolean)), { pad: 2, gap: 2 });
   }
 
   /**
@@ -638,25 +645,25 @@ export default class Rail extends View {
    */
   runRows(a, t) {
     const plan = planRuns(a, shared("kit.runsDismissed"));
-    const rows = plan.flatMap((g, i) => (g.seq ? [this.runSeq(a, g, t)] : g.done ? g.done.map((r, k) => this.runRow(a, r, `d${k}`, t)) : [this.runRow(a, g.card, i, t)]));
+    const rows = () => plan.flatMap((g, i) => (g.seq ? [this.runSeq(a, g, t)] : g.done ? g.done.map((r, k) => this.runRow(a, r, `d${k}`, t)) : [this.runRow(a, g.card, i, t)]));
     const { open, done } = planCounts(plan);
     // Cards hidden with ✕ or Clear stay hidden while the session lists them, so say how many.
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
     if (props()?.strip && plan.length) return this.stripRuns(a, t, plan, hidden);
-    const more = hidden ? [h_flex().id(`runs-hidden-${a.address}`).gap(5).items_center().mt(4)
+    const more = () => (hidden ? [piece("runs-hidden", () => h_flex().id(`runs-hidden-${a.address}`).gap(5).items_center().mt(4)
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(`▶ ${hiddenText(hidden)}`))
-      .child(pill(t, `runs-show-${a.address}`, "Show", () => showHidden(a.address), PILL_INK, "Show the hidden Run cards"))] : [];
-    if (open + done < 2) return [...rows, ...more];
+      .child(pill(t, `runs-show-${a.address}`, "Show", () => showHidden(a.address), PILL_INK, "Show the hidden Run cards")))] : []);
+    if (open + done < 2) return [...rows(), ...more()];
     const shown = visibleRuns(a, shared("kit.runsDismissed"));
     const words = [open ? `${open} open` : null, done ? `${done} done` : null].filter(Boolean).join(" · ");
     const offer = this.runOpen;
     const ids = offer ? plan.flatMap((g) => g.seq ?? g.done ?? [g.card]).map((r) => r.id).filter(Boolean) : [];
     // Both buttons keep the pill's full text colour: dim is under 4:1 on a card, and muted under 4.5:1 on the focused one.
-    const head = h_flex().id(`runs-head-${a.address}`).gap(5).items_center().mt(4)
+    const head = () => h_flex().id(`runs-head-${a.address}`).gap(5).items_center().mt(4)
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.muted).child(`▶ RUNS · ${words}`))
       .when(ids.length > 0, (el) => el.child(pill(t, `runs-open-${a.address}`, `⤢ ${offer.label}`, () => popOut(a.address, ids), null, `Open the Run cards in ${offer.label}`).max_w(120).truncate().tooltip(`Open these in ${offer.label}`)))
       .child(pill(t, `runs-clear-${a.address}`, "Clear", () => clearRuns(a.address, shown), null, "Hide every Run card"));
-    return [head, ...rows, ...more];
+    return [piece("runs-head", head), ...rows(), ...more()];
   }
 
   /**
@@ -943,18 +950,18 @@ export default class Rail extends View {
   }
 
   /**
-   * Puts a mark over the text box with the keyboard and scrolls to it: an open card can be taller than the rail, and
-   * Herdr scrolls only to a child of the list. The mark is that child: it draws nothing, comes after the card's row
-   * `n`, and its margins take it back up to the box and down again, so it takes no room. `under` is what the row has below its card.
+   * Puts a mark over what the keyboard is on in the open card (OpenCard.boxAt: a text box, a button's line, the
+   * answers) and scrolls to it: an open card can be taller than the rail, and Herdr scrolls only to a child of the list. The mark is that child: it draws nothing, comes after the card's row
+   * `n`, and its margins take it back up to that part and down again, so it takes no room. `under` is what the row has below its card.
    */
   markBox(rows, n, under) {
-    const box = this.answer.boxAt();
+    const box = this.answer.boxAt(this.scroll.viewport_size().height - 2 * BOX_EDGE);
     this.markAt = box ? n : null;
     if (!box) { this.markSeen = null; return; }
     const [up, h] = [box.up + under + BOX_EDGE, box.h + 2 * BOX_EDGE];
     rows.splice(n + 1, 0, div().flex_none().w_full().mt(-up).h(h).mb(up - h));
-    // Scrolled to again whenever the box itself moves: the screen's last lines come in over it, or the row changes place.
-    const seen = [box.address, this.answer.typing, n, box.down, up, h].join(" ");
+    // Scrolled to again whenever the part itself moves: the screen's last lines come in over it, or the row changes place.
+    const seen = [box.address, box.what, n, box.down, up, h].join(" ");
     if (seen !== this.markSeen) this.scroll.scroll_to_item(n + 1);
     this.markSeen = seen;
   }

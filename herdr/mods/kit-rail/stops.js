@@ -12,7 +12,8 @@ export class Stops {
   constructor(make, size = HANDLES) {
     this.free = Array.from({ length: size }, make);
     this.gone = []; // handles of elements no longer drawn that still have the keyboard: never lent out in that state
-    this.byId = new Map(); // id -> {id, handle, row, n}
+    this.part = null;
+    this.byId = new Map(); // id -> {id, handle, row, n, part}
     this.drawn = new Set();
     this.enter(null);
   }
@@ -36,9 +37,9 @@ export class Stops {
   take(id) {
     this.drawn.add(id);
     const had = this.byId.get(id);
-    if (had) return Object.assign(had, { row: this.row, n: this.n }).handle;
+    if (had) return Object.assign(had, { row: this.row, n: this.n, part: this.part }).handle;
     const handle = this.free.pop() ?? null;
-    if (handle) this.byId.set(id, { id, handle, row: this.row, n: this.n });
+    if (handle) this.byId.set(id, { id, handle, row: this.row, n: this.n, part: this.part });
     return handle;
   }
 
@@ -57,7 +58,7 @@ export class Stops {
     return this.byId.get(id) ?? null;
   }
 
-  /** The element with the keyboard, {id, handle, row, n}, or null. */
+  /** The element with the keyboard, {id, handle, row, n, part}, or null. */
   current() {
     for (const e of this.byId.values()) if (focusedOn(e.handle)) return e;
     return null;
@@ -76,6 +77,13 @@ const focusedOn = (h) => h.is_focused?.() === true;
 // The stops of the rail being drawn, set for the length of its render.
 let live = null;
 export const drawingWith = (stops) => { live = stops; };
+
+/** What is drawn next is in the piece `key` of the open card (ladder.js). Returns the piece it was in. */
+export function inPart(key) {
+  const was = live?.part ?? null;
+  if (live) live.part = key;
+  return was;
+}
 
 /** A label as it is spoken: without the glyph in front ("▶ Run" is "Run"). */
 export const spoken = (label) => String(label ?? "").replace(/^[^\p{L}\p{N}]+/u, "");
