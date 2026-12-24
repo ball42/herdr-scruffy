@@ -573,7 +573,7 @@ function statusMain(op, file, rest) {
       process.exit(0);
     }
     if (state === "wired") {
-      console.log("status line already feeds ctx-tap: left alone");
+      console.log("status line already feeds the rail's context meters: left alone");
       process.exit(0);
     }
     if (state === "notcommand") {
@@ -585,7 +585,7 @@ function statusMain(op, file, rest) {
     mkdirSync(dirname(prevFile), { recursive: true });
     writeFileSync(prevFile, JSON.stringify({ statusLine: prev }, null, 2) + "\n");
     write(settings);
-    console.log(prev ? `status line wrapped: it feeds ctx-tap, then runs your old one (saved in ${prevFile})` : "status line set: it feeds ctx-tap (you had none)");
+    console.log(prev ? `status line wrapped: it feeds the rail's context meters, then runs your old one (saved in ${prevFile})` : "status line set: it feeds the rail's context meters (you had none)");
     process.exit(0);
   }
   // unwrapstatus
