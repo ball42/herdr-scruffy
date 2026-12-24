@@ -78,10 +78,11 @@ export function gridSpec(agents, currentSpace, prevOrder = [], spotlight = null,
  * stopped without finishing, also takes a `line` for each further line under its name and a `pill` for each
  * further row of buttons; a `set` is a numbered set's header, a `gap` its missing steps, and `more` the
  * "+2 more on the rail": the strip draws one Run card and counts the rest (kit-rail stripRuns), so however
- * many there are it stops at `most`. The tallest card sets it (kit-rail cell() fixes the line height;
+ * many there are it stops at `most`: the height of a card with every line and row there is, so none is ever cut
+ * off, and only a card that has them makes the strip that tall. The tallest card sets it (kit-rail cell() fixes the line height;
  * tests/strip-height.test.js adds it up). `shown` is launch.js shownRuns: a dismissed Run card takes no room of its own.
  */
-export const STRIP = { plain: 104, runs: 148, line: 17, pill: 23, set: 24, gap: 16, more: 21, most: 240 };
+export const STRIP = { plain: 104, runs: 148, line: 17, pill: 23, set: 24, gap: 16, more: 21, most: 312 };
 export function stripHeight(cards, shown = null, now = Date.now()) {
   return Math.max(STRIP.plain, ...(cards ?? []).map((a) => cardHeight(a, shown, now)));
 }

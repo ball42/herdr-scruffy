@@ -927,7 +927,7 @@ fi
 # ttyrun <answer> <install args>: runs install.sh on a pty, typing <answer> at the prompt.
 ttyrun() {
   python3 -c '
-import os, pty, sys, select
+import os, pty, sys
 ans = b"\x04" if sys.argv[1] == "^D" else sys.argv[1].encode() + b"\n"
 pid, fd = pty.fork()
 if pid == 0:
@@ -935,8 +935,6 @@ if pid == 0:
 out = b""
 sent = False
 while True:
-    r, _, _ = select.select([fd], [], [], 60)
-    if not r: break
     try: d = os.read(fd, 4096)
     except OSError: break
     if not d: break

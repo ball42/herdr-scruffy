@@ -9,6 +9,11 @@ test("the bars' ink (bars.js) is one file in the three mods that draw a bar", ()
   for (const mod of ["kit-tabs", "kit-spaces"]) assert.equal(readFileSync(new URL(`../herdr/mods/${mod}/bars.js`, import.meta.url), "utf8"), src, `${mod}/bars.js drifted`);
 });
 
+test("the text widths (text-px.js) are one file in the two mods that fit words to a width", () => {
+  const read = (mod) => readFileSync(new URL(`../herdr/mods/${mod}/text-px.js`, import.meta.url), "utf8");
+  assert.equal(read("kit-rail"), read("kit-pane"), "kit-rail/text-px.js drifted");
+});
+
 test("kit look.js copies match kit-rail", () => {
   const src = readFileSync(new URL("../herdr/mods/kit-rail/look.js", import.meta.url), "utf8");
   for (const mod of ["kit-pane", "kit-tabs", "kit-scenes", "kit-jump", "kit-keys", "kit-spaces", "kit-update", "kit-preview"]) {

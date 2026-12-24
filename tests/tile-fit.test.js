@@ -178,3 +178,101 @@ test("a tile gives up no more than it must: a part given up early comes back whe
   }
   assert.equal(view.width, 400);
 });
+
+const NOW = 1_000_000;
+/** A blocked agent's tile whose Run card is in `state`, or waits on a step that is missing. */
+function withRun(width, state, over = {}) {
+  const real = Date.now;
+  Date.now = () => NOW;
+  try {
+    const run = { ...card("Build the production site bundle"), state, ...over };
+    return { ...tileAt(width, [blocked({ runs: [run] })]), run };
+  } finally { Date.now = real; }
+}
+const HELD = [
+  ["was stopped", { state: "stopped", ended: NOW - 1000, log: "/x" }, {}, "kp-run-p1", ["✗ stopped", "Its terminal closed before it finished."]],
+  ["is running", { state: "running", since: NOW - 754_000 }, {}, "kp-live-p1", ["running 12:34"]],
+  ["waits on a step", null, { step: 2, of: 2 }, "kp-wait-p1", ["⚠ waits on step 1"]],
+];
+
+test("a 300 px tile whose Run card was stopped, is running or waits on a step needs no more than 300 px", () => {
+  for (const [what, state, over, id, tip] of HELD) {
+    const { el, view } = withRun(300, state, over);
+    assert.ok(view.plan.need <= 300, `${what}: needs ${view.plan.need} px`);
+    assert.ok(words(byId(el, "kp-behind-p1")).includes("▶ 2 · Open"), `${what}: Open keeps its word`);
+    const at = byId(el, id);
+    assert.ok(at, `${what}: ${id} is drawn`);
+    for (const w of tip) assert.ok(call(at, "tooltip").includes(w), `${what}: "${w}" in its tooltip`);
+    assert.match(words(at)[0], /^[▶⚠◌✗] \S/, `${what}: a glyph and a word`);
+    assert.ok(words(el).includes("Needs you"), what);
+  }
+});
+
+test("at 190 px a blocked tile keeps its state, its Run and a glyph and a count to its terminals", () => {
+  for (const [what, state, over, id] of [["is new", null, {}, "kp-run-p1"], ...HELD]) for (const width of [190, 193, 220, 250, 276]) {
+    const { el, view } = withRun(width, state, over);
+    const where = `${what}, ${width} px`;
+    assert.ok(view.plan.need <= width, `${where}: needs ${view.plan.need} px`);
+    const b = byId(el, "kp-behind-p1");
+    assert.ok(words(b).some((w) => w.startsWith("▶ 2")), `${where}: ${words(b)}`);
+    assert.match(call(b, "accessibility_label"), /2 terminals.* · Open$/);
+    assert.ok(call(b, "tooltip").includes("2 terminals"));
+    assert.ok(byId(el, id), `${where}: ${id}`);
+    assert.ok(words(el).includes("Needs you"), `${where}: the state keeps its word`);
+    // Whatever the header left out, the name can still be read and heard.
+    if (!words(el).includes("alpha-repo-worker")) {
+      assert.ok(call(byId(el, "kp-need-p1"), "tooltip").includes("alpha-repo-worker"), where);
+      assert.ok(call(b, "accessibility_label").includes("alpha-repo-worker"), where);
+    }
+  }
+});
+
+test("at 190 px it holds for a stopped agent, a pinned one, and requests that wait for the focus view", () => {
+  for (const a of [blocked({ stopped: { since: 1, words: "x" } }), blocked({ pinned: true })]) {
+    const { el, view } = tileAt(190, [a]);
+    assert.ok(view.plan.need <= 190, `needs ${view.plan.need}`);
+    assert.ok(words(el).includes(a.stopped ? "■ Stopped" : "Needs you"));
+  }
+  const now = Date.now();
+  const { view } = tileAt(null);
+  host.shared["kit.runLaunch"] = { "t1:Build the production site bundle": { at: now, was: "", n: 1 } };
+  host.shared["kit.afterView"] = { view: "focus", address: "t1", argv: ["zsh"], launch: { key: "t1:Build the production site bundle", label: "x", at: now }, next: [{ view: "focus", address: "t1" }] };
+  call(view.render(fakeCx()), "on_size_change")({ width: 190, height: 28 }, { notify() {} });
+  const el = view.render(fakeCx());
+  assert.ok(view.plan.need <= 190, `needs ${view.plan.need}`);
+  const w = words(byId(el, "kp-open-wait-p1"));
+  assert.deepEqual(w, ["◌ ▶ 2"]);
+  assert.ok(call(byId(el, "kp-open-wait-p1"), "tooltip").includes("2nd: Open"));
+  assert.deepEqual(words(byId(el, "kp-run-wait-p1")), ["◌ Run"]);
+  assert.ok(call(byId(el, "kp-run-wait-p1"), "tooltip").includes("◌ Opening in Focus…"));
+});
+
+test("at 190 px a log that waits for the focus view gives its room to Retry, which says so", () => {
+  const run = { ...card("Build"), state: { state: "stopped", ended: 1, log: "/x" } };
+  const { view } = tileAt(null, [blocked({ runs: [run] })]);
+  host.shared["kit.afterView"] = { view: "focus", address: "t1", argv: ["less", "-R", "/x"], log: "/x" };
+  call(view.render(fakeCx()), "on_size_change")({ width: 190, height: 28 }, { notify() {} });
+  const el = view.render(fakeCx());
+  assert.ok(view.plan.need <= 190, `needs ${view.plan.need}`);
+  const go = byId(el, "kp-run-p1");
+  assert.deepEqual(words(go), ["▶ Retry"]);
+  for (const w of ["Opening in Focus", "✗ stopped"]) assert.ok(call(go, "tooltip").includes(w) && call(go, "accessibility_label").includes(w), w);
+});
+
+test("the flare stays inside the narrowest tile's smaller side padding, off its words", () => {
+  for (const [width, small] of [[190, true], [400, false]]) {
+    const { el } = tileAt(width);
+    const px = call(el, "px");
+    const flare = walk(el).find((e) => e !== el && call(e, "border_l") !== undefined);
+    assert.equal(px, small ? 6 : 10);
+    assert.ok(call(flare, "border_l") < px && call(flare, "border_r") < px, `${width}`);
+  }
+});
+
+test("the Run row's own words never outgrow what the plan counted: the header is drawn no wider than its tile", async () => {
+  const { across } = await import("./support/across.js");
+  for (const [what, state, over] of [["is new", null, {}], ...HELD]) for (const width of [190, 230, 300, 340, 400]) {
+    const { el, view } = withRun(width, state, over);
+    assert.ok(across(el) <= width + 1, `${what} at ${width}: drawn ${across(el)}, planned ${view.plan.need}`);
+  }
+});
