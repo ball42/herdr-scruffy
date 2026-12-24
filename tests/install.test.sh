@@ -1680,7 +1680,7 @@ rc=0; "$REPO/install.sh" --check --verbose --no-hooks </dev/null >/dev/null 2>&1
 rc2=0; "$REPO/install.sh" --no-hooks --check </dev/null >/dev/null 2>&1 || rc2=$?
 if [ "$rc" = 0 ] && [ "$rc2" = 0 ]; then pass "--check takes --no-hooks on either side"; else fail "--check takes --no-hooks on either side (rc $rc, $rc2)"; fi
 OUT="$("$REPO/install.sh" --hooks --uninstall </dev/null 2>&1)"; rc=$?
-if [ "$rc" = 0 ] && echo "$OUT" | grep -q "Nothing left to remove"; then
+if [ "$rc" = 0 ] && echo "$OUT" | grep -q "^✓ Removed [0-9]* links from "; then
   pass "--uninstall takes --hooks before it"
 else
   fail "--uninstall takes --hooks before it (rc $rc)"
