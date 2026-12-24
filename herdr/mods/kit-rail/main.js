@@ -28,7 +28,7 @@ import { donePlan, openPlan, runRoom } from "./run-fit.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { listedAgents, nextOrder, orderButton } from "./order.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
-import { askText, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, compactPill, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { askText, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the keyboard comes first
 // Herdr's window, and a text box, take Tab before on_key_down hears it: the box types it. Bindings in the
@@ -301,7 +301,8 @@ export default class Rail extends View {
   tab(back, at) {
     const { open, typing } = this.answer;
     const go = !back && open && typing ? { deny: "perm-go", reply: "reply-go" }[typing] ?? "menu-go" : null;
-    if (go && this.stops.focus(`${go}-${open.address}`)) return;
+    // After a send that didn't go through, the buttons that say what to do stand in for Send.
+    if (go && [go, "fail-again", "fail-open"].some((id) => this.stops.focus(`${id}-${open.address}`))) return;
     if (this.multi.typing && this.stops.focus(back ? "multi-clear" : `multi-q-${QUICK[0]}`)) return;
     if (at || !this.hasKeyboard()) globalThis.window?.[back ? "focus_prev" : "focus_next"]?.();
     else if (open) this.stops.focus(rowId(open.address));
@@ -730,7 +731,7 @@ export default class Rail extends View {
 
   /** The "⟲ compact" pill of a Claude at critical context. */
   compactPill(a, t) {
-    return compactPill(t, a, this.answer.compacting.has(a.address), (_e, cx) => this.answer.compact(a, cx));
+    return this.answer.compactRow(a, t, Boolean(props()?.strip));
   }
 
   /** True when a Claude has nothing for you: drawn as a slim quiet() line. */
@@ -984,6 +985,7 @@ export default class Rail extends View {
     this.backFromRead(cx);
     const here = focused()?.terminal;
     this.flares.update(agents.map((a) => ({ key: a.address, kind: a.attention.kind, since: a.attention.since, pulse: a.attention.pulse, snoozed: Boolean(a.snoozed) })), cx);
+    if (model) this.answer.tidyCompact(agents);
     if (model && !this.share) this.answer.sync(agents, cx);
     // A press anywhere on the rail means the person is working here: drop a pending keyboard landing
     // (a card click sets a new one on release, after this).

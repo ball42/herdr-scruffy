@@ -202,7 +202,8 @@ function stepArgs(address, step) {
   return null;
 }
 
-// Confirm the status and (for Codex) reread the displayed command and options.
+// Confirm the status and (for Codex) reread the displayed command and options. "failed" only while nothing was
+// typed: once hc has been asked to type, an error means the key may still have arrived, so that is "stuck".
 async function deliverAnswer(address, argsList, shown, h, verify = null) {
   const now = await readStatus(address, h);
   if (!now) return "failed";
@@ -215,8 +216,8 @@ async function deliverAnswer(address, argsList, shown, h, verify = null) {
   for (let i = 0; i < argsList.length; i++) {
     if (i > 0) await h.sleep(KEY_GAP_MS);
     let r;
-    try { r = await h.hc(argsList[i]); } catch { return "failed"; }
-    if (r.code !== 0) return "failed";
+    try { r = await h.hc(argsList[i]); } catch { return "stuck"; }
+    if (r.code !== 0) return "stuck";
   }
   for (let waited = 0; waited < CONFIRM_MS; waited += POLL_MS) {
     await h.sleep(POLL_MS);
@@ -226,7 +227,10 @@ async function deliverAnswer(address, argsList, shown, h, verify = null) {
   return "stuck";
 }
 
-/** Resolves "sent", "moved", "stuck" or "failed". Generic replies never send Escape. */
+/**
+ * Resolves "sent"; "moved" (another prompt, nothing typed); "failed" (it couldn't be read, nothing typed); or
+ * "stuck" (typed, or may have been, and the prompt is still there). Generic replies never send Escape.
+ */
 export async function sendAnswer(address, steps, shown, h) {
   if (!steps.length || steps.some((s) => s.keys?.includes("esc"))) return "failed";
   const args = steps.map((s) => stepArgs(address, s));
@@ -270,6 +274,7 @@ export function sendAntigravityQuestion(address, question, choice, shown, h) {
 export async function sendReply(address, text, h) {
   const shown = await readStatus(address, h);
   if (!shown) return "failed";
+  if (shown.state !== "done" && shown.state !== "idle") return "moved"; // busy or asking by now, whatever the model said
   return sendAnswer(address, replySteps(text), shown, h);
 }
 
