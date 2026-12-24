@@ -1,6 +1,7 @@
 // A permission prompt's buttons: up until it is allowed, denied or dismissed, whatever other scripts do
 // beside it, and never again once answered. The hook keeps the prompts waiting (claude/perms.js) and
 // herdr-signals says which one is on screen (herdr-signals/perms.js).
+import { host, resetHost } from "./support/herdr-stub.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, chmodSync } from "node:fs";
@@ -10,9 +11,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseEvent } from "../scripts/merge-config.js";
 import { callKey, callSeen, permDone, permUp } from "../claude/perms.js";
-import { permFiles, permStep } from "../herdr/mods/herdr-signals/perms.js";
-import { permOnScreen } from "../herdr/mods/kit-rail/answer.js";
+import { permFiles, permStep, promptsWait, saysPrompt } from "../herdr/mods/herdr-signals/perms.js";
+import { permOnScreen, saysPrompt as railSays } from "../herdr/mods/kit-rail/answer.js";
 
+const { default: Signals } = await import("../herdr/mods/herdr-signals/main.js");
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = join(ROOT, "claude", "name-hook.mjs");
 const TOOL_END = join(ROOT, "claude", "tool-end.sh");
@@ -187,6 +189,54 @@ test("one that waited behind another shows when its turn comes, though it was as
   const x = P("x", 1100), y = P("y", 1500);
   assert.deepEqual(play([["blocked", 1000, x, y], ["blocked", 9000, x, y]]), ["x", "y"]);
   assert.deepEqual(play([["blocked", 1000, x, y], ["blocked", 1000, y]]), ["x", "y"], "with no change of state between");
+});
+
+test("two asked within moments: the one already answered never shows, and two queued together show the first", () => {
+  const first = P("first", 10_000), second = P("second", 12_500);
+  // Denied with a reason, or allowed and still running: still listed, but the block began with the second.
+  assert.deepEqual(play([["blocked", 12_500, first, second]]), ["second"]);
+  assert.deepEqual(play([["blocked", 12_300, first, second], ["blocked", 12_300, first]]), ["second", null], "nor once the second is answered");
+  assert.equal(play([["blocked", 12_500, first], ["blocked", 12_500, first, second]])[1], "second", "its file landed a poll later");
+  // Subagents asking together: Herdr's time is the first one's, a little early or late.
+  for (const since of [9_900, 10_000, 10_600]) {
+    assert.deepEqual(play([["blocked", since, first, P("other", 10_300)], ["blocked", 20_000, first, P("other", 10_300)]]), ["first", "other"], String(since));
+  }
+  assert.deepEqual(play([["blocked", 10_100, first, second], ["blocked", 20_000, first, second]]), ["first", "second"], "seconds apart, behind the first");
+});
+
+test("one whose turn came isn't taken for answered when another is asked right after", () => {
+  const x = P("x", 1100), y = P("y", 7000), z = P("z", 9100);
+  assert.deepEqual(play([["blocked", 1000, x, y], ["blocked", 9000, x, y], ["blocked", 9000, y, z]]), ["x", "y", "y"]);
+});
+
+test("Herdr's own words pick the prompt on screen when they name one that waits", () => {
+  const first = P("first", 10_000), second = P("second", 10_400);
+  const see = (state, msg, ...perms) => { const r = permStep(state, agent("blocked", 10_000), file(...perms), 1e5, { t1: msg }); return [r.state, r.shown.t1?.id ?? null]; };
+  assert.equal(see({}, "approve Bash: second", first, second)[1], "second");
+  assert.equal(see({}, "approve Bash: first", first, second)[1], "first");
+  assert.equal(see({}, "approve Bash", first, second)[1], "first", "names both");
+  assert.equal(see({}, "approval", first, second)[1], "first", "names none");
+  assert.equal(see({}, "approve Write: z", first, second)[1], "first", "names one the hook hasn't listed");
+  // The first is allowed and still running, with no change of state between.
+  const [s1, on] = see({}, "approve Bash: first", first, second);
+  assert.equal(on, "first");
+  const [s2, next] = see(s1, "approve Bash: second", first, second);
+  assert.equal(next, "second");
+  assert.equal(see(s2, "approve Bash: second", first, second)[1], "second");
+  assert.equal(saysPrompt.toString(), railSays.toString(), "perms.js's saysPrompt is a copy of kit-rail/answer.js's");
+});
+
+test("herdr-signals asks Herdr for its words only for an agent with two prompts listed", () => {
+  const x = P("x", 1100), y = P("y", 1500);
+  assert.deepEqual(promptsWait(agent("blocked", 1000), file(x, y)), ["t1"]);
+  for (const [status, files] of [["working", file(x, y)], ["blocked", file(x)], ["blocked", {}]]) assert.deepEqual(promptsWait(agent(status, 1000), files), []);
+  resetHost();
+  host.terminals = [{ address: "t1", status: "blocked", report: { state: "blocked", kind: "permission", msg: "approve Bash: x" } }, { address: "t2", report: null }, null];
+  const words = (list) => Signals.prototype.promptWords.call({}, list);
+  assert.deepEqual(words(["t1"]), { t1: "approve Bash: x" });
+  assert.deepEqual(words(["t2"]), { t2: null });
+  host.terminals = null;
+  assert.deepEqual([words([]), words(["t1"])], [{}, {}], "no list: the times decide");
 });
 
 test("one that waited behind a question shows once the question is answered", () => {

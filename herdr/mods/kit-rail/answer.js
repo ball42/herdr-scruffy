@@ -346,18 +346,22 @@ export function blockKind(a, shown) {
   return null;
 }
 
-const squash = (s) => String(s ?? "").replace(/\s+/g, "");
+/** Whether Herdr's own message ("approve Bash: npm test") is for the prompt `perm`; null when it names no prompt. (A copy is in herdr-signals/perms.js.) */
+export function saysPrompt(msg, perm) {
+  const m = String(msg ?? "").match(/^approve\s+([^:\s]+)(?::\s*(.*))?$/s);
+  if (!m) return null;
+  const squash = (s) => String(s ?? "").replace(/\s+/g, "");
+  const got = squash(m[2]).replace(/(…|\.\.\.)$/, "");
+  const want = squash(perm.detail);
+  return m[1] === perm.tool && (want.startsWith(got) || want.endsWith(got));
+}
 
 /**
  * The agent as the open card draws it. Herdr's own message names the prompt on screen ("approve Bash: npm
  * test"); when that is another prompt than the hook's, the hook's words go and Herdr's stand in for them.
  */
 export function permOnScreen(a, shown) {
-  const m = a?.perm && !a.menu ? String(shown?.msg ?? "").match(/^approve\s+([^:\s]+)(?::\s*(.*))?$/s) : null;
-  if (!m) return a;
-  const got = squash(m[2]).replace(/(…|\.\.\.)$/, "");
-  const want = squash(a.perm.detail);
-  if (m[1] === a.perm.tool && (want.startsWith(got) || want.endsWith(got))) return a;
+  if (!a?.perm || a.menu || saysPrompt(shown?.msg, a.perm) !== false) return a;
   return { ...a, perm: null, ask: null };
 }
 

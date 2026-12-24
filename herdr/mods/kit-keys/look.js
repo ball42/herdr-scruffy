@@ -1118,7 +1118,7 @@ export function claimTab(waits, tab, now) {
 /**
  * Splits `argv` under the pane `p` and names the new terminal `name`. The new
  * one is the terminal the split added to p's tab, never the focused pane: when
- * Herdr hasn't listed it yet, herdr-signals looks on each poll (kit.paneNames).
+ * Herdr hasn't listed it yet, herdr-signals looks on each poll for the one running `argv` (kit.paneNames).
  * It stays unnamed with more than one new, and when a name already waited in
  * that tab (claimTab), which then stays unnamed too. A refused split throws; a
  * refused name doesn't, since the run has started.
@@ -1133,7 +1133,7 @@ function splitNamed(p, argv, name, h) {
     if (busy || !name || !p.tab) return;
     const fresh = newPanes(before, h.panes(), p.tab);
     if (fresh.length === 1) h.run("pane.rename", { pane: fresh[0], name });
-    else if (fresh.length === 0) h.setShared("kit.paneNames", [...rest, { tab: p.tab, before, name, at: now }]);
+    else if (fresh.length === 0) h.setShared("kit.paneNames", [...rest, { tab: p.tab, before, name, argv, at: now }]);
   } catch {
     // It keeps Herdr's own name.
   }

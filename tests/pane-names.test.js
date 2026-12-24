@@ -101,15 +101,24 @@ test("a split Herdr hasn't listed yet is named on herdr-signals' next poll, or n
   runCard("t1", [{ id: "k", label: "deploy", command: "ls" }], h);
   assert.deepEqual(renames(h), [], "nothing to name yet, and no guess");
   const want = h.store["kit.paneNames"];
-  assert.deepEqual(want, [{ tab: "b1", before: ["p1"], name: "▶ deploy", at: host.now }]);
+  const { argv } = h.calls.find(([a]) => a === "pane.split")[1];
+  assert.deepEqual(want, [{ tab: "b1", before: ["p1"], name: "▶ deploy", argv, at: host.now }]);
   host.shared["kit.paneNames"] = want;
   host.panes = [...h.list];
   const sig = new Signals();
   Signals.prototype.namePanes.call(sig);
   assert.deepEqual(host.runs, [], "still not there: it waits");
   assert.deepEqual(host.shared["kit.paneNames"], want);
-  host.panes = [...h.list, { pane: "p9", terminal: "t9", tab: "b1" }];
-  host.now += 2000;
+  // One split by hand in that tab, listed before the run's: not the run's to name.
+  host.panes = [...h.list, { pane: "p8", terminal: "t8", tab: "b1" }];
+  host.terminals = [{ address: "t8", argv: ["/bin/zsh", "-l"] }];
+  host.now += 1000;
+  Signals.prototype.namePanes.call(sig);
+  assert.deepEqual(host.runs, [], "the split made by hand keeps its own name");
+  assert.deepEqual(host.shared["kit.paneNames"], want, "and the run's is still looked for");
+  host.panes = [...host.panes, { pane: "p9", terminal: "t9", tab: "b1" }];
+  host.terminals = [...host.terminals, { address: "t9", argv: ["/bin/zsh", "-lic", '"$@"; exec "$0" -li', "/bin/zsh", ...argv] }];
+  host.now += 1000;
   Signals.prototype.namePanes.call(sig);
   assert.deepEqual(host.runs, [["pane.rename", { pane: "p9", name: "▶ deploy" }]]);
   assert.equal(host.shared["kit.paneNames"], null);
@@ -121,6 +130,21 @@ test("a split Herdr hasn't listed yet is named on herdr-signals' next poll, or n
   Signals.prototype.namePanes.call(sig);
   assert.deepEqual(host.runs, []);
   assert.equal(host.shared["kit.paneNames"], null);
+});
+
+test("nameStep: a wait names only the terminal running its own command", () => {
+  const w = { tab: "b1", before: ["p1"], name: "▶ x", argv: ["zsh", "-lc", "make x"], at: 1000 };
+  const pane = (n, tab = "b1") => ({ pane: `p${n}`, terminal: `t${n}`, tab });
+  const step = (panes, terminals, wait = w) => N.nameStep([wait], [pane(1), ...panes], terminals, 2000);
+  const own = (n) => ({ address: `t${n}`, argv: w.argv });
+  assert.deepEqual(step([pane(9)], [own(9)]), { renames: [{ pane: "p9", name: "▶ x" }], left: [] });
+  assert.deepEqual(step([pane(8), pane(9)], [{ address: "t8", argv: ["zsh", "-l"] }, own(9)]).renames, [{ pane: "p9", name: "▶ x" }]);
+  assert.deepEqual(step([pane(9), pane(10)], [own(9), own(10)]), { renames: [], left: [] }, "two of the same: no guess");
+  // A terminal that can't be told is never named: another command, no command listed, not listed at all.
+  for (const list of [[{ address: "t9", argv: ["zsh", "-lc", "make y"] }], [{ address: "t9" }], [], null]) {
+    assert.deepEqual(step([pane(9)], list), { renames: [], left: [w] }, JSON.stringify(list));
+  }
+  assert.deepEqual(step([pane(9)], [own(9)], { ...w, argv: undefined }).renames, [], "a wait from before an update");
 });
 
 test("claimTab: a name already waiting in the tab makes it busy; old waits go", () => {

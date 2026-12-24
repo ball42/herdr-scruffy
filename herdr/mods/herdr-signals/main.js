@@ -61,7 +61,7 @@ import { cacheMinutes, coldIn, isCold } from "./cold.js";
 import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
-import { permFiles, permStep } from "./perms.js";
+import { permFiles, permStep, promptsWait } from "./perms.js";
 import { chooseRailOrder, openCard, railList, readRailOrder, validRailOrder, withRailConfig } from "./rail-order.js";
 import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups, withGuestButtons } from "./addons.js";
 import { checkNotes, parseCheck, parseSource, updateButton, updateChip, updateDue } from "./update.js";
@@ -1836,7 +1836,7 @@ export default class Signals extends View {
         const before = panes().filter((x) => x.tab === p.tab).map((x) => x.pane);
         const claim = claimTab(shared("kit.paneNames"), p.tab, Date.now());
         run("pane.split", { direction: "down", pane: p.pane, argv: after.argv });
-        this.nameSplit(p.tab, before, after.name, claim);
+        this.nameSplit(p.tab, before, after.name, after.argv, claim);
       }
     } catch (e) {
       if (after.launch) failed(NO_SPLIT);
@@ -1846,15 +1846,25 @@ export default class Signals extends View {
   }
 
   /** Names the terminal a split added to `tab` (look.js splitNamed): now when Herdr lists it, else on a later poll (namePanes). `claim` is claimTab's answer from before the split: a tab where a name already waited names neither. */
-  nameSplit(tab, before, name, claim) {
+  nameSplit(tab, before, name, argv, claim) {
     try {
       if (claim.busy) setShared("kit.paneNames", claim.rest.length ? claim.rest : null);
       if (claim.busy || !name || !tab) return;
       const fresh = newPanes(before, panes(), tab);
       if (fresh.length === 1) run("pane.rename", { pane: fresh[0], name });
-      else if (fresh.length === 0) setShared("kit.paneNames", [...claim.rest, { tab, before, name, at: Date.now() }]);
+      else if (fresh.length === 0) setShared("kit.paneNames", [...claim.rest, { tab, before, name, argv, at: Date.now() }]);
     } catch {
       // It keeps Herdr's own name; the run has started.
+    }
+  }
+
+  /** Herdr's own message for each of `addresses` ({[address]: "approve Bash: npm test"}), from its terminal list. */
+  promptWords(addresses) {
+    if (!addresses.length) return {};
+    try {
+      return Object.fromEntries(terminals().filter((t) => addresses.includes(t?.address)).map((t) => [t.address, t.report?.msg ?? null]));
+    } catch {
+      return {}; // no list: the times decide
     }
   }
 
@@ -1862,7 +1872,9 @@ export default class Signals extends View {
   namePanes() {
     const waits = shared("kit.paneNames");
     if (!Array.isArray(waits) || waits.length === 0) return;
-    const { renames, left } = nameStep(waits, panes(), Date.now());
+    let list = null;
+    try { list = terminals(); } catch { /* none can be told apart: they wait */ }
+    const { renames, left } = nameStep(waits, panes(), list, Date.now());
     for (const r of renames) {
       try { run("pane.rename", r); } catch { /* it keeps Herdr's own name */ }
     }
@@ -2092,7 +2104,7 @@ export default class Signals extends View {
       this.bgHomes = backgroundHomes(raw, read);
       const homed = homeBackground(raw, read, this.bgHomes);
       // Of the permission prompts a session has waiting, the one on its screen (perms.js).
-      const perms = permStep(this.permState, raw, homed, now);
+      const perms = permStep(this.permState, raw, homed, now, this.promptWords(promptsWait(raw, homed)));
       this.permState = perms.state;
       const files = permFiles(homed, perms.shown);
       this.seenAt = trackSeen(this.seenAt, raw.map((a) => a.address), now);
