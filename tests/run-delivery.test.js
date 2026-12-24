@@ -414,6 +414,7 @@ test("a press in the focus view while one still waits its turn lines up behind i
   r.press("run-log-t1-c");
   assert.deepEqual(ran(), ["a"], "none goes ahead of b");
   host.panes.push({ pane: "p2", terminal: "t2", tab: "b1" });
+  host.terminals = [{ address: "t2", argv: host.runs.find(([a]) => a === "pane.split")[1].argv }];
   Signals.prototype.namePanes.call(s);
   host.onRun = (a) => { if (a === "pane.split") host.panes.push({ pane: `q${host.panes.length}`, terminal: `q${host.panes.length}`, tab: "b1" }); };
   land();
@@ -456,6 +457,7 @@ test("the second waits until the first one's terminal has its name, so both are 
   assert.deepEqual(ran(), ["a"], "Herdr hasn't listed its terminal yet");
   assert.ok(host.shared["kit.afterView"], "the second still waits");
   host.panes.push({ pane: "p2", terminal: "t2", tab: "b1" });
+  host.terminals = [{ address: "t2", argv: host.runs.find(([a]) => a === "pane.split")[1].argv }];
   Signals.prototype.namePanes.call(s);
   host.onRun = (a) => { if (a === "pane.split") host.panes.push({ pane: "p3", terminal: "t3", tab: "b1" }); };
   Signals.prototype.runAfter.call(s, "focus");

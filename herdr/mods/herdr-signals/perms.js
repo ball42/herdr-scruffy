@@ -10,15 +10,34 @@ import { herdrSince } from "./since.js";
 const EARLY_MS = 3000;
 const EARLY_SEEN_MS = 10_000;
 
+// Asked closer together than this, two prompts are queued: nobody answers one and gets asked again that fast.
+const TOGETHER_MS = 1000;
+
 const uid = (p) => `${p.at}:${p.key}`;
 
+/** Whether Herdr's own message ("approve Bash: npm test") is for the prompt `perm`; null when it names no prompt. (kit-rail/answer.js has the same.) */
+export function saysPrompt(msg, perm) {
+  const m = String(msg ?? "").match(/^approve\s+([^:\s]+)(?::\s*(.*))?$/s);
+  if (!m) return null;
+  const squash = (s) => String(s ?? "").replace(/\s+/g, "");
+  const got = squash(m[2]).replace(/(…|\.\.\.)$/, "");
+  const want = squash(perm.detail);
+  return m[1] === perm.tool && (want.startsWith(got) || want.endsWith(got));
+}
+
+/** Whether `p` was answered before this block: another prompt, asked well after it, is the one nearer to its start. */
+function answered(p, perms, since) {
+  return since !== null && perms.some((q) => q.at - p.at >= TOGETHER_MS && Math.abs(q.at - since) < Math.abs(p.at - since));
+}
+
 /**
- * @param prev {[address]: {shown: {uid, since}|null, over: [uid], queued: [uid], saw}} from the last poll
+ * @param prev {[address]: {shown: {uid, since, waited}|null, over: [uid], queued: [uid], saw}} from the last poll
  * @param agents [{address, status, since}]
  * @param files {[address]: names file}
+ * @param said {[address]: Herdr's own message for the prompt on screen}, where it matters (promptsWait)
  * @returns {{state, shown: {[address]: entry|null}}} no key for a file without a list (an older hook, another agent)
  */
-export function permStep(prev, agents, files, now) {
+export function permStep(prev, agents, files, now, said = {}) {
   const state = {};
   const shown = {};
   for (const a of agents) {
@@ -40,12 +59,30 @@ export function permStep(prev, agents, files, now) {
     if (on && !ids.includes(on.uid)) on = null; // its tool ended: the next one's turn
     // Asked about now, or while another prompt was up. An older one was answered with nobody looking.
     const from = since === null ? saw - EARLY_SEEN_MS : since - EARLY_MS;
-    const live = perms.filter((p) => !over.includes(uid(p)) && (was.queued.includes(uid(p)) || (blocked && p.at >= from)));
-    if (blocked && !on && live.length && !questionFirst(f, live[0])) on = { uid: uid(live[0]), since };
+    let live = perms.filter((p) => !over.includes(uid(p)) && (was.queued.includes(uid(p)) || (blocked && p.at >= from)));
+    let turn = live; // the ones it can be
+    if (blocked && live.length > 1) {
+      // Two asked within moments: one may be answered and still listed (denied with a reason, or its command still runs).
+      // Herdr's words say which is up; else its time does, except for one that waited its turn, asked long before.
+      const waited = (p) => was.queued.includes(uid(p)) || (on?.uid === uid(p) && on.waited);
+      const named = live.filter((p) => saysPrompt(said[a.address], p.perm));
+      const can = named.length ? named : live;
+      const gone = live.filter((p) => (can.includes(p) ? !waited(p) && answered(p, can, since) : can[0].at - p.at >= TOGETHER_MS));
+      over = [...over, ...gone.map(uid)];
+      live = live.filter((p) => !gone.includes(p));
+      turn = can.filter((p) => !gone.includes(p));
+      if (on && (over.includes(on.uid) || (named.length && !turn.some((p) => uid(p) === on.uid)))) on = null;
+    }
+    if (blocked && !on && turn.length && !questionFirst(f, turn[0])) on = { uid: uid(turn[0]), since, waited: was.queued.includes(uid(turn[0])) };
     state[a.address] = { shown: on, over, queued: live.map(uid).filter((u) => u !== on?.uid), saw };
     shown[a.address] = perms.find((p) => uid(p) === on?.uid) ?? null;
   }
   return { state, shown };
+}
+
+/** The blocked agents with more than one prompt listed: only for them does Herdr's own message matter. */
+export function promptsWait(agents, files) {
+  return agents.filter((a) => a.status === "blocked" && files[a.address]?.perms?.length > 1).map((a) => a.address);
 }
 
 /** Whether a question is up that was asked before the prompt `p`, which then waits behind it. */
