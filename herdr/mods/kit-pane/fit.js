@@ -1,4 +1,4 @@
-// Fitting a grid tile's header. A tile in a 3- or 4-column grid is narrow, and
+// Fitting a title bar: a grid tile's, or a pane's (a split one is as narrow). A tile in a 3- or 4-column grid is narrow, and
 // every item in its header but the folder keeps its width, so a blocked agent
 // with a Run card could push the "▶ N terminals · Open" button (the way to the
 // terminals the grid hides) off the right edge. When the tile is short of room

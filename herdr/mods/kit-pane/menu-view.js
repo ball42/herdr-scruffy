@@ -1,5 +1,5 @@
 // Draws the ⋯ menu (menu.js) in its popup: a second copy of this mod, opened with {menu, pane, terminal}. Arrows and
-// Tab move, enter picks, esc closes; Herdr closes it on a click elsewhere.
+// Tab move, enter picks; esc or a click elsewhere closes it.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props } from "herdr";
@@ -37,7 +37,9 @@ export class HeaderMenu {
       .when(Boolean(it.hint), (el) => el.child(div().flex_none().text_size(11).text_color(t.muted).child(it.hint)));
     const line = () => div().mx(6).my((MENU.LINE - 1) / 2).h(1).flex_none().bg(t.border);
     const root = this.keys.open(v_flex().id("kit-pane-menu").relative().size_full().p(MENU.PAD).bg(t.popover ?? t.background).text_size(12.5)
-      .role("menu").accessibility_label(`Actions for ${name}`), (e, kcx) => this.key(e, kcx));
+      .role("menu").accessibility_label(`Actions for ${name}`), (e, kcx) => this.key(e, kcx))
+      // A click elsewhere closes the menu and nothing more: this hears it before what is under the pointer does.
+      .on_mouse_down_out((_e, mcx) => { mcx.stop_propagation(); this.close(); });
     groups.forEach((g, i) => { if (i) root.child(line()); root.children(g.map(row)); });
     return this.keys.shut(root, cx);
   }

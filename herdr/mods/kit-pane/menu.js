@@ -2,7 +2,7 @@
 // its actions are words in a menu below it. Pure: menu-view.js draws it, main.js opens it.
 
 /** The menu's sizes in px: its width, a row, the line between two groups with its margins, its padding, and its distance from the ⋯. */
-export const MENU = { W: 216, ROW: 30, LINE: 9, PAD: 5, UNDER: 4 };
+export const MENU = { W: 252, ROW: 30, LINE: 9, PAD: 5, UNDER: 4 };
 
 const SNOOZE = [["15m", "Snooze for 15 minutes"], ["1h", "Snooze for 1 hour"], ["done", "Snooze until done"]];
 

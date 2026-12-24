@@ -55,6 +55,17 @@ test("the pointer coming and going moves nothing on a title bar and adds nothing
   }
 });
 
+test("a split pane's title bar keeps its Run button whole too, by giving up its other words first", () => {
+  const u = header({ width: 900, agents: [agent({ runs: [{ id: "b", label: "Ship", command: "make ship", state: null }] })] });
+  for (const width of [900, 500, 400, 260]) {
+    call(u.el, "on_size_change")({ width, height: 28 }, NONE);
+    u.el = u.v.render(u.cx);
+    const at = places(u.el);
+    const go = at.find(([id]) => id === "kp-run-p1");
+    assert.ok(go && go[1] + go[2] <= width - 2 * call(u.el, "px") - at.at(-1)[2] - call(u.el, "gap"), `${width}: ${JSON.stringify(at)}`);
+  }
+});
+
 test("the ⋯ is the last thing on every title bar, whole, with a tooltip and a spoken name, and a Tab stop", () => {
   for (const u of [header(), header({ agents: [] }), header({ tile: true, width: 190 }), header({ tile: true, width: 700 })]) {
     const [said, dots] = kidsOf(u.el);
@@ -168,6 +179,14 @@ test("the menu by keyboard: arrows and Tab go round its rows, enter picks one, e
   const w = await menu();
   await w.key("escape");
   assert.deepEqual([host.closed, host.runs, host.sets], [["ov9"], [], []]);
+});
+
+test("a click outside the menu closes it and reaches nothing under it", async () => {
+  const u = await menu();
+  let stopped = 0;
+  const cx = { stop_propagation() { stopped++; } };
+  call(u.root, "on_mouse_down_out")({}, cx); call(u.root, "on_mouse_down_out")({}, cx);
+  assert.deepEqual([stopped, host.closed, host.runs, host.sets], [2, ["ov9"], [], []]);
 });
 
 test("a menu whose pane closed, or whose view was left, goes away by itself", async () => {

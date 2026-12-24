@@ -176,7 +176,7 @@ export default class KitPane extends View {
     // confirm here; the gate still drops a second press while the run starts.
     const go = (gk, steps) => (_e, cx2) => pressRun(this.gate, gk, false, () => runCard(p.terminal, steps, { panes, shared, setShared, run, notify }), cx2);
     this.flares.update(kit ? [{ key: pane, kind, since: kit.attention.since, pulse: kit.attention.pulse, snoozed }] : [], cx);
-    // A grid tile is narrow: what its header gives up so Open stays whole (fit.js). The focus view's header has room.
+    // A tile is narrow, and so is a split pane: what the header gives up so Open and Run stay whole (fit.js).
     const stopWord = kit?.stopped ? "■ Stopped without finishing" : "Needs you";
     const runLabel = r0 ? (r0.step ? `▶ ${r0.step}/${r0.of} ${r0.label}` : `▶ ${r0.label}`) : null;
     // What a run's note says: how it runs, how it went, why a press came to nothing, or the step it waits on.
@@ -187,8 +187,8 @@ export default class KitPane extends View {
     const behindWords = openText ? { full: openText, short: short(openText), count: behind ? `◌ ${behind.count}` : "◌ Open" }
       : behind ? { full: behindText(behind), short: behindShort(behind), count: behindCount(behind) } : null;
     const goWord = { go: goText ?? (!going && wait0 == null ? goLabel(st0) : null), goShort: goText ? short(goText) : null, goLeast: goText ? "◌ Run" : null };
-    this.plan = tile ? tilePlan(this.width, {
-      icon: Boolean(pic), pin: pinned, name, hint: kit?.hint ?? null, folder: true,
+    this.plan = tilePlan(this.width, {
+      icon: Boolean(pic), pin: tile && pinned, name, hint: kit?.hint ?? null, folder: true,
       model: kit ? { full: kit.model?.label ?? "model ?", short: kit.model?.short ?? "?", letter: kit.model?.letter ?? "?" } : null,
       spinner: p.status === "working",
       blocked: kind === "blocked" ? {
@@ -202,7 +202,7 @@ export default class KitPane extends View {
         log: logText ?? (logs ? "log" : null), logShort: logText ? short(logText) : null, copy: "Copy", x: true, more: runs.length > 1 ? `+${runs.length - 1} on the rail` : null,
       } : null,
       behind: behindWords,
-    }) : null;
+    });
     const plan = this.plan;
     const small = Boolean(plan?.small);
     const gap = !small ? METRICS.GAP : plan.tight ? METRICS.GAP_TIGHT : METRICS.GAP_SMALL;
