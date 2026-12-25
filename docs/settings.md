@@ -2,20 +2,20 @@
 
 ## Opt-in extras
 
-Everything here is off by default. Turn them on in `~/.config/herdr-kit/config.json` (see [Config](settings.md#config)).
+Everything here is off by default. Turn a switch on by setting it to `true` in `~/.config/herdr-kit/config.json`, unless its row says otherwise (see [Config](settings.md#config)).
 
-| Switch | What it does | |
-| --- | --- | --- |
-| `readme_tabs` | Keep a README tab first in every space whose repo has one | available |
-| `auto_spotlight` | Spotlight an agent in the grid when it newly needs you | available |
-| `addons: ["kit-jira"]` | Jira status on each agent named after a ticket (see [Jira tickets](jira.md)) | available |
-| `dock_badge` | How many agents need you, on Herdr's Dock icon | available |
-| `pr_status` | Look up each agent's PR with `gh` and show its state on its rail card (and ready PRs on the strip); set `pr_status` to `true` in `config.json` | available |
-| `usage_meter` | Show the 5-hour and weekly usage meter on the strip; set `usage_meter` to `true` in `config.json` | available |
-| `machine_strain` | Say under a machine's name in the spaces list when it is short of disk, memory or CPU ("⚠ disk 96% full"); set `machine_strain` to `true` in `config.json` | available |
-| `run_cards` | Run buttons for commands Codex asks you to run | [Codex CLI setup](codex-antigravity.md#run-cards-in-codex-cli) |
-| `deck` | Publish agent counts, asks, approve prompts and usage to `http://127.0.0.1:<deck_port>/state` when `deck` is `true` — the core publishes the state, but the Stream Deck plugin that reads it is not in this repo | plugin not in this repo |
-| `discord_webhook` | One Discord card per stretch away: who is waiting and what they asked, then each agent that finished, with its time, branch and, for Claude and Codex, the first line of its last reply. It is edited in place. When you're back it turns to done's colour and says `✓ Back at 14:31`, keeping who waited (on what, and for how long) and who finished, so it reads as a record rather than a call. Set `discord_webhook` to your webhook URL in `config.json` | available |
+| Switch | What it does |
+| --- | --- |
+| `readme_tabs` | Keep a README tab first in every space whose repo has one |
+| `auto_spotlight` | Spotlight an agent in the grid when it newly needs you |
+| `addons: ["kit-jira"]` | Jira status on each agent named after a ticket (see [Jira tickets](jira.md)) |
+| `dock_badge` | How many agents need you, on Herdr's Dock icon |
+| `pr_status` | Look up each agent's PR with `gh` and show its state on its rail card (and ready PRs on the strip) |
+| `usage_meter` | Show the 5-hour and weekly usage meter on the strip |
+| `machine_strain` | Say under a machine's name in the spaces list when it is short of disk, memory or CPU ("⚠ disk 96% full") |
+| `run_cards` | Run buttons for commands Codex asks you to run (see [Codex CLI setup](codex-antigravity.md#run-cards-in-codex-cli)) |
+| `deck` | Publish agent counts, asks, approve prompts and usage to `http://127.0.0.1:<deck_port>/state`. The Stream Deck plugin that reads it is not in this repo |
+| `discord_webhook` | One Discord card per stretch away: who is waiting and what they asked, then each agent that finished, with its time, branch and, for Claude and Codex, the first line of its last reply. It is edited in place. When you're back it turns to done's colour and says `✓ Back at 14:31`, keeping who waited (on what, and for how long) and who finished, so it reads as a record rather than a call. Set `discord_webhook` to your webhook URL in `config.json` |
 
 ## Config
 

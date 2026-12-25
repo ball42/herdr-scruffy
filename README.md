@@ -59,7 +59,7 @@ Eighteen scenes, each with a night and a day that follow your Mac. Click one to 
 
 <img src="docs/shots/hoth-day.jpg" alt="Scruffy on Hoth by day: spaces on the left, an agent's terminal in the middle, and the rail on the right with two agents outlined because they need you">
 
-It also has [a grid, a name search, focus mode and share mode](docs/features.md#what-you-get). Needs-you is a warm colour and done is blue, never red against green, and every state has a glyph or a word too.
+It also has [a grid, a name search, focus mode and share mode](docs/features.md). Needs-you is a warm colour and done is blue, never red against green, and every state has a glyph or a word too.
 
 ## More
 
