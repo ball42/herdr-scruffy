@@ -682,3 +682,44 @@ test("the mouse is left alone: a card opened by a click, or the pointer moving o
   assert.equal(u.r.answer.open.address, "t3");
   assert.equal(u.r.scroll.scrolled.length, before);
 });
+
+const CLOSED = {
+  "six Run cards": { status: "done", attention: { kind: "done", since: 1 }, card: "ask", ask_text: "Ship it?", said: "All set.", pr: { state: "OPEN", number: 4, url: "https://example.com" }, hint: "HX-1", ctx_left: 9, can_sleep: true, runs: CARDS },
+  "a set of six": { status: "blocked", attention: { kind: "blocked", since: 1 }, ask: "Proceed?", runs: CARDS.map((r, n) => ({ ...r, step: n + 1, of: 6 })) },
+  "a stop without finishing": { stopped: { since: 1, words: "It went quiet." }, attention: { kind: "blocked", since: 1 }, hint: "HX-1", runs: CARDS },
+};
+for (const [what, over] of Object.entries(CLOSED)) {
+  test(`Tab and Shift-Tab bring each button of a closed card with ${what} into a rail shorter than the card`, async () => {
+    for (const view of [150, 260]) for (const zoom of [1, 1.25]) for (const i of [0, 3, 6]) {
+      const u = rail(Array.from({ length: 7 }, (_, n) => agent(`t${n}`, n === i ? over : {})), { focused: { terminal: "zz", pane: "p9" } });
+      const port = windowed(u, view, zoom);
+      u.draw();
+      enter(u);
+      for (let n = 0; n < i; n++) await u.key("down");
+      const card = u.byId(`rail-t${i}`);
+      assert.ok(port.at.get(card).h > view, `the card is ${port.at.get(card).h} px in ${view}`);
+      assert.ok(port.at.get(card).y >= port.top - 0.5 && port.at.get(card).y < port.top + 20, `row ${i + 1}: arriving on it shows its top`);
+      const inside = new Set();
+      for (const key of ["tab", "shift-tab"]) for (let n = 0; n < 45; n++) {
+        await u.key(key);
+        const el = u.el();
+        const at = u.r.stops.current();
+        if (!el || !port.at.has(el) || at?.row !== `t${i}` || el === u.byId(`rail-t${i}`)) continue;
+        inside.add(call(el, "id"));
+        assert.ok(port.shows(el), `row ${i + 1}, ${view} px, ${key}: ${call(el, "id")} is at ${JSON.stringify(port.at.get(el))}, the window at ${port.top}`);
+      }
+      for (const id of [`rail-zz-t${i}-15m`, ...CARDS.map((r) => `run-go-t${i}-${r.id}`), ...CARDS.map((r) => `run-cp-t${i}-${r.id}`)]) assert.ok(inside.has(id), `Tab went to ${id}: ${[...inside]}`);
+      assert.equal(u.r.answer.open, null);
+    }
+  });
+}
+
+test("a closed card the rail has the room for is still brought into view whole", async () => {
+  const u = rail(Array.from({ length: 7 }, (_, n) => agent(`t${n}`, n === 6 ? { hint: "x", runs: [RUN] } : {})), { focused: { terminal: "zz", pane: "p9" } });
+  const port = windowed(u, 320);
+  u.draw(); enter(u);
+  for (let n = 0; n < 6; n++) await u.key("down");
+  await u.tabTo(/^Copy the command of Build/);
+  assert.ok(port.shows(u.byId("rail-t6")));
+  assert.equal(u.r.markAt, null);
+});

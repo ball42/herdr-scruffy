@@ -76,16 +76,18 @@ export function gridSpec(agents, currentSpace, prevOrder = [], spotlight = null,
 }
 
 /**
- * The card strip's height under a spotlight: `plain` has room for a card's name, two lines under it and the
- * row the pointer adds, and `runs` for one Run card with its buttons too. A card with a Run card, or one that
- * stopped without finishing, also takes a `line` for each further line under its name and a `pill` for each
+ * The card strip's height under a spotlight. It never follows the pointer. `plain` has room for a card's name, two
+ * lines under it and the row the pointer adds: a card with more words leaves some out (kit-rail strip-lines.js), and
+ * only one with more buttons or links than that is taller (`bare` its name and edges, `acts` a row of buttons, `each` a
+ * line, `hidden` the row that counts hidden Run cards). `runs` has room for one Run card with its buttons too. A card
+ * with a Run card, or one that stopped without finishing, also takes a `line` for each further line under its name and a `pill` for each
  * further row of buttons; a `set` is a numbered set's header, a `gap` its missing steps, and `more` the
  * "+2 more on the rail": the strip draws one Run card and counts the rest (kit-rail stripRuns), so however
  * many there are it stops at `most`: the height of a card with every line and row there is, so none is ever cut
  * off, and only a card that has them makes the strip that tall. The tallest card sets it (kit-rail cell() fixes the line height;
  * tests/strip-height.test.js adds it up). `shown` is launch.js shownRuns: a dismissed Run card takes no room of its own.
  */
-export const STRIP = { plain: 104, runs: 148, line: 17, pill: 23, set: 24, gap: 16, more: 21, most: 312 };
+export const STRIP = { plain: 104, runs: 148, line: 17, pill: 23, set: 24, gap: 16, more: 21, most: 329, bare: 45.6, acts: 23.3, each: 16.3, hidden: 24.3 };
 export function stripHeight(cards, shown = null, now = Date.now()) {
   return Math.max(STRIP.plain, ...(cards ?? []).map((a) => cardHeight(a, shown, now)));
 }
@@ -94,21 +96,28 @@ export function stripHeight(cards, shown = null, now = Date.now()) {
 function cardHeight(a, shown, now) {
   const all = a.runs ?? [];
   const runs = all.filter((r) => !shown || !r.id || shown.has(`${a.address}-${r.id}`));
-  if (!runs.length && !a.stopped) return STRIP.plain;
   const kind = a.attention?.kind;
+  const quiet = a.status === "done" || a.status === "idle";
+  const compact = quiet && a.app !== "codex" && !String(a.address).includes("/") && typeof a.ctx_left === "number" && a.ctx_left <= COMPACT_AT; // look.js canCompact
+  if (!runs.length && !a.stopped) {
+    const links = [a.badge?.url || a.badge?.action, a.pr?.state === "OPEN", a.away].filter(Boolean).length;
+    const words = [a.hint && !a.badge?.url && !a.badge?.action, kind === "blocked" ? a.ask : a.card && a.ask_text, a.said && !a.away, kind && a.attention.since, a.tool].filter(Boolean).length;
+    return Math.max(STRIP.plain, Math.ceil(STRIP.bare + Math.min(links + words, Math.max(links, 2)) * STRIP.each
+      + STRIP.acts * (1 + (compact ? 1 : 0) + (a.can_sleep ? 1 : 0)) + (all.length ? STRIP.hidden : 0)));
+  }
   const lines = [
     a.hint, a.pr?.state === "OPEN", a.stopped, a.stopped?.words, // stopped: that it did, and its last words
     ...(kind === "blocked" ? [a.ask, !a.stopped && a.attention.since] : [a.card && a.ask_text, kind === "done" && a.said, kind === "done" && a.attention.since, !kind]), // !kind: a tool line comes and goes as it works, so it always counts
   ].filter(Boolean).length;
-  const quiet = a.status === "done" || a.status === "idle";
   const pills = [
     a.stopped,
-    quiet && a.app !== "codex" && !String(a.address).includes("/") && typeof a.ctx_left === "number" && a.ctx_left <= COMPACT_AT, // look.js canCompact
+    compact,
+    a.can_sleep, // ☾ Sleep, on a line of its own beside the snooze buttons
     runs.some((r) => resultLost(r.state, now)),
   ].filter(Boolean).length;
   const steps = runs.filter((r) => r.step);
   return Math.min(STRIP.most, (runs.length ? STRIP.runs : STRIP.plain) + Math.max(0, lines - 2) * STRIP.line + pills * STRIP.pill
-    + (steps.length ? STRIP.set : 0) + (steps.length && steps.length < steps[0].of ? STRIP.gap : 0) + (runs.length && all.length > 1 ? STRIP.more : 0));
+    + (steps.length ? STRIP.set : 0) + (steps.length && steps.length < steps[0].of ? STRIP.gap : 0) + (runs.length && all.length > 1 ? STRIP.more : 0) + (!runs.length && all.length ? STRIP.pill : 0));
 }
 
 const COMPACT_AT = 15; // look.js CTX_CRITICAL: at this much context left a card offers ⟲ compact

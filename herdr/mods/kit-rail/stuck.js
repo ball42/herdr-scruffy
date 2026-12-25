@@ -5,6 +5,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { ORANGE, pill } from "./look.js";
+import { piece } from "./ladder.js";
 import { stop } from "./stops.js";
 
 const WORDS_MAX = 180;
@@ -56,13 +57,13 @@ export function stoppedPills(a, t, { open, leave }) {
 export function stoppedRows(a, t, { reply, open, leave, short = false }) {
   const words = quoted(a.stopped.words);
   return [
-    stoppedLine(a, t),
-    words && div().id(`stuck-words-${a.address}`).text_size(12).text_color(t.foreground).when(short, (el) => el.truncate()).tooltip(a.stopped.words).child(words),
-    reply && stop(div().id(`stuck-reply-${a.address}`), `stuck-reply-${a.address}`, `Reply to ${a.name}`).focus((s) => s.border_color(t.foreground))
+    piece("stuck-line", () => stoppedLine(a, t)),
+    words && piece("stuck-words", () => div().id(`stuck-words-${a.address}`).text_size(12).text_color(t.foreground).when(short, (el) => el.truncate()).tooltip(a.stopped.words).child(words)),
+    reply && piece("stuck-reply", () => stop(div().id(`stuck-reply-${a.address}`), `stuck-reply-${a.address}`, `Reply to ${a.name}`).focus((s) => s.border_color(t.foreground))
       .w_full().mt(3).px(8).py(5).rounded(6).border(1).border_color(t.border).bg(t.background)
       .truncate().text_size(12).text_color(t.muted).cursor_text()      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); reply(cx); })
-      .child(`Reply to ${a.name}…`),
-    h_flex().gap(5).items_center().pt(3).children(stoppedPills(a, t, { open, leave })),
+      .child(`Reply to ${a.name}…`)),
+    piece("stuck-acts", () => h_flex().gap(5).items_center().pt(3).children(stoppedPills(a, t, { open, leave }))),
   ].filter(Boolean);
 }

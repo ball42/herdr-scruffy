@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
-import { layout } from "./support/layout.js";
+import { across } from "./support/across.js";
+import { kidsOf, layout } from "./support/layout.js";
 import { STRIP, gridLayout, gridSignature, gridSpec, stripHeight } from "../herdr/mods/herdr-signals/grid.js";
 import { shownRuns } from "../herdr/mods/herdr-signals/launch.js";
 
@@ -19,8 +20,17 @@ const waiting = (over = {}) => ({
 });
 const spot = { ...waiting(), address: "t1", name: "alpha", runs: [] };
 
+/** The px the pointer's buttons take past one line: they wrap where the card has no room, which layout() doesn't play. */
+function wraps(card) {
+  const acts = kidsOf(card).find((k) => String(last(k, "id")).startsWith("rail-acts-"));
+  if (!acts) return 0;
+  let [lines, x] = [1, 0];
+  for (const w of kidsOf(acts).map((k) => across(k))) { if (x && x + 5 + w > 192) { lines++; x = w; } else x += (x ? 5 : 0) + w; }
+  return (lines - 1) * (11 * 1.3 + 4 + 5);
+}
+
 /** How much of the strip block a card needs: the card, with the strip's own padding and border around it. */
-function needs(a, { hover = false, dismissed = null, more = {} } = {}) {
+function needs(a, { hover = false, dismissed = null, more = {}, tall = null } = {}) {
   resetHost();
   host.props = { strip: true };
   host.themeJson = JSON.stringify({ foreground: "#ffffff", background: "#000000", raised: "#222222", chrome: "#111111", muted: "#aaaaaa", dim: "#888888", hover: "#ffffff0e", selected: "#ffffff17", border: "#444444", accent: "#8fbf6a" });
@@ -30,7 +40,8 @@ function needs(a, { hover = false, dismissed = null, more = {} } = {}) {
   const r = new Rail();
   r.init({}, cx);
   if (hover) r.hoverCard = a.address;
-  const root = r.render(cx);
+  let root = r.render(cx);
+  if (tall) { last(root, "on_size_change")({ width: 700, height: tall }, cx); root = r.render(cx); }
   host.props = {};
   const find = (el) => {
     if (Array.isArray(el)) return el.map(find).find(Boolean);
@@ -42,7 +53,7 @@ function needs(a, { hover = false, dismissed = null, more = {} } = {}) {
   needs.card = card;
   assert.ok(card, "the card is drawn in the strip");
   assert.equal(typeof last(card, "line_height"), "number", "its line height is the kit's own, so its height is known");
-  return layout(card) + num(last(root, "py")) * 2 + num(last(root, "border_t"));
+  return layout(card) + wraps(card) + num(last(root, "py")) * 2 + num(last(root, "border_t"));
 }
 const block = (cards, dismissed) => {
   const spec = gridSpec([spot, ...cards], "s1", [], "t1");
@@ -164,7 +175,6 @@ test("Run cards waiting for the focus view fit too, and their words fit the card
   }
 });
 
-const PR = { state: "OPEN", number: 4, url: "https://example.com/4" };
 const STOPPED = { status: "done", attention: { kind: "blocked", since: 1, pulse: true }, card: null, ask: null, stopped: { since: 1, words: "x".repeat(170) } };
 const ENDED = { status: "done", attention: { kind: "done", since: 1, pulse: true }, card: "ask", ask: null, ask_text: "Ship it?", said: "All set." };
 
@@ -183,7 +193,7 @@ test("every mix of lines, Run cards and lost results fits, and the strip's limit
   const as = (state, runs = SET) => runs.map((r) => ({ ...r, state }));
   const mixes = [[RUN], [RUN, RUN2], SET, SET.slice(1), as(lost(1)), as(lost(3)), as(lost(1), SET.slice(1)), as(lost(3), SET.slice(1)), [{ ...RUN, state: lost(1) }, RUN2], as(clean, [RUN])];
   let tallest = 0;
-  for (const runs of mixes) for (const over of [{}, STOPPED, ENDED]) for (const hint of [null, "ABC-1"]) for (const pr of [null, PR]) for (const ctx_left of [80, 9]) {
+  for (const runs of mixes) for (const over of [{}, STOPPED, ENDED, { ...ENDED, can_sleep: true }]) for (const hint of [null, "ABC-1"]) for (const pr of [null, PR]) for (const ctx_left of [80, 9]) {
     const a = waiting({ ...over, runs, hint, pr, ctx_left });
     const need = needs(a, { hover: true });
     const { px } = block([a]);
@@ -204,12 +214,75 @@ test("the strip grows when a Run card comes and shrinks when the last one is dis
   const gone = block([waiting()], { "t2:a": true });
   assert.equal(before.px, STRIP.plain);
   assert.equal(after.px, STRIP.runs);
-  assert.equal(gone.px, STRIP.plain);
+  assert.ok(gone.px < after.px);
   assert.notEqual(before.sig, after.sig);
-  assert.equal(before.sig, gone.sig);
 });
 
 test("the spotlighted agent's own Run cards don't make the strip taller: it has no card there", () => {
   const spec = gridSpec([{ ...spot, runs: [RUN] }, waiting({ runs: [] })], "s1", [], "t1");
   assert.equal(stripHeight(spec.cards), STRIP.plain);
+});
+
+const finished = (over = {}) => waiting({ status: "done", attention: { kind: "done", since: 1, pulse: false }, card: "ask", ask: null, ask_text: "Ship it?", said: "All set.", runs: [], ...over });
+const PR = { state: "OPEN", number: 4, url: "https://example.com/4" };
+const LINK = { hint: "ABC-1 in review", badge: { url: "https://example.com/1" } };
+const NO_RUN = {
+  "a finished agent with a question and last words": finished(),
+  "and an open PR": finished({ pr: PR }),
+  "and little context": finished({ pr: PR, ctx_left: 9 }),
+  "and a badge": finished({ pr: PR, ctx_left: 9, hint: "ABC-1 in review" }),
+  "and a badge that is a link": finished({ pr: PR, ctx_left: 9, ...LINK }),
+  "one that can sleep": finished({ can_sleep: true, pr: PR }),
+  "one that can sleep, with little context": finished({ can_sleep: true, pr: PR, ctx_left: 9, ...LINK }),
+  "a blocked agent with an open PR": waiting({ runs: [], pr: PR }),
+  "a blocked agent with a PR and a badge": waiting({ runs: [], pr: PR, ...LINK }),
+  "a working agent with a tool": waiting({ runs: [], status: "working", attention: { kind: null }, ask: null, card: null, tool: "Bash npm test", pr: PR, ...LINK }),
+  "a machine out of reach": waiting({ runs: [], status: "away", away: { machine: "studio", since: 1, when: "3:40p", why: null, wanted: true }, attention: { kind: null }, card: null, ask: null, pr: PR, ...LINK }),
+  "a settled one": finished({ settled: true, snoozed: true, pr: PR, ctx_left: 9 }),
+};
+const buttons = (el, out = []) => { if (typeof el !== "string") { if (last(el, "on_click")) out.push(last(el, "id")); for (const k of kidsOf(el)) buttons(k, out); } return out; };
+
+test("a card without a Run card keeps every button whole, the pointer on it or not, in a strip whose height the pointer doesn't change", () => {
+  for (const [what, a] of Object.entries(NO_RUN)) for (const told of [true, false]) for (const hover of [false, true]) {
+    const px = block([a]).px;
+    const where = `${what}${hover ? ", the pointer on it" : ""}`;
+    const need = needs(a, { hover, tall: told ? px : null });
+    assert.ok(need <= px, `${where}: ${need} px in ${px}`);
+    const drawn = buttons(needs.card);
+    if (a.pr) assert.ok(drawn.includes("pr-t2"), `${where}: its PR`);
+    if (a.badge) assert.ok(drawn.includes("hint-t2"), `${where}: its badge`);
+    if (a.ctx_left < 10 && !a.away) assert.ok(drawn.includes("rail-compact-t2"), `${where}: compact`);
+    if (hover) assert.ok(drawn.some((id) => String(id).startsWith("rail-zz-t2")), `${where}: its snooze buttons`);
+    if (hover && a.can_sleep) assert.ok(drawn.includes("rail-sleep-t2"), `${where}: Sleep`);
+  }
+});
+
+test("the question is the last of a card's words to give way, and nothing is dropped where the strip has the room", () => {
+  const a = NO_RUN["and little context"];
+  needs(a, { hover: true, tall: block([a]).px });
+  assert.ok(words(needs.card).includes("? Ship it?"), words(needs.card).join(" | "));
+  needs(a, { hover: true, tall: 312 });
+  const all = words(needs.card).join(" | ");
+  assert.ok(/Ship it/.test(all) && /All set/.test(all) && /done .* ago/.test(all), all);
+  const plain = finished();
+  assert.equal(block([plain]).px, STRIP.plain, "an ordinary card doesn't make the strip taller");
+  needs(plain);
+  assert.ok(/All set/.test(words(needs.card).join(" | ")), "and says it all until the pointer is on it");
+});
+
+test("a card whose Run cards are all hidden keeps Show whole, with the pointer on it too", () => {
+  for (const over of [{}, { pr: PR, ctx_left: 9 }]) for (const hover of [false, true]) {
+    const a = finished({ ...over, runs: [RUN] });
+    const dismissed = { "t2:a": true };
+    const { px } = block([a], dismissed);
+    const need = needs(a, { hover, dismissed, tall: px });
+    assert.ok(need <= px, `${need} px in ${px}`);
+    assert.ok(buttons(needs.card).includes("runs-show-t2"));
+  }
+});
+
+test("Sleep takes a line of its own beside the snooze buttons, and a card with a Run card has room for it", () => {
+  const a = finished({ can_sleep: true, runs: [RUN], pr: PR, hint: "ABC-1", ctx_left: 9 });
+  const { px } = block([a]);
+  assert.ok(needs(a, { hover: true, tall: px }) <= px, `${needs(a, { hover: true, tall: px })} px in ${px}`);
 });

@@ -144,7 +144,7 @@ function tail(rail, a, t, font) {
     .child(`${o.tailOpen ? "▾" : "▸"} last ${lines.length || 15} lines`);
   const el = v_flex().mt(8).pt(6).border_t(1).border_color(t.border).child(head);
   if (!o.tailOpen) return el;
-  if (!lines.length) return el.child(div().mt(4).text_size(10.5).text_color(t.dim).child(o.read ? "(nothing on screen)" : "reading…"));
+  if (!lines.length) return el.child(div().mt(4).text_size(10.5).text_color(t.dim).child(o.read ? "(nothing on screen)" : o.lost ? failWords({ kind: "unread" }) : "reading…"));
   return el.child(div().relative().mt(4).h(Math.min(lines.length, TAIL_SHOW) * TAIL_ROW)
     .child(v_virtual_list(id, lines.length, TAIL_ROW, (i) => String(i),
       (range) => lines.slice(range.start, range.end).map((l) =>
@@ -242,7 +242,7 @@ function menuReadOnly(a, t) {
 
 /**
  * The open card. `x` carries what main.js draws for every card: {glyph, mark,
- * chip, ctx, edge, meta: [functions that draw one line], runs: a function that draws the Run cards' pieces, font, overlay}, plus ready (menu
+ * chip, ctx, fit (fit.js openHead), edge, meta: [functions that draw one line], runs: a function that draws the Run cards' pieces, font, overlay}, plus ready (menu
  * answers complete) and hasText (a reply typed).
  */
 function expandedCard(rail, agent, t, x) {
@@ -282,12 +282,14 @@ function expandedCard(rail, agent, t, x) {
     .when(Boolean(x.glyph), (el) => el.child(x.glyph))
     .when(Boolean(x.mark), (el) => el.child(x.mark))
     .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(a.name))
-    .child(x.chip)
-    .when(Boolean(x.ctx), (el) => el.child(x.ctx))
-    .child(pill(t, `open-${a.address}`, "↗ open", (_e, cx) => rail.jump(a, cx), PILL_INK, "Open the terminal"))
+    .when(!x.fit.own, (el) => el.child(x.chip).when(Boolean(x.ctx), (e) => e.child(x.ctx)))
+    .child(pill(t, `open-${a.address}`, x.fit.open, (_e, cx) => rail.jump(a, cx), PILL_INK, "Open the terminal").tooltip("Open the terminal"))
     .child(pill(t, `fold-${a.address}`, "▴", (_e, cx) => rail.collapse(cx, true), PILL_INK, "Close the card"));
 
-  const top = [head, ...x.meta, said,
+  // On a narrow rail the name comes first (fit.js openHead): the chip and the context figure go under it.
+  const under = x.fit.own ? () => h_flex().gap(7).items_center().child(x.chip).when(Boolean(x.ctx), (el) => el.child(x.ctx)) : null;
+
+  const top = [head, under, ...x.meta, said,
     label ? () => div().mt(8).text_size(11).font_semibold().text_color(tone).child(label) : null,
     question ? () => div().mt(3).text_size(13).text_color(t.foreground).child(question) : null,
     detail ? () => mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
@@ -318,7 +320,7 @@ function expandedCard(rail, agent, t, x) {
 /**
  * The open card's state and actions, rail-private (never a shared key). One
  * card open at a time: {address, key, q, answers, perm, shown, tail, read,
- * error (failed.js), misses, moved, sending, denyOpen, permPick, tailOpen, gen, asked, tall}. Build it
+ * error (failed.js), misses, lost (its screen can't be read, said in the tail while `error` holds something else), moved, sending, denyOpen, permPick, tailOpen, gen, asked, tall}. Build it
  * in the view's init: it makes the text boxes, which need a live host call.
  * `handle` is the rail's focus handle; `jumpTo(a, cx)` spotlights a Claude
  * and puts the keyboard on its terminal.
@@ -424,7 +426,7 @@ export class OpenCard {
     this.clearInputs();
     this.open = {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
-      keys, tail: [], read: false, misses: 0, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
+      keys, tail: [], read: false, misses: 0, lost: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
       tall: {}, // each measured piece's height (measure)
     };
     const unsure = this.unsure.get(a.address);
@@ -495,6 +497,7 @@ export class OpenCard {
       this.takeScreen(o, r);
       const a = this.agent(o.address);
       const blind = !now || (r.code !== 0 && (!o.read || (a && blockKind(a, o.shown) === "permission" && !o.perm)));
+      o.lost = r.code !== 0 && !o.read;
       // What may have been typed stays said until the prompt changes: a status read again is no proof it didn't arrive.
       if (!o.sending && o.error?.kind !== "stuck") o.error = blind ? { kind: "unread" } : null;
       acx.notify();
@@ -519,9 +522,11 @@ export class OpenCard {
       const r = await hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES]);
       if (this.open !== o) return;
       o.misses = r.code === 0 ? 0 : o.misses + 1;
-      const lost = o.misses >= TAIL_MISSES && !o.error && !o.sending;
-      if (lost) o.error = { kind: "unread" };
-      if (this.takeScreen(o, r) || lost) acx.notify();
+      const lost = o.misses >= TAIL_MISSES && !o.sending;
+      const news = lost !== o.lost;
+      o.lost = lost;
+      if (lost && !o.error) o.error = { kind: "unread" };
+      if (this.takeScreen(o, r) || news) acx.notify();
     });
   }
 
@@ -814,7 +819,7 @@ export class OpenCard {
     const o = this.open;
     if (!o?.error || o.sending || o.error.kind === "stuck") return;
     if (o.error.kind === "unread") {
-      Object.assign(o, { error: null, read: false, misses: 0 });
+      Object.assign(o, { error: null, read: false, misses: 0, lost: false });
       this.reread(cx);
       cx.notify();
       return;
