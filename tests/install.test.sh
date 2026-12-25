@@ -22,6 +22,7 @@ fresh() {
   export HERDR_KIT_NO_SWITCH=1
   export HOME="$(tmpd)"
   export HERDR_APP_HOME="$(tmpd)"
+  unset CODEX_HOME
   # Herdr writes its main layout on first launch; most tests assume it ran.
   mkdir -p "$HERDR_APP_HOME/layouts"
   echo '{"id":"root","type":"column","children":[{"id":"work-body","type":"row","children":[{"id":"main","type":"block","content":{"tab":"active"}}]},{"id":"status","type":"block","content":{"mod":"workspace-status"}}]}' > "$HERDR_APP_HOME/layouts/main.json"
@@ -34,11 +35,9 @@ const v = process.argv[2].split(".").reduce((o, k) => (o == null ? undefined : o
 console.log(v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));' "$1" "$2"
 }
 # links the theme into the app home, and private/'s settings when private/ is there
-# (the public cut has no private/ and no card hook: those tests skip there)
+# (the public repo has no private/: those tests skip there)
 HAS_PRIVATE=""
 [ -f "$REPO/private/install.sh" ] && HAS_PRIVATE=1
-HAS_CARD_HOOK=""
-[ -f "$REPO/claude/card-hook.mjs" ] && HAS_CARD_HOOK=1
 fresh
 "$REPO/install.sh" >/dev/null 2>&1
 for f in herdr/themes/github-dark-colorblind.json ${HAS_PRIVATE:+private/settings.json}; do
@@ -259,6 +258,26 @@ fi
 echo win98 > "$FAKEBIN/shown"; : > "$DOLOG"
 run_fake >/dev/null
 if ! grep -q "layout.switch" "$DOLOG"; then pass "leaves a window on another layout there"; else fail "leaves a window on another layout there"; fi
+
+# on a second kit layout an overlay used to build (its strip names another layout than scruffy): the window
+# goes to scruffy, in the view it had, and the file stays, the overlay's to remove
+fake lab
+LAB="$HERDR_APP_HOME/layouts/lab.json"
+echo '{"id":"root","type":"column","children":[{"id":"main","type":"block","content":{"tab":"active"}},{"id":"signals","type":"block","content":{"mod":"herdr-signals","props":{"layout":"lab","scenes":"/x/scenes.json"}}}]}' > "$LAB"
+run_fake >/dev/null
+if grep -q "^layout.switch --name scruffy$" "$DOLOG" && [ "$(cat "$FAKEBIN/shown")" = scruffy ] && ! grep -q "view-grid" "$DOLOG" && [ -f "$LAB" ]; then
+  pass "a window on a retired kit layout lands on scruffy"
+else
+  fail "a window on a retired kit layout lands on scruffy"
+fi
+# a layout of the user's with the strip in it isn't one, nor is a broken file
+for props in '{}' '{"layout":"scruffy"}' '{"layout":""}' 'broken'; do
+  echo '{"id":"root","type":"column","children":[{"id":"signals","type":"block","content":{"mod":"herdr-signals","props":'"$props"'}}]}' > "$LAB"
+  echo lab > "$FAKEBIN/shown"; : > "$DOLOG"
+  run_fake >/dev/null
+  if ! grep -q "layout.switch" "$DOLOG"; then pass "a window on a layout of the user's stays: strip props $props"; else fail "a window on a layout of the user's stays: strip props $props"; fi
+done
+echo win98 > "$FAKEBIN/shown"; : > "$DOLOG"
 
 # when the window isn't left on scruffy, install says how to open it; when it is, it doesn't
 OPENHINT="Open the layout: press cmd-shift-s in Herdr, or pick scruffy in Settings > Look."
@@ -850,7 +869,6 @@ cardcount() {
 const evs = []; for (const [ev, es] of Object.entries(s.hooks ?? {})) for (const e of es) for (const h of e.hooks ?? []) if (String(h.command).includes("card-hook.mjs")) evs.push(ev);
 console.log(evs.sort().join(","));' "$1"
 }
-if [ -n "$HAS_CARD_HOOK" ]; then
 fresh
 mkdir -p "$HOME/.claude" "$HOME/.config/herdr-kit"
 echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
@@ -880,7 +898,127 @@ if [ "$(cardcount "$S")" = "" ] && [ "$(hookcount "$S")" = "0" ] && grep -q mine
 else
   fail "uninstall removes the card hook"
 fi
-fi
+
+# with no overlay, run_cards on is enough: Claude's card hook goes in with its 10 s timeout, check flags
+# one without it, and run_cards off takes the hook out
+cardtimes() {
+  node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+console.log(["SessionStart", "UserPromptSubmit", "Stop"].map((ev) => (s.hooks?.[ev] ?? []).flatMap((e) => e.hooks).filter((h) => h.command.includes("card-hook.mjs")).map((h) => h.timeout ?? "none").join("+")).join(","));' "$1"
+}
+# nocardtime <settings.json>: takes the timeout off the card hook's Stop entry, as an older install left it
+nocardtime() { node -e 'const f=process.argv[1],s=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const e of s.hooks.Stop)for(const h of e.hooks)if(h.command.includes("card-hook"))delete h.timeout;require("fs").writeFileSync(f,JSON.stringify(s))' "$1"; }
+fresh
+export HERDR_KIT_PRIVATE=/nonexistent/private-install.sh
+S="$HOME/.claude/settings.json"; KCFG="$HOME/.config/herdr-kit/config.json"
+mkdir -p "$HOME/.config/herdr-kit"
+echo '{"run_cards":true}' > "$KCFG"
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ "$(cardtimes "$S")" = "10,10,10" ]; then pass "no overlay, run_cards on: the card hook goes in with a 10 s timeout"; else fail "no overlay, run_cards on: the card hook goes in with a 10 s timeout ($(cardtimes "$S"))"; fi
+CARDCMD="$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(s.hooks.SessionStart.flatMap((e)=>e.hooks).find((h)=>h.command.includes("card-hook")).command)' "$S")"
+if echo '{"hook_event_name":"SessionStart","session_id":"s1"}' | HC_TERMINAL_ID=t1 sh -c "$CARDCMD" | grep -q "additionalContext" \
+  && grep -q '"state":"given"' "$HOME/.config/herdr-kit/card-rules/t1.json"; then pass "the installed card hook gives a session the card rules"; else fail "the installed card hook gives a session the card rules"; fi
+if "$REPO/install.sh" --check >/dev/null 2>&1; then pass "check: the card hook in is clean"; else fail "check: the card hook in is clean"; fi
+nocardtime "$S"
+OUT="$("$REPO/install.sh" --check 2>&1)"; RC=$?
+if [ $RC -eq 1 ] && echo "$OUT" | grep -q "DRIFT $S (name or card hook missing or out of date"; then pass "check flags a card hook without its timeout"; else fail "check flags a card hook without its timeout"; fi
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ "$(cardtimes "$S")" = "10,10,10" ]; then pass "install puts a missing timeout back, on one hook"; else fail "install puts a missing timeout back, on one hook ($(cardtimes "$S"))"; fi
+echo '{"run_cards":false}' > "$KCFG"
+OUT="$("$REPO/install.sh" --check 2>&1)"; RC=$?
+if [ $RC -eq 1 ] && echo "$OUT" | grep -qF "DRIFT $S (card hook in, but run_cards is off: rerun ./install.sh)"; then pass "check flags a card hook with run_cards off"; else fail "check flags a card hook with run_cards off"; fi
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ "$(cardcount "$S")" = "" ] && [ "$(hookcount "$S")" = "11" ]; then pass "run_cards off takes the card hook out"; else fail "run_cards off takes the card hook out"; fi
+
+# Codex's Run card hook, in Codex's own hooks.json
+CODEXCMD="node \"$REPO/codex/run-card-hook.mjs\""
+# codextimes <hooks.json>: each event's timeouts for the Run card hook, whichever copy it runs
+codextimes() {
+  node -e 'let s={};try{s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))}catch{}
+console.log(["SessionStart", "UserPromptSubmit", "Stop"].map((ev) => (s.hooks?.[ev] ?? []).flatMap((e) => e.hooks).filter((h) => h.command.includes("run-card-hook.mjs")).map((h) => h.timeout ?? "none").join("+")).join(","));' "$1"
+}
+# codexhand <hooks.json> <script>: the three entries as the docs had people write them, with one of the person's own
+codexhand() {
+  mkdir -p "$(dirname "$1")"
+  node -e 'const [f,cmd]=process.argv.slice(1);const e=()=>[{hooks:[{type:"command",command:cmd}]}];
+require("fs").writeFileSync(f,JSON.stringify({hooks:{SessionStart:e(),UserPromptSubmit:e(),Stop:[...e(),{hooks:[{type:"command",command:"mine.sh"}]}]}}))' "$1" "node \"$2\""
+}
+fresh
+S="$HOME/.claude/settings.json"; KCFG="$HOME/.config/herdr-kit/config.json"; CX="$HOME/.codex/hooks.json"
+mkdir -p "$HOME/.config/herdr-kit"
+echo '{"run_cards":true}' > "$KCFG"
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ ! -e "$HOME/.codex" ] && "$REPO/install.sh" --check >/dev/null 2>&1; then pass "codex: a Mac without Codex gets no Codex folder, and check asks for nothing"; else fail "codex: a Mac without Codex gets no Codex folder, and check asks for nothing"; fi
+mkdir -p "$HOME/.codex"
+OUT="$("$REPO/install.sh" --check 2>&1)"; RC=$?
+if [ $RC -eq 1 ] && echo "$OUT" | grep -qF "DRIFT $CX (no Run card hook, so Codex gets no Run cards: ./install.sh --hooks adds it)"; then pass "codex: check says the hook is missing"; else fail "codex: check says the hook is missing"; fi
+OUT="$("$REPO/install.sh" --hooks 2>&1)"
+if [ "$(codextimes "$CX")" = "10,10,10" ] && [ "$(jget "$CX" hooks.Stop.0.hooks.0.command)" = "$CODEXCMD" ] \
+  && echo "$OUT" | grep -q "type /hooks and trust the Run card hook"; then pass "codex: run_cards on adds the hook with a 10 s timeout, and says to trust it"; else fail "codex: run_cards on adds the hook with a 10 s timeout, and says to trust it"; fi
+OUT="$("$REPO/install.sh" --hooks 2>&1)"
+if [ "$(codextimes "$CX")" = "10,10,10" ] && ! echo "$OUT" | grep -q "trust the Run card hook" && "$REPO/install.sh" --check --verbose 2>&1 | grep -qF "ok    $CX (Codex's Run card hook)"; then
+  pass "codex: a second install changes nothing and check is clean"; else fail "codex: a second install changes nothing and check is clean"; fi
+node -e 'const f=process.argv[1],s=JSON.parse(require("fs").readFileSync(f,"utf8"));delete s.hooks.Stop[0].hooks[0].timeout;require("fs").writeFileSync(f,JSON.stringify(s))' "$CX"
+OUT="$("$REPO/install.sh" --check 2>&1)"; RC=$?
+if [ $RC -eq 1 ] && echo "$OUT" | grep -qF "DRIFT $CX (Codex's Run card hook has no 10 s timeout on Stop: rerun ./install.sh)"; then pass "codex: check flags a missing timeout"; else fail "codex: check flags a missing timeout"; echo "$OUT" | grep -i codex; fi
+# an older copy's entries, put in by hand: moved to this copy, one a turn, the person's own kept
+codexhand "$CX" "/gone/kit/codex/run-card-hook.mjs"
+OUT="$("$REPO/install.sh" --check 2>&1)"
+if echo "$OUT" | grep -qF "DRIFT $CX (Codex's Run card hook runs /gone/kit/codex/run-card-hook.mjs, which is gone; has no 10 s timeout on"; then pass "codex: check names a hook whose file is gone"; else fail "codex: check names a hook whose file is gone"; fi
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ "$(codextimes "$CX")" = "10,10,10" ] && ! grep -q "/gone/kit" "$CX" && grep -q "mine.sh" "$CX"; then pass "codex: an older copy's hook is moved, never doubled"; else fail "codex: an older copy's hook is moved, never doubled ($(codextimes "$CX"))"; fi
+# an update changes only what is broken: Codex would stop running a hook that changed
+codexhand "$CX" "$REPO/codex/run-card-hook.mjs"
+BEFORE="$(cat "$CX")"
+HERDR_KIT_UPDATE=1 "$REPO/install.sh" >/dev/null 2>&1
+if [ "$(cat "$CX")" = "$BEFORE" ]; then pass "codex: an update leaves a working hook as Codex trusts it"; else fail "codex: an update leaves a working hook as Codex trusts it"; fi
+rm "$CX"
+OUT="$(HERDR_KIT_UPDATE=1 "$REPO/install.sh" 2>&1)"
+if [ ! -e "$CX" ] && echo "$OUT" | grep -qF "! run_cards is on, but Codex has no Run card hook: ./install.sh --hooks adds it"; then pass "codex: an update adds none, and says how"; else fail "codex: an update adds none, and says how"; fi
+# run_cards off: a hook that is there stays (it records each pane's model), and none is added
+echo '{"run_cards":false}' > "$KCFG"
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ ! -e "$CX" ] && "$REPO/install.sh" --check >/dev/null 2>&1; then pass "codex: run_cards off adds no hook and check asks for none"; else fail "codex: run_cards off adds no hook and check asks for none"; fi
+codexhand "$CX" "$REPO/codex/run-card-hook.mjs"
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ "$(codextimes "$CX")" = "10,10,10" ]; then pass "codex: run_cards off keeps a hook that is there"; else fail "codex: run_cards off keeps a hook that is there"; fi
+# --no-hooks touches nothing; bad JSON is left alone and named; uninstall takes out only the kit's
+rm "$CX"; echo '{"run_cards":true}' > "$KCFG"
+"$REPO/install.sh" --no-hooks >/dev/null 2>&1
+if [ ! -e "$CX" ]; then pass "codex: --no-hooks adds none"; else fail "codex: --no-hooks adds none"; fi
+echo '{nope' > "$CX"
+OUT="$("$REPO/install.sh" --hooks 2>&1)"; RC=$?
+if [ $RC -eq 0 ] && [ "$(cat "$CX")" = "{nope" ] && echo "$OUT" | grep -qF "Fix ~/.codex/hooks.json, then run ./install.sh again."; then pass "codex: a hooks.json that isn't JSON is left alone and named"; else fail "codex: a hooks.json that isn't JSON is left alone and named"; fi
+codexhand "$CX" "$REPO/codex/run-card-hook.mjs"
+"$REPO/install.sh" --uninstall >/dev/null 2>&1
+if [ "$(codextimes "$CX")" = ",," ] && grep -q "mine.sh" "$CX"; then pass "codex: uninstall removes the kit's hook alone"; else fail "codex: uninstall removes the kit's hook alone"; fi
+# the person's own copy in config.toml, and a Codex folder somewhere else
+fresh
+KCFG="$HOME/.config/herdr-kit/config.json"
+mkdir -p "$HOME/.config/herdr-kit" "$HOME/.codex"
+echo '{"run_cards":true}' > "$KCFG"
+printf '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "node %s/codex/run-card-hook.mjs"\n' "$REPO" > "$HOME/.codex/config.toml"
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ ! -e "$HOME/.codex/hooks.json" ] && "$REPO/install.sh" --check >/dev/null 2>&1; then pass "codex: one in config.toml is the person's, so install adds no second"; else fail "codex: one in config.toml is the person's, so install adds no second"; fi
+rm -r "$HOME/.codex"
+export CODEX_HOME="$(tmpd)/codex home"
+mkdir -p "$CODEX_HOME"
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+if [ "$(codextimes "$CODEX_HOME/hooks.json")" = "10,10,10" ] && [ ! -e "$HOME/.codex" ]; then pass "codex: CODEX_HOME is where it goes"; else fail "codex: CODEX_HOME is where it goes"; fi
+unset CODEX_HOME
+# an overlay that turns run_cards on gets both hooks on the same install
+fresh
+S="$HOME/.claude/settings.json"
+mkdir -p "$HOME/.codex"
+RCPRIV="$(tmpd)/install.sh"
+cat > "$RCPRIV" <<'RC'
+#!/usr/bin/env bash
+[ "${1:-}" = install ] && echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
+exit 0
+RC
+HERDR_KIT_PRIVATE=$RCPRIV "$REPO/install.sh" >/dev/null 2>&1
+if [ "$(cardtimes "$S")" = "10,10,10" ] && [ "$(hookcount "$S")" = "11" ] && [ "$(codextimes "$HOME/.codex/hooks.json")" = "10,10,10" ]; then
+  pass "an overlay that turns run_cards on gets the card hooks on the same install"; else fail "an overlay that turns run_cards on gets the card hooks on the same install"; fi
+unset HERDR_KIT_PRIVATE
 
 # hooks are opt-in: no flag and no terminal skips them
 NOPRIV=/nonexistent/private-install.sh
@@ -900,11 +1038,9 @@ else
   fail "--hooks adds the name hook, not the card hook (run_cards off)"
 fi
 # run_cards on: the card hook comes too; off again: it goes, the name hook stays
-if [ -n "$HAS_CARD_HOOK" ]; then
 echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
 HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
 if [ "$(cardcount "$HOME/.claude/settings.json")" = "SessionStart,Stop,UserPromptSubmit" ]; then pass "--hooks adds the card hook when run_cards is on"; else fail "--hooks adds the card hook when run_cards is on"; fi
-fi
 echo '{"run_cards":false}' > "$HOME/.config/herdr-kit/config.json"
 HERDR_KIT_PRIVATE=$NOPRIV "$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
 if [ "$(cardcount "$HOME/.claude/settings.json")" = "" ] && [ "$(hookcount "$HOME/.claude/settings.json")" = "11" ]; then pass "run_cards off removes the card hook"; else fail "run_cards off removes the card hook"; fi
@@ -1000,11 +1136,7 @@ if command -v python3 >/dev/null 2>&1; then
   echo '{"enabledPlugins":{"scruffyherdr@scruffyherdr":true},"statusLine":{"type":"command","command":"my-own-line.sh"}}' > "$S"
   echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
   BEFORE="$(cat "$S")"
-  PLUGCP="$(tmpd)/kit"
-  mkdir -p "$PLUGCP"
-  tar -C "$REPO" --exclude=.git --exclude=node_modules -cf - . | tar -C "$PLUGCP" -xf -
-  echo "process.exit(0);" > "$PLUGCP/claude/card-hook.mjs"
-  OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun "" "$PLUGCP/install.sh" 2>&1)"
+  OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=$NOPRIV ttyrun "" "$REPO/install.sh" 2>&1)"
   if ! echo "$OUT" | grep -q "Add them?" && echo "$OUT" | grep -q "the scruffyherdr plugin carries the name hook" && [ "$(cat "$S")" = "$BEFORE" ] \
     && [ ! -e "$HOME/.config/herdr-kit/statusline-prev.json" ]; then
     pass "update: the plugin alone, no question and the settings untouched"
@@ -1555,33 +1687,6 @@ fi
 CHK="$("$PUB/install.sh" --check --verbose 2>&1)"; RC=$?
 if [ $RC -eq 0 ] && ! echo "$CHK" | grep -q "settings.json$\|mods/kit-day"; then pass "leftovers: check neither lists nor asks for them"; else fail "leftovers: check neither lists nor asks for them"; fi
 rm -rf "$PUB/herdr/mods/kit-day" "$PUB/herdr/settings.json"
-
-# no card hook in the checkout (the public cut) and run_cards on: a note, the name hook only, check clean
-fresh
-rm -f "$PUB/claude/card-hook.mjs"
-mkdir -p "$HOME/.config/herdr-kit"
-echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
-OUT="$("$PUB/install.sh" --hooks </dev/null 2>&1)"; RC=$?
-S="$HOME/.claude/settings.json"
-if [ $RC -eq 0 ] && echo "$OUT" | grep -q "no claude/card-hook.mjs: skipped the card hook" \
-  && [ "$(hookcount "$S")" = "11" ] && [ "$(cardcount "$S")" = "" ]; then
-  pass "no card hook: run_cards on prints a note and adds the name hook only"
-else
-  fail "no card hook: run_cards on prints a note and adds the name hook only"
-fi
-if "$PUB/install.sh" --check --verbose 2>&1 | grep -q "ok    $S (name hook)"; then pass "no card hook: check wants the name hook only"; else fail "no card hook: check wants the name hook only"; fi
-# the same with an overlay script: the overlay brings its own card hook, so no note
-fresh
-OVL="$(tmpd)/install.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$OVL"
-mkdir -p "$HOME/.config/herdr-kit"
-echo '{"run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
-OUT="$(HERDR_KIT_PRIVATE=$OVL "$PUB/install.sh" </dev/null 2>&1)"; RC=$?
-if [ $RC -eq 0 ] && ! echo "$OUT" | grep -q "card-hook.mjs" && [ "$(hookcount "$HOME/.claude/settings.json")" = "11" ]; then
-  pass "no card hook, an overlay present: no card hook note"
-else
-  fail "no card hook, an overlay present: no card hook note"
-fi
 
 # Herdr version: install warns on a Herdr outside the tested range (0.1.21 or newer, below 0.2.0),
 # then carries on; a later patch inside it says nothing.

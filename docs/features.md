@@ -104,6 +104,8 @@ The rail, strip, grid and every key work for any agent Herdr tracks: its state, 
 
 ### Run cards
 
+With `run_cards` on, a command an agent leaves you is a card with a Run button. `./install.sh --hooks` adds the hooks that make Claude and Codex write them ([Run cards](install.md#install)).
+
 - **Read a Run before it runs**: a Run card's row shows the first working line of its command. Where there is no room for it (the rail at its usual width, or a card under the grid's spotlight), the command and a finished Run's time are in the label's tooltip, and the buttons take their own line.
   - `▸ All 4 lines` (`▸ 4` on a narrow rail) unfolds the card in place: every line as it is, the agent whose terminal it opens under, the folder, and the machine when that is another one. `▾ Hide`, or `esc`, folds it.
   - A numbered set has `⤢ Read all 3` beside ▶ Run all: a dialog over the window with every step in order and how each last went, plus Copy all and ▶ Run all. In the grid's short row of cards a single card opens the dialog too.

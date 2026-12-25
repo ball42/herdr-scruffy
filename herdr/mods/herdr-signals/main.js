@@ -155,6 +155,7 @@ function rawAgents() {
 }
 
 const RETIRED_PROBLEM = "herdr-signals: this layout is retired; switch to scruffy";
+const LEAVE_BUTTON = { id: "leave-retired", glyph: "→", label: "open scruffy", short: "→ scruffy", tip: "This layout is no longer kept up. Click to open scruffy.", say: "Open the scruffy layout" };
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
 const LAND_CHECK_MS = 150;
@@ -1170,7 +1171,8 @@ export default class Signals extends View {
 
   /**
    * A retired copy whose layout is the one shown has nothing to offer, so it asks Herdr for scruffy once
-   * (and again only if the window comes back to it), when scruffy exists.
+   * (and again only if the window comes back to it), when scruffy exists. Its strip has a button for a switch Herdr
+   * didn't hear (LEAVE_BUTTON).
    */
   leaveRetired() {
     this.badge = undefined;
@@ -2847,7 +2849,7 @@ export default class Signals extends View {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip(`The kit's focus layout (layout-focus-${KIT_LAYOUT}.json) is missing, so focus was rebuilt from the grid. Rerun ./install.sh from the main checkout.`).child(LAYOUT_NOTE));
     }
 
-    if (layoutChoices(this.chosen()).strip === "needs") {
+    if (!this.retired && layoutChoices(this.chosen()).strip === "needs") {
       const notes = [problem, wrong?.tip, hooks?.tip, this.layoutNote].filter(Boolean);
       // An add-on's button counts its own group, and no button is drawn here, so its agents are counted with the rest.
       const rows = (this.model?.agents ?? agents()).map((a) => (a.group ? { ...a, group: null } : a));
@@ -2884,7 +2886,8 @@ export default class Signals extends View {
     const update = updateButton(this.updateFound());
     this.updateDrawn = update?.label;
     const railButton = railShown(layout(), this.chosen()) ? null : RAIL_BUTTON;
-    const buttons = [update, railButton, ...addonButtons].filter(Boolean); // what strip-fit.js makes room for
+    const leaveButton = this.retired && layouts().includes(KIT_LAYOUT) ? LEAVE_BUTTON : null;
+    const buttons = [update, railButton, leaveButton, ...addonButtons].filter(Boolean); // what strip-fit.js makes room for
     const sharing = shareOn();
     // At the icons level a strip that still doesn't fit loses the share and grid buttons, then its quietest meters (strip-fit.js stripPlan).
     const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs), s.blocked > 0);
@@ -2939,6 +2942,7 @@ export default class Signals extends View {
     const extraTexts = [...b.addons]; // in the order of `buttons`
     if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx), `${update.label[0].toUpperCase()}${update.label.slice(1)}, a newer version is ready`, null, updateChip(t)));
     if (railButton) right.push(btn(railButton.id, extraTexts.shift(), railButton.tip, (bcx) => this.toggleRail(bcx), railButton.say));
+    if (leaveButton) right.push(btn(leaveButton.id, extraTexts.shift(), leaveButton.tip, () => run("layout.switch", { name: KIT_LAYOUT }), leaveButton.say));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     addonButtons.forEach((ab, i) => {
       const words = ab.alert ? extraTexts[i].slice(0, -(ALERT_SEP.length + ab.alert.length)) : extraTexts[i];

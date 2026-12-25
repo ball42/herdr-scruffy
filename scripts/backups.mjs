@@ -1,6 +1,7 @@
 // Install's backups, ~/.config/herdr-kit/backup/<stamp>/ (UTC). Each copy sits under the name of
 // where it came from, so two files called settings.json never share a path:
 //   claude/       ~/.claude (settings.json)
+//   codex/        ~/.codex, or $CODEX_HOME (hooks.json)
 //   herdr-app/    Herdr's home (settings.json, keys.json, a replaced mod, theme or picture)
 //   herdr-kit/    ~/.config/herdr-kit (an overlay's own files)
 // merge-config.js and install.sh write there directly. Older installs wrote their copies at the top
@@ -16,19 +17,22 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const KEEP = 10;
-const SOURCES = ["claude", "herdr-app", "herdr-kit"];
+const SOURCES = ["claude", "codex", "herdr-app", "herdr-kit"];
 
 /** A backup folder's name for now: UTC, as core's merge-config stamps its own. */
 export const stampNow = () => new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
 
-/** The places backups come from: HOME, Herdr's home and the kit's config folder. */
+/** The places backups come from: HOME, Codex's home, Herdr's home and the kit's config folder. */
 export function placesNow(env = process.env, home = homedir()) {
-  return { home, kit: join(home, ".config", "herdr-kit"), app: env.HERDR_APP_HOME || join(home, ".config", "herdr-app") };
+  return { home, codex: env.CODEX_HOME || join(home, ".codex"), kit: join(home, ".config", "herdr-kit"), app: env.HERDR_APP_HOME || join(home, ".config", "herdr-app") };
 }
 
-/** Which source folder `file` belongs under, and its path there; null for a file outside all three. */
+// An overlay may name its places without Codex's.
+const codexHome = (places) => places.codex ?? join(places.home, ".codex");
+
+/** Which source folder `file` belongs under, and its path there; null for a file outside them all. */
 export function sourceOf(file, places = placesNow()) {
-  const tops = [["claude", join(places.home, ".claude")], ["herdr-app", places.app], ["herdr-kit", places.kit]];
+  const tops = [["claude", join(places.home, ".claude")], ["codex", codexHome(places)], ["herdr-app", places.app], ["herdr-kit", places.kit]];
   for (const [source, top] of tops) {
     const rel = relative(top.replace(/\/+$/, ""), file);
     if (rel && !rel.startsWith("..") && !rel.startsWith(sep)) return { source, rel: rel.split(sep).join("/") };
@@ -129,14 +133,14 @@ const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { re
 
 /**
  * The shell lines that put an item's newest backup back. A link of the kit's at that path goes
- * first, so the copy never lands in a checkout; Claude's settings.json may be the user's own link
- * (a dotfiles repo), so that one is written through.
+ * first, so the copy never lands in a checkout; Claude's settings.json and Codex's hooks.json may be the
+ * user's own link (a dotfiles repo), so those are written through.
  */
 export function restoreLines(dir, item, places) {
-  const home = { claude: join(places.home, ".claude"), "herdr-app": places.app, "herdr-kit": places.kit }[item.source];
+  const home = { claude: join(places.home, ".claude"), codex: codexHome(places), "herdr-app": places.app, "herdr-kit": places.kit }[item.source];
   const to = join(home, item.rel);
   const copy = `cp -pR ${quote(join(dir, item.stamps[0], item.name))} ${quote(to)}`;
-  return item.source !== "claude" && isLink(to) ? [`rm ${quote(to)}`, copy] : [copy];
+  return !["claude", "codex"].includes(item.source) && isLink(to) ? [`rm ${quote(to)}`, copy] : [copy];
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

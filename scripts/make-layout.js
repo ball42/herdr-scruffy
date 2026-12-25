@@ -10,6 +10,7 @@
 //                                [--scenes <scene file> | --no-scenes]
 //   node scripts/make-layout.js --pick <shown layout> [theme pick] [old layout.json]   prints "<scene> <view>"
 //   node scripts/make-layout.js --view <layout.json>                 prints "focus", "grid" or nothing
+//   node scripts/make-layout.js --retired <layout.json>              prints "yes" for a second kit layout from before there was one
 //   node scripts/make-layout.js --list | --legacy | --old
 //   node scripts/make-layout.js --gallery | --gallery-keys   prints the gallery's herdr/layouts/scruffy.json
 //                                                            or herdr/keys.json (tests/gallery.test.js)
@@ -28,7 +29,8 @@
 // file and its .state instead. Until scruffy.json exists, the layout's old
 // name's file (scruffyherdr.json, OLD_KIT_LAYOUT) and its .state stand in as
 // the existing file, with or without --from scruffyherdr.
-// The existing file's root link_handlers carries over when it is an array of strings.
+// The existing file's root link_handlers carries over when it is an array of strings, and its
+// terminal_menu and toast when each is a non-empty string.
 // The config's optional "look" key overrides the defaults in herdr-signals/dress.js.
 // Its optional "addons" list names add-on mods (docs/addons.md): each one
 // present under <layouts dir>/../mods gets a 0-px block beside the strip.
@@ -36,7 +38,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileS
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_SCENE, KIT_LAYOUT, LEGACY_LAYOUTS, OLD_KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, kitLayouts, legacyView, sceneOfTree, setActiveScenes } from "../herdr/mods/herdr-signals/scenes.js";
-import { dress, validLook, withLinkHandlers } from "../herdr/mods/herdr-signals/dress.js";
+import { dress, validLook, withRootFields } from "../herdr/mods/herdr-signals/dress.js";
 import { loadSceneFile, themeNameOk } from "../herdr/mods/herdr-signals/extra-scenes.js";
 import { readClicks } from "../herdr/mods/herdr-signals/clicks.js";
 import { readSizes } from "../herdr/mods/herdr-signals/sizes.js";
@@ -197,7 +199,7 @@ const readText = (f) => {
 
 // realpath: a repo reached through a symlink (/var -> /private/var) must still run.
 const MAIN_SCRIPT = Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-const OPS = ["--changed", "--pick", "--list", "--legacy", "--old", "--view", "--gallery", "--gallery-keys"];
+const OPS = ["--changed", "--pick", "--list", "--legacy", "--old", "--view", "--retired", "--gallery", "--gallery-keys"];
 
 // The classic shape of Herdr's main layout (0.1.15 to 0.1.18: spaces, agents, tabs, pane and
 // workspace-status, which Herdr still ships). The gallery copy is built from it, and so is every
@@ -249,6 +251,14 @@ if (MAIN_SCRIPT && process.argv[2] === "--pick") {
 if (MAIN_SCRIPT && process.argv[2] === "--view") {
   const tree = readJson(process.argv[3] ?? "");
   if (isObj(tree)) console.log(isGridTree(tree) ? "grid" : "focus");
+}
+
+// --retired <layout.json>: "yes" when its strip was built for another kit layout than scruffy, one an overlay
+// used to make (herdr-signals calls such a copy retired); nothing for any other file.
+if (MAIN_SCRIPT && process.argv[2] === "--retired") {
+  const tree = readJson(process.argv[3] ?? "");
+  const made = isObj(tree) ? findSignals(tree)?.content?.props?.layout : null;
+  if (typeof made === "string" && made !== "" && made !== KIT_LAYOUT) console.log("yes");
 }
 
 if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
@@ -354,8 +364,8 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
     clicks = mergeClicks(saved, sibling ? fileClicks(sibling, false) : {}, fileClicks(from, grid));
   }
   if (clicks.signals?.size?.px === OLD_STRIP_PX) delete clicks.signals.size;
-  // Herdr's root link_handlers (the link mods it added, in the user's order) survive the rewrite.
-  writeFileSync(dst, JSON.stringify(dress(withLinkHandlers(base, existing), { scene, light: false, look, clicks }), null, 2) + "\n");
+  // Herdr's root link_handlers (the link mods it added, in the user's order), terminal_menu and toast survive the rewrite.
+  writeFileSync(dst, JSON.stringify(dress(withRootFields(base, existing), { scene, light: false, look, clicks }), null, 2) + "\n");
   console.log(`wrote ${dst} (${activeScenes()[scene].label})`);
   setActiveScenes(null);
   if (cfg) {

@@ -96,16 +96,27 @@ export function linkHandlers(tree) {
   return Array.isArray(v) && v.every((x) => typeof x === "string") ? [...v] : null;
 }
 
+/** A layout's root `field` that names a mod (`terminal_menu`, `toast`) when it is a non-empty string, else null. */
+const modField = (field) => (tree) => {
+  const v = tree !== null && typeof tree === "object" ? tree[field] : undefined;
+  return typeof v === "string" && v !== "" ? v : null;
+};
+
+// Herdr's root fields a person sets on the layout by hand: the link mods, the right-click menu's and the notifications'.
+const ROOT_FIELDS = { link_handlers: linkHandlers, terminal_menu: modField("terminal_menu"), toast: modField("toast") };
+
 /**
- * A copy of `tree` with `from`'s root `link_handlers`, so a rebuilt kit layout
- * keeps the link mods Herdr added to the file (or the user ordered). Without a
- * good one in `from`, `tree`'s own good one stays; a malformed one drops.
+ * A copy of `tree` with `from`'s ROOT_FIELDS, so a rebuilt kit layout keeps
+ * the mods Herdr added to the file or the user chose. Without a good value in
+ * `from`, `tree`'s own good one stays; a malformed one drops.
  */
-export function withLinkHandlers(tree, from) {
+export function withRootFields(tree, from) {
   const out = { ...tree };
-  const keep = linkHandlers(from) ?? linkHandlers(tree);
-  delete out.link_handlers;
-  if (keep) out.link_handlers = keep;
+  for (const [field, read] of Object.entries(ROOT_FIELDS)) {
+    const keep = read(from) ?? read(tree);
+    delete out[field];
+    if (keep) out[field] = keep;
+  }
   return out;
 }
 

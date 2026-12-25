@@ -120,7 +120,7 @@ export function parseEvent(token) {
  * "Name:async" gets `"async": true`, so Claude Code runs it in the background
  * instead of waiting on it; a bare name drops a stale `async` from our entry.
  * ":timeout=<s>" and ":onFailure=..." set those fields; a token without one
- * leaves the entry's own (an overlay sets the card hook's timeout itself).
+ * leaves the entry's own (an overlay's hook may set one itself).
  * ":matcher=<tool>" goes on the entry, unless the user keeps hooks of their own in it.
  */
 export function addHooks(settings, command, events = HOOK_EVENTS) {
