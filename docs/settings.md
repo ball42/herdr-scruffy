@@ -21,6 +21,8 @@ Everything here is off by default. Turn them on in `~/.config/herdr-kit/config.j
 
 `~/.config/herdr-kit/config.json` holds these keys. `install.sh` creates the file from `config.example.json` only when it's missing, so add a new key by hand if your file is older. Most keys apply within 10 s of a save. `poll_ms` and `run_cards` are read when Herdr starts, so restart Herdr after changing them; `addons` and the `jira_` keys need `./install.sh` rerun, as their rows say.
 
+A mistake in the file shows on the strip as a `⚠` and a few words, with the whole message and the file's path in the tooltip. A key nothing reads is named, with the nearest real key when one is close (`⚠ config: rail_ordr? Try rail_order`). A key that starts with a sign, such as `"//"` or `"_note"`, is taken for a note of your own. While the file isn't valid JSON the last settings are kept, or the defaults when Herdr started with it broken. An add-on's own keys count as real once it lists them ([addons.md](addons.md), Config keys).
+
 | Key | Default | What it does |
 | --- | --- | --- |
 | `discord_webhook` | `""` | Discord webhook URL for the away card, which uses the name and picture you gave the webhook in Discord; set it to your webhook URL to turn Discord on, or leave it empty to turn it off. |

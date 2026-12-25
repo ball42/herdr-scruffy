@@ -142,10 +142,11 @@ export function scrollStep(prev, focus, index) {
  * @param agents the rail's Claudes in the rail's order (order.js): grouped by space, or Active first, where a space can come twice
  * @param opts {bar: whether the multi bar shows, loose: the add-on rows, resume: the model's resume rows}
  */
-export function railRows(agents, { bar = false, loose = [], resume = [] } = {}) {
+export function railRows(agents, { bar = false, hooks = false, loose = [], resume = [] } = {}) {
   const rows = [];
   const rowOf = {};
   if (bar) rows.push({ kind: "bar" });
+  if (hooks) rows.push({ kind: "hooks" });
   for (const r of loose) if (r.top) rows.push({ kind: "top", r });
   const under = loose.filter((r) => !r.top);
   let prev = null;

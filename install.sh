@@ -348,7 +348,7 @@ if [ "$MODE" = "--uninstall" ]; then
     if rm -f "$APP_HOME/layouts/$name.json"; then had=1; else LEFT=1; note_line "couldn't remove $APP_HOME/layouts/$name.json"; fi
   done
   if [ -n "$had" ]; then GONE=1; done_line "Removed the kit layout"; fi
-  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
+  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/hooks-away.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
     [ -e "$f" ] || continue
     if rm -f "$f"; then GONE=1; else LEFT=1; note_line "couldn't remove $f"; fi
   done

@@ -8,7 +8,9 @@ const MODS = new URL("../herdr/mods/", import.meta.url).pathname;
 
 // {file, text, why}: `text` is the whole string. A new entry needs a reason the code backs.
 const CLAUDE_ONLY = [
-  { file: "herdr-signals/hooks-note.js", text: "Rerun ./install.sh --hooks from the herdr-scruffy checkout to install the Claude Code hooks.", why: "the name hook is Claude Code's, and the note shows only for Claude Code" },
+  { file: "herdr-signals/hooks-note.js", text: "Claude Code's hooks aren't installed, so names, questions and context can't show.\\nIn the folder you installed from, run ./install.sh --hooks", why: "the name hook is Claude Code's, and the note shows only for Claude Code" },
+  { file: "herdr-signals/hooks-note.js", text: "Claude Code's hooks are installed, but no session here has run them.\\nOne opened before they were added needs a restart.", why: "the same" },
+  { file: "kit-rail/first-open.js", text: "⚠ Claude Code hooks are off", why: "the card for the same missing hooks" },
   { file: "herdr-signals/strip-fit.js", text: "Claude", why: "the provider's name on Claude's own usage meter, beside Codex and Antigravity" },
   { file: "kit-rail/expand.js", text: "Deny: tell Claude what to do instead", why: "only Claude Code's permission prompt takes a reason with No" },
   { file: "kit-rail/decisions.js", text: "Claude", why: "the name written to the decisions log for an agent with none: stored data, not a label" },

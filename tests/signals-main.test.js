@@ -1401,7 +1401,9 @@ test("rotate_minutes turns on its own interval when it changes; a bad one is nam
   host.files[CONFIG] = '{"rotate_minutes":2}';
   await quiet(cx, 11_000);
   assert.deepEqual(host.shared["kit.rotate"], { choice: "custom", minutes: 30 });
-  assert.ok(strings(view.render(cx)).includes("rotate_minutes: use 0, or a whole number of minutes from 5"));
+  const n = said(named(strip(view, cx), "config-note"));
+  assert.equal(n.text, "⚠ config: check rotate_minutes");
+  assert.match(n.tip, /^rotate_minutes: use 0, or a whole number of minutes from 5\n/);
 });
 
 test("kit.scenePin names a kept look for the picker, and clears with it", async () => {
@@ -1949,7 +1951,9 @@ test("a saved press holds across a restart until config rail_order is edited; a 
   assert.equal(host.shared["kit.railOrder"], "spaces", "an edit to the config wins");
   host.files[CONFIG] = '{"rail_order":"urgent"}';
   await quiet(cx, 11_000);
-  assert.ok(strings(view.render(cx)).includes("rail_order: \"urgent\" isn't spaces or active"));
+  const n = said(named(strip(view, cx), "config-note"));
+  assert.equal(n.text, "⚠ config: check rail_order");
+  assert.match(n.tip, /^rail_order: "urgent" isn't spaces or active\n/);
 });
 
 test("a rail order press left over from a past session changes nothing at start", async () => {
@@ -1957,4 +1961,131 @@ test("a rail order press left over from a past session changes nothing at start"
   await start({}, { tree: coreTree(), stale: { "kit.railOrderWant": "active" } });
   assert.equal(host.shared["kit.railOrder"], "spaces");
   assert.equal(host.shared["kit.railOrderWant"], null);
+});
+
+// config.json's mistakes on the strip (config.js configNote).
+const named = (el, id) => { let hit = null; const walk = (e) => { if (!Array.isArray(e?.calls)) return; if (e.calls.some(([k, v]) => k === "id" && v === id)) hit = e; for (const [k, a] of e.calls) if (k === "child" || k === "children") for (const c of Array.isArray(a) ? a : [a]) walk(c); }; walk(el); return hit; };
+const said = (el) => ({ text: el.calls.filter(([k]) => k === "child").at(-1)[1], tip: el.calls.find(([k]) => k === "tooltip")[1], ink: el.calls.find(([k]) => k === "text_color")[1] });
+const strip = (view, cx, px = 1600) => { view.stripPx = px; return view.render(cx); };
+/** exec() that answers the search for the add-ons' lists of keys with `paths`. */
+const lists = (...paths) => async (cmd, args) => ({ code: 0, stdout: cmd === "find" && args.includes("config-keys.json") ? paths.map((p) => p + "\n").join("") : "", stderr: "" });
+
+test("a misspelt key is named on the strip, in the foreground colour, with the real key and the file's path", async () => {
+  resetHost();
+  const { cx, view } = await start({}, { tree: coreTree(), files: { [CONFIG]: '{"rail_ordr":"active","look":{"glas":0.5}}' } });
+  const n = said(named(strip(view, cx), "config-note"));
+  assert.equal(n.text, "⚠ config: rail_ordr? Try rail_order (+1 more)");
+  assert.match(n.tip, /^rail_ordr isn't a setting, so it does nothing\. Did you mean rail_order\?\nlook\.glas isn't .* look\.glass\?\n~\/\.config\/herdr-kit\/config\.json$/);
+  assert.equal(n.ink, JSON.parse(host.themeJson).colors?.foreground ?? JSON.parse(host.themeJson).foreground);
+  assert.equal(said(named(strip(view, cx, 300), "config-note")).text, "⚠ config", "the narrowest strip");
+  assert.equal(said(named(strip(view, cx, 540), "config-note")).text, "⚠ config: rail_ordr? Try rail_order (+1 more)", "glyph buttons, and room for the words");
+  host.files[CONFIG] = '{"rail_order":"active"}';
+  await quiet(cx, 11_000);
+  assert.equal(named(strip(view, cx), "config-note"), null, "fixed: it goes");
+});
+
+test("a config.json broken by an edit keeps the last settings and says so; broken from the start it says the defaults", async () => {
+  resetHost();
+  const { cx, view } = await start({}, { tree: coreTree(), files: { [CONFIG]: '{"rail_order":"active"}' } });
+  assert.equal(named(strip(view, cx), "config-note"), null);
+  host.files[CONFIG] = '{"rail_order":"active"';
+  await quiet(cx, 11_000);
+  const n = said(named(strip(view, cx), "config-note"));
+  assert.equal(n.text, "⚠ config.json broken, last settings kept");
+  assert.match(n.tip, /your last settings are kept[\s\S]*config\.json$/);
+  assert.equal(view.cfg.rail_order, "active");
+  // A key named before the file broke isn't counted: the words would no longer fit, and nothing about it can be known now.
+  host.files[CONFIG] = '{"rail_ordr":"active"}';
+  await quiet(cx, 21_000);
+  assert.equal(said(named(strip(view, cx), "config-note")).text, "⚠ config: rail_ordr? Try rail_order");
+  host.files[CONFIG] = '{"rail_ordr":"active"';
+  await quiet(cx, 11_000);
+  assert.equal(said(named(strip(view, cx), "config-note")).text, "⚠ config.json broken, last settings kept");
+  resetHost();
+  const b = await start({}, { tree: coreTree(), files: { [CONFIG]: "{" } });
+  assert.equal(said(named(strip(b.view, b.cx), "config-note")).text, "⚠ config.json broken, defaults used");
+  host.files[CONFIG] = "{{";
+  await quiet(b.cx, 11_000);
+  assert.equal(said(named(strip(b.view, b.cx), "config-note")).text, "⚠ config.json broken, defaults used", "there are no last settings to keep");
+});
+
+test("a key an add-on or an overlay reads isn't unknown, also when its list is linked after the strip started", async () => {
+  resetHost();
+  const LIST = "/app/mods/my-addon/config-keys.json";
+  // An install puts the mod's link back within one look: nothing is named.
+  let looks = 0;
+  host.exec = async (cmd, args) => { const r = await lists(...(looks ? [LIST] : []))(cmd, args); if (args?.includes?.("config-keys.json")) looks++; return r; };
+  const calm = await start({}, { tree: coreTree(), files: { [CONFIG]: '{"my_folder":"/x"}', [LIST]: '["my_folder"]' } });
+  assert.equal(looks, 2);
+  assert.deepEqual(calm.view.unknown, []);
+  resetHost();
+  const { cx, view } = await start({}, { tree: coreTree(), files: { [CONFIG]: '{"my_folder":"/x"}' } });
+  assert.match(said(named(strip(view, cx), "config-note")).text, /no setting my_folder/);
+  host.files[LIST] = '["my_folder"]';
+  host.exec = lists(LIST);
+  await quiet(cx, 11_000);
+  assert.equal(named(strip(view, cx), "config-note"), null);
+  host.files[CONFIG] = '{"my_folder":"/x","my_foldr":"/y"}';
+  await quiet(cx, 21_000);
+  assert.match(said(named(strip(view, cx), "config-note")).tip, /my_foldr isn't a setting.*Did you mean my_folder\?/);
+  host.files[LIST] = "[";
+  host.files[CONFIG] = '{"my_folder":"/x"}';
+  await quiet(cx, 21_000);
+  assert.equal(named(strip(view, cx), "config-note"), null, "a list that can't be read: nothing is called unknown");
+});
+
+// The missing-hooks card (hooks-note.js; kit-rail draws it from kit.hooks).
+const AWAY_FILE = "/home/test/.config/herdr-kit/hooks-away.json";
+const CLAUDE_SETTINGS = "/home/test/.claude/settings.json";
+const oldClaude = { address: "t9", status: "idle", since: 1, focused: false, tab: "tab9", tab_name: "x", space: "s1", space_name: "S", pane: "p9", seq: 1, app: "claude-code", title: "x" };
+/** Time passes with no timer firing, then a few polls: two minutes of ticks would be thousands. */
+const later = async (cx, ms) => { cx.sleep(ms - 6_000); await quiet(cx, 6_000); };
+const hooked = async (files = {}, agent = oldClaude, stale = {}) => {
+  resetHost();
+  host.agents = [agent];
+  return start({}, { tree: coreTree(), files, stale });
+};
+
+test("missing hooks: nothing in the first two minutes, whatever a past session left, then the strip and the rail say so", async () => {
+  const { cx, view } = await hooked({ "/home/test/.config/herdr-kit/update-source": "root=/home/test/code/kit\nscript=/home/test/code/kit/scripts/update.sh\n" }, oldClaude, { "kit.hooks": { folder: "~/old" } });
+  assert.equal(host.shared["kit.hooks"], null, "a past session's answer is dropped at the start");
+  await later(cx, 100_000);
+  assert.equal(host.shared["kit.hooks"], null);
+  assert.equal(named(strip(view, cx), "hooks-note"), null);
+  await later(cx, 20_000);
+  assert.deepEqual(host.shared["kit.hooks"], { folder: "~/code/kit" });
+  assert.equal(said(named(strip(view, cx), "hooks-note")).text, "⚠ hooks off");
+});
+
+test("missing hooks: the card names the install folder with update checks off too", async () => {
+  const { cx } = await hooked({ [CONFIG]: '{"update_check":false}', "/home/test/.config/herdr-kit/update-source": "root=/home/test/code/kit\nscript=/home/test/code/kit/scripts/update.sh\n" });
+  await later(cx, 130_000);
+  assert.deepEqual(host.shared["kit.hooks"], { folder: "~/code/kit" });
+});
+
+test("missing hooks: Not now takes both away, and they stay away after a restart", async () => {
+  const { cx, view } = await hooked();
+  await later(cx, 130_000);
+  assert.ok(host.shared["kit.hooks"]);
+  host.shared["kit.hooksAway"] = true; // the card's Not now
+  assert.equal(named(strip(view, cx), "hooks-note"), null);
+  await quiet(cx, 1_000);
+  assert.ok(host.files[AWAY_FILE]);
+  const again = await hooked({ [AWAY_FILE]: host.files[AWAY_FILE] });
+  await later(again.cx, 130_000);
+  assert.equal(host.shared["kit.hooksAway"], true);
+  assert.equal(named(strip(again.view, again.cx), "hooks-note"), null);
+});
+
+test("missing hooks: no card once they are installed, for another machine's agents, or for another program", async () => {
+  const { cx, view } = await hooked({ [CLAUDE_SETTINGS]: '{"hooks":{"Stop":[{"hooks":[{"command":"node /x/claude/name-hook.mjs"}]}]}}' });
+  await later(cx, 130_000);
+  assert.equal(host.shared["kit.hooks"], null);
+  assert.equal(said(named(strip(view, cx), "hooks-note")).text, "⚠ hooks not run yet");
+  for (const agent of [{ ...oldClaude, address: "studio/t9" }, { ...oldClaude, app: "codex", program: { key: "codex" } }]) {
+    const other = await hooked({}, agent);
+    await later(other.cx, 130_000);
+    assert.equal(host.shared["kit.hooks"], null);
+    assert.equal(named(strip(other.view, other.cx), "hooks-note"), null);
+  }
 });

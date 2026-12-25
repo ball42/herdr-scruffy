@@ -23,6 +23,16 @@ The block is a sibling placed right after the strip's `herdr-signals` block, ins
 
 herdr-signals reads add-on data only while `addons` lists at least one add-on, and only data stamped since herdr-signals started (see Freshness).
 
+### Config keys
+
+An add-on that reads its own keys from `~/.config/herdr-kit/config.json` lists them in `config-keys.json` in its folder, a JSON list of names:
+
+```json
+["example_folder", "example_minutes"]
+```
+
+The strip names any key that neither the core nor such a list knows. herdr-signals reads the list of every mod under Herdr's `mods/`, listed in `addons` or not, and only when the config has a key the core doesn't know. An overlay lists every key it adds to the config, also the ones only its scripts read, in one of its mods. A list that isn't a JSON list of strings turns the check off for every key outside the core's.
+
 ### Runtime facts (spiked 2026-11-12, Herdr 0.1.15)
 
 - **The block is not `hidden`.** A block with `hidden: true` never starts its mod: no `init`, no timers and no `setShared`. A visible `px: 0` block starts its mod normally. It goes beside the strip, not under the root, so the 0-px block doesn't add a divider to the root row.
@@ -235,7 +245,7 @@ An overlay is a folder outside the core that adds its own mods, Herdr settings, 
 - **The update record.** A core that is a submodule of the overlay's repo writes no install record. The overlay's script writes its own after its last step, with `bash core/scripts/update.sh record "$ROOT" main` (`$ROOT` is the overlay's checkout; `release` follows tags instead). Following `main`, the button names the new core pin's version, `↑ update v0.1.72`, or reads `↑ update your kit` when only the overlay's own parts changed. The dialog lists each core version between the two pins with its release notes, then the overlay's own commits (all but those that touch only the pin, `docs/` or Markdown) as `Your kit's own changes`; their subjects are shown whole, so write them for people. `bash core/scripts/update.sh changes <root> <from> <to>` prints the same list for any two commits of the overlay's checkout. A pin on a commit with no tag goes by the newest version under it; a move to such a pin falls back to the commit count, `↑ update (2)`. The record, `~/.config/herdr-kit/update-source`, means "this commit is installed": write it only on a run that is about to exit 0. An overlay that doesn't record should remove a record naming another checkout, or the button keeps offering that one: a submodule core leaves the file alone. A core that isn't a submodule replaces the record at the end of its install, or removes it when it has no git checkout to record. `--uninstall` removes the record, and `update.lock`, `update-state` and `logs/update.log` beside it.
 - **The on-update hook.** `~/.config/herdr-kit/on-update`, an executable file or a link to one, runs once when an update started by the button or by `update.sh run` finishes or fails. Its stdin holds `key=value` lines: `step=done|failed`, `from=`, `to=`, `target=`, `total=`, `at=` (the step a failed one had reached: `start`, `download` or `install`), `reason=` or `restart=`, `seconds=` and `log=` when known, then what changed as `group=` and `change=` lines. The core never creates or removes it: an overlay links its own in `install` and takes it out in `--uninstall`. A link into the overlay's checkout runs as the update left it. It runs in its own session after the result is written, without the update lock, so it can be slow or fail and the update is as it was. The update that first installs a core with this hook runs on the older updater, so it is the next one that calls it.
 - **Backups.** The core copies a file to `~/.config/herdr-kit/backup/<UTC stamp>/<source>/<path>` before it changes it, `<source>` being `claude` (`~/.claude`), `herdr-app` (Herdr's home) or `herdr-kit` (`~/.config/herdr-kit`). While the script exists the core doesn't prune them: the overlay backs up files of its own after the core returns, so it runs `node scripts/backups.mjs tidy` (it keeps the newest 10 copies of each file and prints the line that says so) as its last step of an install and an `--uninstall`. An overlay writes its own copies the same way, with `backUp(file, source, dir, stamp, rel)` from `scripts/backups.mjs`, or at the top of the stamp folder, which `tidy` files under a source.
-- **Environment.** The script inherits the core's environment: `HOME`, and `HERDR_APP_HOME` when it is set (Herdr's home, default `~/.config/herdr-app`). The user config is `~/.config/herdr-kit/config.json`.
+- **Environment.** The script inherits the core's environment: `HOME`, and `HERDR_APP_HOME` when it is set (Herdr's home, default `~/.config/herdr-app`). The user config is `~/.config/herdr-kit/config.json`; the keys an overlay adds to it go in a `config-keys.json` (Config keys, above).
 
 ### Overrides
 

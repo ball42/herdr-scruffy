@@ -137,10 +137,10 @@ test("the status bar: every count, note, meter and button, at each width", async
       host.shared["kit.share"] = on;
       host.shared["kit.focus"] = on ? { since: now - 6e5 } : null;
       host.shared["kit.codexTelemetry"] = { at: now, sessions: { t4: { session: "s4", id: "gpt-6.2-sol", ctxLeft: on ? 9 : 83, limits: { at, limits: [{ minutes: 300, used, resets: at + 600 }] } } } };
-      Object.assign(v, { stripPx: px, cfg: { ...v.cfg, usage_meter: true }, usage: limits(used, old), model: { agents: on ? agents : [] }, digest: on ? { count: 2, minutes: "23m", until: now + 1e6 } : null, noHooks: true, layoutNote: on ? "layout out of date" : null, problem: on ? "herdr-signals: layout failed" : null });
+      Object.assign(v, { stripPx: px, cfg: { ...v.cfg, usage_meter: true }, usage: limits(used, old), model: { agents: on ? agents : [] }, digest: on ? { count: 2, minutes: "23m", until: now + 1e6 } : null, hooks: "off", unknown: [{ key: "rail_ordr", near: "rail_order" }], layoutNote: on ? "layout out of date" : null, problem: on ? "herdr-signals: layout failed" : null });
       v.agy = { ...v.agy, present: true, reading: null, failed: false };
       v.stripButtons = () => [{ id: "x", glyph: "◔", label: "Rounds", tip: "Rounds", alert: "2 late" }];
-      reads(v.render(cxOf()), behind("status"), t, `${where} at ${px}px, ${on ? "busy" : "quiet"}`, on ? ["✋ 1"] : px === 1600 ? ["◎ focus", "all quiet", "Claude", "Rounds", "Antigravity"] : []);
+      reads(v.render(cxOf()), behind("status"), t, `${where} at ${px}px, ${on ? "busy" : "quiet"}`, on ? ["✋ 1"] : px === 1600 ? ["◎ focus", "⚠ config: rail_ordr? Try rail_order", "⚠ hooks off", "Claude", "Rounds", "Antigravity"] : []);
     }
   });
 });
@@ -151,7 +151,7 @@ test("the update button is a filled chip while an update waits: it reads 4.5:1, 
   eachBar((t, scene, where, layout, behind) => {
     for (const [px, text] of [[2400, "↑ update v0.1.115"], [300, "↑ update"]]) {
       stage(t, scene, layout);
-      Object.assign(v, { stripPx: px, usage: null, model: { agents: [] }, digest: null, noHooks: false, layoutNote: null, problem: null });
+      Object.assign(v, { stripPx: px, usage: null, model: { agents: [] }, digest: null, hooks: null, unknown: [], layoutNote: null, problem: null });
       v.stripButtons = () => [{ id: "x", glyph: "◔", label: "Rounds", tip: "Rounds" }];
       v.updates.found = { version: "v0.1.115", count: 2 };
       const drawn = v.render(cxOf());
