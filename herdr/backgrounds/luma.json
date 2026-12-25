@@ -1,6 +1,10 @@
 {
   "asteroid-belt-day.jpg": {
     "luma": 159.0,
+    "rail": [
+      98,
+      202
+    ],
     "sha256": "f8ae4888ce343affbf71c3f9f4db7d772fccfbc15c8af308891342849ae4b3b3",
     "under": {
       "dark": "#6f6761",
@@ -10,6 +14,10 @@
   },
   "asteroid-belt.jpg": {
     "luma": 27.4,
+    "rail": [
+      1,
+      214
+    ],
     "sha256": "995f6000ce167de4c0b1703407e751729c6b8e124c42df2a3aacacb4ac6cdb3e",
     "under": {
       "dark": "#020202",
@@ -19,6 +27,10 @@
   },
   "bespin-day.jpg": {
     "luma": 161.6,
+    "rail": [
+      100,
+      208
+    ],
     "sha256": "207ab3a59a89c994ed704e49cd3492b9b3a15a7bb6f92bde29523e4dd1deb344",
     "under": {
       "dark": "#4d64a8",
@@ -28,6 +40,10 @@
   },
   "bespin.jpg": {
     "luma": 59.5,
+    "rail": [
+      13,
+      126
+    ],
     "sha256": "19aead01ad28fce179cd343bc6788fc81499ffc5ed660b2766a7ef40ee317dbc",
     "under": {
       "dark": "#0d0c23",
@@ -37,6 +53,10 @@
   },
   "coruscant-day.jpg": {
     "luma": 167.1,
+    "rail": [
+      157,
+      219
+    ],
     "sha256": "f457050efc8b0eadd153a537355f994d0fefe4efbc3114977998fb59ea5e6400",
     "under": {
       "dark": "#7a6f64",
@@ -46,6 +66,10 @@
   },
   "coruscant.jpg": {
     "luma": 54.5,
+    "rail": [
+      14,
+      84
+    ],
     "sha256": "edc86ccf56c52cbfa49856c1e2d0d92c0a8dbb4e0870652a89b8f32c4032956c",
     "under": {
       "dark": "#0b0b21",
@@ -55,7 +79,11 @@
   },
   "crait-day.jpg": {
     "luma": 169.4,
-    "sha256": "8654ebe57a311f49110d00f5f49fe43a0aba9492476973ffff1c9f2b49b0dfcd",
+    "rail": [
+      152,
+      218
+    ],
+    "sha256": "3b0ff182b9ff0255daa452c2754d7546b01e2ceb112236cdd0c73e6320ba40bb",
     "under": {
       "dark": "#665962",
       "light": "#cad6e3",
@@ -64,33 +92,49 @@
   },
   "crait.jpg": {
     "luma": 58.9,
-    "sha256": "af5010db3eec9e6e4d80de2f18c402005e1c98fbdf3c2fd43e42a4bde23bbb23",
+    "rail": [
+      8,
+      104
+    ],
+    "sha256": "70e0d0b90dcf9d7a6eeacc67bcbaf206ae809ea6b8416f49703dca1eecb252e8",
     "under": {
       "dark": "#080715",
       "light": "#5f6389",
-      "mid": "#3f3f62"
+      "mid": "#493d5a"
     }
   },
   "dagobah-day.jpg": {
     "luma": 144.9,
-    "sha256": "47b19b1ef1a320655cbe08321f36de62b9cf7bb6e7c2b9a7b63fd52459dc50b8",
+    "rail": [
+      80,
+      223
+    ],
+    "sha256": "4456d519c0666581dd42a2958e5b49fd7da255ed9b8050e09945388813348695",
     "under": {
-      "dark": "#434d40",
+      "dark": "#424d40",
       "light": "#dfe5cc",
-      "mid": "#879580"
+      "mid": "#8c947e"
     }
   },
   "dagobah.jpg": {
     "luma": 41.3,
-    "sha256": "e0fcbe3b5e615038195691b240b0493ba94976f919355b002e475a82811aa43b",
+    "rail": [
+      11,
+      76
+    ],
+    "sha256": "98fdcf86064f2f93e857ef1b165e8fca32978c9d3151cf929579b91664d9fadc",
     "under": {
       "dark": "#0a1310",
       "light": "#455b4c",
-      "mid": "#182c25"
+      "mid": "#1e2b24"
     }
   },
   "forest-moon-day.jpg": {
     "luma": 138.6,
+    "rail": [
+      72,
+      200
+    ],
     "sha256": "bd020180fecc1493491a359e333851b1363291d79633ab477012e3f22ffa6671",
     "under": {
       "dark": "#564a39",
@@ -100,6 +144,10 @@
   },
   "forest-moon.jpg": {
     "luma": 57.8,
+    "rail": [
+      15,
+      109
+    ],
     "sha256": "fb9557e9d141d1a064ef532019161d560374bcb71a9ed0a52321f4c7967751e5",
     "under": {
       "dark": "#0a1616",
@@ -109,6 +157,10 @@
   },
   "hoth-day.jpg": {
     "luma": 170.2,
+    "rail": [
+      128,
+      207
+    ],
     "sha256": "590329443fcb8da17051c79a312507ea2fa1de86b331deaf436b626b9437854a",
     "under": {
       "dark": "#687f9e",
@@ -118,6 +170,10 @@
   },
   "hoth.jpg": {
     "luma": 58.6,
+    "rail": [
+      10,
+      84
+    ],
     "sha256": "3f4e61ff4f955163028667c0af54320a4dc0aa2693b0a8e38d9efa9fbd2f83cf",
     "under": {
       "dark": "#06091c",
@@ -127,6 +183,10 @@
   },
   "hyperspace-day.jpg": {
     "luma": 155.5,
+    "rail": [
+      72,
+      233
+    ],
     "sha256": "d1e594721cdc6e96bff60b868bec40a78664b169c3be05e1dccc5bbf736f8b1a",
     "under": {
       "dark": "#2a53a7",
@@ -136,6 +196,10 @@
   },
   "hyperspace.jpg": {
     "luma": 40.1,
+    "rail": [
+      7,
+      128
+    ],
     "sha256": "426eb612fc80f59b840b7519851066bf58492927a495e06118dcb13405984cbd",
     "under": {
       "dark": "#0c0c27",
@@ -145,6 +209,10 @@
   },
   "kamino-day.jpg": {
     "luma": 166.5,
+    "rail": [
+      100,
+      235
+    ],
     "sha256": "e4c19a7f21aba85654d0ba3294830f4d1d96455f463d3e2573d283c275c490c7",
     "under": {
       "dark": "#566f7c",
@@ -154,6 +222,10 @@
   },
   "kamino.jpg": {
     "luma": 56.2,
+    "rail": [
+      22,
+      181
+    ],
     "sha256": "9fe2d5c785010054133bc499dafcd82ea31adebb49a04afca0af3cd56929b9f3",
     "under": {
       "dark": "#121c27",
@@ -163,6 +235,10 @@
   },
   "kessel-day.jpg": {
     "luma": 165.2,
+    "rail": [
+      125,
+      208
+    ],
     "sha256": "1a21a0ec50c388d4033596cbb13a4a908944cee40d26f034d86fa5663b5958de",
     "under": {
       "dark": "#806051",
@@ -172,6 +248,10 @@
   },
   "kessel.jpg": {
     "luma": 39.6,
+    "rail": [
+      7,
+      132
+    ],
     "sha256": "83d934f0aadfb54325aadd56bdcd68e3a2baa68123c3db03c412a7a792819a32",
     "under": {
       "dark": "#0c0515",
@@ -181,7 +261,11 @@
   },
   "lothal-day.jpg": {
     "luma": 167.6,
-    "sha256": "52ced911e46369edd3b2a69971095aacc3aec7110f5e6dce841d5fee3f1343ca",
+    "rail": [
+      89,
+      226
+    ],
+    "sha256": "88fd6048ce4b0096a4b48ac17cbba982ffba5664ff61c84eec6da2c739313a7a",
     "under": {
       "dark": "#85753f",
       "light": "#f0e1bd",
@@ -190,7 +274,11 @@
   },
   "lothal.jpg": {
     "luma": 52.2,
-    "sha256": "9e06dac2d32ce7470b80ef0b8d2ecddba087ee0308aaa16ed17f3a7724f14e1c",
+    "rail": [
+      12,
+      113
+    ],
+    "sha256": "731135521d471792d3240f4bb954e72286ceb30f411d3dcc74e937c647650843",
     "under": {
       "dark": "#070c1a",
       "light": "#4e5f7b",
@@ -198,16 +286,24 @@
     }
   },
   "mustafar-day.jpg": {
-    "luma": 137.6,
-    "sha256": "7e886fe3703392cfed2607bc1c484eeef12a8f72cbf2cd4d32a9f6f66bf09265",
+    "luma": 137.4,
+    "rail": [
+      84,
+      186
+    ],
+    "sha256": "6e1e501a86a91c92a9af87cb368a49f829eca63d03e39d6d42dfb160c8f3d781",
     "under": {
-      "dark": "#393232",
+      "dark": "#393332",
       "light": "#ded0be",
-      "mid": "#8f8582"
+      "mid": "#8e8683"
     }
   },
   "mustafar.jpg": {
     "luma": 23.0,
+    "rail": [
+      1,
+      43
+    ],
     "sha256": "c8ff463596845495458a78b928ccef82cf3bf8ce0529d6d4242846683e3f9616",
     "under": {
       "dark": "#020202",
@@ -217,6 +313,10 @@
   },
   "naboo-day.jpg": {
     "luma": 162.3,
+    "rail": [
+      102,
+      240
+    ],
     "sha256": "a244a3e0ee842748786d260772559f5794e31129230ea6421be06b8eda84b460",
     "under": {
       "dark": "#65825e",
@@ -226,6 +326,10 @@
   },
   "naboo.jpg": {
     "luma": 44.0,
+    "rail": [
+      10,
+      91
+    ],
     "sha256": "eea25b1ace1ea9539fc91cb59e161c4de670b1fb0ef518855f3d6973a45061d7",
     "under": {
       "dark": "#040917",
@@ -235,6 +339,10 @@
   },
   "scarif-day.jpg": {
     "luma": 148.9,
+    "rail": [
+      87,
+      241
+    ],
     "sha256": "17ccef02c0e1468fdcc7e5dc027ef58eb932ad67b24bb060067ebbbc84c4baa3",
     "under": {
       "dark": "#276693",
@@ -244,6 +352,10 @@
   },
   "scarif.jpg": {
     "luma": 44.6,
+    "rail": [
+      9,
+      140
+    ],
     "sha256": "f6917c8bad649a97262e6ea2e16e5b40c55d98c686798e0a960b9696a55bb651",
     "under": {
       "dark": "#060a1a",
@@ -253,6 +365,10 @@
   },
   "small-moon-day.jpg": {
     "luma": 144.2,
+    "rail": [
+      71,
+      239
+    ],
     "sha256": "cc06113531180842b5e4a15bbd4bcfabd1b4ae879142ee982870e181b8e8d3a6",
     "under": {
       "dark": "#3c4a67",
@@ -262,6 +378,10 @@
   },
   "small-moon.jpg": {
     "luma": 19.9,
+    "rail": [
+      7,
+      87
+    ],
     "sha256": "7a4a3eb4747cca8f78ebe1d2b738fd01327037df497e9f49294bfdd515733832",
     "under": {
       "dark": "#07070f",
@@ -271,6 +391,10 @@
   },
   "twin-suns-day.jpg": {
     "luma": 165.5,
+    "rail": [
+      105,
+      197
+    ],
     "sha256": "33d3253cc4f6e79c7b8f3ac2823fcbb5f8a823139db013bd059b16d28899b098",
     "under": {
       "dark": "#8e5c5b",
@@ -280,6 +404,10 @@
   },
   "twin-suns.jpg": {
     "luma": 55.2,
+    "rail": [
+      3,
+      166
+    ],
     "sha256": "7d01108c53ec5f89244126c9a52a740ef74b7c8f5b6e80a951dd51cfae62606a",
     "under": {
       "dark": "#090607",
@@ -289,6 +417,10 @@
   },
   "utapau-day.jpg": {
     "luma": 166.4,
+    "rail": [
+      101,
+      219
+    ],
     "sha256": "2644542a7070d0f1322bb605abe9e80f7bd08c0759c8121f47d55b010e39fd68",
     "under": {
       "dark": "#493a37",
@@ -298,6 +430,10 @@
   },
   "utapau.jpg": {
     "luma": 50.2,
+    "rail": [
+      9,
+      170
+    ],
     "sha256": "de7fda7bd06fbb422b3e556b46f14ed152f56e2428e4c9a1b4c544f3d87f35c2",
     "under": {
       "dark": "#060a16",
@@ -307,6 +443,10 @@
   },
   "yavin-day.jpg": {
     "luma": 163.2,
+    "rail": [
+      64,
+      218
+    ],
     "sha256": "271a6062bb79a5243a4db062de2e45aa89214c5b388457182bde9dfa0e5476d2",
     "under": {
       "dark": "#3c5a37",
@@ -316,6 +456,10 @@
   },
   "yavin.jpg": {
     "luma": 51.8,
+    "rail": [
+      7,
+      91
+    ],
     "sha256": "653b2fbb9763475bcc6ca0b50e69ab904842fe1b1af78a09d6f9dcd2db9e0d6e",
     "under": {
       "dark": "#070912",

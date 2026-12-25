@@ -22,6 +22,7 @@ W, H = OW * 2, OH * 2
 S = W / 6048                      # one unit of line width
 F, CX, HZ = 0.62 * W, 0.50 * W, 0.60 * H
 EYE = 1.5                         # the viewer's height over the water
+TALL = HZ / F > 0.7               # a picture taller than the default, which sees further up into the trees
 
 
 def rgb(v):
@@ -122,12 +123,12 @@ def haze(z):
 LX, LY, LZ = (-0.45, 0.80, 0.42) if DAY else (-0.62, 0.62, 0.20)
 
 
-def tube(d, pts, sign, seed, merge=None, dark=None):
+def tube(d, pts, sign, seed, merge=None, dark=None, run=0.0):
     """A limb of bark along (x, h, z, radius) points, lit across its width, mossy on top.
 
     merge is where on a trunk the limb grows from (-1 left to 1 right): its start takes
-    the trunk's light. dark is (high, low) heights between which the limb falls into shade."""
-    run = 0.0
+    the trunk's light. dark is (high, low) heights between which the limb falls into shade.
+    run is how far along its bark the limb starts."""
     n = len(pts)
     rows = []
     for k, (x, h, z, r) in enumerate(pts):
@@ -190,10 +191,10 @@ def moonward(x, y):
     return math.hypot(x / W - GLOW[0], (y / H - GLOW[1]) * H / W)
 
 
-def clump(d, x, h, z, wide, tall, n, sign, r):
-    """A mass of drooping leaves, lit along its top; those far off leave the light showing."""
+def clump(d, x, h, z, wide, tall, n, sign, r, clear=False):
+    """A mass of drooping leaves, lit along its top; those far off, clear, or in a tall picture leave the light showing."""
     f = haze(z)
-    open_to = 0.040 if z > 16 else 0
+    open_to = 0.058 if TALL else 0.040 if z > 16 or clear else 0
     leaves = []
     for _ in range(n):
         a, q = r.uniform(0, 2 * math.pi), math.sqrt(r.random())
@@ -234,7 +235,7 @@ def tree(d, x, z, girth, seed, sign):
     lift = r.uniform(1.7, 2.5) * g          # where the trunk leaves the roots
     top = r.uniform(17.0, 21.0)
     lean, sway = r.uniform(-0.9, 0.9), r.uniform(-0.5, 0.5)
-    trunk = bend([(x, lift * 0.80, z, 0.20 * g), (x, lift * 0.94, z, 0.52 * g), (x + 0.1 * sway, lift * 1.25, z, 0.70 * g), (x + 0.5 * sway, lift + 1.8, z, 0.56 * g),
+    trunk = bend([(x, lift * 0.750, z, 0.0), (x, lift * 0.754, z, 0.12 * g), (x, lift * 0.768, z, 0.21 * g), (x, lift * 0.80, z, 0.31 * g), (x, lift * 0.94, z, 0.52 * g), (x + 0.1 * sway, lift * 1.25, z, 0.70 * g), (x + 0.5 * sway, lift + 1.8, z, 0.56 * g),
                   (x + 0.3 * sway + 0.3 * lean, lift + 4.2, z, 0.48 * g), (x + lean, top * 0.8, z, 0.46 * g), (x + 1.3 * lean, top, z, 0.28 * g), (x + 1.4 * lean, top + 0.9, z, 0.02)],
                  max(10, min(130, int(1900 / z))))
     roots = []
@@ -245,7 +246,8 @@ def tree(d, x, z, girth, seed, sign):
         ca, sa = math.cos(a), math.sin(a) * 0.8
         knee = r.uniform(0.40, 0.60)
         th = g * r.uniform(0.15, 0.27)
-        roots.append((sa, bend([(x + ca * 0.40 * g, high * 1.75, z + sa * 0.40 * g, 0.01), (x + ca * 0.50 * g, high * 1.35, z + sa * 0.50 * g, th * 0.95),
+        tip = 0.40 if sa <= 0 else 0.28     # one behind the trunk starts well inside its outline
+        roots.append((sa, bend([(x + ca * tip * g, high * 1.75, z + sa * 0.40 * g, 0.0), (x + ca * 0.50 * g, high * 1.35, z + sa * 0.50 * g, th * 0.95),
                                 (x + ca * 0.72 * g, high * 1.04, z + sa * 0.72 * g, th * 1.45), (x + ca * out * knee, high * 0.78, z + sa * out * knee, th * 1.15),
                                 (x + ca * out * 0.86, high * 0.36, z + sa * out * 0.86, th * 0.85), (x + ca * out, -0.1, z + sa * out, th * 0.75), (x + ca * out * 1.03, -0.5, z + sa * out, th * 0.75)],
                                max(6, min(30, int(260 / z)))), seed + k * 3.7, ca * 0.7))
@@ -253,7 +255,7 @@ def tree(d, x, z, girth, seed, sign):
     for sa, pts, s, side in roots:
         if sa > 0:                 # the far side's roots, behind the trunk and in its shade
             tube(d, pts, sign, s, side, (lift * 0.5, lift * 1.5))
-    tube(d, trunk, sign, seed, None, (lift * 1.4, lift * 0.95))
+    tube(d, trunk, sign, seed, None, (lift * 1.4, lift * 0.95), -0.05 * lift)
     for sa, pts, s, side in roots:
         if sa <= 0:
             tube(d, pts, sign, s, side)
@@ -265,7 +267,7 @@ def tree(d, x, z, girth, seed, sign):
         h0, reach = top * r.uniform(0.66, 0.95), r.uniform(2.2, 5.2)
         tx = min(trunk, key=lambda p: abs(p[1] - h0))[0]
         bough = bend([(tx, h0 - 0.5, z, 0.05 * g), (tx + way * 0.35 * g, h0 - 0.1, z, 0.19 * g), (tx + way * reach * 0.5, h0 + r.uniform(0.3, 0.9), z, 0.11 * g),
-                      (tx + way * reach, h0 + r.uniform(-0.3, 0.7), z, 0.01)], 7)
+                      (tx + way * reach, h0 + r.uniform(-0.3, 0.7), z, 0.0)], 7)
         tube(d, bough, sign, seed + 50 + k)
         for _ in range(r.randint(4, 7)):
             p = bough[r.randrange(3, len(bough))]
@@ -299,7 +301,7 @@ def roof(d, z, sign):
         sx, sy = project(x, h, z, 1)
         if moonward(sx, sy) < 0.062 + 0.03 * r.random():
             continue
-        clump(d, x, h, z, r.uniform(1.0, 2.0), r.uniform(0.5, 1.0), 240 if z < 36 else 150, sign, r)
+        clump(d, x, h, z, r.uniform(1.0, 2.0), r.uniform(0.5, 1.0), 240 if z < 36 else 150, sign, r, True)
         if h < 17 and r.random() < 0.55:
             strand(d, x + r.uniform(-0.8, 0.8), h - 0.4, z, r.uniform(1.0, 4.2), sign, r)
 
@@ -334,7 +336,8 @@ def world(img, sign):
     d = ImageDraw.Draw(img)
     banks = [(95, 11.0, 1.0, 0), (58, 5.0, 0.75, 1), (41, 4.0, 0.70, 2), (28, 2.8, 0.62, 3), (17.5, 1.7, 0.50, 4), (11.5, 0.9, 0.36, 5)]
     hut = [(6.0, 34.0)]
-    roofs = [84, 68, 55, 45, 37, 30, 24, 18.5]
+    # The nearest ceilings are over the top of the default picture; a tall one looks up at them.
+    roofs = [84, 68, 55, 45, 37, 30, 24, 18.5] + [z for z in (15.5, 13, 11, 9.5, 8, 7) if HZ - F * (13 - EYE) / z > 0]
     for x, z, girth, seed in far_trees():
         while banks and z < banks[0][0]:
             b = banks.pop(0)
@@ -349,7 +352,7 @@ def world(img, sign):
     r = random.Random(77)          # the canopy overhead, close and dark, moss hanging from it
     for k in range(110):
         x, z = (k + r.random()) / 110 * 17 - 8.5, r.uniform(8.5, 11)
-        edge = 1.6 + 0.628 * z
+        edge = EYE + 0.1 + HZ / F * z          # the picture's top edge, whatever its shape
         mid = math.exp(-((x / z * 0.62 + 0.03) / 0.22) ** 2)
         h = edge - 0.45 + 0.55 * mid + 1.1 * (noise(x * 0.9 + 2, 7) - 0.5) + r.uniform(-0.3, 0.5)
         clump(d, x, h, z, r.uniform(0.5, 1.0), r.uniform(0.3, 0.6), 260, sign, r)

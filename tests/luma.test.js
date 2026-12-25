@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
 
 // scripts/thumbs.py measures every scene picture's mean luma (Pillow "L" at
@@ -35,4 +35,17 @@ test("luma: every day picture is mid-tone, so light terminal text stays readable
     const v = l[base(s.walls.light)].luma;
     assert.ok(v >= 130 && v <= 171, `${k}: ${base(s.walls.light)} luma ${v} is outside 130 to 171`);
   }
+});
+
+test("luma: Mustafar's day picture is quiet behind the rail", () => {
+  const [low, high] = luma()["mustafar-day.jpg"].rail;
+  assert.ok(high - low <= 110, `luma ${low} to ${high}`);
+});
+
+test("luma: the gallery recipe counts the pictures and themes there are", () => {
+  const recipe = readFileSync(new URL("../herdr/RECIPE.md", import.meta.url), "utf8");
+  const pictures = Object.values(SCENES).flatMap((s) => Object.values(s.walls)).length;
+  const themes = readdirSync(new URL("../herdr/themes/", import.meta.url)).filter((f) => f.endsWith(".json")).length;
+  assert.match(recipe, new RegExp(`\\(${pictures} pictures, `));
+  assert.match(recipe, new RegExp(`\\(${themes} theme files: `));
 });

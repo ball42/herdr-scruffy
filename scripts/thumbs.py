@@ -7,7 +7,8 @@ day pictures to (130 to 171, mid-tone), and `under`, the patches a short word
 is drawn over (64x32 of the picture's own pixels, averaged) at three places in
 their order from darkest to lightest: dark (1 in 100 is darker), mid (the middle
 one) and light (1 in 100 is lighter). tests/term-ink.test.js reads terminal
-words over them. Run by hand after a picture changes,
+words over them. `rail` is the 1st and 99th percentile luma of the right quarter,
+behind the rail's names. Run by hand after a picture changes,
 then commit the output:  python3 scripts/thumbs.py   (needs Pillow)"""
 import hashlib
 import json
@@ -35,6 +36,16 @@ def under(img):
     return {k: "#%02x%02x%02x" % patches[int(len(patches) * p)] for k, p in at.items()}
 
 
+def rail(img):
+    hist = img.convert("L").crop((round(img.width * 0.75), 0, img.width, img.height)).histogram()
+    out, seen, total = [], 0, sum(hist)
+    for v, n in enumerate(hist):
+        seen += n
+        while len(out) < 2 and seen > total * (0.01, 0.99)[len(out)]:
+            out.append(v)
+    return out
+
+
 scenes = (ROOT / "herdr/mods/herdr-signals/scenes.js").read_text()
 pictures = sorted(set(re.findall(r'"backgrounds/([\w.-]+\.jpg)"', scenes)))
 out = ROOT / "herdr/backgrounds/thumbs"
@@ -44,6 +55,7 @@ for name in pictures:
     img = Image.open(ROOT / "herdr/backgrounds" / name).convert("RGB")
     luma[name] = {
         "luma": round(ImageStat.Stat(img.convert("L").resize((302, 196))).mean[0], 1),
+        "rail": rail(img),
         "under": under(img),
         "sha256": hashlib.sha256((ROOT / "herdr/backgrounds" / name).read_bytes()).hexdigest(),
     }

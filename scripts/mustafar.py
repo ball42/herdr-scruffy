@@ -267,6 +267,11 @@ def day():
     land(img, 60, 190, 2000, 3400)
     near = 11 * min(1, W / H * 1964 / 3024)  # a tall picture sees the ground closer in
     land(img, near, 60, 2400, 3000)
+    # Drifting ash dulls the right end, where the rail's faint names sit over it.
+    ash = Image.new("L", (256, 1))
+    for i in range(256):
+        ash.putpixel((i, 0), round(255 * 0.28 * smooth(0.64, 0.76, i / 255)))
+    img = Image.composite(Image.new("RGB", (W, H), hexrgb("#968c85")), img, ash.resize((W, H), Image.BICUBIC))
     img = img.resize((OW, OH), Image.LANCZOS)
     g = Image.frombytes("L", (OW, OH), random.Random(11).randbytes(OW * OH)).filter(ImageFilter.GaussianBlur(0.8))
     img = ImageChops.add(img, Image.merge("RGB", [ImageOps.autocontrast(g)] * 3).point(lambda v: v // 26), 1, -5)

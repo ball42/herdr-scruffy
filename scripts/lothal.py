@@ -287,6 +287,35 @@ def meadow(x, z):
     return lerp(GRASS, GREEN, 0.55 * smooth(0.44, 0.66, fbm(x * 0.045 + 50, z * 0.06, 2)))
 
 
+def soil(x, z, slope_x, slope_z):
+    """The ground's colour at a place, by its slope, with the track worn into it."""
+    lam = max(0.0, (slope_x * LX + LY + slope_z * LZ) / math.sqrt(1 + slope_x * slope_x + slope_z * slope_z))
+    lit = shade(x, z)
+    t = (0.25 + 0.95 * lam) * (1 - SHADE * (1 - lit)) + 0.30 * wind(x, z) * smooth(260, 60, z)
+    col = lerp(GRASS_DARK, meadow(x, z), t)
+    on = smooth(0.62, 0.42, abs(x - path(z))) if z < FARM[1] - 1.5 else 0
+    if on:
+        rut = smooth(0.12, 0.03, abs(abs(x - path(z)) - 0.26))
+        col = lerp(col, lerp(DUST_DARK, DUST, (0.35 + 0.8 * lam) * (1 - SHADE * (1 - lit)) - 0.28 * rut + 0.5 * (noise(x * 9, z * 5) - 0.5)), on)
+    return lerp(col, AIR, haze(z))
+
+
+def track(d, z0, z1):
+    """The track between two distances, over the plain, in patches too small to see."""
+    z = z0
+    while z > z1:
+        zn = z * 0.9975
+        cols = max(24, int(1.4 * F / z / (5 * S)))
+        far, near = ([(path(q) + 1.4 * (c / cols - 0.5)) for c in range(cols + 1)] for q in (z, zn))
+        back, front = [height(x, z) for x in far], [height(x, zn) for x in near]
+        for c in range(cols):
+            run = near[c + 1] - near[c]
+            col = soil(near[c], zn, -(front[c + 1] - front[c]) / run, -(back[c] - height(far[c], zn)) / (z - zn))
+            d.polygon([project(far[c], back[c], z), project(far[c + 1], back[c + 1], z), project(near[c + 1], front[c + 1], zn),
+                       project(near[c], front[c], zn)], fill=col, outline=col)
+        z = zn
+
+
 def ground(d, z0, z1):
     """The plain between two distances, as lit patches."""
     cols, z, prev = (460, z0, None) if z0 < 30 else (230, z0, None)
@@ -296,20 +325,10 @@ def ground(d, z0, z1):
             x = (c / cols - 0.5) * 1.66 * z
             line.append((x, height(x, z)))
         if prev:
-            f = haze(z)
             for c in range(cols):
                 (xa, ha), (xb, hb), (xc, hc), (xe, he) = prev[0][c], prev[0][c + 1], line[c + 1], line[c]
                 run = (xc - xe) or 1
-                nx, nz = -(hc - he) / run, -(ha - he) / (prev[1] - z)
-                lam = max(0.0, (nx * LX + LY + nz * LZ) / math.sqrt(1 + nx * nx + nz * nz))
-                lit = shade(xe, z)
-                t = (0.25 + 0.95 * lam) * (1 - SHADE * (1 - lit)) + 0.30 * wind(xe, z) * smooth(260, 60, z)
-                col = lerp(GRASS_DARK, meadow(xe, z), t)
-                on = smooth(0.62, 0.42, abs(xe - path(z))) if z < FARM[1] - 1.5 else 0
-                if on:
-                    rut = smooth(0.12, 0.03, abs(abs(xe - path(z)) - 0.26))
-                    col = lerp(col, lerp(DUST_DARK, DUST, (0.35 + 0.8 * lam) * (1 - SHADE * (1 - lit)) - 0.28 * rut + 0.5 * (noise(xe * 9, z * 5) - 0.5)), on)
-                col = lerp(col, AIR, f)
+                col = soil(xe, z, -(hc - he) / run, -(ha - he) / (prev[1] - z))
                 d.polygon([project(xa, ha, prev[1]), project(xb, hb, prev[1]), project(xc, hc, z), project(xe, he, z)], fill=col, outline=col)
         prev = (line, z)
         z *= 0.972 if z > 60 else 0.984 if z > 30 else 0.992
@@ -371,6 +390,7 @@ img = farm(img)
 d = ImageDraw.Draw(img)
 foot = F * EYE / (H - HZ)         # how near the bottom edge of the picture looks
 ground(d, FARM[1] - 1.6, min(2.6, foot * 0.8))
+track(d, FARM[1] - 1.6, min(2.6, foot * 0.8))
 grass(d, FARM[1] - 1.5, min(3.0, foot * 0.8), blades)
 img = img.resize((OW, OH), Image.LANCZOS)
 g = Image.frombytes("L", (OW, OH), random.Random(11).randbytes(OW * OH)).filter(ImageFilter.GaussianBlur(0.8))

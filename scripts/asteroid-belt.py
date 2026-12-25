@@ -383,7 +383,8 @@ if DAY:
 
 # ---- Night: the belt seen from inside it, against a star half hidden by the rocks.
 def night():
-    DW, DH = 2 * W, 2 * H                  # drawn at double size and scaled down
+    K = max(2, math.ceil(6048 / W))        # drawn at double size and scaled down; a smaller picture just as large,
+    DW, DH = K * W, K * H                  # since a rock's craters and boulders are counted in pixels
     Z = DW / 6048                          # one pixel of the full-size drawing
     SX, SY = 0.872 * DW, 0.165 * DH        # the star, high on the right
     VX, VY = 0.80 * DW, 0.245 * DH         # where the belt runs away to, just short of it

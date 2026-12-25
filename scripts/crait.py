@@ -18,7 +18,8 @@ args = [a for a in sys.argv[1:] if a != "--day"]
 DAY = "--day" in sys.argv
 OUT = args[0] if args else "crait.jpg"
 OW, OH = (int(args[1]), int(args[2])) if len(args) > 2 else (3024, 1964)
-W, H = OW * 2, OH * 2
+K = max(2, math.ceil(6048 / OW))   # a small picture is drawn as large as the default one, so nothing fine is lost
+W, H = OW * K, OH * K
 S = W / 6048                      # one unit of line width
 F, CX, HZ = 0.62 * W, 0.50 * W, 0.50 * H
 EYE = 3.0                         # the viewer's height over the flat
@@ -175,7 +176,7 @@ def land(img, z0, z1, steps, cols=1100):
             if up < 0.6:  # rock: level beds with salt caught on them
                 if low <= mid:  # it faces away
                     continue
-                parts = max(1, min(160, int((low - mid) / (9 * S))))
+                parts = max(1, min(600, int((low - mid) / (2.5 * S))))  # fine enough for the salt's edges
                 for p in range(parts):
                     t0, t1 = p / parts, (p + 1) / parts
                     h = (a + b) / 2 + ((c + e) - (a + b)) / 2 * (t0 + t1) / 2
