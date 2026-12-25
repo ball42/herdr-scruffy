@@ -612,6 +612,25 @@ test("make-layout keeps the existing file's link_handlers, with or without --sce
   }
 });
 
+test("make-layout keeps the existing file's terminal_menu and toast, with or without --scenes", () => {
+  const h = homes();
+  const f = join(h.dir, "scruffy.json");
+  for (const extra of [[], ["--scenes", SCENE_FILE]]) {
+    assert.equal(build(h, ...extra).status, 0);
+    writeFileSync(f, JSON.stringify({ ...read(f), terminal_menu: "my-menu", toast: "my-toast" }));
+    assert.equal(build(h, ...extra).status, 0);
+    assert.deepEqual([read(f).terminal_menu, read(f).toast], ["my-menu", "my-toast"]);
+    const focus = read(join(h.kit, "layout-focus-scruffy.json"));
+    assert.equal("terminal_menu" in focus || "toast" in focus, false, "the focus file stays Herdr's main shape");
+  }
+  // Taken out by hand, they stay out; a malformed one drops.
+  for (const [terminal_menu, toast] of [[undefined, undefined], ["", 3], [null, ["my-toast"]]]) {
+    writeFileSync(f, JSON.stringify({ ...read(f), terminal_menu, toast }));
+    assert.equal(build(h).status, 0);
+    assert.equal("terminal_menu" in read(f) || "toast" in read(f), false);
+  }
+});
+
 test("make-layout drops a malformed link_handlers", () => {
   for (const bad of ["viewer", ["viewer", 3], { viewer: true }, null]) {
     const h = homes();

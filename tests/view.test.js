@@ -266,6 +266,17 @@ test("stepPlan: the link mods on the shown layout survive both view switches", (
   assert.equal(pass({ ...g.write, link_handlers: [1] }, { viewWant: "focus" }).write.link_handlers, undefined, "a malformed one drops");
 });
 
+test("stepPlan: a hand-set terminal_menu and toast on the shown layout survive both view switches", () => {
+  const own = { terminal_menu: "my-menu", toast: "my-toast" };
+  const g = pass({ ...dressed(), ...own }, { viewWant: "grid" });
+  assert.deepEqual([g.write.terminal_menu, g.write.toast], ["my-menu", "my-toast"], "focus to grid");
+  const f = pass(g.write, { viewWant: "focus" });
+  assert.equal(isGridTree(f.write), false);
+  assert.deepEqual([f.write.terminal_menu, f.write.toast], ["my-menu", "my-toast"], "grid back to the install-time focus tree");
+  const bad = pass({ ...g.write, terminal_menu: "", toast: 3 }, { viewWant: "focus" }).write;
+  assert.equal("terminal_menu" in bad || "toast" in bad, false, "a malformed one drops");
+});
+
 test("stepPlan: focus without a focus tree is a fallback the caller notes", () => {
   const shown = dress(gridLayout(focusTree(), spec()), { scene: "naboo" });
   const p = pass(shown, { viewWant: "focus" }, { focus: null, main: MAIN_NODE });
