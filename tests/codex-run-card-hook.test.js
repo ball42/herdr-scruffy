@@ -34,6 +34,17 @@ function fixture(t, enabled = true) {
       assert.equal(result.status, 0, result.stderr);
       return result.stdout;
     },
+    /** The same, for an agent that has closed since: the hook's parent is a process that ends with it. */
+    closed(event, fields = {}, terminal = "t7") {
+      const run = `process.exit(require("node:child_process").spawnSync(process.execPath, [${JSON.stringify(script)}], { stdio: "inherit" }).status)`;
+      const result = spawnSync(process.execPath, ["-e", run], {
+        env: { ...process.env, HOME: home, HC_TERMINAL_ID: terminal },
+        input: JSON.stringify({ hook_event_name: event, session_id: "session-a", ...fields }),
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    },
     read: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
@@ -292,7 +303,9 @@ const mark = (f, session = "session-a") => {
 test("Codex: a SessionStart that landed is recorded, and the first prompt adds nothing", (t) => {
   const f = fixture(t);
   assert.equal(given(f.fire("SessionStart")).hookEventName, "SessionStart");
-  assert.deepEqual({ ...mark(f), at: 0 }, { session_id: "session-a", state: "given", at: 0 });
+  const { agent, ...m } = mark(f);
+  assert.deepEqual({ ...m, at: 0 }, { session_id: "session-a", state: "given", at: 0 });
+  assert.equal(agent.pid, process.pid, "the process the hook ran for");
   assert.equal(f.fire("UserPromptSubmit", { prompt: "hi" }), "");
   f.fire("Stop", { last_assistant_message: "Done." });
   assert.equal(mark(f).state, "given");
@@ -345,13 +358,35 @@ test("Codex: a mark a week old goes at the next SessionStart, but a live session
   const path = (s) => join(marks(f), `codex-${s}.json`);
   const old = new Date(Date.now() - 8 * 86_400_000);
   f.fire("SessionStart");
-  f.fire("SessionStart", { session_id: "session-gone" });
+  f.closed("SessionStart", { session_id: "session-gone" });
   utimesSync(path("session-a"), old, old);
   utimesSync(path("session-gone"), old, old);
   f.fire("UserPromptSubmit", { prompt: "still here" });
   assert.ok(statSync(path("session-a")).mtimeMs > old.getTime() + 86_400_000);
   f.fire("SessionStart", { session_id: "session-new" });
   assert.deepEqual(readdirSync(marks(f)).sort(), ["codex-session-a.json", "codex-session-new.json"]);
+});
+
+test("Codex: a session open for over a week with no prompt keeps its mark while its agent runs, and gets no second copy", (t) => {
+  const f = fixture(t);
+  const path = (s) => join(marks(f), `codex-${s}.json`);
+  const old = new Date(Date.now() - 8 * 86_400_000);
+  f.fire("SessionStart");
+  utimesSync(path("session-a"), old, old);
+  f.fire("SessionStart", { session_id: "session-new" });
+  assert.equal(f.fire("UserPromptSubmit", { prompt: "back again" }), "");
+  assert.equal(mark(f).state, "given");
+  // One from before marks named their process gets it at its session's next prompt.
+  const { agent, ...bare } = mark(f);
+  writeFileSync(path("session-a"), JSON.stringify({ ...bare, state: "late" }));
+  assert.equal(f.fire("UserPromptSubmit", { prompt: "more" }), "");
+  assert.deepEqual(mark(f), { ...bare, state: "late", agent });
+  // Its number given to a later process: that one isn't the agent, so the session has closed.
+  const m = mark(f);
+  writeFileSync(path("session-a"), JSON.stringify({ ...m, agent: { ...m.agent, started: m.agent.started - 60_000 } }));
+  utimesSync(path("session-a"), old, old);
+  f.fire("SessionStart", { session_id: "session-new" });
+  assert.equal(mark(f), null);
 });
 
 test("Codex with run_cards off never blocks a long section", (t) => {
