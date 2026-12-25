@@ -259,6 +259,37 @@ test("a retired copy's strip says the layout is retired", async () => {
   setActiveScenes(null);
 });
 
+test("a retired copy's strip has a button to scruffy, which works after the one switch went unheard", async () => {
+  const lab = withBlock({ layout: "lab", scenes: SCENE_FILE });
+  const { view, cx } = await start({ layout: "lab", scenes: SCENE_FILE }, { layoutName: "lab", tree: lab });
+  const button = () => {
+    const all = [];
+    const walk = (el) => {
+      if (!el || typeof el !== "object" || !Array.isArray(el.calls) || all.includes(el)) return;
+      all.push(el);
+      for (const [, ...args] of el.calls) args.flat().forEach(walk);
+    };
+    walk(view.render(fakeCx()));
+    return all.find((el) => el.calls.some(([m, id]) => m === "id" && id === "leave-retired"));
+  };
+  assert.equal(button(), undefined, "no scruffy layout to go to");
+  host.layouts = ["lab", "scruffy"];
+  await quiet(cx, 11_000);
+  host.runs = [];
+  const el = button();
+  assert.ok(el, "a button");
+  assert.ok(el.calls.some((c) => JSON.stringify(c).includes("open scruffy")), "with words");
+  const click = el.calls.find(([m]) => m === "on_click")[1];
+  click({}, cx);
+  click({}, cx);
+  assert.deepEqual(host.runs, [["layout.switch", { name: "scruffy" }], ["layout.switch", { name: "scruffy" }]], "each press asks again");
+  setActiveScenes(null);
+  const live = await start(FILE_BLOCK, { tree: coreTree(), files: { [SCENE_FILE]: sceneFile(["fixture-scene"]) } });
+  const text = JSON.stringify(live.view.render(fakeCx()), (_k, v) => (typeof v === "function" ? undefined : v));
+  assert.ok(!text.includes("leave-retired"), "scruffy's own strip has none");
+  setActiveScenes(null);
+});
+
 test("a window on a layout that is no kit layout (main, lab, the old bare layout): a scene request switches to scruffy", async () => {
   for (const name of ["main", "lab"]) {
     const { cx } = await start({}, { tree: coreTree() });
