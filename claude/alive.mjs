@@ -10,7 +10,7 @@ const LSTART = /^\s*(\d+)\s+(\w{3} \w{3} +\d+ [\d:]+ \d{4})\s+(.+)$/;
 function look(pid) {
   try {
     // UTC, so a change of clocks between two looks doesn't move the start.
-    const out = execFileSync("/bin/ps", ["-o", "ppid=,lstart=,comm=", "-p", String(pid)], { env: { LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync("/bin/ps", ["-o", "ppid=,lstart=,comm=", "-p", String(pid)], { env: { LC_ALL: "C", TZ: "UTC" }, encoding: "utf8", timeout: 1000, stdio: ["ignore", "pipe", "ignore"] });
     const [, parent, at, name] = LSTART.exec(out.trimEnd());
     return { parent: Number(parent), started: Date.parse(`${at} UTC`), name: basename(name) };
   } catch {

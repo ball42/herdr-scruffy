@@ -376,6 +376,11 @@ test("Codex: a session open for over a week with no prompt keeps its mark while 
   f.fire("SessionStart", { session_id: "session-new" });
   assert.equal(f.fire("UserPromptSubmit", { prompt: "back again" }), "");
   assert.equal(mark(f).state, "given");
+  // One from before marks named their process gets it at its session's next prompt.
+  const { agent, ...bare } = mark(f);
+  writeFileSync(path("session-a"), JSON.stringify({ ...bare, state: "late" }));
+  assert.equal(f.fire("UserPromptSubmit", { prompt: "more" }), "");
+  assert.deepEqual(mark(f), { ...bare, state: "late", agent });
   // Its number given to a later process: that one isn't the agent, so the session has closed.
   const m = mark(f);
   writeFileSync(path("session-a"), JSON.stringify({ ...m, agent: { ...m.agent, started: m.agent.started - 60_000 } }));

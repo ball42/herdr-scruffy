@@ -25,14 +25,19 @@ function readMark(file) {
   }
 }
 
-function writeState(file, session, state) {
+function writeState(file, session, state, more = {}) {
   mkdirSync(join(file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  const write = (mark) => { writeFileSync(tmp, JSON.stringify(mark) + "\n"); renameSync(tmp, file); };
-  const mark = { session_id: session, state, at: Date.now() };
-  write(mark); // first without the agent: finding it takes a ps, and the hook can be stopped
+  writeFileSync(tmp, JSON.stringify({ session_id: session, state, at: Date.now(), ...more }) + "\n");
+  renameSync(tmp, file);
+}
+
+/** Adds the session's process to its mark, once, so prune can tell that it is open. Last, since it takes a ps and the hook can be stopped. */
+function nameAgent(file) {
+  const mark = readMark(file);
+  if (!mark || mark.agent) return;
   const agent = agentProcess();
-  if (agent) write({ ...mark, agent });
+  if (agent) writeState(file, mark.session_id, mark.state, { at: mark.at, agent });
 }
 
 /** Codex marks untouched for a week go, except one whose agent still runs: a session can wait that long for its next prompt. */
@@ -70,6 +75,7 @@ export function cardRules(input, { kit, hook, give }) {
     give();
     if (!file) return;
     writeState(file, session, "given");
+    nameAgent(file);
     prune(kit);
     return;
   }
@@ -77,6 +83,7 @@ export function cardRules(input, { kit, hook, give }) {
   const state = readMark(file)?.state ?? null;
   if (state === "given" || state === "late") {
     if (event === "UserPromptSubmit" && Date.now() - statSync(file).mtimeMs > FRESH_MS) utimesSync(file, new Date(), new Date());
+    if (event === "UserPromptSubmit") nameAgent(file);
     return;
   }
   if (state === null && startedBefore(hook, input.transcript_path)) {
@@ -87,4 +94,5 @@ export function cardRules(input, { kit, hook, give }) {
   } else if (state === null) {
     writeState(file, session, "missed");
   }
+  if (event === "UserPromptSubmit") nameAgent(file);
 }
