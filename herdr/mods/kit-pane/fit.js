@@ -42,6 +42,27 @@ export const LABEL_SHORT = 80;
 const HINT_MAX = 220;
 const ASK_MAX = 320;
 
+/** The least px of the folder's last part worth drawing. */
+export const FOLDER_LEAST = 40;
+
+/**
+ * What a title bar with `room` px left for it says of the folder `path` ("~/code/kit"): all of it, else its last parts
+ * after a "…", else its last part alone, which the bar cuts at its end. Null when not even FOLDER_LEAST px of that
+ * would show: a lone "…" reads as a cut name.
+ */
+export function folderText(path, room) {
+  if (!path) return null;
+  const fits = (s) => textPx(s, METRICS.TEXT) <= room;
+  if (fits(path)) return path;
+  const parts = path.split("/").filter(Boolean);
+  for (let i = 1; i < parts.length; i++) {
+    const s = `…/${parts.slice(i).join("/")}`;
+    if (fits(s)) return s;
+  }
+  const own = parts.at(-1) ?? path;
+  return fits(own) || room >= FOLDER_LEAST ? own : null;
+}
+
 const text = (s, px, max = Infinity) => Math.min(textPx(s, px), max);
 
 /**
@@ -76,7 +97,7 @@ export function tileNeed(parts, plan) {
   if (parts.pin && has("pin")) items.push(textPx("⚲", M.TEXT));
   if (has("name")) items.push(text(parts.name, M.TEXT, plan.nameMax));
   if (parts.hint && has("hint")) items.push(text(parts.hint, M.TEXT, HINT_MAX));
-  if (parts.folder && has("folder")) items.push(0); // flex_1: it shrinks to nothing, but keeps its gap
+  if (parts.folder && has("folder")) items.push(0); // flex_1: it shrinks to nothing, but keeps its gap (tilePlan `folder` says what it draws)
   if (parts.model && has("model")) items.push(textPx(parts.model[plan.model], M.TINY) + M.CHIP);
   if (parts.spinner) items.push(M.SPINNER);
   const b = parts.blocked;
@@ -114,9 +135,9 @@ export const noteText = (n, plan) => (plan?.note === "short" && n.short) || n.fu
  * What a tile's header draws at `width` px: `{drop, model, nameMax, labelMax, word, note, go, behind, small, need}`,
  * `drop` the set of parts left out (STEPS' keys), `model` the chip's size ("full", "short", "letter"),
  * `word` the blocked state's words ("full" or "short"), `note` the run's notes' ("full" or "short"),
- * `behind` Open's ("full", "short" or "count"), `small` whether the header's gaps are the small ones, `tight` whether its buttons' sides are.
+ * `behind` Open's ("full", "short" or "count"), `small` whether the header's gaps are the small ones, `tight` whether its buttons' sides are, `folder` the words for the folder (folderText), null for none.
  * Null while the width is unknown: the header is drawn as it always was.
- * @param parts {icon, pin, name, hint, folder, model: {full, short, letter}|null, spinner,
+ * @param parts {icon, pin, name, hint, folder: its path, after: the px of each part after Open, which only the folder gives way to, model: {full, short, letter}|null, spinner,
  *   blocked: {card, word, short, waited, ask}|null,
  *   run: {label, notes: [{full, short, onGo}] (onGo: it can move to the Run button's tooltip), go, goShort, goLeast, all, log, logShort, copy, x, more}|null (the shorts: a button that waits), behind: {full, short, count}|null}
  */
@@ -130,13 +151,25 @@ export function tilePlan(width, parts) {
     plan = planOf(given, parts);
   }
   // A big part given up late can leave room for a smaller one that went before it: put back what
-  // still fits, the last given up first. Not the folder: it would come back as an empty gap.
-  for (const step of [...given].reverse().filter((s) => s !== "folder")) {
-    const less = given.filter((s) => s !== step);
-    const back = planOf(less, parts);
-    if (back.need > width) continue;
-    given.splice(given.indexOf(step), 1);
-    plan = back;
+  // still fits, the last given up first. Not the folder: folderText says whether it has room.
+  const putBack = () => {
+    for (const step of [...given].reverse().filter((s) => s !== "folder")) {
+      const less = given.filter((s) => s !== step);
+      const back = planOf(less, parts);
+      if (back.need > width) continue;
+      given.splice(given.indexOf(step), 1);
+      plan = back;
+    }
+  };
+  putBack();
+  if (parts.folder && !plan.drop.has("folder")) {
+    const gap = !plan.small ? METRICS.GAP : plan.tight ? METRICS.GAP_TIGHT : METRICS.GAP_SMALL;
+    const words = folderText(parts.folder, width - plan.need - (parts.after ?? []).reduce((s, px) => s + px + gap, 0));
+    if (words === null) {
+      given.push("folder"); // its gap goes too, which may be the room another part needs
+      plan = planOf(given, parts);
+      putBack();
+    } else plan.folder = words;
   }
   // A step that saved nothing (the part wasn't there) needn't show: keep only drops of parts that exist.
   for (const k of [...plan.drop]) if (!present(parts, k)) plan.drop.delete(k);
@@ -145,7 +178,7 @@ export function tilePlan(width, parts) {
 
 /** The plan with the `given` steps (in STEPS' order) taken, and the px it needs. */
 function planOf(given, parts) {
-  const plan = { drop: new Set(), model: "full", nameMax: NAME_MAX, labelMax: LABEL_MAX, word: "full", note: "full", go: "full", behind: "full", small: false, tight: false, need: 0 };
+  const plan = { drop: new Set(), model: "full", nameMax: NAME_MAX, labelMax: LABEL_MAX, word: "full", note: "full", go: "full", behind: "full", small: false, tight: false, folder: null, need: 0 };
   for (const step of given) {
     const [key, how] = step.split(":");
     if (step === "tight") plan.tight = true;

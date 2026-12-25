@@ -34,7 +34,8 @@ function blocked(over = {}) {
 }
 
 const hasIcon = (el) => walk(el).some((e) => call(e, "svg_path") === "icons/claude.svg");
-const hasFolder = (el) => words(el).some((w) => w.endsWith("/some/deep/repo"));
+const folderIn = (el) => words(el).find((w) => /(^|\/)repo$/.test(w));
+const hasFolder = (el) => Boolean(folderIn(el));
 
 /** The tile drawn at `width` px, as Herdr reports it through on_size_change. */
 function tileAt(width, agents = [blocked()]) {
@@ -80,7 +81,7 @@ test("a 4-column tile (about 300 px) gives up all it can, and Open keeps its gly
   // Narrower still, the icon gives way before the name, the state or the buttons.
   const less = tileAt(285).el;
   assert.ok(!hasIcon(less) && !hasFolder(less) && byId(less, "kp-run-p1") && words(byId(less, "kp-behind-p1")).includes("▶ 2 · Open"));
-  assert.ok(hasIcon(tileAt(400).el) && hasFolder(tileAt(400).el));
+  assert.ok(hasIcon(tileAt(400).el) && hasFolder(tileAt(1100).el));
 });
 
 test("a narrow tile whose Run and Open wait for the focus view keeps both, in shorter words", () => {
@@ -117,7 +118,7 @@ test("before Herdr reports the width, the header is drawn as before", () => {
 
 test("tilePlan gives way in order: the repeats, then the extra buttons, then words get shorter", () => {
   const parts = {
-    icon: true, pin: false, name: "alpha-repo-worker", hint: "fix the flaky test", folder: true,
+    icon: true, pin: false, name: "alpha-repo-worker", hint: "fix the flaky test", folder: "~/code/repo",
     model: { full: "Opus 5.5", short: "Opus", letter: "O" }, spinner: false,
     blocked: { card: true, word: "Needs you", short: "Needs you", waited: "· 4m", ask: "Run the build and tell me what it says?" },
     run: { label: "▶ Build the production site bundle", notes: [], go: "▶ Run", all: null, log: false, copy: "Copy", x: true, more: "+1 on the rail" },
@@ -280,4 +281,53 @@ test("the Run row's own words never outgrow what the plan counted: the header is
     assert.ok(wide <= width + 1, `${what} at ${width}: drawn ${wide}, planned ${view.plan.need}`);
     assert.equal(call(dots, "id"), "kp-menu-p1");
   }
+});
+
+const calm = (over = {}) => blocked({ name: "alpha", status: "idle", attention: { kind: null }, card: null, ask: null, hint: null, runs: [], ...over });
+test("a title bar draws the folder with its last part readable, or not at all", async () => {
+  const { across, around } = await import("./support/across.js");
+  const { kidsOf } = await import("./support/layout.js");
+  const seen = new Set();
+  const KINDS = {
+    calm: calm(), "with a hint": calm({ hint: "fix the flaky test" }), working: calm({ status: "working" }), snoozed: calm({ snoozed: true, snooze_until: Date.now() + 3e6 }),
+    done: calm({ status: "done", attention: { kind: "done", since: 1 }, card: "ask", ask_text: "Shall I go on and publish it?" }),
+    hidden: calm({ runs: [card("Build")] }), blocked: blocked({ runs: [] }),
+  };
+  for (const [what, a] of Object.entries(KINDS)) for (let width = 190; width <= 900; width += 7) {
+    const { view } = tileAt(width, [a]);
+    if (what === "hidden") host.shared["kit.runsDismissed"] = { "t1:Build": true };
+    const el = view.render(fakeCx());
+    const [said] = kidsOf(el);
+    const kids = kidsOf(said);
+    const said1 = folderIn(el) ?? words(el).find((w) => w.includes("…") && !/Waking|Opening/.test(w));
+    seen.add(said1);
+    if (!said1) continue;
+    const at = kids.findIndex((k) => words(k)[0] === said1);
+    assert.ok(/(^~|^…)\/.*repo$|^repo$/.test(said1), `${what}, ${width}: "${said1}"`);
+    const others = kids.filter((_, i) => i !== at).reduce((s, k) => s + across(k) + call(el, "gap"), 0);
+    const room = width - around(el) - others - across(kidsOf(el)[1]) - call(el, "gap");
+    assert.ok(room >= textPx(said1, 12) - 1, `${what}, ${width}: "${said1}" needs ${textPx(said1, 12)}, has ${room}`);
+  }
+  assert.ok(seen.has("~/some/deep/repo") && seen.has("…/deep/repo") && seen.has("…/repo") && seen.has(undefined), [...seen].join(" | "));
+});
+
+test("the folder's last part, when it alone is too long, is cut at its end and never under 40 px", async () => {
+  const { FOLDER_LEAST, folderText } = await import("../herdr/mods/kit-pane/fit.js");
+  assert.equal(FOLDER_LEAST, 40);
+  assert.equal(folderText("~/code/a-very-long-repository-name", 39), null);
+  assert.equal(folderText("~/code/a-very-long-repository-name", 90), "a-very-long-repository-name", "the title bar cuts it");
+  assert.equal(folderText("~/code/kit", 12), null, "a short one with no room for it isn't cut to a mark");
+  assert.equal(folderText("~/code/kit", 30), "…/kit");
+  assert.equal(folderText("~", 9), "~");
+  assert.equal(folderText("/", 9), "/");
+  assert.equal(folderText("", 200), null);
+  assert.equal(folderText("folder hidden", 200), "folder hidden");
+});
+
+test("two tiles of 338 and 227 px with a short name show the folder's name or none", () => {
+  for (const width of [338, 227]) {
+    const { el } = tileAt(width, [calm()]);
+    assert.ok(!words(el).some((w) => w === "…" || w === "…/"), words(el).join(" | "));
+  }
+  assert.ok(hasFolder(tileAt(338, [calm()]).el));
 });
