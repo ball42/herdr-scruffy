@@ -49,7 +49,7 @@ import { barTheme, tintOf } from "./bars.js";
 import { hereTones } from "./colour.js";
 import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes, sceneFor } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { ALERT_SEP, JUMP_DIALOG, JUMP_PAST_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { ALERT_SEP, JUMP_DIALOG, JUMP_PAST_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, spareRoom, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyLimits, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -2827,7 +2827,9 @@ export default class Signals extends View {
     const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs), s.blocked > 0);
     const level = plan.level;
     const shortCounts = level === "icons";
-    const wrongText = wrong && (shortCounts ? wrong.icons : wrong.text);
+    // Even beside glyph buttons, config.json's problem keeps its words while there is room for them.
+    const wordsFit = () => (wrong.text.length - wrong.icons.length) * METRICS.CHAR_PX <= spareRoom(width, left, sceneName, grid, buttons, sharing, plan);
+    const wrongText = wrong && (shortCounts && !wordsFit() ? wrong.icons : wrong.text);
     if (wrong) parts.splice(configAt, 0, warn("config-note", wrongText, wrong.tip));
     parts.splice(countsAt, 0, ...(shortCounts ? stripCounts(...countArgs(true)) : fullCounts));
     if (quiet && !shortCounts) parts.splice(countsAt, 0, div().text_color(t.dim).child("all quiet"));

@@ -257,6 +257,12 @@ export function stripFit(width, left, scene, grid, addons = [], share = false) {
   return "icons";
 }
 
+/** The px a strip has over once `plan` (stripPlan) is drawn, below 0 when it doesn't fit. Same args as stripFit; 0 for a width not known. */
+export function spareRoom(width, left, scene, grid, addons, share, plan) {
+  if (typeof width !== "number" || !Number.isFinite(width) || width <= 0) return 0;
+  return width - needPx(plan.level, left, scene, grid, addons, share, plan.hide, plan.drop);
+}
+
 /**
  * One footer meter as stripPlan sees it, or null for a view with nothing: `used` is the % of the reading
  * the icons level shows (tighterReading; -1 for a placeholder), `over` whether either window is past its

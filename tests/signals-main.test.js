@@ -1978,6 +1978,7 @@ test("a misspelt key is named on the strip, in the foreground colour, with the r
   assert.match(n.tip, /^rail_ordr isn't a setting, so it does nothing\. Did you mean rail_order\?\nlook\.glas isn't .* look\.glass\?\n~\/\.config\/herdr-kit\/config\.json$/);
   assert.equal(n.ink, JSON.parse(host.themeJson).colors?.foreground ?? JSON.parse(host.themeJson).foreground);
   assert.equal(said(named(strip(view, cx, 300), "config-note")).text, "⚠ config", "the narrowest strip");
+  assert.equal(said(named(strip(view, cx, 540), "config-note")).text, "⚠ config: rail_ordr? Try rail_order (+1 more)", "glyph buttons, and room for the words");
   host.files[CONFIG] = '{"rail_order":"active"}';
   await quiet(cx, 11_000);
   assert.equal(named(strip(view, cx), "config-note"), null, "fixed: it goes");
