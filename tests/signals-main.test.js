@@ -1934,6 +1934,29 @@ test("the next-agent keys follow the rail: its list in Active first, the open ca
   assert.deepEqual(keysNow(), ["a1", "a2", "a3", "a4"]);
 });
 
+test("a rail order press that moves no card leaves its reason for the rail, and takes it away again", async () => {
+  resetHost();
+  const row = (address, status) => ({ address, tab: `tab-${address}`, tab_index: 1, tab_name: address, tab_named: false, space: "s1", space_name: "one", pane: address, status, since: null, app: "claude-code", title: "", seq: 1, focused: false });
+  host.agents = [row("a1", "working"), row("a2", "idle")];
+  const { cx } = await start({}, { tree: coreTree() });
+  const note = () => host.shared["kit.railOrderNote"] ?? null;
+  const press = async (want) => { host.shared["kit.railOrderWant"] = want; await quiet(cx, 400); };
+  await press("active");
+  assert.deepEqual([note().why, note().address], ["top", "a1"]);
+  await quiet(cx, 7000);
+  assert.equal(note(), null, "it goes by itself");
+  const saved = host.writes.filter((p) => p === RAIL_ORDER).length;
+  await press("active");
+  assert.equal(note().why, "top", "the one in use: the same reason");
+  assert.equal(host.writes.filter((p) => p === RAIL_ORDER).length, saved, "and nothing to keep");
+  // A press that moves a card says nothing, and takes the last reason away.
+  host.agents = [row("a1", "idle"), row("a2", "working")];
+  await quiet(cx, 2500);
+  await press("spaces");
+  assert.equal(note(), null);
+  assert.deepEqual(host.shared["kit.railList"], ["a1", "a2"]);
+});
+
 test("a saved press holds across a restart until config rail_order is edited; a bad one is named on the strip", async () => {
   resetHost();
   const { cx, view } = await start({}, { tree: coreTree(), files: { [RAIL_ORDER]: JSON.stringify({ order: "active", config: "spaces" }) } });

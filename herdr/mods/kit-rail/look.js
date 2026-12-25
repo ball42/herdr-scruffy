@@ -535,6 +535,13 @@ export function waited(since, now = Date.now()) {
 
 /** The snooze choices the rail and the pane header offer: [choice, label]. */
 export const SNOOZE_CHOICES = [["15m", "zz 15m"], ["1h", "1h"], ["done", "till done"]];
+const END_SNOOZE = "End snooze undoes it.";
+const SNOOZE_TIPS = {
+  "15m": `Snooze for 15 minutes: no alerts, and left out of the strip's counts. ${END_SNOOZE}`,
+  "1h": `Snooze for 1 hour: no alerts, and left out of the strip's counts. ${END_SNOOZE}`,
+  done: `Snooze until it finishes or asks something new: no alerts, and left out of the strip's counts. ${END_SNOOZE}`,
+};
+// The ⋯ menu of a title bar says these too (kit-pane/menu.js); a sleeping agent's Wake is another thing.
 const SNOOZE_SAY = { "15m": "Snooze for 15 minutes", "1h": "Snooze for 1 hour", done: "Snooze until done" };
 
 /**
@@ -626,7 +633,7 @@ export function ctxEdge(m, t, inset = 6) {
 /** The "18%" beside the name once context is low (bold when critical), else null. */
 export function ctxFigure(m, t) {
   if (!m?.figure) return null;
-  const el = div().flex_none().text_size(10.5).child(m.figure);
+  const el = div().id("ctx-left").flex_none().text_size(10.5).tooltip(`${m.figure} of its context is left`).child(m.figure);
   return m.tone === "critical" ? el.font_bold().text_color(t.foreground) : el.text_color(t.muted);
 }
 
@@ -656,16 +663,19 @@ export function snoozeGlyph(color, label = "zz") {
 }
 
 /**
- * Snooze pills for a Claude's row: the three choices, or "wake" while snoozed.
+ * Snooze pills for a Claude's row: the three choices, or "end snooze" while snoozed.
  * A done or idle Claude also gets "✓ settle" (put it away until its next
  * turn), and a settled one "unsettle"; `pick` gets "settle" or "unsettle".
  */
 export function snoozeControls(t, id, a, pick) {
   const row = h_flex().flex_none().gap(4).items_center();
-  if (a?.settled) return row.child(pill(t, `${id}-unsettle`, "unsettle", () => pick("unsettle"), PILL_INK, "Unsettle"));
-  if (a?.snoozed && !a.snooze_focus) return row.child(pill(t, `${id}-wake`, "wake", () => pick(null), PILL_INK, "Wake"));
-  const settle = a?.status === "done" || a?.status === "idle" ? [pill(t, `${id}-settle`, "✓ settle", () => pick("settle"), PILL_INK, "Settle")] : [];
-  return row.children([...SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), PILL_INK, SNOOZE_SAY[c])), ...settle]);
+  if (a?.settled) return row.child(pill(t, `${id}-unsettle`, "unsettle", () => pick("unsettle"), PILL_INK, "Unsettle")
+    .tooltip("Bring it back as it was before you settled it. ✓ settle puts it away again."));
+  if (a?.snoozed && !a.snooze_focus) return row.child(pill(t, `${id}-end-snooze`, "end snooze", () => pick(null), PILL_INK, "End snooze")
+    .tooltip("Its alerts come back, and the strip counts it again. The zz pills snooze it again."));
+  const settle = a?.status === "done" || a?.status === "idle" ? [pill(t, `${id}-settle`, "✓ settle", () => pick("settle"), PILL_INK, "Settle")
+    .tooltip("You've seen it: put it away, dimmed and out of the DONE count, until its next turn. Unsettle undoes it.")] : [];
+  return row.children([...SNOOZE_CHOICES.map(([c, label]) => pill(t, `${id}-${c}`, label, () => pick(c), PILL_INK, SNOOZE_SAY[c]).tooltip(SNOOZE_TIPS[c])), ...settle]);
 }
 
 /** The needs-you glyph of the shown scene (its tones' glyph); breathes only while unseen. */

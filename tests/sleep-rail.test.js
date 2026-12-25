@@ -48,6 +48,38 @@ test("a finished Claude's card shows ☾ Sleep on hover, and a press asks herdr-
   assert.deepEqual(host.shared["kit.sleepWant"], { address: "t1", at: host.now });
 });
 
+test("each pill on a rail card says in one line what it does and how to undo it, in the ⋯ menu's words", async () => {
+  const { menuGroups } = await import("../herdr/mods/kit-pane/menu.js");
+  const drawn = (over) => { const { r, draw } = rail({ agents: [agent({ can_sleep: true, ...over })] }); r.hoverCard = "t1"; return draw(); };
+  const tip = (el, id) => { const e = byId(el, id); assert.ok(e, id); const s = call(e, "tooltip")?.[1]; assert.ok(s && !s.includes("\n"), id); return s; };
+  const say = (el, id) => call(byId(el, id), "accessibility_label")[1].replace(/, alpha$/, "");
+  const awake = drawn();
+  for (const c of ["15m", "1h", "done"]) assert.match(tip(awake, `rail-zz-t1-${c}`), /^Snooze .*End snooze undoes it\.$/);
+  assert.match(tip(awake, "rail-zz-t1-settle"), /Unsettle undoes it\.$/);
+  assert.match(tip(awake, "rail-sleep-t1"), /☾ Wake /);
+  const snoozed = drawn({ snoozed: true });
+  assert.ok(words(snoozed).includes("end snooze"));
+  assert.ok(!words(snoozed).some((w) => /wake/i.test(w)), "Wake is only for a sleeping agent");
+  assert.match(tip(snoozed, "rail-zz-t1-end-snooze"), /snooze it again/);
+  const settled = drawn({ snoozed: true, settled: true });
+  assert.match(tip(settled, "rail-zz-t1-unsettle"), /✓ settle /);
+  const menu = (m) => menuGroups({ tile: true, agent: true, ...m })[0].map((i) => i.label);
+  assert.deepEqual(["15m", "1h", "done"].map((c) => say(awake, `rail-zz-t1-${c}`)), menu({}));
+  assert.deepEqual([say(snoozed, "rail-zz-t1-end-snooze")], menu({ snoozed: true }));
+  assert.deepEqual([say(settled, "rail-zz-t1-unsettle")], menu({ snoozed: true, settled: true }));
+  const { draw } = rail({ resume: [asleep()] });
+  assert.match(tip(draw(), "resume-t8"), /☾ Sleep /);
+});
+
+test("the context figure beside a name says it is what is left", () => {
+  for (const over of [{}, { status: "idle", attention: { kind: null, since: null, pulse: false } }]) {
+    const { draw } = rail({ agents: [agent({ ctx_left: 18, ...over })] });
+    const el = walk(draw()).find((e) => call(e, "id")?.[1] === "ctx-left");
+    assert.deepEqual(words(el), ["18%"]);
+    assert.equal(call(el, "tooltip")[1], "18% of its context is left");
+  }
+});
+
 test("no ☾ Sleep where herdr-signals doesn't offer it, nor in share mode", () => {
   let { r, draw } = rail({ agents: [agent()] });
   r.hoverCard = "t1";

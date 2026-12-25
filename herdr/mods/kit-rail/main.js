@@ -1,5 +1,5 @@
 // The urgency rail: every Claude in every space, grouped by space in Herdr's
-// order, so cards stay put, or Active first (order.js, its button at the top); the focused one carries a bar (here.js). Draws from shared("herdr-kit") (published by herdr-signals).
+// order, so cards stay put, or Active first (order.js, its buttons at the top); the focused one carries a bar (here.js). Draws from shared("herdr-kit") (published by herdr-signals).
 // Click a card to expand it in place and answer the Claude from there
 // (expand.js draws it); double-click, or ↗ open, spotlights that Claude from any
 // view (land.js spotClick). Chips, strip cards and share mode go by cardClick. Props: compact
@@ -26,7 +26,7 @@ import { piece } from "./ladder.js";
 import { focusRing, lineRing, rowRing } from "./ring.js";
 import { donePlan, openPlan, runRoom } from "./run-fit.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
-import { listedAgents, nextOrder, orderButton } from "./order.js";
+import { CHOICE_GAP, HEAD_GAP, listedAgents, orderChoices, orderNote } from "./order.js";
 import { FIRST_STOP, HOOKS_COMMAND, emptyCard, hooksCard } from "./first-open.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
 import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
@@ -37,6 +37,7 @@ const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the 
 const KEYS = "KitRail";
 const TABS = { "kit-rail-next": "tab", "kit-rail-prev": "shift-tab" };
 let bound = false; // the keymap is the app's: once is enough
+const NOTE_TOP = 30; // px: just under the order buttons' row
 const BOX_EDGE = 4; // px kept in view over and under the part of an open card scrolled to
 const LOOK_MS = 200; // how often the rail looks whether the keyboard is still on it: nothing tells it when it goes
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
@@ -924,17 +925,26 @@ export default class Rail extends View {
   }
 
   /**
-   * The rail's order button (order.js), above the list so it never scrolls away: the order shown,
-   * as a glyph and a word, and a press asks herdr-signals for the other (kit.railOrderWant), which
-   * keeps it across restarts. A Tab stop; Enter does what a click does.
+   * The rail's order buttons (order.js), above the list so they never scroll away: both orders, the one in use
+   * marked ✓. A press asks herdr-signals for that one (kit.railOrderWant), which keeps it across restarts and
+   * says why when no card moved (orderSaid). Each is a Tab stop; Enter does what a click does.
    */
   orderRow(order, t) {
-    const b = orderButton(order);
-    const button = pill(t, "rail-order", b.text, () => setShared("kit.railOrderWant", nextOrder(order)), PILL_INK)
-      .tooltip(b.tip).role("button").accessibility_label(b.label).tab_index(0)
-      .focus((s) => s.border_color(t.foreground));
-    return h_flex().id("rail-order-row").flex_none().w_full().justify_end().px(8).pt(6)
-      .child(div().flex_none().rounded(4).bg(ground(t)).child(button)); // solid under its words, over a picture too
+    const { head, choices } = orderChoices(order, this.width);
+    const solid = (el) => div().flex_none().rounded(4).bg(ground(t)).child(el); // under its words, over a picture too
+    const one = (c) => pill(t, `rail-order-${c.order}`, c.text, () => setShared("kit.railOrderWant", c.order), c.on ? t.foreground : PILL_INK, c.say)
+      .tooltip(c.tip).when(c.on, (el) => el.font_semibold());
+    return h_flex().id("rail-order-row").flex_none().w_full().justify_end().items_center().gap(HEAD_GAP).px(8).pt(6)
+      .when(Boolean(head), (el) => el.child(solid(div().text_size(11).text_color(PILL_INK).child(head))))
+      .child(h_flex().flex_none().gap(CHOICE_GAP).children(choices.map((c) => solid(one(c)))));
+  }
+
+  /** Why the last press on the order buttons moved no card, just under them and over the list, so nothing shifts; null when there is nothing to say. */
+  orderSaid(agents, t) {
+    const said = orderNote(shared("kit.railOrderNote"), agents);
+    return said && div().id("rail-order-note").absolute().top(NOTE_TOP).left(8).right(8).px(8).py(4).rounded(6)
+      .border(1).border_color(t.foreground).bg(ground(t)).text_size(11).text_color(t.foreground)
+      .role("status").accessibility_label(said).child(said);
   }
 
   /** The missing-hooks card (first-open.js). Not now sets kit.hooksAway, which herdr-signals keeps across restarts. */
@@ -1107,8 +1117,8 @@ export default class Rail extends View {
       const w = size.width / (settings()?.zoom || 1);
       if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
     });
-    const parts = [this.orderRow(order, t), edge(ends.before, true), list, edge(ends.after, false)].filter(Boolean);
+    const parts = [this.orderRow(order, t), edge(ends.before, true), list, edge(ends.after, false), this.orderSaid(agents, t)].filter(Boolean);
     this.keepKeyboard(cx);
-    return fit(keys(v_flex().id("kit-rail"))).size_full().bg(t.chrome).border_l(1).border_color(t.border).children(parts);
+    return fit(keys(v_flex().id("kit-rail"))).relative().size_full().bg(t.chrome).border_l(1).border_color(t.border).children(parts);
   }
 }

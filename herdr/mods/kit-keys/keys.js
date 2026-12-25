@@ -44,7 +44,7 @@ export function chordCaps(chord) {
 
 /** The kit's actions in plain words, matching the README's key table. */
 export const KIT_LABELS = {
-  "herdr-signals.view-toggle": "Switch between focus and grid",
+  "herdr-signals.view-toggle": "Show the grid, or leave the grid",
   "herdr-signals.view-focus": "Show the focus view",
   "herdr-signals.view-grid": "Show the grid",
   "herdr-signals.scenes": "Open the scene picker: type a name to find a scene",

@@ -139,7 +139,7 @@ test("the focus view's pane header has no Open button: the terminals are already
 });
 
 test("the strip's button out of the grid is a word at every width, not an icon alone", () => {
-  for (const level of ["full", "short", "icons"]) assert.equal(buttonTexts(level, "Hoth", true).view, "▣ focus", level);
+  for (const level of ["full", "short", "icons"]) assert.equal(buttonTexts(level, "Hoth", true).view, "▣ leave grid", level);
   assert.equal(buttonTexts("icons", "Hoth", false).view, "▦", "into the grid it may be the glyph alone");
 });
 
@@ -152,9 +152,9 @@ test("viewKey reads the view key from Herdr's keys(), as keycaps", () => {
 });
 
 test("viewTip says where the button goes and its key", () => {
-  assert.equal(viewTip(true, "⇧⌘G"), "Back to the focus view (⇧⌘G)");
+  assert.equal(viewTip(true, "⇧⌘G"), "Leave the grid for the focus view (⇧⌘G)");
   assert.equal(viewTip(false, "⇧⌘G"), "Show the grid (⇧⌘G)");
-  assert.equal(viewTip(true, null), "Back to the focus view");
+  assert.equal(viewTip(true, null), "Leave the grid for the focus view");
 });
 
 test("view-key.js's chordCaps is kit-keys' own", () => {

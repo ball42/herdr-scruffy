@@ -48,7 +48,7 @@ export default class KitPane extends View {
   /** What the ⋯ menu says for this pane, or this tile. */
   groups(p, kit, { tile, lit, opening }) {
     return menuGroups({
-      tile, lit, opening, agent: Boolean(kit), snoozed: Boolean(kit?.snoozed), focused: Boolean(kit?.snooze_focus), pinned: Boolean(kit?.pinned),
+      tile, lit, opening, agent: Boolean(kit), snoozed: Boolean(kit?.snoozed), settled: Boolean(kit?.settled), focused: Boolean(kit?.snooze_focus), pinned: Boolean(kit?.pinned),
       zoomed: Boolean(p.zoomed), viewKey: shared("kit.viewKey") ?? null,
     });
   }
@@ -58,7 +58,8 @@ export default class KitPane extends View {
     const pane = p.pane;
     const snooze = (choice) => setShared("kit.snooze", snoozeSet(shared("kit.snooze"), p.terminal, choice));
     if (id.startsWith("snooze-")) snooze(id.slice(7));
-    else if (id === "wake") { if (kit?.settled) setShared("kit.settle", settleSet(shared("kit.settle"), p.terminal, kit.status)); else snooze(null); }
+    else if (id === "unsettle") setShared("kit.settle", settleSet(shared("kit.settle"), p.terminal, kit?.status));
+    else if (id === "end-snooze") snooze(null);
     else if (id === "pin") {
       const pins = shared("kit.pins") ?? [];
       setShared("kit.pins", pins.includes(p.terminal) ? pins.filter((x) => x !== p.terminal) : [...pins, p.terminal]);

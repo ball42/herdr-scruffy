@@ -8,11 +8,11 @@ const SNOOZE = [["15m", "Snooze for 15 minutes"], ["1h", "Snooze for 1 hour"], [
 
 /**
  * The menu's groups of {id, glyph, label, hint?}. Close is last, in a group of its own.
- * @param m {tile, agent: whether the kit follows it, snoozed, focused: snoozed by focus mode, which isn't woken here,
+ * @param m {tile, agent: whether the kit follows it, snoozed, focused: snoozed by focus mode, which isn't ended here, settled: put away (it counts as snoozed too),
  *   pinned, lit: this tile is the spotlight, opening: its Open already waits for the focus view, zoomed, viewKey}
  */
 export function menuGroups(m) {
-  const snooze = !m.agent ? [] : m.snoozed && !m.focused ? [{ id: "wake", glyph: "☀", label: "Wake" }]
+  const snooze = !m.agent ? [] : m.settled ? [{ id: "unsettle", glyph: "✓", label: "Unsettle" }] : m.snoozed && !m.focused ? [{ id: "end-snooze", glyph: "☀", label: "End snooze" }]
     : SNOOZE.map(([c, label]) => ({ id: `snooze-${c}`, glyph: "zz", label }));
   const rest = m.tile ? [
     [{ id: "pin", glyph: "⚲", label: m.pinned ? "Unpin" : "Pin" },

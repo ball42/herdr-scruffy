@@ -35,7 +35,7 @@ import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemo
 import { WHY_EVERY_MS, downList, downStep, holdRows, markAway, parseMachines, readDown, withReasons } from "./machines-down.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
-import { sheetKey, viewKey, viewTip } from "./view-key.js";
+import { countKeys, sheetKey, viewKey, viewTip } from "./view-key.js";
 import { ClickGuard } from "./click-guard.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend, windowLate } from "./layout.js";
@@ -63,7 +63,7 @@ import { planProgress, subagentCount } from "./rollup.js";
 import { codexTelemetry, footerCodex, indexRecords, modelChip, recordFor } from "./models.js";
 import { choose, readRotate, rotateDue, rotateHeld, rotateMinutes, withConfig } from "./rotate.js";
 import { permFiles, permStep, promptsWait } from "./perms.js";
-import { chooseRailOrder, openCard, railList, readRailOrder, validRailOrder, withRailConfig } from "./rail-order.js";
+import { ORDER_NOTE_MS, RAIL_ORDERS, chooseRailOrder, openCard, orderPress, railList, readRailOrder, validRailOrder, withRailConfig } from "./rail-order.js";
 import { ADDON_KEYS, cardName, deckBadge, markStopped, pressCommand, readAddon, readGrouped, readRunOpen, readStopped, withBadges, withGroups, withGuestButtons } from "./addons.js";
 import { checkNotes, parseCheck, parseSource, updateButton, updateChip, updateDue } from "./update.js";
 
@@ -71,7 +71,7 @@ const DEFAULTS = {
   discord_webhook: "",
   alert_colors: {},
   alert_arrow: "scroll-switch",
-  rail_order: "spaces", // the rail's order: "spaces" (Herdr's) or "active" (Active first); the rail's button overrides it (rail-order.js)
+  rail_order: "spaces", // the rail's order: "spaces" (Herdr's) or "active" (Active first); the rail's buttons override it (rail-order.js)
   done_min_seconds: 180,
   away_seconds: 120,
   grace_seconds: 60,
@@ -374,7 +374,7 @@ export default class Signals extends View {
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
       if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.strain", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
         // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
-        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.railOrderWant", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
+        setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.railOrderWant", null); setShared("kit.railOrderNote", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
       await this.loadRotate();
       await this.loadFavorites();
       await this.loadHooksAway();
@@ -399,6 +399,7 @@ export default class Signals extends View {
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.railOrderWant")) this.chooseRailOrder();
+        else this.dropOrderNote();
         if (shared("kit.hooksAway") && !this.hooksAwaySaved) { this.saveHooksAway(); cx.notify(); }
         // A card opened or closed on the rail holds its row, or lets it go.
         if (openCard(shared("kit.railOpen")) !== this.railCard) { this.railCard = openCard(shared("kit.railOpen")); this.placeRail(); }
@@ -1371,13 +1372,21 @@ export default class Signals extends View {
     setAgentOrder(order);
   }
 
-  /** The rail button's press (kit.railOrderWant). */
+  /** A press of one of the rail's order buttons (kit.railOrderWant). One that moves no card leaves why in kit.railOrderNote for the rail to say. */
   chooseRailOrder() {
     if (!this.owns() || checking() || !this.railOrder) return;
     const want = shared("kit.railOrderWant");
     setShared("kit.railOrderWant", null);
+    const why = this.model && RAIL_ORDERS.includes(want) ? orderPress(this.model.agents, this.railOrder.order, want, openCard(shared("kit.railOpen")), this.railHeld) : null;
     const next = chooseRailOrder(this.railOrder, want, this.railOrderCfg);
     if (next !== this.railOrder) this.setRailOrder(next, true);
+    if (why || shared("kit.railOrderNote")) setShared("kit.railOrderNote", why && { ...why, at: Date.now() });
+  }
+
+  /** The line about a press that moved nothing goes by itself. */
+  dropOrderNote() {
+    const at = shared("kit.railOrderNote")?.at;
+    if (at !== undefined && this.owns() && !checking() && Math.abs(Date.now() - at) >= ORDER_NOTE_MS) setShared("kit.railOrderNote", null);
   }
 
   /** One writer at a time, as saveRotate. A failure is logged: the order still holds until a restart. */
@@ -1999,10 +2008,11 @@ export default class Signals extends View {
     setShared("kit.paneNames", left.length ? left : null);
   }
 
-  /** The view key and the key sheet's as keycaps (view-key.js), as kit.viewKey and kit.sheetKey: the tooltips that leave the grid name one, the empty rail the other. */
+  /** The keys of the strip's counts (their tooltips), and the view key and the key sheet's as keycaps (view-key.js), as kit.viewKey and kit.sheetKey: the tooltips that leave the grid name one, the empty rail the other. */
   publishViewKey() {
     let list = [];
     try { list = keys(); } catch { /* no key in the tooltips */ }
+    this.countKeys = countKeys(list);
     for (const [name, key] of [["kit.viewKey", viewKey(list)], ["kit.sheetKey", sheetKey(list)]]) if ((shared(name) ?? null) !== key) setShared(name, key);
   }
 
@@ -2780,7 +2790,7 @@ export default class Signals extends View {
     const focus = shared("kit.focus");
     // The counts go in after the strip's level is known (icons draws their short forms).
     const countsAt = parts.length;
-    const countArgs = (short) => [t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx), short];
+    const countArgs = (short) => [t, s, (cx) => this.command("urgent", cx), deckAsks(this.model?.agents ?? [], null).count, Date.now(), (cx) => this.command("next-ask", cx), shared("kit.scene") ?? null, (cx) => this.command("next-ready", cx), short, this.countKeys];
     const fullCounts = stripCounts(...countArgs(false));
     const digest = digestLine(t, this.digest, Date.now(), (cx) => this.goDigest(cx));
     if (digest) parts.push(digest);
@@ -2844,7 +2854,7 @@ export default class Signals extends View {
         .when(Boolean(alert), (e) => e.flex().gap(4).child(div().text_color(t.blocked).child(`· ${alert}`)))
         .when(Boolean(chip), (e) => e.py(1).bg(chip.fill).text_color(chip.ink).font_semibold())
         .on_click((_e, bcx) => go(bcx));
-      return level === "full" ? el : el.tooltip(tip);
+      return el.tooltip(tip);
     };
     // Focus <-> grid switch (cmd-shift-g does the same where installed): a request apply() writes.
     const compact = level !== "full";

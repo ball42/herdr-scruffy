@@ -100,14 +100,14 @@ export const ALERT_SEP = " · ";
  * `short`, else the glyph alone. An `alert` ("✋ 2") follows at every level.
  */
 export function buttonTexts(level, scene, grid, pin = null, addons = [], share = false, hide = {}) {
-  const view = grid ? ["▣", "focus"] : ["▦", "grid"];
+  const view = grid ? ["▣", "leave grid"] : ["▦", "grid"];
   const look = pin === "day" ? "☀" : pin === "night" ? "☾" : "◐";
   const extra = addons.map((b) => [level === "icons" ? b.short ?? b.glyph : `${b.glyph} ${b.label}`, b.alert].filter(Boolean).join(ALERT_SEP));
   // Share mode shows its word at every level while on, as focus does.
   const sh = share ? "◍ sharing" : null;
   // `hide` ({share, view}) drops those two buttons (null text): both have keys. A share button that is on stays.
   // The grid button stays while the grid is open (it is how you leave it), as share does while on,
-  // and says "focus" at every width there: a glyph alone doesn't say it is the way out.
+  // and says "leave grid" at every width there: a glyph alone doesn't say it is the way out, and "focus" is focus mode's.
   const shown = (text, name) => (hide[name] && !(name === "share" && share) && !(name === "view" && grid) ? null : text);
   if (level === "icons") return { focus: "◎", share: shown(sh ?? "◍", "share"), addons: extra, scene: look, view: shown(grid ? view.join(" ") : view[0], "view") };
   return {

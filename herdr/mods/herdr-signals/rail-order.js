@@ -1,6 +1,6 @@
 // The rail's order, worked out here once for the rail (kit.railList) and the next-agent
 // keys (setAgentOrder): config rail_order is the default, and
-// a press of the rail's order button (kit.railOrderWant) wins over it until the
+// a press of the rail's order buttons (kit.railOrderWant) wins over it until the
 // config's value is edited. The choice is kept in ~/.config/herdr-kit/rail-order.json
 // as {order, config}, `config` being the config value it was made over, so a
 // restart keeps it and the kit never writes config.json. Pure.
@@ -30,9 +30,9 @@ export function readRailOrder(text, cfgOrder) {
   return withRailConfig(state, cfgOrder);
 }
 
-/** A press of the rail's button: `want` is the order asked for; anything else changes nothing. */
+/** A press of one of the rail's order buttons: `want` is the order asked for; the one in use, or anything else, changes nothing. */
 export function chooseRailOrder(state, want, cfgOrder) {
-  if (!RAIL_ORDERS.includes(want)) return state;
+  if (!RAIL_ORDERS.includes(want) || want === state?.order) return state;
   return { order: want, config: cfgOrder };
 }
 
@@ -101,4 +101,30 @@ export function railList(agents, order, open, held) {
   const ordered = orderRail(railAgents(agents, open), order);
   const hold = holdFor(held, open, ordered, order);
   return { list: holdPlace(ordered, hold).map((a) => a.address), held: hold };
+}
+
+/** How long the line about a press that moved no card stays on the rail (kit.railOrderNote). */
+export const ORDER_NOTE_MS = 5000;
+
+/** Working or needing you, whether or not it was snoozed. */
+const busy = (a) => isActive({ ...a, snoozed: false });
+
+/**
+ * Why a press asking for the order `to`, with `from` in use, leaves every card where it is, or null when one moves:
+ * `{why, address?, count?}`, which kit-rail/order.js puts into words. "top": the active agents are already first
+ * (`address` when there is one, else `count`); "none": nothing is active; "snoozed": only `address` would be, and it
+ * was put away; "open": `address` keeps its row while its card is open; "spaces": both orders are the same just now.
+ */
+export function orderPress(agents, from, to, open, held) {
+  const before = railList(agents, from, open, held);
+  const after = railList(agents, to, open, before.held);
+  const same = (a, b) => a.join("\n") === b.join("\n");
+  if (!same(before.list, after.list)) return null;
+  if (to !== "active") return { why: "spaces" };
+  const shown = railAgents(agents, open);
+  if (after.held && !same(after.list, orderRail(shown, to).map((a) => a.address))) return { why: "open", address: after.held.address };
+  const up = shown.filter(isActive);
+  if (up.length) return up.length === 1 ? { why: "top", address: up[0].address } : { why: "top", count: up.length };
+  const away = shown.find(busy);
+  return away ? { why: "snoozed", address: away.address } : { why: "none" };
 }

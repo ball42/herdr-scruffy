@@ -12,7 +12,8 @@ import { spoken, stop } from "./stops.js";
 import { agoText } from "./stuck.js";
 
 const TIP = "Starts it again in the same terminal. A long session may re-read a lot against your plan limit, so check its length first.";
-const SLEEP_TIP = "Ends it to give its memory back, and keeps its tab. ☾ Wake starts the same conversation again there.";
+const SLEEP_TIP = "Ends its session to give the memory back, and keeps its tab. ☾ Wake starts the same conversation again there.";
+const WAKE_TIP = "Starts the same conversation again in this terminal. ☾ Sleep ends it again.";
 
 /** "ended 4 min ago · 86 turns" (or "went to sleep …"), without the length when it isn't known. */
 export function endedText(r, now = Date.now()) {
@@ -64,6 +65,6 @@ export function resumeRow(r, t) {
     .child(div().truncate().text_size(11).text_color(t.muted).child(endedText(r)));
   const el = focusRing(v_flex().id(`resume-${r.address}`).w_full().rounded(6), t).child(box);
   if (r.starting) return el;
-  return stop(el, `resume-${r.address}`, spoken(`${label}, ${endedText(r)}`)).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(r.asleep ? "Starts the same conversation again in this terminal." : TIP)
+  return stop(el, `resume-${r.address}`, spoken(`${label}, ${endedText(r)}`)).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(r.asleep ? WAKE_TIP : TIP)
     .on_click(() => askResume(r.address));
 }
