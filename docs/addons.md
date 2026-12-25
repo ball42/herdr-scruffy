@@ -306,13 +306,13 @@ An overlay that imports or copies a core file (`claude/ctx-tap.mjs`, `claude/car
 
 ## Card rules marks
 
-With `run_cards` on, the Codex hook (`codex/run-card-hook.mjs`) records whether each session got the Run card format, in `~/.config/herdr-kit/card-rules/codex-<session>.json`: `{session_id, state, at}`, `at` in epoch milliseconds. `state` is
+With `run_cards` on, the Codex hook (`codex/run-card-hook.mjs`) records whether each session got the Run card format, in `~/.config/herdr-kit/card-rules/codex-<session>.json`: `{session_id, state, at, agent}`, `at` in epoch milliseconds and `agent` the session's process (`{pid, started}`), left out when it can't be told. `state` is
 
 - `given`: the session-start hook landed;
 - `late`: it didn't, and a prompt gave the format instead;
 - `missed`: a turn ended before either, so its asks may not come as cards. The next prompt gives the format and makes it `late`.
 
-The core draws nothing from it. An add-on finds an agent's file by `session` in the model and can badge a `late` or `missed` one, with a glyph and a word. A session that began before the hook was last installed counts as `given`. A mark goes a week after its session's last prompt. Read-only; the folder can hold other files.
+The core draws nothing from it. An add-on finds an agent's file by `session` in the model and can badge a `late` or `missed` one, with a glyph and a word. A session that began before the hook was last installed counts as `given`. A mark goes a week after its session's last prompt, once that process has ended: a session left open keeps it. Read-only; the folder can hold other files.
 
 ## Codex telemetry
 
