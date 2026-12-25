@@ -2,19 +2,29 @@
 
 ## Run cards in Codex CLI
 
-Codex in a Herdr terminal can publish Run cards. Set `run_cards` to `true` in `~/.config/herdr-kit/config.json`. Merge these entries into `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json` when set), appending to existing event lists. Substitute the absolute path to this checkout, and use an absolute path to Node if it is unavailable on the hook's PATH.
+Codex in a Herdr terminal can publish Run cards. Set `run_cards` to `true` in `~/.config/herdr-kit/config.json`, then add the hook:
+
+```sh
+./install.sh --hooks
+```
+
+On a Mac with a `~/.codex` folder (or `$CODEX_HOME`), install puts the entries below in its `hooks.json`, beside your own and with a backup first. Then type `/hooks` in Codex and trust the Run card hook: Codex skips a hook that is new or has changed until you do. Start or resume a session in a Herdr pane.
+
+`./install.sh --check` names an entry that is missing, runs twice, has no timeout, or runs a copy of the kit that is gone, and the next install puts it right. Entries you added by hand count: yours keep their command and their timeout. If you run the hook from `config.toml` instead, install leaves it to you. An update adds no entry and changes only a broken one, since Codex would stop running a changed hook; its log says when the hook isn't in.
+
+To add them by hand, append these to the event lists in `hooks.json`. Substitute the absolute path to this checkout, and use an absolute path to Node if it is unavailable on the hook's PATH.
 
 ```json
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "node \"/path/to/herdr-scruffy/codex/run-card-hook.mjs\"" }] }
+      { "hooks": [{ "type": "command", "command": "node \"/path/to/herdr-scruffy/codex/run-card-hook.mjs\"", "timeout": 10 }] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "node \"/path/to/herdr-scruffy/codex/run-card-hook.mjs\"" }] }
+      { "hooks": [{ "type": "command", "command": "node \"/path/to/herdr-scruffy/codex/run-card-hook.mjs\"", "timeout": 10 }] }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "node \"/path/to/herdr-scruffy/codex/run-card-hook.mjs\"" }] }
+      { "hooks": [{ "type": "command", "command": "node \"/path/to/herdr-scruffy/codex/run-card-hook.mjs\"", "timeout": 10 }] }
     ]
   }
 }
@@ -22,10 +32,11 @@ Codex in a Herdr terminal can publish Run cards. Set `run_cards` to `true` in `~
 
 The same hook records which model each Codex pane runs, so the rail chip and pane header name it. It does this with `run_cards` off too: it writes the model to `~/.config/herdr-kit/model/<terminal>` (from the hook's `model`, else the rollout's latest turn) and the session's rollout path to `names/<terminal>.json`, which an integration can read for the telemetry feed ([addons.md](addons.md), Codex telemetry). With `run_cards` off and no model or rollout in the event, it writes nothing.
 
-In Codex, review and trust the hooks through `/hooks`, then start or resume a
-session in a Herdr pane. Ask Codex for a Run card for `pwd`. The rail should
+To try it, ask Codex for a Run card for `pwd`. The rail should
 show Run and Copy. Click Run to execute the command in the pane's working
-directory and see the result. Remove the three entries to disable the hook.
+directory and see the result. Set
+`run_cards` to `false` and rerun `./install.sh` to stop the cards; the entries stay
+for the model, and `./install.sh --uninstall` takes them out.
 
 Numbered cards run in sequence. An action items section replaces the open
 set and an unchanged card keeps its result. A completed card stays visible

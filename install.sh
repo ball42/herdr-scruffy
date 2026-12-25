@@ -4,7 +4,7 @@
 #                         ending on what to do next; --verbose lists every link too
 #   ./install.sh --check  report links that drifted (exit 1 on any), ending on one summary line;
 #                         --verbose lists every ok line too
-#   ./install.sh --uninstall  remove the Claude hooks (name and card) and the prompt tap, our keys, the kit layout and
+#   ./install.sh --uninstall  remove the Claude hooks (name and card), Codex's Run card hook and the prompt tap, our keys, the kit layout and
 #                             the links install made in Herdr's home, and restore the status line install wrapped.
 #                             Real files, links to anywhere else and config.json stay. --verbose lists the links
 #   --hooks / --no-hooks  add the Claude Code hooks without asking / skip them. With neither, install
@@ -12,10 +12,12 @@
 #                         exists and neither is given, install behaves as --hooks.
 #                         With the hooks, install also wraps Claude Code's status line so ctx-tap
 #                         gets fed (claude/statusline.mjs), unless something already feeds it.
+#                         While run_cards is on they also bring the card hook, and Codex's Run card
+#                         hook when Codex is on this Mac.
 # HERDR_KIT_UPDATE=1 (scripts/update.sh sets it) means an update: with neither hook flag, install
 # never asks. It behaves as --hooks when the kit's name hook is in the Claude settings, the scruffyherdr
 # plugin is enabled or an overlay script exists, and else skips the hooks. Without an overlay it
-# doesn't wrap a status line that isn't wrapped, nor add a card hook beside the plugin.
+# doesn't wrap a status line that isn't wrapped, nor add a card hook beside the plugin or Codex's hook.
 # Any other argument, or two modes, prints the usage and exits 2 before anything is touched.
 # When an overlay script exists (HERDR_KIT_PRIVATE, else private/install.sh: its add-ons, settings,
 # keys, config keys and the pictures and glyph layers in herdr/ beside it that replace the kit's),
@@ -98,7 +100,9 @@ NAME_EVENTS=SessionStart:async,UserPromptSubmit:async,Stop:async,Notification:as
 # Every other tool's end matters only while a permission prompt waits (its own tool's end says it was
 # answered), so those two events run a few lines of sh, which start the name hook only then.
 TOOL_END_EVENTS=PostToolUse:async:timeout=5,PostToolUseFailure:async:timeout=5
-CARD_EVENTS=SessionStart,UserPromptSubmit,Stop
+# Claude waits on the card hook, and its own work is well under a second, so 10 s instead of Claude's
+# 30 only cuts off a node that can't get going on a busy Mac.
+CARD_EVENTS=SessionStart:timeout=10,UserPromptSubmit:timeout=10,Stop:timeout=10
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 # The status line install replaced, kept for statusline.mjs and for --uninstall.
 STATUS_PREV="$KIT_HOME/statusline-prev.json"
@@ -163,6 +167,9 @@ run_cards_on() {
   node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).run_cards===true?"yes":"no")}catch{console.log("no")}' "$KIT_HOME/config.json" 2>/dev/null || true
 }
 
+# Whether this checkout's card hook is in the Claude settings (JSON-escaped there, so its path is looked for).
+card_hook_in() { grep -qF "$REPO/claude/card-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null; }
+
 # "yes" when ~/.claude/settings.json enables the scruffyherdr Claude Code plugin
 # (.claude-plugin/, a gallery install's way in), which carries the name hook itself.
 name_plugin_on() {
@@ -176,8 +183,12 @@ name_hook_on() {
   node -e 'try{const [f,...own]=process.argv.slice(1);const s=JSON.parse(require("fs").readFileSync(f,"utf8"));console.log(Object.values(s.hooks??{}).flat().some((e)=>(e?.hooks??[]).some((h)=>own.includes(h?.command)))?"yes":"no")}catch{console.log("no")}' "$CLAUDE_SETTINGS" "$HOOK_CMD" "node $REPO/claude/name-hook.mjs" 2>/dev/null || true
 }
 
-# The card hook ships only where Run cards do (not yet in the public cut).
-CARD_HOOK_FILE="$REPO/claude/card-hook.mjs"
+# Codex's Run card hook goes in Codex's own hooks.json (scripts/codex-hooks.mjs), only on a Mac with a
+# Codex folder. One the person put in config.toml instead is theirs: a second copy would run twice.
+CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+CODEX_HOOKS="$CODEX_DIR/hooks.json"
+codex_hooks() { node "$REPO/scripts/codex-hooks.mjs" "$1" "$CODEX_HOOKS" "$REPO/codex/run-card-hook.mjs" "${2:-}"; }
+codex_inline() { grep -q '^[^#]*/codex/run-card-hook\.mjs' "$CODEX_DIR/config.toml" 2>/dev/null; }
 
 # The prompt tap (claude/prompt-tap): a Claude Code hooks module that records whether a person
 # typed in a session's prompt box or it shows Claude Code's dim suggestion, which the screen can't
@@ -186,12 +197,6 @@ CARD_HOOK_FILE="$REPO/claude/card-hook.mjs"
 TAP_SRC="$REPO/claude/prompt-tap"
 TAP_LINK="$HOME/.claude/skills/herdr-prompt-tap"
 tap_ours() { [ -L "$TAP_LINK" ] && [ "$(readlink "$TAP_LINK")" = "$TAP_SRC" ]; }
-
-# "yes" when the card hook goes in: run_cards is on and the hook is in this checkout.
-cards_hook_on() {
-  [ -f "$CARD_HOOK_FILE" ] && [ "$(run_cards_on)" = "yes" ] && echo yes
-  return 0
-}
 
 # Every linked path, relative to herdr/: top-level files, theme, wallpaper, glyph layer and layout
 # preview files, mod dirs.
@@ -325,6 +330,14 @@ if [ "$MODE" = "--uninstall" ]; then
   else
     LEFT=1
     said "$out"
+  fi
+  if [ -f "$CODEX_HOOKS" ]; then
+    if out="$(codex_hooks remove)"; then
+      said "$out"
+      if [ -n "$out" ]; then GONE=1; done_line "Removed Codex's Run card hook"; fi
+    else
+      LEFT=1
+    fi
   fi
   if tap_ours; then
     if rm -f "$TAP_LINK"; then GONE=1; CLAUDE_GONE=1; done_line "Removed the typing record"; else LEFT=1; note_line "couldn't remove $TAP_LINK"; fi
@@ -468,28 +481,58 @@ if [ "$MODE" = "--check" ]; then
   # The card hook only when run_cards is on. A settings file with no kit hook at all
   # means the hooks were declined: not drift.
   settings_name="$(short_name "$CLAUDE_SETTINGS")"
+  CARDS="$(run_cards_on)"
   if [ "$(name_plugin_on)" = "yes" ]; then
     # The plugin runs the name hook: a copy of install's beside it would run twice.
     # settings.json holds the command JSON-escaped, so look for its path, not its quotes.
     if grep -qF "$REPO/claude/name-hook.mjs" "$CLAUDE_SETTINGS"; then
       drift_line "$settings_name" "$CLAUDE_SETTINGS (the name hook runs twice: the scruffyherdr plugin's and install's; rerun ./install.sh)"
-    elif [ "$(cards_hook_on)" = "yes" ] && ! node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS" 2>/dev/null; then
+    elif [ "$CARDS" = "yes" ] && ! node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS" 2>/dev/null; then
       drift_line "$settings_name" "$CLAUDE_SETTINGS (card hook missing or out of date: rerun ./install.sh)"
+    elif [ "$CARDS" != "yes" ] && card_hook_in; then
+      drift_line "$settings_name" "$CLAUDE_SETTINGS (card hook in, but run_cards is off: rerun ./install.sh)"
     else
       ok_line "$CLAUDE_SETTINGS (name hook from the scruffyherdr plugin)"
     fi
   elif [ ! -f "$CLAUDE_SETTINGS" ] || ! grep -q "name-hook.mjs" "$CLAUDE_SETTINGS"; then
     echo "skip  $CLAUDE_SETTINGS (no kit hooks: ./install.sh --hooks adds them)"
-  elif [ "$(cards_hook_on)" = "yes" ]; then
+  elif [ "$CARDS" = "yes" ]; then
     if node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS" 2>/dev/null; then
       ok_line "$CLAUDE_SETTINGS (name and card hooks)"
     else
       drift_line "$settings_name" "$CLAUDE_SETTINGS (name or card hook missing or out of date: rerun ./install.sh)"
     fi
+  elif card_hook_in; then
+    drift_line "$settings_name" "$CLAUDE_SETTINGS (card hook in, but run_cards is off: rerun ./install.sh)"
   elif node "$REPO/scripts/merge-config.js" hooks-check "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" 2>/dev/null; then
     ok_line "$CLAUDE_SETTINGS (name hook)"
   else
     drift_line "$settings_name" "$CLAUDE_SETTINGS (name hook missing or out of date: rerun ./install.sh)"
+  fi
+  # Codex's Run card hook, on a Mac with Codex. Missing is drift only beside the Claude hooks: without
+  # them the hooks were declined. With run_cards off nothing asks for it, but one that is there is checked.
+  if [ -d "$CODEX_DIR" ] && command -v node >/dev/null 2>&1; then
+    codex_name="$(short_name "$CODEX_HOOKS")"
+    listed=listed
+    [ "$CARDS" != "yes" ] || listed=""
+    if codex_inline; then
+      echo "skip  $CODEX_DIR/config.toml runs a Codex Run card hook of your own"
+    else
+      codex_out="$(codex_hooks check "$listed" 2>/dev/null || true)"
+      case "$codex_out" in
+        "") warn_line "couldn't check Codex's hooks in $CODEX_HOOKS: rerun ./install.sh --check" ;;
+        ok) ok_line "$CODEX_HOOKS (Codex's Run card hook)" ;;
+        none)
+          if [ "$CARDS" != "yes" ]; then :
+          elif grep -qF "name-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null || [ "$(name_plugin_on)" = "yes" ]; then
+            drift_line "$codex_name" "$CODEX_HOOKS (no Run card hook, so Codex gets no Run cards: ./install.sh --hooks adds it)"
+          else
+            echo "skip  $CODEX_HOOKS (no Run card hook, so Codex gets no Run cards: ./install.sh --hooks adds it)"
+          fi
+          ;;
+        *) drift_line "$codex_name" "$CODEX_HOOKS (Codex's Run card hook $(printf '%s\n' "$codex_out" | awk 'NR > 1 { printf "; " } { printf "%s", $0 }'): rerun ./install.sh)" ;;
+      esac
+    fi
   fi
   # The prompt tap rides on the hooks: with none, it isn't looked for. The enabled plugin loads
   # it, so a link of install's beside it would load it twice.
@@ -658,7 +701,9 @@ elif [ -n "${HERDR_KIT_UPDATE:-}" ]; then
     KEEP=1
   fi
 elif [ -t 0 ]; then
-  printf "The rail shows each Claude's name and question through a hook in ~/.claude/settings.json, and wraps your status line so the rail can show context use (your line still runs; both backed up first). Add them? [Y/n] "
+  codex_too=""
+  if [ -d "$CODEX_DIR" ] && [ "$(run_cards_on)" = "yes" ]; then codex_too=" With run_cards on, Codex gets its Run card hook in $(tilde "$CODEX_HOOKS") too."; fi
+  printf "The rail shows each Claude's name and question through a hook in ~/.claude/settings.json, and wraps your status line so the rail can show context use (your line still runs; both backed up first).$codex_too Add them? [Y/n] "
   answer=""
   # EOF (Ctrl-D) with nothing typed counts as no.
   if ! read -r answer; then
@@ -836,6 +881,7 @@ if [ -f "$APP_HOME/layouts/main.json" ]; then
     scene=""
     view=""
     legacy=""
+    retired=""
     case " $LEGACY_LAYOUTS " in
       *" $shown "*)
         legacy=1
@@ -852,6 +898,10 @@ if [ -f "$APP_HOME/layouts/main.json" ]; then
       *)
         if [ -n "$shown" ] && [ "$shown" = "$KIT_LAYOUTS" ]; then
           view="$(node "$REPO/scripts/make-layout.js" --view "$APP_HOME/layouts/$KIT_LAYOUTS.json" || true)"
+        elif [ -n "$shown" ] && [ "$(node "$REPO/scripts/make-layout.js" --retired "$APP_HOME/layouts/$shown.json" || true)" = "yes" ]; then
+          # A second kit layout an overlay used to build: its strip does no work any more. The file is the overlay's to remove.
+          retired=1
+          view="$(node "$REPO/scripts/make-layout.js" --view "$APP_HOME/layouts/$shown.json" || true)"
         fi
         ;;
     esac
@@ -878,12 +928,12 @@ if [ -f "$APP_HOME/layouts/main.json" ]; then
       esac
     done
     # 4. Land on scruffy, in the grid when the window was in one: from an
-    # old kit layout, Herdr's main, or scruffy itself, never from another
-    # layout of the user's. Best-effort: herdr-signals has to see the switch
+    # old kit layout (a retired one too), Herdr's main, or scruffy itself,
+    # never from another layout of the user's. Best-effort: herdr-signals has to see the switch
     # before the grid request, hence the pause.
     landed=""
     if [ -n "$running" ] && [ -z "${HERDR_KIT_NO_SWITCH:-}" ]; then
-      if [ -n "$legacy" ] || [ "$shown" = "main" ] || [ "$shown" = "$KIT_LAYOUTS" ]; then
+      if [ -n "$legacy$retired" ] || [ "$shown" = "main" ] || [ "$shown" = "$KIT_LAYOUTS" ]; then
         herdr-app do layout.switch --name "$KIT_LAYOUTS" >/dev/null 2>&1 || true
         if [ "$view" = "grid" ]; then
           sleep 1
@@ -986,6 +1036,32 @@ skipped_hooks() {
   note_line "skipped the Claude hooks: fix $CLAUDE_SETTINGS and run install.sh again"
   settings_step
 }
+# Codex's Run card hook. Codex skips a new or changed hook until the person trusts it, so an update
+# (KEEP) adds none and changes only one that is broken.
+codex_step() {
+  [ -d "$CODEX_DIR" ] || return 0
+  if codex_inline; then
+    detail "$CODEX_DIR/config.toml runs a Codex Run card hook of your own: left alone"
+    return 0
+  fi
+  op=tidy
+  [ "$(run_cards_on)" != "yes" ] || op=add
+  [ -z "$KEEP" ] || op=repair
+  if ! out="$(codex_hooks "$op")"; then
+    note_line "skipped Codex's Run card hook: fix $CODEX_HOOKS and run install.sh again"
+    next_step "Fix $(tilde "$CODEX_HOOKS"), then run ./install.sh again."
+    return 0
+  fi
+  said "$out"
+  if [ -n "$out" ]; then
+    done_line "Codex's Run card hook is new or changed in $(tilde "$CODEX_HOOKS")"
+    next_step "In Codex, type /hooks and trust the Run card hook (Codex skips it until you do), then restart any Codex sessions that are open."
+  elif [ "$op" = "add" ]; then
+    done_line "Codex's Run card hook is in $(tilde "$CODEX_HOOKS")"
+  elif [ "$(run_cards_on)" = "yes" ] && [ "$(codex_hooks check 2>/dev/null || true)" = "none" ]; then
+    note_line "run_cards is on, but Codex has no Run card hook: ./install.sh --hooks adds it"
+  fi
+}
 if [ "$HOOKS" = "yes" ]; then
   if ! mkdir -p "$(dirname "$CLAUDE_SETTINGS")" 2>/dev/null; then
     echo "install failed: couldn't make $(dirname "$CLAUDE_SETTINGS") for the Claude hooks" >&2
@@ -995,15 +1071,12 @@ if [ "$HOOKS" = "yes" ]; then
   # A settings file the hooks step creates has nothing of the user's to back up.
   settings_new=""
   [ -f "$CLAUDE_SETTINGS" ] || settings_new=1
-  # An overlay brings its own card hook, so the note is only for a checkout without one.
-  if [ ! -f "$PRIVATE" ] && [ "$(run_cards_on)" = "yes" ] && [ ! -f "$CARD_HOOK_FILE" ]; then
-    note_line "note: run_cards is on, but this checkout has no claude/card-hook.mjs: skipped the card hook"
-  fi
+  CARDS="$(run_cards_on)"
   if [ "$(name_plugin_on)" = "yes" ]; then
     # The plugin runs the name hook, so install adds no second copy and takes out one it
     # added before. The card hook still rides on run_cards, but an update adds none.
     if out="$(node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" \
-      && if [ "$(cards_hook_on)" = "yes" ] && { [ -z "$KEEP" ] || grep -qF "$CARD_HOOK_FILE" "$CLAUDE_SETTINGS"; }; then
+      && if [ "$CARDS" = "yes" ] && { [ -z "$KEEP" ] || card_hook_in; }; then
         node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS"
       else
         node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$CARD_CMD"
@@ -1011,17 +1084,18 @@ if [ "$HOOKS" = "yes" ]; then
       said "$out"
       [ -z "$out" ] || HOOKS_NEW=1
       done_line "the scruffyherdr plugin carries the name hook and the typing record, so install adds neither"
+      if [ "$CARDS" = "yes" ] && ! card_hook_in; then note_line "run_cards is on, but the card hook isn't in: ./install.sh --hooks adds it"; fi
     else
       skipped_hooks "$out"
     fi
-  elif [ "$(cards_hook_on)" = "yes" ]; then
+  elif [ "$CARDS" = "yes" ]; then
     if out="$(node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" -- "$CARD_CMD" "$CARD_EVENTS")"; then
       hooks_in "names, questions and Run cards" "$out"
     else
       skipped_hooks "$out"
     fi
   else
-    # run_cards off (or no card hook here): the name hook only, and a card hook the kit added earlier goes.
+    # run_cards off: the name hook only, and a card hook the kit added earlier goes.
     if out="$(node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$HOOK_CMD" "$NAME_EVENTS" -- "$TOOL_END_CMD" "$TOOL_END_EVENTS" \
       && node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$CARD_CMD")"; then
       hooks_in "names and questions" "$out"
@@ -1070,12 +1144,22 @@ fi
 # An overlay's parts go on last, over the kit and after every core step that can fail, so a
 # core that stops early leaves nothing of the overlay's behind: private/install.sh links its
 # mods and Herdr's settings, adds its config keys and rebuilds the layout with the add-on blocks.
-# Config keys it adds (run_cards) reach the hooks step above on the next install.
 if [ -f "$PRIVATE" ]; then
   if ! bash "$PRIVATE" install; then
     echo "overlay install failed" >&2
     exit 1
   fi
+fi
+# The rest of the hooks step, after the overlay, which can have turned run_cards on.
+if [ "$HOOKS" = "yes" ]; then
+  if [ "$CARDS" != "yes" ] && [ -z "$KEEP" ] && [ "$(run_cards_on)" = "yes" ]; then
+    if out="$(node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS")"; then
+      hooks_in "Run cards" "$out"
+    else
+      skipped_hooks "$out"
+    fi
+  fi
+  codex_step
 fi
 # Only notes from here on, which never fail the install: they come after the overlay so
 # glyphs_note sees its glyph overrides.

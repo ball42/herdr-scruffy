@@ -181,7 +181,7 @@ test("timeout and onFailure are written, checked and left alone when a token doe
   const old = addHooks(existing, CMD, ["Stop", "PreToolUse:async"]);
   assert.notDeepEqual(addHooks(old, CMD, evs), old);
   assert.deepEqual(addHooks(old, CMD, evs), out);
-  // A timeout set by someone else (an overlay's card hook) stays when the token has none.
+  // A timeout set by someone else (an overlay's hook) stays when the token has none.
   const set = structuredClone(out);
   ours(set, "Stop").timeout = 10;
   assert.equal(ours(addHooks(set, CMD, evs), "Stop").timeout, 10);

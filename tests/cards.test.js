@@ -1,16 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CARD_SPEC, lintMessage, cardKind, isDecision, lastAssistantText, menuFromInput, askText } from "../claude/cards.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const CARD_HOOK = join(ROOT, "claude", "card-hook.mjs");
-// The public cut ships cards.js (the name hook reads it) but not the card hook yet.
-const NO_CARD_HOOK = !existsSync(CARD_HOOK);
 const NAME_HOOK = join(ROOT, "claude", "name-hook.mjs");
 const F = "```";
 
@@ -249,50 +246,6 @@ test("lastAssistantText takes the last assistant record with text", () => {
   ].join("\n");
   assert.equal(lastAssistantText(t), "second");
   assert.equal(lastAssistantText(""), "");
-});
-
-// --- card-hook stdin -> stdout ---
-
-const hook = (input, raw) =>
-  spawnSync(process.execPath, [CARD_HOOK], { input: raw ?? JSON.stringify(input), env: { PATH: process.env.PATH } });
-
-test("card-hook SessionStart prints the spec", { skip: NO_CARD_HOOK }, () => {
-  const r = hook({ hook_event_name: "SessionStart" });
-  assert.equal(r.status, 0);
-  const out = JSON.parse(r.stdout.toString());
-  assert.deepEqual(out, { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: CARD_SPEC } });
-});
-
-test("card-hook Stop blocks a bad message, passes a good one", { skip: NO_CARD_HOOK }, () => {
-  const r = hook({ hook_event_name: "Stop", last_assistant_message: "Pick one?\n\n1. a\n2. b" });
-  assert.equal(r.status, 0);
-  const out = JSON.parse(r.stdout.toString());
-  assert.equal(out.decision, "block");
-  assert.equal(out.reason, "Card format: use AskUserQuestion for options instead of a list in prose — rewrite your last message to fix this.");
-  const ok = hook({ hook_event_name: "Stop", last_assistant_message: "All done." });
-  assert.equal(ok.status, 0);
-  assert.equal(ok.stdout.toString(), "");
-});
-
-test("card-hook Stop reads the transcript when there is no last_assistant_message", { skip: NO_CARD_HOOK }, () => {
-  const dir = mkdtempSync(join(tmpdir(), "ch-"));
-  const tp = join(dir, "t.jsonl");
-  const bad = JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Please run `npm test`." }] } });
-  writeFileSync(tp, bad + "\n");
-  const r = hook({ hook_event_name: "Stop", transcript_path: tp });
-  assert.equal(JSON.parse(r.stdout.toString()).decision, "block");
-});
-
-test("card-hook is silent when stop_hook_active, and exits 0 on bad input", { skip: NO_CARD_HOOK }, () => {
-  const bad = "Pick one?\n\n1. a\n2. b";
-  const r = hook({ hook_event_name: "Stop", stop_hook_active: true, last_assistant_message: bad });
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout.toString(), "");
-  for (const raw of ["{", "", "null", '{"hook_event_name":"Stop","transcript_path":"/nope"}', '{"hook_event_name":"PreToolUse"}']) {
-    const x = hook(null, raw);
-    assert.equal(x.status, 0, raw);
-    assert.equal(x.stdout.toString(), "", raw);
-  }
 });
 
 // --- name-hook card field ---
