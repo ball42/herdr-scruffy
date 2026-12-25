@@ -28,7 +28,7 @@ import { favoritesText, readFavorites } from "./favorites.js";
 import { withLook } from "./preview-look.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTES, hooksFolder, hooksInstalled, hooksMissing, isClaude, isLocal, trackSeen } from "./hooks-note.js";
-import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, stripCounts, usageItem } from "./strip.js";
+import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, spokenButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
@@ -2847,8 +2847,8 @@ export default class Signals extends View {
     const pin = pinOf(this.writtenTheme);
     const mode = shared("kit.appearance") ?? null;
     const b = buttonTexts(level, sceneName, grid, sceneLook(pin, mode), buttons, sharing, plan.hide);
-    const btn = (id, text, tip, go, alert = null, chip = null) => {
-      const el = div().id(id).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
+    const btn = (id, text, tip, go, say, alert = null, chip = null) => {
+      const el = spokenButton(div().id(id), say).px(level === "icons" ? 5 : 8).rounded(4).cursor_pointer().text_color(t.muted)
         .hover((st) => (chip ? st.bg(chip.fill).text_color(chip.ink) : st.text_color(t.foreground)))
         .child(text)
         .when(Boolean(alert), (e) => e.flex().gap(4).child(div().text_color(t.blocked).child(`· ${alert}`)))
@@ -2885,14 +2885,14 @@ export default class Signals extends View {
     right.push(focusButton(t, focus, Date.now(), () => this.command("focus"), b.focus));
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
     const extraTexts = [...b.addons]; // in the order of `buttons`
-    if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx), null, updateChip(t)));
+    if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx), `${update.label[0].toUpperCase()}${update.label.slice(1)}, a newer version is ready`, null, updateChip(t)));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     addonButtons.forEach((ab, i) => {
       const words = ab.alert ? extraTexts[i].slice(0, -(ALERT_SEP.length + ab.alert.length)) : extraTexts[i];
-      right.push(btn(`addon-${ab.id}`, words, ab.tip, () => this.press(ab.id), ab.alert));
+      right.push(btn(`addon-${ab.id}`, words, ab.tip, () => this.press(ab.id), ab.alert ? `${ab.label}, ${ab.alert.replace(/^✋ (\d+)$/, "$1 need you")}` : ab.label, ab.alert));
     });
-    right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes")));
-    if (b.view !== null) right.push(btn("view-switch", b.view, viewTip(grid, shared("kit.viewKey") ?? null), (bcx) => this.command("view-toggle", bcx)));
+    right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes"), sceneTip(sceneName, pin, mode)));
+    if (b.view !== null) right.push(btn("view-switch", b.view, viewTip(grid, shared("kit.viewKey") ?? null), (bcx) => this.command("view-toggle", bcx), viewTip(grid, null)));
 
     return h_flex().id("root").relative().size_full().bg(t.chrome).px(compact ? 8 : 12).gap(compact ? 8 : 16).items_center()
       .text_size(12)
