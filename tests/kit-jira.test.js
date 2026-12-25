@@ -220,6 +220,11 @@ test("publish: on a change, else at least every REPUBLISH_MS, always well inside
   assert.equal(publishDue("s", { sig: "s", at: 0 }, REPUBLISH_MS - 1), false);
   assert.equal(publishDue("s", { sig: "s", at: 0 }, REPUBLISH_MS), true);
   assert.equal(publishDue("t", { sig: "s", at: 0 }, 1), true);
+  // herdr-signals ignores a copy from before its own start.
+  assert.equal(publishDue("s", { sig: "s", at: 10 }, 20, 15), true, "it started since");
+  assert.equal(publishDue("s", { sig: "s", at: 15 }, 20, 15), false, "sent again already");
+  assert.equal(publishDue("s", { sig: "s", at: 10 }, 20, 99), false, "a start still to come: the clock was set back");
+  for (const junk of [null, undefined, "15", NaN]) assert.equal(publishDue("s", { sig: "s", at: 10 }, 20, junk), false);
 });
 
 test("search: on a new key set or once a minute; never with no keys, busy, or acli off", () => {

@@ -14,6 +14,7 @@ export const ADDON_KEYS = {
   stopped: "kit.addon.stopped",
   press: "kit.addon.press",
   runOpen: "kit.addon.runOpen",
+  since: "kit.addon.since", // the core's own: when it started
 };
 
 const PRESS = "press-";

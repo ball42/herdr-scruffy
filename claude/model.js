@@ -6,6 +6,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { namesKey } from "./cards.js";
 
 // A flag is on unless it is unset, empty, "0" or "false" (any case).
 const flag = (v) => typeof v === "string" && !["", "0", "false"].includes(v.trim().toLowerCase());
@@ -58,8 +59,8 @@ export function writeModelRecord(record, terminal = process.env.HC_TERMINAL_ID, 
   renameSync(tmp, file);
 }
 
-/** Writes the model record for `input` to model/<terminal>; see writeModelRecord. */
-export function writeModel(input, terminal = process.env.HC_TERMINAL_ID, home = homedir(), env = process.env) {
+/** Writes the model record for `input` to model/<terminal>, or model/bg-<session id> for a background session (cards.js namesKey); see writeModelRecord. */
+export function writeModel(input, terminal = namesKey(process.env, input?.session_id), home = homedir(), env = process.env) {
   if (!terminal || !/^[A-Za-z0-9_-]+$/.test(terminal)) return;
   const record = modelRecord(input, env);
   if (record) writeModelRecord(record, terminal, home);

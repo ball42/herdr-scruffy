@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Status-line tap: writes the context left (whole percent) to
-// ~/.config/herdr-kit/ctx/<HC_TERMINAL_ID>, where herdr-signals reads it for
-// the rail's context meter. Feed it the status line's JSON on stdin from your
+// ~/.config/herdr-kit/ctx/<HC_TERMINAL_ID> (ctx/bg-<session id> for a background
+// session), where herdr-signals reads it for the rail's context meter. Feed it the status line's JSON on stdin from your
 // status line command. It prints nothing and always exits 0, so it can't
 // break the status line. Outside Herdr (no HC_TERMINAL_ID) it writes no ctx
 // file (and no model record, model/<id>, from model.js). With config usage_meter on it also keeps the usage limits in

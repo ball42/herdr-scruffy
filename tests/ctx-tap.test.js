@@ -1,16 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ctxLeft } from "../claude/ctx.js";
 
 const TAP = join(dirname(fileURLToPath(import.meta.url)), "..", "claude", "ctx-tap.mjs");
-const tap = (home, input, terminal = "t7") => spawnSync(process.execPath, [TAP], {
+const tap = (home, input, terminal = "t7", env = {}) => spawnSync(process.execPath, [TAP], {
   input: typeof input === "string" ? input : JSON.stringify(input),
-  env: { ...process.env, HOME: home, HC_TERMINAL_ID: terminal ?? "" },
+  env: { ...process.env, CLAUDE_CODE_SESSION_KIND: "", CLAUDE_JOB_DIR: "", HOME: home, HC_TERMINAL_ID: terminal ?? "", ...env },
   encoding: "utf8",
 });
 
@@ -53,4 +53,21 @@ test("ctx tap does nothing outside Herdr, on junk, or on a bad terminal id, and 
   }
   assert.equal(existsSync(join(home, ".config/herdr-kit/ctx")), false);
   assert.equal(existsSync(join(home, ".config/herdr-kit/model")), false);
+});
+
+// Its worker kept the HC_TERMINAL_ID of the terminal it was started from, which has a Claude of its own.
+test("a background session's readings go under its own key, never the terminal it was started from", () => {
+  const input = (session_id) => ({ session_id, model: { id: "claude-opus-5-5" }, context_window: { used_percentage: 81 } });
+  const kit = (home, d) => { const p = join(home, ".config/herdr-kit", d); return existsSync(p) ? readdirSync(p).sort() : []; };
+  for (const env of [{ CLAUDE_CODE_SESSION_KIND: "bg" }, { CLAUDE_JOB_DIR: "/jobs/9" }]) {
+    const home = mkdtempSync(join(tmpdir(), "ctx-tap-"));
+    assert.equal(tap(home, input("8852b980-cd24"), "t7", env).status, 0);
+    assert.deepEqual([kit(home, "ctx"), kit(home, "model")], [["bg-8852b980-cd24"], ["bg-8852b980-cd24"]]);
+    assert.equal(readFileSync(join(home, ".config/herdr-kit/ctx/bg-8852b980-cd24"), "utf8"), "19\n");
+    tap(home, input("ab-12"), "t7");
+    assert.deepEqual(kit(home, "ctx"), ["bg-8852b980-cd24", "t7"], "a normal session keeps its terminal's file");
+  }
+  const odd = mkdtempSync(join(tmpdir(), "ctx-tap-"));
+  tap(odd, input("../evil"), "t7", { CLAUDE_CODE_SESSION_KIND: "bg" });
+  assert.deepEqual([kit(odd, "ctx"), kit(odd, "model")], [[], []], "an odd session id writes nothing");
 });

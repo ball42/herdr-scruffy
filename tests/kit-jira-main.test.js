@@ -460,3 +460,14 @@ test("my-work rows: kit.jira carries mine_good_at, and published rows say stale 
   assert.ok(last("kit.jira").mine_good_at > good);
   assert.equal(read(started).rows[0].text, "ACME-3 · Review");
 });
+
+test("herdr-signals starting again gets the badges back within one tick", async () => {
+  const { cx } = await start();
+  await cx.advance(4000);
+  const since = host.now + 500; // between two ticks
+  await cx.advance(500);
+  host.shared["kit.addon.since"] = since;
+  assert.deepEqual(read(since).badges, {}, "what was sent before is ignored");
+  await cx.advance(2000);
+  assert.deepEqual(Object.keys(read(since).badges), ["t1"]);
+});

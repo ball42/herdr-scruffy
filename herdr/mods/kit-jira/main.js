@@ -83,7 +83,7 @@ export default class KitJira extends View {
     }
     for (const [k, v] of Object.entries(out)) {
       const sig = JSON.stringify({ ...v, at: 0 });
-      if (!publishDue(sig, this.published[k], now)) continue;
+      if (!publishDue(sig, this.published[k], now, shared(KEYS.since))) continue;
       this.published[k] = { sig, at: now };
       setShared(KEYS[k], v);
     }

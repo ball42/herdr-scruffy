@@ -49,6 +49,7 @@ The strip names any key that neither the core nor such a list knows. herdr-signa
 | `kit.addon.grouped` | the add-on | `{ at: number, items: { [address]: string } }` |
 | `kit.addon.stopped` | the add-on | `{ at: number, items: { [address]: { since: number } } }` |
 | `kit.addon.press` | herdr-signals and kit-rail | `{ id: string, at: number }` |
+| `kit.addon.since` | herdr-signals | `number`: when it started (see Freshness) |
 
 Every `at` is epoch ms (`Date.now()`).
 
@@ -102,7 +103,7 @@ A badge for an address with no agent is ignored, and so is an address key `__pro
 
 ## Freshness
 
-Shared state is saved across restarts, and terminal addresses are reused, so a past session's badge could land on a different agent. To stop that, herdr-signals records when it started. It treats a key as empty when its `at` is missing, isn't a number, or is older than that start. Each key is judged on its own `at`.
+Shared state is saved across restarts, and terminal addresses are reused, so a past session's badge could land on a different agent. To stop that, herdr-signals records when it started. It treats a key as empty when its `at` is missing, isn't a number, or is older than that start. Each key is judged on its own `at`. The start is in `kit.addon.since` (epoch ms), so an add-on can see that its last copy no longer counts.
 
 An add-on must therefore:
 
@@ -110,7 +111,7 @@ An add-on must therefore:
 - publish each key at least every 60 s while it has data, with a fresh `at`, even when nothing changed. That also covers a restart where the add-on published before herdr-signals started;
 - publish empty values when it gives up, for example when a tool it needs is missing.
 
-A reload of herdr-signals (a save of one of its files) resets its start stamp too, so everything published before it is ignored from then on. Republish promptly, well inside the 60 s: every 15 s is a good cadence.
+A reload of herdr-signals (a save of one of its files) resets its start stamp too, so everything published before it is ignored from then on. Compare `kit.addon.since` with each key's last `at` every couple of seconds, and publish a key again when the start is later (and not in the future, which only a clock set back can make it): then nothing is missing from the rail for longer than that. An older core has no such key, so also republish well inside the 60 s: every 15 s is a good cadence.
 
 ## What the core draws
 

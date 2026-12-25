@@ -103,37 +103,28 @@ test("summaries of a Code Mode Bash call drop the folder", () => {
   assert.equal(summarizeAsk("WebFetch", { url: "cd x && y" }), "WebFetch: cd x && y", "only a command");
 });
 
-test("Code Mode: a Bash permission with no description borrows the script's", () => {
+test("Code Mode: a Bash permission carries its own description or none, never a script's", () => {
   const h = setup();
+  const asks = (command, description) => {
+    h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command, ...(description ? { description } : {}) } });
+    const f = h.read();
+    h.run("Interrupt"); // each prompt here is answered before the next
+    return f;
+  };
   h.run("SessionStart");
   h.run("UserPromptSubmit", { prompt: "make out2" });
-  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "await $`mkdir out2`;", description: "Create out2, npm init, touch done.txt" } });
+  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "await $`mkdir out2`;", description: "Create out2" } });
   h.run("PreToolUse", { tool_name: "Bash", tool_input: { command: "mkdir out2" } });
-  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "cd 'out2' && npm init -y" } });
-  let f = h.read();
-  assert.deepEqual(f.perm, { tool: "Bash", detail: "cd 'out2' && npm init -y", description: "Create out2, npm init, touch done.txt" });
+  // The script's own command.
+  const f = asks("cd 'out2' && npm init -y");
+  assert.deepEqual(f.perm, { tool: "Bash", detail: "cd 'out2' && npm init -y" });
   assert.equal(f.ask.text, "Bash: npm init -y");
-  // The command's own description still wins.
-  h.run("Interrupt"); // each prompt here is answered before the next
-  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "ls", description: "List" } });
-  assert.equal(h.read().perm.description, "List");
-  // A later script's description replaces it; other tools never borrow it.
-  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "1", description: "Second script" } });
-  h.run("Interrupt");
-  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "cd '/private/tmp/w' && touch out2/done.txt" } });
-  assert.equal(h.read().perm.description, "Second script");
-  h.run("Interrupt");
-  h.run("PermissionRequest", { tool_name: "Write", tool_input: { file_path: "/a/b.js" } });
-  assert.deepEqual(h.read().perm, { tool: "Write", detail: "/a/b.js" });
-  // A script left running past Stop keeps it; the user's next prompt clears it.
+  // The script ended: a direct command in the same turn, after Stop, and with its own description.
+  h.run("PostToolUse", { tool_name: "REPL", tool_input: { code: "1", description: "Create out2" } });
+  assert.deepEqual(asks("rm -r build").perm, { tool: "Bash", detail: "rm -r build" });
+  assert.equal(asks("ls", "List").perm.description, "List");
   h.run("Stop", { last_assistant_message: "Started it." });
-  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "touch x" } });
-  assert.equal(h.read().perm.description, "Second script");
-  h.run("UserPromptSubmit", { prompt: "next" });
-  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "touch y" } });
-  f = h.read();
-  assert.deepEqual(f.perm, { tool: "Bash", detail: "touch y" });
-  assert.equal(f.script, null);
+  assert.deepEqual(asks("touch x").perm, { tool: "Bash", detail: "touch x" });
 });
 
 test("Code Mode: Poll, the wait beside a script, keeps what the script asked", () => {
@@ -154,15 +145,6 @@ test("Code Mode: Poll, the wait beside a script, keeps what the script asked", (
   const blocked = h.read();
   h.run("PreToolUse", { tool_name: "Poll", tool_input: {} });
   assert.deepEqual(h.read(), blocked, "the permission prompt keeps its command");
-});
-
-test("Code Mode: a REPL with no description leaves the last one", () => {
-  const h = setup();
-  h.run("SessionStart");
-  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "1", description: "First" } });
-  h.run("PreToolUse", { tool_name: "REPL", tool_input: { code: "2" } });
-  h.run("PermissionRequest", { tool_name: "Bash", tool_input: { command: "ls" } });
-  assert.equal(h.read().perm.description, "First");
 });
 
 test("Stop clears tool and ask", () => {
