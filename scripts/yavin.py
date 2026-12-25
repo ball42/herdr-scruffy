@@ -230,7 +230,7 @@ def crown(d, x, z, r, key):
     leaf = lerp(LEAF, LEAF_B if kind < 0.55 else LEAF_C, rr.uniform(0.2, 1.0) if kind < 0.8 else 0)
     tone = rr.uniform(0.82, 1.14)
     flat = rr.uniform(0.62, 0.86)
-    count = 22 if p > 130 else 14 if p > 45 else 7 if p > 18 else 3
+    count = 22 if p > 130 * S else 14 if p > 45 * S else 7 if p > 18 * S else 3
     deep = lerp(LEAF_DARK, sky_col, f)
     d.ellipse([cx - p * 0.80, cy - p * flat * 0.6, cx + p * 0.80, cy + p * 0.66], fill=deep)
     lobes = []

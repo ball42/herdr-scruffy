@@ -17,7 +17,8 @@ args = [a for a in sys.argv[1:] if a != "--day"]
 DAY = "--day" in sys.argv
 OUT = args[0] if args else "coruscant.jpg"
 OW, OH = (int(args[1]), int(args[2])) if len(args) > 2 else (3024, 1964)
-W, H = OW * 2, OH * 2
+K = max(2, math.ceil(6048 / OW))   # a small picture is drawn as large as the default one, so nothing fine is lost
+W, H = OW * K, OH * K
 S = W / 6048                      # one unit of line width
 F, CX, HZ = 0.62 * W, 0.47 * W, 0.46 * H
 
@@ -63,6 +64,7 @@ DAY_LOOK = dict(
     stone=["#b7b6ae", "#a6abb8", "#c9b8a6", "#abb2c2", "#c6b4a2"],
     thick=0.030, low=0.016, warm="#f0d2a0",
 )
+FAR = 46                          # the city ends here: nothing deeper is built or drawn
 LOOK = DAY_LOOK if DAY else NIGHT_LOOK
 HAZE = column(LOOK["haze"])
 WINDOWS = [rgb(c) for c in ("#ffd79a", "#ffc878", "#ffe9c4", "#f3b765", "#dfe6ff")]
@@ -200,7 +202,7 @@ def build():
         for row in range(4):
             z = 1.25 + row * 0.5
             i = 0
-            while z < 46:
+            while z < FAR:
                 deep = rng.uniform(0.7, 1.5) * (1 + z * 0.045)
                 across = rng.uniform(0.6, 1.2) * (1 + z * 0.045)
                 zc = z + deep / 2
@@ -239,7 +241,8 @@ def build():
                     parts = [(-60, tall - 1.5 * size, 0.9, 0.86), (tall - 1.5 * size, tall - 0.5 * size, 0.74, 0.50), (tall - 0.5 * size, tall, 0.40, 0.26), (tall, tall + 0.9 * size, 0.07, 0.01)]
                 elif rng.random() < 0.4:
                     parts.append((tall, tall + rng.uniform(0.3, 0.9) * (1 + zc * 0.05), 0.07, 0.01))
-                out.append((zc, plan, parts, stone, style, f"{side}{row}{i}"))
+                if zc < FAR:
+                    out.append((zc, plan, parts, stone, style, f"{side}{row}{i}"))
                 z += deep * rng.uniform(1.0, 1.25)
                 i += 1
     for i in range(150):  # the low city across the canyon's end, at the dome's feet
@@ -248,7 +251,9 @@ def build():
         top = -z * rng.uniform(0.012, 0.05) - rng.uniform(0, 1.2)
         plan = ring(x, z, size, 8, math.pi / 8) if rng.random() < 0.5 else [(x - size, z - size), (x + size, z - size), (x + size, z + size), (x - size, z + size)]
         parts = [(-60, top, 1, 1)] + ([(top, top + rng.uniform(0.6, 1.8), 0.12, 0.03)] if rng.random() < 0.3 else [])
-        out.append((z, plan, parts, rgb(rng.choice(LOOK["stone"])), (0.12, 7, 0.8, 0.10), f"far{i}"))
+        stone = rgb(rng.choice(LOOK["stone"]))
+        if z < FAR:
+            out.append((z, plan, parts, stone, (0.12, 7, 0.8, 0.10), f"far{i}"))
     return sorted(out, key=lambda t: -t[0])
 
 
@@ -371,7 +376,7 @@ if DAY:
 dome(img)
 img = fog(img, 1)
 city = build()
-cuts = [46, 38, 31, 25, 20, 16, 12.5, 9.8, 7.6, 5.9, 4.5, 3.4, 2.5, 0]
+cuts = [FAR, 38, 31, 25, 20, 16, 12.5, 9.8, 7.6, 5.9, 4.5, 3.4, 2.5, 0]
 for far, near in zip(cuts, cuts[1:]):
     lamps = Image.new("L", (W, H), 0)
     d, ld = ImageDraw.Draw(img), ImageDraw.Draw(lamps)

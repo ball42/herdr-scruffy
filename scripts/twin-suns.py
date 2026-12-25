@@ -446,7 +446,7 @@ if P["galaxy"]:
     band = Image.new("L", (W, H))
     bd = ImageDraw.Draw(band)
     r = random.Random(9)
-    for _ in range(int(W * H / 2500)):
+    for _ in range(int(W * H / S ** 2 / 2500)):
         x, y = r.uniform(0, W), r.uniform(0, 0.36 * H)
         d = band_dist(x, y)
         if d < 0.12 and r.random() < 1 - d / 0.12:
@@ -462,7 +462,7 @@ if P["stars"]:
     glow = Image.new("RGB", (W, H))
     sd, gd = ImageDraw.Draw(stars), ImageDraw.Draw(glow)
     horizon = 0.47 * H
-    for _ in range(int(W * H / 1e6 * per_mp * 7)):
+    for _ in range(int(W * H / S ** 2 / 1e6 * per_mp * 7)):  # as many at any size
         x, y = rng.uniform(0, W), rng.uniform(0, horizon)
         d = band_dist(x, y)
         if d > 0.1 and rng.random() < 0.55:
@@ -473,7 +473,7 @@ if P["stars"]:
         tint = rng.choice([(1, 1, 1.05), (1, 0.95, 0.85), (0.9, 0.95, 1.1)])
         c = tuple(min(255, int(b * t)) for t in tint)
         sd.ellipse([x - r, y - r, x + r, y + r], fill=c)
-        if b > peak * 0.7 and r > 1.5:
+        if b > peak * 0.7 and r > 1.5 * S:
             gr = r * 5
             gd.ellipse([x - gr, y - gr, x + gr, y + gr], fill=tuple(v // 3 for v in c))
     img = ImageChops.add(img, glow.filter(ImageFilter.GaussianBlur(W * 0.0025)))

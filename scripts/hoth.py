@@ -18,7 +18,8 @@ args = [a for a in sys.argv[1:] if a != "--day"]
 DAY = "--day" in sys.argv
 OUT = args[0] if args else "hoth.jpg"
 OW, OH = (int(args[1]), int(args[2])) if len(args) > 2 else (3024, 1964)
-W, H = OW * 2, OH * 2
+K = max(2, math.ceil(6048 / OW))   # a small picture is drawn as large as the default one, so nothing fine is lost
+W, H = OW * K, OH * K
 S = W / 6048                      # one unit of line width
 F, CX, HZ = 0.62 * W, 0.50 * W, 0.53 * H
 EYE = 2.1                         # the viewer's height over the plain

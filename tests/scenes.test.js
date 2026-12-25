@@ -90,12 +90,16 @@ test("sceneOfTheme maps the new scenes' themes", () => {
   }
 });
 
-test("scenes: alert_colors reach a new scene alone", () => {
-  const cfg = { scenes: { lothal: { needs: "#ffd84d" } } };
-  const own = resolveAlerts(cfg, "lothal", scenes.SCENES.lothal);
-  assert.deepEqual(own.problems, []);
-  assert.equal(own.tones.dark.orange, "#ffd84d");
-  assert.equal(resolveAlerts(cfg, "tatooine", scenes.SCENES.tatooine).tones.dark.orange, "#fd9f01");
+test("scenes: alert_colors reach each new scene alone", () => {
+  for (const k of ["lothal", "crait", "yavin", "hyperspace", "kessel", "utapau"]) {
+    const cfg = { scenes: { [k]: { needs: "#ffd84d" } } };
+    const own = resolveAlerts(cfg, k, scenes.SCENES[k]);
+    assert.deepEqual(own.problems, [], k);
+    assert.equal(own.tones.dark.orange, "#ffd84d", k);
+    for (const [other, s] of Object.entries(scenes.SCENES)) {
+      if (other !== k) assert.equal(resolveAlerts(cfg, other, s).tones.dark.orange, s.needs.dark, `${k}'s colour reached ${other}`);
+    }
+  }
 });
 
 test("sceneOfTheme maps a scene theme to its scene", () => {
