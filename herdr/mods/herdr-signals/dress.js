@@ -1,12 +1,13 @@
 // Dressing: the one place a kit layout gets its scene look (theme pair,
-// picture, see-through terminals, glass bars, Settings preview) and its kept
-// clicks. install and herdr-signals both call it. Pure.
+// picture, see-through terminals, glass bars, Settings preview and choices) and
+// its kept clicks. install and herdr-signals both call it. Pure.
 
 import { activeScenes } from "./scenes.js";
 import { wallFor } from "./wallpaper.js";
 import { GLASS_AREAS, glassStrength, glassTint } from "./glass.js";
 import { keepClicks } from "./clicks.js";
 import { canonical } from "./layout.js";
+import { withOptions } from "./options.js";
 
 const CLEAR = "#00000000";
 export const DEFAULT_LOOK = { terminal_opacity: 0.45 };
@@ -86,7 +87,7 @@ export function dress(tree, { scene, light = false, look = {}, clicks = {} }) {
       if (n) n.background = glassTint(scene, light, strength, id);
     }
   }
-  return keepClicks(out, clicks);
+  return withOptions(keepClicks(out, clicks));
 }
 
 /** A layout's root `link_handlers` (the mods that take Cmd-clicks on terminal links, in order) when it is an array of strings, else null. */
@@ -110,8 +111,11 @@ export function withLinkHandlers(tree, from) {
 
 /** `want` when it differs from the `shown` tree in content (key order aside), else null: no layout.set needed. */
 export function applyPlan(shown, want) {
-  return canonical(rounded(shown)) === canonical(rounded(want)) ? null : want;
+  return canonical(rounded(optionNames(shown))) === canonical(rounded(optionNames(want))) ? null : want;
 }
+
+/** The tree with its choices as their names alone: options.js derives the rest from the nodes, which are compared, and Herdr may hand a declaration back in another shape. */
+const optionNames = (tree) => (tree?.options ? { ...tree, options: Object.keys(tree.options) } : tree);
 
 /** The tree with every number held to 6 significant digits: Herdr hands back 32-bit floats (0.45 -> 0.44999998807907104). */
 function rounded(tree) {

@@ -100,5 +100,99 @@
   "preview": "layouts/scruffy.svg",
   "colors": {
     "chrome": "#00000000"
+  },
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split panes. The grid has its own.",
+      "default": "8",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ]
+    },
+    "pane_corners": {
+      "kind": "choice",
+      "label": "Pane corners",
+      "description": "The corners of split panes. The grid has its own.",
+      "default": "round",
+      "choices": [
+        {
+          "value": "round",
+          "label": "Round"
+        },
+        {
+          "value": "slight",
+          "label": "Slight"
+        },
+        {
+          "value": "square",
+          "label": "Square"
+        }
+      ]
+    },
+    "rail": {
+      "kind": "choice",
+      "label": "Agent rail",
+      "description": "The list of agents on the right. cmd-alt-r shows or hides it too.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ],
+      "set": {
+        "hide": {
+          "rail": {
+            "hidden": true
+          }
+        }
+      }
+    },
+    "strip": {
+      "kind": "choice",
+      "label": "Status strip",
+      "description": "The counts, meters and buttons at the bottom right. Needs you only keeps just the agents waiting for you.",
+      "default": "full",
+      "choices": [
+        {
+          "value": "full",
+          "label": "Full"
+        },
+        {
+          "value": "needs",
+          "label": "Needs you only"
+        }
+      ],
+      "set": {
+        "needs": {
+          "signals": {
+            "size": {
+              "px": 164
+            }
+          }
+        }
+      }
+    }
   }
 }

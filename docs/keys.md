@@ -14,6 +14,7 @@
 | `cmd-shift-h` | scruffy, any pane | Share mode: hide names for a screen share or screenshot; again to show them |
 | `cmd-.` | any pane | The key sheet: every key the kit and Herdr bind, as keycaps; type to filter; `cmd-.` or `esc` closes |
 | `cmd-shift-r` | scruffy, any pane | Put the keyboard on the rail, on the row of the agent you're in; again to go back to its terminal |
+| `cmd-alt-r` | scruffy, any pane | Show or hide the agent rail (Settings, Look, Agent rail does the same) |
 | `cmd-alt-u` | scruffy, any pane | Check for updates now and open the update dialog: `Checking…`, then the update on offer, `You're up to date (v0.1.74)`, or why it couldn't check |
 
 Herdr's own next-agent and previous-agent keys (`cmd-]` and `cmd-[`) step down the rail in the order it shows. In Active first (one of the two order buttons at the top of the rail, `Order: ✓ Spaces  ↑ Active first`; the ✓ marks the one in use) that is the working and needs-you agents, then the rest, and a card you have open keeps its place until you close it. With Spaces in use it is the spaces list's order.

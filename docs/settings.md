@@ -1,5 +1,20 @@
 # Settings
 
+## In Herdr's Settings
+
+With scruffy in use, Herdr's Settings (`cmd-,`), Look, lists its choices under the layout's picture. A click changes the window at once.
+
+| Choice | Default | What it does |
+| --- | --- | --- |
+| Pane gaps | `8` | Space between split panes: `Off`, `4`, `8` or `12`. The grid's tiles keep their own. |
+| Pane corners | `Round` | The corners of split panes: `Round`, `Slight` or `Square`. The grid's tiles keep their own. |
+| Agent rail | `Show` | `Hide` puts the rail away. `cmd-alt-r` shows or hides it too, and while it is hidden the strip has a `◨ show rail` button. The strip and the spaces list still say who needs you. |
+| Status strip | `Full` | `Needs you only` cuts the strip to the agents waiting for you and the asks, with a `⚠` when something is wrong (its tooltip says what). Its `⋯` button brings the rest back. The strip can't be hidden outright: it runs the rest of the kit. |
+
+Herdr keeps these in its own `settings.json`, under `layouts.scruffy`, so a rebuild, an update, or a switch to the grid and back keeps them. While a choice other than the default holds a size or a hidden rail, that divider can't be dragged and Herdr's own show and hide commands for it do nothing.
+
+Everything else stays in `~/.config/herdr-kit/config.json`, below: what Herdr can set from there is a block's look, size and whether it shows, never what the block does or holds. So the glass, terminal opacity and pictures (`look`), the alert colours, the add-ons and every opt-in extra are config keys. The scene and light or dark are in the scene picker, and the rail's order is at the top of the rail.
+
 ## Opt-in extras
 
 Everything here is off by default. Turn a switch on by setting it to `true` in `~/.config/herdr-kit/config.json`, unless its row says otherwise (see [Config](settings.md#config)).

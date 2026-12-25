@@ -56,6 +56,7 @@ The rail, strip, grid and every key work for any agent Herdr tracks: its state, 
   - `⚠ hooks not run yet` means they are installed but haven't run: a session opened before they were added needs a restart. Both notes go as soon as one agent has a names file, and never show for other agents alone or for another machine's.
   - `⚠ config: rail_ordr? Try rail_order` is a mistake in `config.json`, with the whole message in its tooltip (see [Config](settings.md#config)).
   - Each count and button gives Herdr a spoken name with its state ("2 agents need you, the longest waiting for 14m"), as the rail and the scene picker do. What VoiceOver reads of them hasn't been checked yet.
+- **Choices in Herdr's Settings**, Look, while scruffy is in use: pane gaps, pane corners, and whether the agent rail and the whole strip show. `cmd-alt-r` hides the rail or brings it back, and the strip has a `◨ show rail` button while it is hidden. A strip cut to `Needs you only` keeps the needs-you and asks counts and a `⋯` that brings the rest back. See [Settings](settings.md#in-herdrs-settings).
 
 ## The rail
 
