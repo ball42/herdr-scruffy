@@ -390,6 +390,7 @@ export default class Signals extends View {
       await exec("mkdir", ["-p", this.namesDir]).catch(() => null);
       await this.reloadNames();
       await this.reloadModels();
+      await this.reloadCtx(); // or the cards have no context meter until the poll reads it, 30 s on
       if (this.cfg.run_cards) {
         await exec("mkdir", ["-p", this.runDir]).catch(() => null);
         if (!this.retired) await this.pruneRunState();
