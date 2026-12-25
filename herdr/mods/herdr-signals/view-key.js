@@ -45,8 +45,13 @@ export const viewKey = (list) => keyFor(list, "herdr-signals.view-toggle");
 /** The key sheet's keycaps: the empty rail points at it. */
 export const sheetKey = (list) => keyFor(list, "herdr-signals.keys");
 
+/** The keycaps of the keys that do what a click on a strip count does (strip.js stripCounts); null for one that isn't bound. */
+export const countKeys = (list) => ({
+  urgent: keyFor(list, "herdr-signals.urgent"), ask: keyFor(list, "herdr-signals.next-ask"), ready: keyFor(list, "herdr-signals.next-ready"),
+});
+
 /** The strip's view button tooltip: where it goes, and its key when bound. */
 export function viewTip(grid, key) {
-  const where = grid ? "Back to the focus view" : "Show the grid";
+  const where = grid ? "Leave the grid for the focus view" : "Show the grid";
   return key ? `${where} (${key})` : where;
 }

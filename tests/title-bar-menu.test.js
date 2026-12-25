@@ -126,7 +126,9 @@ test("the menu says what the hover buttons did: a pane's end on Close, by itself
   assert.deepEqual(ids({ tile: false, agent: true }), [zz, ["split-right", "split-down", "zoom"], ["close"]]);
   assert.deepEqual(ids({ tile: false, agent: false }), [["split-right", "split-down", "zoom"], ["close"]], "a plain terminal isn't snoozed");
   assert.deepEqual(ids({ tile: true, agent: true }), [zz, ["pin", "spotlight", "open"]]);
-  assert.deepEqual(ids({ tile: true, agent: true, snoozed: true }), [["wake"], ["pin", "spotlight", "open"]]);
+  assert.deepEqual(ids({ tile: true, agent: true, snoozed: true }), [["end-snooze"], ["pin", "spotlight", "open"]]);
+  assert.deepEqual(ids({ tile: true, agent: true, snoozed: true, settled: true })[0], ["unsettle"]);
+  assert.deepEqual(menuGroups({ tile: true, agent: true, snoozed: true })[0].map((i) => i.label), ["End snooze"], "Wake is a sleeping agent's word");
   assert.deepEqual(ids({ tile: true, agent: true, snoozed: true, focused: true })[0], zz, "focus mode's own snooze isn't woken here");
   assert.deepEqual(ids({ tile: true, agent: true, opening: true })[1], ["pin", "spotlight"], "Open already waits, and the bar says so");
   for (const m of [{ tile: false, zoomed: true }, { tile: true, pinned: true, lit: true }]) for (const i of menuGroups(m).flat()) assert.ok(i.label && (i.icon || i.glyph), i.id);
@@ -156,7 +158,8 @@ test("every row of the menu does its action once and closes the menu first", asy
   const until = (await press("snooze-15m"))["kit.snooze"].t1;
   assert.ok(Math.abs(until - realNow() - 15 * 60_000) < 60_000);
   assert.ok((await press("snooze-done"))["kit.snooze"].t1);
-  assert.deepEqual((await press("wake", { agents: [agent({ snoozed: true })] }))["kit.snooze"], {});
+  assert.deepEqual((await press("end-snooze", { agents: [agent({ snoozed: true })] }))["kit.snooze"], {});
+  assert.ok((await press("unsettle", { agents: [agent({ snoozed: true, settled: true, status: "done" })] }))["kit.settle"], "a settled one is unsettled, never snoozed");
   assert.deepEqual((await press("pin"))["kit.pins"], ["t1"]);
   assert.equal((await press("spotlight"))["kit.spotlight"], "t1");
   const s = await press("open");

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import "./support/gpui-stub.js";
 import assert from "node:assert/strict";
-import { ICON_PX, METER_TEXT, METRICS, identOf, meterCandidates, tighterReading, buttonTexts, leftPx, metersPx, signalsWidth, stripFit, stripPlan, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
+import { ICON_PX, METER_TEXT, METRICS, identOf, meterCandidates, tighterReading, buttonTexts, leftPx, metersPx, signalsWidth, spareRoom, stripFit, stripPlan, usagePx } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 const usage = { five: { text: "5h 14%", used: 14 }, week: { text: "wk 50%" }, out: "⚠ out ~3:40p" };
 
@@ -32,8 +32,8 @@ test("strip fit: icons are the floor, and an unknown width is short", () => {
 test("strip fit: the buttons' texts per level", () => {
   assert.deepEqual(buttonTexts("full", "Hoth", false), { focus: "◎ focus", share: "◍ share", addons: [], scene: "◐ Hoth", view: "▦ grid" });
   assert.equal(buttonTexts("short", "Hoth", true).scene, "◐");
-  assert.equal(buttonTexts("short", "Hoth", true).view, "▣ focus");
-  assert.deepEqual(buttonTexts("icons", "Hoth", true), { focus: "◎", share: "◍", addons: [], scene: "◐", view: "▣ focus" });
+  assert.equal(buttonTexts("short", "Hoth", true).view, "▣ leave grid");
+  assert.deepEqual(buttonTexts("icons", "Hoth", true), { focus: "◎", share: "◍", addons: [], scene: "◐", view: "▣ leave grid" });
   assert.equal(buttonTexts("full", null, false).scene, "◐");
 });
 
@@ -109,7 +109,7 @@ test("buttonTexts: a pinned look shows on the scene button as ☀ or ☾", () =>
 
 // metersPx against the width of what strip.js draws at each level. The estimate walks the rendered
 // elements (chars, explicit widths, paddings and gaps), never metersPx.
-const { usageItem, codexContextItem, stripCounts, countLabels, asksTip } = await import("../herdr/mods/herdr-signals/strip.js");
+const { usageItem, codexContextItem, stripCounts, countLabels } = await import("../herdr/mods/herdr-signals/strip.js");
 const { SCENES } = await import("../herdr/mods/herdr-signals/scenes.js");
 const { usageView } = await import("../herdr/mods/herdr-signals/usage.js");
 const T = { muted: "#m", blocked: "#o" };
@@ -303,7 +303,7 @@ test("only the icons level plans: wider strips keep every button and meter", () 
 test("the grid button stays while the grid is open, and goes with the share button otherwise", () => {
   assert.deepEqual(planFor(300, { ...THREE, grid: true }).hide, { share: true, view: false });
   assert.deepEqual(planFor(300, { ...THREE }).hide, { share: true, view: true });
-  assert.equal(buttonTexts("icons", "Hoth", true, null, [], false, { share: true, view: true }).view, "▣ focus");
+  assert.equal(buttonTexts("icons", "Hoth", true, null, [], false, { share: true, view: true }).view, "▣ leave grid");
 });
 
 test("a needs-you count never loses its room: with every meter over its warning, all but the tightest go", () => {
@@ -316,15 +316,28 @@ test("a needs-you count never loses its room: with every meter over its warning,
   assert.deepEqual(planFor(200, { ...hot, blocked: 0 }).drop, []);
 });
 
-test("asks on a fireflies scene: every tooltip in the short counts is a string", () => {
+test("asks on a fireflies scene: the tooltip is one string", () => {
   const sceneKey = Object.keys(SCENES).find((k) => SCENES[k].asks === "fireflies");
   assert.ok(sceneKey, "a scene draws the fireflies");
   const els = stripCounts({ ...T, foreground: "#f", done: "#d", hover: "#h" }, { blocked: 0, done: 0, ready: 0, held: 0 }, () => {}, 3, Date.now(), undefined, sceneKey, undefined, true);
   assert.equal(els.length, 1);
   const tips = els[0].calls.filter(([op]) => op === "tooltip").map(([, a]) => a);
-  assert.deepEqual(tips, ["3 asks"]);
-  assert.equal(asksTip(1, sceneKey), "1 ask");
-  assert.equal(asksTip(2, "naboo"), `${SCENES.naboo.asks} 2 asks`);
+  assert.equal(tips.length, 1);
+  assert.match(tips[0], /^3 agents have an ask for you: /);
+});
+
+test("in the grid no two strip buttons share a word, and the way out keeps its words on the narrowest strip", () => {
+  for (const level of ["full", "short", "icons"]) {
+    const b = buttonTexts(level, "Hoth", true, null, [{ id: "day", glyph: "◷", label: "day" }]);
+    const words = [b.focus, b.share, ...b.addons, b.scene, b.view].flatMap((t) => t.match(/\p{L}+/gu) ?? []);
+    assert.equal(new Set(words).size, words.length, `${level}: ${words}`);
+  }
+  // A 300 px strip with a needs-you count and one meter still holds it: the others give way.
+  const left = (_l, o) => leftPx(["✋ 2"], metersPx("icons", { usage: claude, drop: o?.drop ?? [] }));
+  const plan = stripPlan(300, left, "Hoth", true, [], false, meterCandidates({ usage: claude }), true);
+  assert.equal(plan.level, "icons");
+  assert.ok(spareRoom(300, left, "Hoth", true, [], false, plan) >= 0);
+  assert.equal(buttonTexts("icons", "Hoth", true, null, [], false, plan.hide).view, "▣ leave grid");
 });
 
 const { sceneLook, sceneTip } = await import("../herdr/mods/herdr-signals/strip-fit.js");

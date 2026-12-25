@@ -32,28 +32,47 @@ export function blockedLabel(s, now) {
   return `✋ ${s.blocked} NEEDS YOU${age ? ` · ${age}` : ""}`;
 }
 
+const agentsWord = (n) => `${n} ${n === 1 ? "agent" : "agents"}`;
+const clickTo = (where, key) => `Click to go to ${where}${key ? ` (${key})` : ""}.`;
+
+/** Each count's tooltip: what it counts, then what a click does, with its key's keycaps when it has one. */
+const TIPS = {
+  blocked(s, now, key) {
+    const age = waitAge(s.oldest_since, now);
+    const one = s.blocked === 1;
+    return `${agentsWord(s.blocked)} can't go on without you${age ? `, ${one ? "" : "the longest "}waiting for ${age}` : ""}. ${clickTo(one ? "it" : "the most urgent one", key)}`;
+  },
+  asks: (n, key) => `${agentsWord(n)} ${n === 1 ? "has" : "have"} an ask for you: a command to run, a decision to make or a question to answer. ${clickTo(n === 1 ? "it" : "the next one", key)}`,
+  done(s, n, key) {
+    // The click is the most urgent agent's, so a blocked one comes before any of these.
+    const where = s.blocked > 0 ? "the most urgent agent, one that needs you first" : s.done === 1 ? "it" : "the first one";
+    return `${agentsWord(n)} finished, and you haven't looked at ${n === 1 ? "it" : "them"} since. ${clickTo(where, key)}`;
+  },
+  ready: (n, key) => `${agentsWord(n)} finished with ${n === 1 ? "its PR" : "their PRs"} approved and checks passing. ${clickTo("the next one", key)}`,
+  held: (n) => `${agentsWord(n)} finished while you focus. ${n === 1 ? "It is" : "They are"} listed when focus ends; a click here does nothing.`,
+};
+
 /**
  * The counts as buttons. Blocked and done go to the most urgent Claude
  * (`onUrgent`); the asks count goes to the next Claude with an open card
  * (`onAsks`, falling back to `onUrgent`). `scene` is the kit.scene key, for the asks glyph.
+ * `keys` is the keycaps of the keys that do the same: {urgent, ask, ready} (view-key.js countKeys).
  */
-export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent, short = false) {
-  const count = (id, color, text, go = onUrgent, tip = null) => {
-    const el = div().id(id).flex_none().px(4).rounded(4).cursor_pointer().text_color(color)
-      .hover((st) => st.bg(t.hover))
-      .on_click((_e, cx) => go(cx))
-      .child(text);
-    return short && tip ? el.tooltip(tip) : el;
-  };
+export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent, short = false, keys = {}) {
+  const count = (id, color, text, go, tip) => div().id(id).flex_none().px(4).rounded(4).cursor_pointer().text_color(color)
+    .hover((st) => st.bg(t.hover))
+    .on_click((_e, cx) => go(cx))
+    .tooltip(tip)
+    .child(text);
   const out = [];
-  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, short ? `✋ ${s.blocked}` : blockedLabel(s, now), onUrgent, blockedLabel(s, now)));
-  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, asksTip(asks, scene)));
+  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, short ? `✋ ${s.blocked}` : blockedLabel(s, now), onUrgent, TIPS.blocked(s, now, keys.urgent)));
+  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, TIPS.asks(asks, keys.ask)));
   const ready = s.ready ?? 0;
   // Ready is a subset of done, shown apart so one Claude isn't counted twice.
-  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s, short), onUrgent, doneLabel(s)));
-  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready, short), onReady, readyLabel(ready)).tooltip("Finished with its PR approved and checks passing. Click to cycle through them."));
+  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s, short), onUrgent, TIPS.done(s, s.done - ready, keys.urgent)));
+  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready, short), onReady, TIPS.ready(ready, keys.ready)));
   // Focus mode holds done Claudes: shown, but muted and not a button.
-  if (s.held > 0) out.push(div().id("strip-held").px(4).text_color(t.muted).tooltip("Finished while you focus. Listed in the digest when focus ends.").child(heldLabel(s.held)));
+  if (s.held > 0) out.push(div().id("strip-held").px(4).text_color(t.muted).tooltip(TIPS.held(s.held)).child(heldLabel(s.held)));
   return out;
 }
 
@@ -105,14 +124,8 @@ export function digestLine(t, digest, now, onGo) {
   return div().id("focus-digest").px(4).rounded(4).cursor_pointer().text_color(t.done)
     .hover((st) => st.bg(t.hover))
     .on_click((_e, cx) => onGo(cx))
+    .tooltip(`What finished while focus mode was on. ${clickTo("the first of them")}`)
     .child(`✓ ${digest.count} finished while you focused (${digest.minutes})`);
-}
-
-/** The asks count's tooltip, always a string: "☀☀ 3 asks", or "3 asks" on a scene whose glyph is the fireflies element. */
-export function asksTip(asks, scene = null) {
-  const words = `${asks} ${asks === 1 ? "ask" : "asks"}`;
-  const glyph = sceneFor(scene).asks;
-  return glyph === "fireflies" ? words : `${asksText(glyph)} ${words}`;
 }
 
 /**

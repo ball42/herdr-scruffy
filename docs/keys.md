@@ -2,7 +2,7 @@
 
 | Key | Where | What it does |
 | --- | --- | --- |
-| `cmd-shift-g` | scruffy | Switch between focus and grid |
+| `cmd-shift-g` | scruffy | Show the grid, or leave the grid (the strip's `▦ grid` and `▣ leave grid`) |
 | `cmd-alt-]` / `cmd-alt-[` | scruffy, in the grid | Spotlight the next or previous agent |
 | `cmd-shift-a` | scruffy, in the grid | Show every space's agents |
 | `cmd-shift-s` | scruffy | Open the scene picker, where typing a name finds a scene; from another layout, switch to scruffy |
@@ -16,7 +16,7 @@
 | `cmd-shift-r` | scruffy, any pane | Put the keyboard on the rail, on the row of the agent you're in; again to go back to its terminal |
 | `cmd-alt-u` | scruffy, any pane | Check for updates now and open the update dialog: `Checking…`, then the update on offer, `You're up to date (v0.1.74)`, or why it couldn't check |
 
-Herdr's own next-agent and previous-agent keys (`cmd-]` and `cmd-[`) step down the rail in the order it shows. In Active first (the button at the top of the rail) that is the working and needs-you agents, then the rest, and a card you have open keeps its place until you close it. In Spaces order it is the spaces list's order.
+Herdr's own next-agent and previous-agent keys (`cmd-]` and `cmd-[`) step down the rail in the order it shows. In Active first (one of the two order buttons at the top of the rail, `Order: ✓ Spaces  ↑ Active first`; the ✓ marks the one in use) that is the working and needs-you agents, then the rest, and a card you have open keeps its place until you close it. With Spaces in use it is the spaces list's order.
 
 ## On the rail
 

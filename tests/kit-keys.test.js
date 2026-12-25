@@ -53,7 +53,7 @@ test("buildSheet: Scruffy first, then the rail, then Herdr's groups in order, ea
   ];
   const sheet = buildSheet(list);
   assert.deepEqual(sheet.map((s) => s.title), ["Scruffy", "On the rail", "Spaces", "Tabs", "Panes", "Agents", "Terminal", "Window"]);
-  assert.deepEqual(sheet[0].rows.map((r) => r.label), ["Jump to an agent by name", "Show this key sheet", "Switch between focus and grid", "Press the day button"]);
+  assert.deepEqual(sheet[0].rows.map((r) => r.label), ["Jump to an agent by name", "Show this key sheet", "Show the grid, or leave the grid", "Press the day button"]);
   assert.equal(sheet[0].rows[2].scope, "scruffy");
   assert.deepEqual(sheet[0].rows[0].caps, [["⇧", "⌘", "K"]]);
   assert.equal(sheet[7].rows[0].label, "app quit");
@@ -75,7 +75,7 @@ test("buildSheet: the filter needs every word, in the label, chord, scope or sec
   assert.deepEqual(rows("jump"), ["Jump to an agent by name"]);
   assert.deepEqual(rows("shift-k"), ["Jump to an agent by name"]);
   assert.deepEqual(rows("JUMP agent"), ["Jump to an agent by name"]);
-  assert.deepEqual(rows("scruffy grid"), ["Switch between focus and grid"]);
+  assert.deepEqual(rows("scruffy grid"), ["Show the grid, or leave the grid"]);
   assert.deepEqual(rows("tabs"), ["tab new"]);
   assert.deepEqual(rows("zzz"), []);
   assert.ok(rows("esc").some((l) => /Close the open card/.test(l)));

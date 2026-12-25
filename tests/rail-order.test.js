@@ -3,8 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 
-const { ORDERS, listedAgents, nextOrder, orderButton, railOrderOf } = await import("../herdr/mods/kit-rail/order.js");
-const { RAIL_ORDERS, chooseRailOrder, holdFor, holdPlace, isActive, openCard, orderRail, railList, readRailOrder, validRailOrder, withRailConfig } = await import("../herdr/mods/herdr-signals/rail-order.js");
+const { ORDERS, listedAgents, orderChoices, orderNote, railOrderOf } = await import("../herdr/mods/kit-rail/order.js");
+const { pillPx, textPx } = await import("../herdr/mods/kit-rail/text-px.js");
+const { RAIL_ORDERS, chooseRailOrder, holdFor, holdPlace, isActive, openCard, orderPress, orderRail, railList, readRailOrder, validRailOrder, withRailConfig } = await import("../herdr/mods/herdr-signals/rail-order.js");
 const { railRows } = await import("../herdr/mods/kit-rail/here.js");
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 
@@ -50,18 +51,73 @@ test("a state change moves a card in Active first only, and back to its own plac
   assert.deepEqual(addrs(orderRail(done, "active")), addrs(orderRail(before, "active")));
 });
 
-test("the button names the order shown with a glyph and a word, and offers the other", () => {
+test("both orders are named and the one in use wears a ✓, in its words and its spoken name", () => {
   assert.deepEqual(ORDERS, ["spaces", "active"]);
-  assert.equal(nextOrder("spaces"), "active");
-  assert.equal(nextOrder("active"), "spaces");
-  assert.equal(nextOrder(undefined), "active");
-  const s = orderButton("spaces");
-  assert.equal(s.text, "≡ Spaces order");
-  assert.match(s.label, /^Rail order: Spaces order\. Press for Active first/);
-  const a = orderButton("active");
-  assert.equal(a.text, "↑ Active first");
-  assert.match(a.label, /^Rail order: Active first\. Press for Spaces order/);
-  assert.ok(s.tip && a.tip);
+  const s = orderChoices("spaces", 260);
+  assert.equal(s.head, "Order:");
+  assert.deepEqual(s.choices.map((c) => [c.order, c.text, c.on]), [["spaces", "✓ Spaces", true], ["active", "↑ Active first", false]]);
+  assert.deepEqual(s.choices.map((c) => c.say), ["Rail order: Spaces, in use", "Rail order: Active first, not in use"]);
+  const a = orderChoices("active", 260);
+  assert.deepEqual(a.choices.map((c) => c.text), ["≡ Spaces", "✓ Active first"]);
+  assert.deepEqual(a.choices.map((c) => c.say), ["Rail order: Spaces, not in use", "Rail order: Active first, in use"]);
+  for (const c of [...s.choices, ...a.choices]) assert.match(c.tip, c.on ? /^In use: / : /^Put /, c.text);
+});
+
+test("down to a 200 px rail the words shorten, and both orders and the mark stay", () => {
+  for (const order of ORDERS) {
+    for (let w = 200; w <= 420; w++) {
+      const { head, choices } = orderChoices(order, w);
+      const px = (head ? textPx(head, 11) + 6 : 0) + choices.reduce((n, c) => n + pillPx(c.text), 0) + 4;
+      assert.ok(px <= w - 17, `${order} at ${w}: ${px} px`);
+      assert.equal(choices.filter((c) => c.text.startsWith("✓ ")).length, 1);
+      assert.ok(choices[0].text.endsWith(" Spaces") && /Active/.test(choices[1].text));
+    }
+    const words = (o, w) => orderChoices(o, w).choices[1].text.slice(2);
+    for (let w = 200; w <= 420; w++) assert.equal(words("spaces", w), words("active", w), "a press never changes the words");
+    assert.equal(orderChoices(order, 200).choices[1].text.slice(2), "Active");
+    assert.equal(orderChoices(order, null).choices[1].text.slice(2), "Active", "no width yet: the words that always fit");
+    assert.match(orderChoices(order, 200).choices[1].say, /Active first/, "its spoken name stays whole");
+  }
+});
+
+test("a press that moves no card says why", () => {
+  const press = (agents, from, to, open = null, held = null) => orderPress(agents, from, to, open, held);
+  // Something moves: nothing to say.
+  assert.equal(press(fleet(), "spaces", "active"), null);
+  assert.equal(press(fleet(), "active", "spaces"), null);
+  // The only working agent is already first, whichever way it was pressed.
+  const first = [ag("a1", "a", "working"), ag("a2", "a", "idle"), ag("b1", "b", "done")];
+  assert.deepEqual(press(first, "spaces", "active"), { why: "top", address: "a1" });
+  assert.deepEqual(press(first, "active", "active"), { why: "top", address: "a1" });
+  assert.deepEqual(press(first, "active", "spaces"), { why: "spaces" });
+  assert.deepEqual(press([ag("a1", "a", "working"), ag("a2", "a", "blocked"), ag("b1", "b", "idle")], "spaces", "active"), { why: "top", count: 2 });
+  // Nothing to lift.
+  assert.deepEqual(press([ag("a1", "a", "idle"), ag("b1", "b", "done")], "spaces", "active"), { why: "none" });
+  assert.deepEqual(press([], "spaces", "active"), { why: "none" });
+  assert.deepEqual(press([ag("a1", "a", "idle"), ag("b1", "b", "working", { snoozed: true })], "spaces", "active"), { why: "snoozed", address: "b1" });
+  // An agent an add-on groups isn't on the rail.
+  assert.deepEqual(press([ag("a1", "a", "idle"), ag("b1", "b", "working", { group: "g" })], "spaces", "active"), { why: "none" });
+  // c1's card was open before it started working: it is held, and pressing Active first again can't lift it.
+  const quiet = [ag("a1", "a", "idle"), ag("b1", "b", "idle"), ag("c1", "c", "idle")];
+  const { held } = railList(quiet, "active", "c1", null);
+  const busy = quiet.map((a) => (a.address === "c1" ? { ...a, status: "working" } : a));
+  assert.deepEqual(press(busy, "active", "active", "c1", held), { why: "open", address: "c1" });
+  assert.equal(press(busy, "spaces", "active", "c1", null), null, "opened in Spaces order, it rises with the press");
+});
+
+test("the line names the agent as the rail does, and goes by itself", () => {
+  const agents = [{ address: "a1", name: "Architect" }, { address: "b1", name: "a session with a very long name indeed" }];
+  const say = (n, now = 1000) => orderNote({ at: 1000, ...n }, agents, now);
+  assert.equal(say({ why: "top", address: "a1" }), "Architect is already on top");
+  assert.equal(say({ why: "top", count: 2 }), "The 2 active agents are already on top");
+  assert.equal(say({ why: "none" }), "Nothing here is working or needs you");
+  assert.equal(say({ why: "open", address: "a1" }), "Architect stays put while its card is open");
+  assert.equal(say({ why: "snoozed", address: "a1" }), "Architect is snoozed, so it stays put");
+  assert.equal(say({ why: "spaces" }), "Already in the spaces list's order");
+  assert.equal(say({ why: "top", address: "gone" }), "That agent is already on top");
+  assert.ok(say({ why: "top", address: "b1" }).length < 48);
+  assert.equal(say({ why: "none" }, 60_000), null, "one left behind isn't shown");
+  for (const n of [null, undefined, "x", { why: "none" }, { why: "zz", at: 1000 }]) assert.equal(orderNote(n, agents, 1000), null);
 });
 
 test("RAIL_ORDERS is kit-rail's list (two copies: mods import only their own folder)", () => {
@@ -91,6 +147,7 @@ test("rail-order.json keeps a click across restarts, until the config's rail_ord
   assert.deepEqual(readRailOrder(JSON.stringify({ order: "x", config: "spaces" }), "spaces"), { order: "spaces", config: "spaces" });
   const st = { order: "spaces", config: "spaces" };
   assert.equal(chooseRailOrder(st, "sideways", "spaces"), st);
+  assert.equal(chooseRailOrder(st, "spaces", "spaces"), st, "the one in use: nothing to keep");
 });
 
 test("a space split by Active first keeps its ended agents at the foot of its last tray", () => {
@@ -124,31 +181,39 @@ function draw(order) {
   const r = new Rail();
   const cx = { ...fakeCx(), focus_handle: () => ({ focus() {} }) };
   r.init({}, cx);
-  return { root: r.render(cx), cx };
+  return { root: r.render(cx), cx, r };
 }
 const shownOrder = (root) => words(root).filter((w) => /^[abc]\d$/.test(w));
 
-test("the rail draws Spaces order by default, with a button that is a named Tab stop", () => {
-  const { root, cx } = draw(null);
-  assert.deepEqual(shownOrder(root), ["a1", "a2", "b1", "b2", "c1"]);
-  const b = byId(root, "rail-order");
-  assert.ok(b, "the order button is drawn");
-  assert.equal(call(b, "role"), "button");
-  assert.equal(call(b, "tab_index"), 0);
-  assert.match(call(b, "accessibility_label"), /^Rail order: Spaces order/);
-  assert.ok(words(b).includes("≡ Spaces order"));
-  // A click (Enter on a role button is one) asks herdr-signals for the other order.
-  call(b, "on_click")({}, { ...cx, stop_propagation() {} });
-  assert.equal(host.shared["kit.railOrderWant"], "active");
+test("the rail draws both orders, each a named Tab stop that asks herdr-signals for itself", () => {
+  for (const [order, drawn] of [[null, ["a1", "a2", "b1", "b2", "c1"]], ["active", ["a2", "b2", "a1", "b1", "c1"]]]) {
+    const { root, cx } = draw(order);
+    assert.deepEqual(shownOrder(root), drawn);
+    for (const id of ["spaces", "active"]) {
+      const b = byId(root, `rail-order-${id}`);
+      const on = id === (order ?? "spaces");
+      assert.equal(call(b, "role"), "button");
+      assert.equal(call(b, "tab_index"), 0);
+      assert.ok(call(b, "track_focus"), "the rail follows the keyboard on it");
+      assert.match(call(b, "accessibility_label"), on ? /, in use$/ : /, not in use$/);
+      assert.equal(words(b).some((w) => w.startsWith("✓ ")), on);
+      assert.ok(call(b, "tooltip"));
+      call(b, "on_click")({}, { ...cx, stop_propagation() {} });
+      assert.equal(host.shared["kit.railOrderWant"], id);
+    }
+    assert.equal(byId(root, "rail-order-note"), undefined);
+  }
 });
 
-test("with Active first chosen, the rail lifts the active agents and the button offers Spaces order back", () => {
-  const { root, cx } = draw("active");
-  assert.deepEqual(shownOrder(root), ["a2", "b2", "a1", "b1", "c1"]);
-  const b = byId(root, "rail-order");
-  assert.ok(words(b).includes("↑ Active first"));
-  call(b, "on_click")({}, { ...cx, stop_propagation() {} });
-  assert.equal(host.shared["kit.railOrderWant"], "spaces");
+test("the rail shows why a press moved nothing, over the list, so no card shifts under the pointer", () => {
+  const { r, cx } = draw("active");
+  host.shared["kit.railOrderNote"] = { why: "top", address: "a2", at: Date.now() };
+  const note = byId(r.render(cx), "rail-order-note");
+  assert.deepEqual(words(note), ["a2 is already on top"]);
+  assert.ok(note.calls.some(([k]) => k === "absolute"));
+  assert.equal(call(note, "accessibility_label"), "a2 is already on top");
+  host.shared["kit.share"] = true;
+  assert.ok(!words(byId(r.render(cx), "rail-order-note")).some((w) => /a2/.test(w)), "share mode names no agent");
 });
 
 test("an open card holds its place in Active first until it closes, then moves", () => {

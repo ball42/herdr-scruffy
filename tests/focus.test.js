@@ -133,12 +133,12 @@ test("strip: the digest line lasts 60 s and goes to the first finished Claude", 
   assert.equal(digestLine(TH, null, T0, () => {}), null);
 });
 
-test("rail: a focus-held row reads ◎ focus and keeps the snooze choices, not wake", () => {
+test("rail: a focus-held row reads ◎ focus and keeps the snooze choices, not end snooze", () => {
   const held = { snoozed: true, snooze_focus: true, snooze_until: null, snooze_till_done: false };
   assert.equal(snoozeLabel(held, 0), "◎ focus");
   const ids = (a) => snoozeControls({ dim: "#d", border: "#b", foreground: "#f", hover: "#h" }, "x", a, () => {}).calls.filter((c) => c[0] === "child" || c[0] === "children");
   const heldCalls = ids(held);
   assert.equal(heldCalls[0][0], "children", "choices, as for an awake Claude");
   const snoozedCalls = ids({ snoozed: true });
-  assert.equal(snoozedCalls[0][0], "child", "wake pill");
+  assert.equal(snoozedCalls[0][0], "child", "the end snooze pill");
 });

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./support/gpui-stub.js";
 
-const { stripCounts, asksTip, countLabels } = await import("../herdr/mods/herdr-signals/strip.js");
+const { stripCounts, countLabels, digestLine } = await import("../herdr/mods/herdr-signals/strip.js");
 const { sceneList } = await import("../herdr/mods/herdr-signals/scenes.js");
 const T = { blocked: "#o", done: "#b", hover: "#h" };
 const call = (el, name) => el.calls.find((c) => c[0] === name);
@@ -79,7 +79,6 @@ test("strip: the asks count draws twin suns over a dune on Tatooine, the default
       assert.deepEqual(parts.slice(0, -1).map((p) => call(p, "bg")[1]), [TONES.tatooine[mode].sun, "#o"], `${mode}: the rail's sun, then needs-you`);
     }
   }
-  assert.equal(asksTip(1, "tatooine"), "☀☀ 1 ask", "the tooltip keeps the text glyph");
   assert.ok(countLabels({ blocked: 0, done: 0 }, 0, 3, false, "tatooine").includes("☀☀ 00 asks"), "the fit budget measures the text glyph");
   const tat = sceneList().find((s) => s.key === "tatooine");
   assert.equal(tat.glyph, "☀☀", "the picker shows the text glyph");
@@ -151,4 +150,27 @@ test("readyNext picks the one after the focused ready Claude and wraps", () => {
   assert.equal(readyNext(rows, "b").next, "a");
   assert.deepEqual(readyNext([row("a", null)], null), { count: 0, next: null });
   assert.equal(readyNext([row("a", PR)], "a").next, "a");
+});
+
+test("every count's tooltip says what it counts, what a click does, and its key, at every width", () => {
+  const now = 10_000_000;
+  const s = { blocked: 2, done: 3, ready: 1, held: 1, oldest_since: now - 14 * 60_000 };
+  for (const short of [false, true]) {
+    for (const [keys, urgent, ask] of [[{ urgent: "⇧⌘U" }, " (⇧⌘U)", ""], [{ ask: "⌘J" }, "", " (⌘J)"], [undefined, "", ""]]) {
+      const parts = stripCounts({ ...T, foreground: "#f", muted: "#m" }, s, () => {}, 2, now, () => {}, "hoth", () => {}, short, keys);
+      const tips = Object.fromEntries(parts.map((p) => [call(p, "id")[1], p.calls.filter(([k]) => k === "tooltip").map(([, v]) => v)]));
+      assert.deepEqual(tips, {
+        "strip-blocked": [`2 agents can't go on without you, the longest waiting for 14m. Click to go to the most urgent one${urgent}.`],
+        "strip-asks": [`2 agents have an ask for you: a command to run, a decision to make or a question to answer. Click to go to the next one${ask}.`],
+        "strip-done": [`2 agents finished, and you haven't looked at them since. Click to go to the most urgent agent, one that needs you first${urgent}.`],
+        "strip-ready": ["1 agent finished with its PR approved and checks passing. Click to go to the next one."],
+        "strip-held": ["1 agent finished while you focus. It is listed when focus ends; a click here does nothing."],
+      });
+    }
+  }
+  const [one] = stripCounts(T, { blocked: 1, done: 0, oldest_since: now }, () => {}, 0, now);
+  assert.equal(call(one, "tooltip")[1], "1 agent can't go on without you. Click to go to it.");
+  const [done] = stripCounts(T, { blocked: 0, done: 1 }, () => {}, 0, now, undefined, null, undefined, true, { urgent: "⇧⌘U" });
+  assert.equal(call(done, "tooltip")[1], "1 agent finished, and you haven't looked at it since. Click to go to it (⇧⌘U).");
+  assert.match(call(digestLine(T, { until: 2, count: 1, minutes: "5m" }, 1, () => {}), "tooltip")[1], /Click to go to/);
 });
