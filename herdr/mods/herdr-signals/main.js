@@ -2375,6 +2375,7 @@ export default class Signals extends View {
         // Where a finish happened and what the Claude said, for its block on the card.
         place: a.branch || (a.cwd ? a.cwd.split("/").filter(Boolean).pop() : null) || a.space_name || null,
         said: resolved.names[a.address].said ?? null,
+        promptAt: files[a.address]?.prompt_at ?? null,
       }));
       // ioreg only when an answer could change what Discord, the toast or the spotlight does.
       // An open card counts too: the user's return has to shrink it, even with every Claude idle.

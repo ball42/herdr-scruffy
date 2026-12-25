@@ -354,6 +354,34 @@ test("the back card keeps who waited on what, and who finished where, with the f
   assert.deepEqual(claim.done.map((d) => [d.address, d.place, d.said]), [["t2", "feat/notes", "Rewrote the install notes."]]);
 });
 
+test("a turn that ran between two polls doesn't put its reply on the finish before it", async () => {
+  const dir = "/home/test/.config/herdr-kit/names";
+  const told = async (promptAgain) => {
+    reset();
+    const put = (v) => { host.files[`${dir}/t1.json`] = JSON.stringify({ at: 1, name: "docs", ...v }); };
+    const exec = host.exec;
+    host.exec = async (cmd, args) => (cmd === "find" && args[0] === dir
+      ? { code: 0, stdout: `1.0 ${host.files[`${dir}/t1.json`].length} ${dir}/t1.json\n`, stderr: "" }
+      : exec(cmd, args));
+    const began = host.now;
+    put({ prompt_at: began });
+    host.agents = [agent("t1", "working")];
+    const c = await copy();
+    await pass([c], 250);
+    host.agents = [agent("t1", "done")];
+    await pass([c], 4);
+    put({ prompt_at: promptAgain ? host.now : began, said: "Wrote the notes." });
+    await pass([c], 40); // the names files are read again within 30 s
+    return sent.map(([m, , b]) => [m, b.embeds[0].description]);
+  };
+  const own = await told(false);
+  assert.deepEqual(own.map(([m]) => m), ["POST", "PATCH"]);
+  assert.match(own[1][1], /docs.*\n> Wrote the notes\.$/);
+  const missed = await told(true);
+  assert.deepEqual(missed.map(([m]) => m), ["POST"]);
+  assert.doesNotMatch(missed[0][1], /Wrote/);
+});
+
 test("a copy that takes over keeps who waited from the dead copy's claim for its back card", async () => {
   reset();
   host.shared["kit.awayCard"] = {

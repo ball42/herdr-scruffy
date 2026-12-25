@@ -394,6 +394,32 @@ test("a reply never lands on an earlier finish that had none", () => {
   assert.deepEqual(state.episode.items.map((i) => i.said ?? null), [null, "Second."]);
 });
 
+test("a turn missed between polls: its reply doesn't land on the finish before it", () => {
+  const frames = (late) => [
+    [[a("t1", "working", { promptAt: 1_000 }), a("t2", "working")], 1],
+    [[a("t1", "done", { since: 249_000, promptAt: 1_000 }), a("t2", "working")], 250],
+    [[a("t1", "done", { said: "It answered.", ...late }), a("t2", "working")], 252],
+  ];
+  // Prompted at 249.5 s, done again by 251 s: no poll saw it work.
+  const missed = run(frames({ since: 251_000, promptAt: 249_500 }));
+  assert.deepEqual(missed.state.episode.items.map((i) => i.said), [null]);
+  assert.deepEqual(missed.actions.map((x) => x.type), ["post"], "nothing changed on the card");
+  // The same reply from the turn that finished, its tab looked at since (Herdr then restarts `since`).
+  const own = run(frames({ since: 251_000, promptAt: 1_000 }));
+  assert.deepEqual(own.state.episode.items.map((i) => i.said), ["It answered."]);
+});
+
+test("a wait answered on the poll the user is back on ends at that poll, not one still open", () => {
+  const { state } = run([
+    [[a("t1", "working"), a("t2", "working"), a("t3", "working")], 0],
+    [[a("t1", "blocked"), a("t2", "blocked"), a("t3", "working")], 2],
+    [[a("t1", "blocked"), a("t2", "blocked"), a("t3", "blocked")], 62],
+  ]);
+  const { ended } = cardStep(state, [a("t1", "working"), a("t2", "blocked"), a("t3", "blocked")], 130_000, HERE);
+  assert.deepEqual(ended.waited.map((w) => [w.address, w.since, w.until]), [["t1", 2_000, 130_000], ["t2", 2_000, null]], "t3 never got on the card");
+  assert.equal(state.episode.waited[0].until, null, "the state handed in is left as it was");
+});
+
 test("the stretch the user just ended is handed back, for the back card", () => {
   let st = run([[[a("t1", "working")], 0], [[a("t1", "blocked")], 2], [[a("t1", "blocked")], 62]]).state;
   const out = cardStep(st, [a("t1", "blocked")], 70_000, HERE);
