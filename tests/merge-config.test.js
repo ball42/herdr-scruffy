@@ -80,6 +80,7 @@ test("adds layout keys without touching global's existing keys", () => {
     "cmd-alt-[": "herdr-signals.spot-prev",
     "cmd-shift-a": "herdr-signals.grid-all",
     "cmd-shift-r": "kit-rail.reach",
+    "cmd-alt-r": "herdr-signals.rail",
   });
   assert.equal(out["layout:endor"], undefined, "no per-scene sections any more");
   assert.equal(out["layout:endor-grid"], undefined);
@@ -318,7 +319,7 @@ test("keys: a layout:scruffyherdr section holding only kit entries goes, layout:
   const old = { global: { "cmd-q": "app.quit", "cmd-shift-s": { command: "layout.switch", args: { name: "scruffyherdr" } } }, "layout:scruffyherdr": { ...OLD_KIT_KEYS } };
   const out = addLayoutKeys(old);
   assert.equal(out["layout:scruffyherdr"], undefined);
-  assert.deepEqual(out["layout:scruffy"], { ...OLD_KIT_KEYS, "cmd-shift-.": "herdr-signals.scene-next", "cmd-shift-,": "herdr-signals.scene-prev", "cmd-shift-r": "kit-rail.reach" });
+  assert.deepEqual(out["layout:scruffy"], { ...OLD_KIT_KEYS, "cmd-shift-.": "herdr-signals.scene-next", "cmd-shift-,": "herdr-signals.scene-prev", "cmd-shift-r": "kit-rail.reach", "cmd-alt-r": "herdr-signals.rail" });
   assert.deepEqual(out.global["cmd-shift-s"], TO_KIT, "the old global switch to scruffyherdr now switches to scruffy");
   assert.deepEqual(layoutKeyNotices(old), []);
   assert.deepEqual(removeLayoutKeys(old), { global: { "cmd-q": "app.quit" } });

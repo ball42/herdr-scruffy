@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
-  agents, appHome, checking, exec, focused, hc, home, keys, knownAgents, layout, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
+  agents, appHome, checking, exec, focused, hc, home, keys, knownAgents, layout, layoutOptions, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
@@ -42,7 +42,8 @@ import { LAYOUT_NOTE, layoutChanged, recoveredAppend, windowLate } from "./layou
 import { APPLY_PROBLEM, LOOK_KEYS, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
 import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
-import { readAppearance, setAppearance } from "./appearance.js";
+import { readAppearance, setAppearance, setLayoutOption } from "./appearance.js";
+import { RAIL_BUTTON, layoutChoices, railShown } from "./options.js";
 import { OTHER_KEYS, configChanged, configNote, readKeyList, reloadConfig, unknownKeys, unknownProblem, validArrowMode, valueProblem } from "./config.js";
 import { alertProblems, alertTheme, resolveAlerts } from "./alerts.js";
 import { barTheme, tintOf } from "./bars.js";
@@ -403,6 +404,8 @@ export default class Signals extends View {
         if (shared("kit.hooksAway") && !this.hooksAwaySaved) { this.saveHooksAway(); cx.notify(); }
         // A card opened or closed on the rail holds its row, or lets it go.
         if (openCard(shared("kit.railOpen")) !== this.railCard) { this.railCard = openCard(shared("kit.railOpen")); this.placeRail(); }
+        // A rail put away takes its open card with it, so nothing waits on that card any more.
+        if (shared("kit.railOpen") && this.owns() && shared("kit.view") !== "grid" && !railShown(layout(), this.chosen())) setShared("kit.railOpen", null);
         if (shared("kit.resumeWant")) this.resumePress(cx);
         if (shared("kit.sleepWant")) this.sleepPress(cx);
         if (shared("kit.appearanceWant")) cx.spawn(async (cx) => { await this.applyAppearance(); cx.notify(); });
@@ -804,6 +807,7 @@ export default class Signals extends View {
     }
     if (c === "jump") { this.openJump(); return; }
     if (c === "keys") { this.openKeys(); return; }
+    if (c === "rail") { this.toggleRail(cx); return; }
     if (c === "update") { this.openUpdate(); return; }
     if (c === "check-update") { this.checkNow(cx); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
@@ -845,6 +849,38 @@ export default class Signals extends View {
       this.gridSig = null;
       this.kick(cx);
     }
+  }
+
+  /** Goes to an agent: its spotlight in the grid, its terminal elsewhere. */
+  goAgent(address, cx) {
+    if (!address) return;
+    if (shared("kit.view") === "grid") { setShared("kit.spotlight", address); this.kick(cx); } else run("agent.focus", { terminal: address });
+  }
+
+  /** What is chosen for Scruffy in Herdr's Settings, Look (options.js); nothing off the kit layout. */
+  chosen() {
+    return shared("layout") === KIT_LAYOUT ? layoutOptions() : {};
+  }
+
+  /** The rail's key and the strip's button: puts the rail away, or brings it back, however it was hidden. */
+  toggleRail(cx) {
+    if (shared("layout") !== KIT_LAYOUT || !cx) return;
+    if (railShown(layout(), this.chosen())) { this.choose(cx, "rail", "hide"); return; }
+    if (findNode(layout(), "rail")?.hidden) {
+      // While the choice holds the field Herdr refuses the command, and then that hidden click waits for the next press.
+      try { run("layout.show", { id: "rail" }); } catch (e) { console.log(`herdr-signals: rail not shown: ${e}`); }
+    }
+    this.choose(cx, "rail", "show");
+  }
+
+  /** Saves one of Scruffy's choices where Herdr's Settings keeps it, so the two always agree. A failure is said on the strip. */
+  choose(cx, key, value) {
+    if (!this.owns() || checking()) return;
+    cx.spawn(async (cx) => {
+      const { failed, problem } = await this.editSettings((prev) => setLayoutOption(prev, KIT_LAYOUT, key, value));
+      if (failed || problem) this.sceneNote = { text: problem ?? "herdr-signals: choice not saved", at: Date.now() };
+      cx.notify();
+    });
   }
 
   // Focus mode (focus.js): on is `kit.focus = {since}`; off shows one digest of what finished.
@@ -1634,31 +1670,33 @@ export default class Signals extends View {
     return changed;
   }
 
+  /** Writes Herdr's settings.json as `change` (text -> {text, problem}) says, over exactly the text read, with one more try when Herdr saved in between. {failed, problem}. */
+  async editSettings(change) {
+    const path = `${appHome()}/settings.json`;
+    for (let i = 0; i < 2; i++) {
+      try {
+        const prev = await readTextFile(path);
+        const { text, problem } = change(prev);
+        if (text !== null) await writeTextFile(path, text, prev);
+        return { failed: false, problem };
+      } catch (e) {
+        console.log(`herdr-signals: settings.json not saved: ${e}`);
+      }
+    }
+    return { failed: true, problem: null };
+  }
+
   /**
    * The picker's Appearance choice (kit.appearanceWant), written to Herdr's
-   * settings.json: one key, over exactly the text read, with one more try when
-   * Herdr saved in between. Only a request gets here: install, updates and
+   * settings.json: one key (editSettings). Only a request gets here: install, updates and
    * rotation never change it.
    */
   async applyAppearance() {
     if (!this.owns() || checking() || this.appearanceBusy) return;
     this.appearanceBusy = true;
     const want = shared("kit.appearanceWant");
-    const path = `${appHome()}/settings.json`;
-    let failed = false;
     try {
-      for (let i = 0; i < 2; i++) {
-        failed = false;
-        try {
-          const prev = await readTextFile(path);
-          const { text } = setAppearance(prev, want);
-          if (text !== null) await writeTextFile(path, text, prev);
-          break;
-        } catch (e) {
-          failed = true;
-          console.log(`herdr-signals: appearance not saved: ${e}`);
-        }
-      }
+      const { failed } = await this.editSettings((prev) => setAppearance(prev, want));
       // A choice made while this one was written is the next tick's.
       if (shared("kit.appearanceWant") === want) setShared("kit.appearanceWant", null);
       await this.loadAppearance();
@@ -2806,6 +2844,16 @@ export default class Signals extends View {
       parts.push(div().id("layout-note").text_color(t.muted).tooltip(`The kit's focus layout (layout-focus-${KIT_LAYOUT}.json) is missing, so focus was rebuilt from the grid. Rerun ./install.sh from the main checkout.`).child(LAYOUT_NOTE));
     }
 
+    if (layoutChoices(this.chosen()).strip === "needs") {
+      const notes = [problem, wrong?.tip, hooks?.tip, this.layoutNote].filter(Boolean);
+      // An add-on's button counts its own group, and no button is drawn here, so its agents are counted with the rest.
+      const rows = (this.model?.agents ?? agents()).map((a) => (a.group ? { ...a, group: null } : a));
+      const waiting = summary(rows);
+      const asks = deckAsks(rows, focused()?.terminal ?? null);
+      const counts = stripCounts(t, { ...waiting, done: 0, ready: 0, held: 0 }, (cx) => this.goAgent(waiting.top, cx), asks.count, Date.now(), (cx) => this.goAgent(asks.next, cx), shared("kit.scene") ?? null, undefined, true, this.countKeys);
+      return this.cutStrip(t, notes, counts);
+    }
+
     // The right-hand buttons keep their place: when the strip is short they lose words (strip-fit.js).
     const sceneKey = shared("kit.scene") ?? null;
     const sceneName = Object.hasOwn(activeScenes(), sceneKey) ? activeScenes()[sceneKey].label : null;
@@ -2832,7 +2880,8 @@ export default class Signals extends View {
     this.addonDrawn = JSON.stringify(addonButtons);
     const update = updateButton(this.updateFound());
     this.updateDrawn = update?.label;
-    const buttons = update ? [update, ...addonButtons] : addonButtons; // what strip-fit.js makes room for
+    const railButton = railShown(layout(), this.chosen()) ? null : RAIL_BUTTON;
+    const buttons = [update, railButton, ...addonButtons].filter(Boolean); // what strip-fit.js makes room for
     const sharing = shareOn();
     // At the icons level a strip that still doesn't fit loses the share and grid buttons, then its quietest meters (strip-fit.js stripPlan).
     const plan = stripPlan(width, left, sceneName, grid, buttons, sharing, meterCandidates(meterArgs), s.blocked > 0);
@@ -2886,6 +2935,7 @@ export default class Signals extends View {
     if (b.share !== null) right.push(shareButton(t, sharing, () => this.command("share"), b.share));
     const extraTexts = [...b.addons]; // in the order of `buttons`
     if (update) right.push(btn("strip-update", extraTexts.shift(), update.tip, (bcx) => this.command("update", bcx), `${update.label[0].toUpperCase()}${update.label.slice(1)}, a newer version is ready`, null, updateChip(t)));
+    if (railButton) right.push(btn(railButton.id, extraTexts.shift(), railButton.tip, (bcx) => this.toggleRail(bcx), railButton.say));
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     addonButtons.forEach((ab, i) => {
       const words = ab.alert ? extraTexts[i].slice(0, -(ALERT_SEP.length + ab.alert.length)) : extraTexts[i];
@@ -2899,6 +2949,17 @@ export default class Signals extends View {
       .child(h_flex().flex_1().min_w(leftFloor).overflow_hidden().gap(16).items_center().children(parts))
       .when(meters.length > 0, (el) => el.child(h_flex().min_w(0).flex_shrink_1().overflow_hidden().gap(compact ? 6 : 12).items_center().children(meters)))
       .child(h_flex().flex_none().gap(compact ? 4 : 16).items_center().children(right))
+      .when(!this.retired, (el) => el.child(this.clickGuard(shared("kit.view") ?? null)));
+  }
+
+  /** The strip cut to who needs you (options.js `strip`): its counts, one ⚠ for whatever problem it would have spelled out, and the way back. */
+  cutStrip(t, notes, counts) {
+    const small = (id, text, say, tip) => spokenButton(div().id(id), say).flex_none().px(5).rounded(4).cursor_pointer().text_color(t.muted)
+      .hover((st) => st.text_color(t.foreground)).tooltip(tip).child(text);
+    return h_flex().id("root").relative().size_full().bg(t.chrome).px(8).gap(6).items_center().justify_end().text_size(12)
+      .children(counts)
+      .when(notes.length > 0, (el) => el.child(div().id("strip-problem").flex_none().px(4).text_color(t.foreground).tooltip(notes.join("\n")).child("⚠")))
+      .child(small("strip-full", "⋯", "Show the whole status strip", "Show the whole strip: counts, meters and buttons.").on_click((_e, bcx) => this.choose(bcx, "strip", "full")))
       .when(!this.retired, (el) => el.child(this.clickGuard(shared("kit.view") ?? null)));
   }
 

@@ -7,7 +7,8 @@
     "cmd-alt-]": "herdr-signals.spot-next",
     "cmd-alt-[": "herdr-signals.spot-prev",
     "cmd-shift-a": "herdr-signals.grid-all",
-    "cmd-shift-r": "kit-rail.reach"
+    "cmd-shift-r": "kit-rail.reach",
+    "cmd-alt-r": "herdr-signals.rail"
   },
   "global": {
     "cmd-shift-u": "herdr-signals.urgent",

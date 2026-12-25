@@ -45,7 +45,7 @@ const LAYOUT_KEYS = {
   [`layout:${KIT_LAYOUT}`]: {
     "cmd-shift-g": "herdr-signals.view-toggle", "cmd-shift-s": "herdr-signals.scenes",
     "cmd-shift-.": "herdr-signals.scene-next", "cmd-shift-,": "herdr-signals.scene-prev", ...GRID_KEYS,
-    "cmd-shift-r": "kit-rail.reach",
+    "cmd-shift-r": "kit-rail.reach", "cmd-alt-r": "herdr-signals.rail",
   },
   global: {
     "cmd-shift-u": "herdr-signals.urgent",

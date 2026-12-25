@@ -26,6 +26,7 @@ export const host = {
   openOverlay: null, // a function to replace the default
   layout: null, // the shown layout's tree, for layout()
   layouts: [], // layouts()
+  layoutOptions: {}, // layoutOptions(): what was chosen in Settings, Look
   runs: [], // [action, args] for run()
   themeJson: "{}", // theme()
   themes: [], // themes()
@@ -73,6 +74,7 @@ export const openOverlay = (spec) => { if (h.openOverlay) return h.openOverlay(s
 export const appHome = () => "/app";
 export const layout = () => h.layout;
 export const layouts = () => h.layouts;
+export const layoutOptions = () => h.layoutOptions;
 export const run = (a, args) => { h.runs.push([a, args]); if (h.onRun) h.onRun(a, args); if (a === "layout.set") h.layout = args.layout; return null; };
 // nextCommand and watchFolder never resolve: main.js loops on them, so a resolving stub would spin. A test that needs a command or a folder event must not rely on them.
 export const nextCommand = () => { h.commandWaits = (h.commandWaits ?? 0) + 1; return new Promise(() => {}); };
@@ -206,6 +208,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], layoutOptions: {}, runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
   });
 }
