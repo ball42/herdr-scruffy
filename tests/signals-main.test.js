@@ -688,19 +688,22 @@ test("a model folder that goes away drops its records, and a /model switch shows
 });
 
 // Which record an agent shows: by its names-file session, not only by address.
-async function publishedWith({ agents, names, models, dismissed = null, config = null }) {
+async function publishedWith({ agents, names, models, dismissed = null, config = null, ctx = {} }) {
   host.agents = agents.map((a, i) => ({ status: "idle", focused: false, tab: "tb" + a.address, tab_name: "x", space: "s1", space_name: "S", pane: "p" + a.address, seq: i + 1, ...a }));
   host.spaces = [{ id: "s1", tabs: agents.map((a) => ({ id: "tb" + a.address, named: false })) }];
   const dir = "/home/test/.config/herdr-kit";
   host.exec = async (cmd, args) => {
     if (cmd === "ls" && args.at(-1).endsWith("/model")) return { code: 0, stdout: Object.keys(models).join("\n") + "\n", stderr: "" };
+    if (cmd === "ls" && args.at(-1).endsWith("/ctx")) return { code: 0, stdout: Object.keys(ctx).join("\n") + "\n", stderr: "" };
     if (cmd === "find" && args[0].endsWith("/names")) return { code: 0, stdout: Object.keys(names).map((k) => `1.0 10 ${dir}/names/${k}.json`).join("\n") + "\n", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
   const files = config ? { [`${dir}/config.json`]: JSON.stringify(config) } : {};
   for (const [k, v] of Object.entries(names)) files[`${dir}/names/${k}.json`] = JSON.stringify({ name: k, at: host.now, ...v });
   for (const [k, v] of Object.entries(models)) files[`${dir}/model/${k}`] = JSON.stringify(v);
+  for (const [k, v] of Object.entries(ctx)) files[`${dir}/ctx/${k}`] = `${v}\n`;
   const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files });
+  if (Object.keys(ctx).length) await quiet(cx, 30_000); // ctx/ is read every 15 polls
   if (dismissed) { host.shared["kit.runsDismissed"] = dismissed; await quiet(cx, 6_000); }
   return Object.fromEntries((host.shared["herdr-kit"]?.agents ?? []).map((a) => [a.address, a]));
 }
@@ -719,6 +722,26 @@ test("a record under the origin terminal shows on the terminal whose names file 
   });
   assert.equal(out.t5.model.label, "Opus 5.5");
   assert.equal(out.t1.model.label, "model ?");
+});
+
+test("a background session's context meter and model are on the terminal showing it, and never on another's", async () => {
+  const names = { t1: { session_id: "s1", name: "origin" }, "bg-s9": { session_id: "s9", name: "bgwork" } };
+  const agents = [{ address: "t1", app: "claude-code", title: "origin" }, { address: "t5", app: "claude-code", title: "✳ bgwork" }];
+  const models = { t1: mrec("s1", "claude-haiku-5-5"), "bg-s9": mrec("s9", "claude-opus-5-5") };
+  const out = await publishedWith({ agents, names, models, ctx: { t1: 80, t5: 3, "bg-s9": 41 } });
+  assert.deepEqual([out.t1.ctx_left, out.t5.ctx_left], [80, 41], "t5's own file is an earlier session's");
+  assert.deepEqual([out.t1.model.label, out.t5.model.label], ["Haiku 5.5", "Opus 5.5"]);
+  const none = await publishedWith({ agents, names, models, ctx: { t1: 80, t5: 3 } });
+  assert.equal(none.t5.ctx_left, null, "no reading of its own yet: no meter, not another session's");
+  // Two terminals of that title: it can't be placed, so neither gets its reading.
+  const two = await publishedWith({ agents: [...agents, { address: "t6", app: "claude-code", title: "bgwork" }], names, models, ctx: { "bg-s9": 41 } });
+  assert.deepEqual([two.t5.ctx_left ?? null, two.t6.ctx_left ?? null], [null, null]);
+});
+
+test("herdr-signals says when it started, for the add-ons to send again what it ignores", async () => {
+  const { view } = await start({ layout: "scruffy" }, { tree: coreTree(), stale: { "kit.addon.since": 5 } });
+  assert.equal(host.shared["kit.addon.since"], view.started);
+  assert.ok(view.started > 5);
 });
 
 test("a card hidden on a background session's terminal is mirrored under the session's own key too", async () => {

@@ -10,11 +10,12 @@ export const KEYS = {
   badges: "kit.addon.badges",
   rows: "kit.addon.rows",
   feed: "kit.jira",
+  since: "kit.addon.since", // herdr-signals writes it: when it started
 };
 
 export const TICK_MS = 2000; // herdr-signals' default poll
-// Well under the contract's 60 s: a herdr-signals reload resets its start, and
-// what was published before it is ignored until the next copy.
+// Well under the contract's 60 s. herdr-signals ignores what was published before
+// its own start, so a copy older than that goes out again at once (publishDue).
 export const REPUBLISH_MS = 15_000;
 export const SEARCH_MS = 60_000; // Jira status drifts slowly
 export const MINE_MS = 300_000; // the list only changes when tickets are assigned or moved
@@ -95,9 +96,9 @@ export function modelAgents(model) {
   return Array.isArray(list) ? list.filter((a) => a && typeof a === "object" && typeof a.address === "string") : [];
 }
 
-/** Publish a key when its value changed, or its last copy is getting old. */
-export function publishDue(sig, last, now) {
-  return !last || sig !== last.sig || now - last.at >= REPUBLISH_MS;
+/** Publish a key when its value changed, its last copy is getting old, or herdr-signals started after it (`since`, kit.addon.since; one from the future says nothing). */
+export function publishDue(sig, last, now, since = null) {
+  return !last || sig !== last.sig || now - last.at >= REPUBLISH_MS || (Number.isFinite(since) && since <= now && last.at < since);
 }
 
 /** Search when there are keys and acli is usable: on a new key set, else once a minute. */

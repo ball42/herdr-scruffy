@@ -42,8 +42,8 @@ export function indexRecords(models) {
 
 /**
  * The record for an agent: the one whose app and session match its names-file
- * session (a record is written under the terminal that started the session,
- * which a background session's terminal isn't), else model/<address> when it
+ * session (a background session's is under its own key, bg-<session>, or from
+ * an older hook under the terminal that started it), else model/<address> when it
  * also passes pickRecord.
  */
 export function recordFor(index, models, address, app, session) {

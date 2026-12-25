@@ -305,7 +305,7 @@ test("two wrappers chained through the saved line: the saved line runs once per 
   const h = home();
   const copy = join(h, "scruffyherdr", "claude");
   mkdirSync(copy, { recursive: true });
-  for (const f of ["statusline.mjs", "ctx.js", "limits.js"]) writeFileSync(join(copy, f), readFileSync(join(KIT, "claude", f)));
+  for (const f of ["statusline.mjs", "ctx.js", "model.js", "cards.js", "limits.js"]) writeFileSync(join(copy, f), readFileSync(join(KIT, "claude", f)));
   const count = join(h, "runs");
   const chain = join(h, "statusline-herdr.sh");
   writeFileSync(chain, [

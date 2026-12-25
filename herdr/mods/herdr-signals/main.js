@@ -226,6 +226,8 @@ export default class Signals extends View {
     this.railOrderWriting = null;
     // Add-on data published before this start is a past session's (addons.js readAddon).
     this.started = Date.now();
+    // Add-ons watch this, and send again what they sent before it (docs/addons.md, Freshness).
+    if (!checking()) setShared(ADDON_KEYS.since, this.started);
     // Module state outlives a copy: the extras this copy loaded from the scene file (null until it loads), set on every entry (useScenes).
     this.sceneSet = null;
     this.useScenes();
@@ -1071,7 +1073,7 @@ export default class Signals extends View {
     }
   }
 
-  // ctx/<terminal>: context remaining, whole percent. Missing or junk: unknown.
+  // ctx/<terminal>, or ctx/bg-<session> for a background session: context remaining, whole percent. Missing or junk: unknown.
   async reloadCtx() {
     const ctx = {};
     try {
@@ -2296,7 +2298,8 @@ export default class Signals extends View {
           const session = files[addr]?.session_id ?? null;
           const live = codexTelemetry(codexFeed, addr, app, session, now);
           const record = live?.record ?? recordFor(modelIndex, models, addr, app, session);
-          const ctxLeft = app === "codex" ? live?.ctxLeft ?? null : ctx[addr] ?? null;
+          // A background session writes ctx/ under its own names key; what is under the terminal showing it is another session's.
+          const ctxLeft = app === "codex" ? live?.ctxLeft ?? null : ctx[this.bgHomes[addr] ?? addr] ?? null;
           return [addr, { ...n, ctx_left: ctxLeft, session, model: modelChip(record, app, ra?.program), ...this.rollups(n, ra?.status, now) }];
         })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));

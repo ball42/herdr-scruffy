@@ -225,11 +225,6 @@ function update(input, terminal, event, fast, dir, file) {
   if (counted === null && next.turns !== null && (event === "PreToolUse" || event === "Stop")) next.turns += 1;
   // When the user left the session; any other event means it is going again.
   next.ended = event === "SessionEnd" ? now : null;
-  // Code Mode: the description of the latest script (the REPL tool) this turn.
-  // Its Bash calls carry no description of their own, so a permission box for
-  // one borrows the script's. Kept past Stop for a script left running in the
-  // background; a new prompt from the user clears it.
-  next.script = keep("script");
 
   // Which card the session is on: Decide while AskUserQuestion is up, then
   // whatever the last message ended with, or Run while an earlier Run card is
@@ -274,7 +269,6 @@ function update(input, terminal, event, fast, dir, file) {
     next.perms = [];
     next.ask_text = null;
     next.said = null;
-    next.script = null;
   } else if (event === "Stop") {
     const text = typeof input.last_assistant_message === "string" && input.last_assistant_message ? input.last_assistant_message : lastAssistantText(tail);
     // An action items section is the whole open set; a message
@@ -299,8 +293,8 @@ function update(input, terminal, event, fast, dir, file) {
     const detail = ti?.command ?? ti?.file_path ?? summarizeAsk(input.tool_name, ti);
     const perm = { tool: String(input.tool_name ?? ""), detail: String(detail ?? "") };
     // Bash's own description of the command: the one extra line its permission box shows, so the deck can tell it from a second command line.
+    // Code Mode's Bash calls have none, and no event says which script one came from or that a script ended: then say nothing.
     if (input.tool_name === "Bash" && typeof ti?.description === "string" && ti.description.trim()) perm.description = ti.description;
-    else if (input.tool_name === "Bash" && next.script) perm.description = next.script;
     const sub = typeof input.agent_id === "string" && input.agent_id !== "";
     const ask = { text: summarizeAsk(input.tool_name, ti), at: now };
     Object.assign(next, permUp(next.calls, next.perms, { key: callKey(input.tool_name, ti), at: now, perm, ask, ...(sub ? { sub } : {}) }));
@@ -308,8 +302,6 @@ function update(input, terminal, event, fast, dir, file) {
     // Another script's call says nothing about a question or a permission prompt that is up.
     if (idOf(input) !== null) Object.assign(next, callSeen(next.calls, next.perms, { id: idOf(input), key: callKey(input.tool_name, input.tool_input), at: now }));
     next.plan = planPathOf(input.tool_name, input.tool_input, input.cwd) ?? next.plan;
-    const d = input.tool_input?.description;
-    if (input.tool_name === "REPL" && typeof d === "string" && d.trim()) next.script = d;
   } else if (event === "SubagentStart") {
     next.subagents = subStarted(next.subagents, input.agent_id, now);
   } else if (event === "SubagentStop") {

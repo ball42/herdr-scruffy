@@ -14,7 +14,7 @@ const R = (o, since = 0) => readAddon(fresh(o), since);
 const EMPTY = { badges: {}, rows: [], buttons: [] };
 
 test("the add-on keys", () => {
-  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", guestButtons: "kit.addon.guestButtons", grouped: "kit.addon.grouped", stopped: "kit.addon.stopped", press: "kit.addon.press", runOpen: "kit.addon.runOpen" });
+  assert.deepEqual(ADDON_KEYS, { badges: "kit.addon.badges", rows: "kit.addon.rows", buttons: "kit.addon.buttons", guestButtons: "kit.addon.guestButtons", grouped: "kit.addon.grouped", stopped: "kit.addon.stopped", press: "kit.addon.press", runOpen: "kit.addon.runOpen", since: "kit.addon.since" });
 });
 
 test("readAddon of nothing gives empty values", () => {
