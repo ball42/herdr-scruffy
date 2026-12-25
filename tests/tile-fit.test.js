@@ -81,7 +81,7 @@ test("a 4-column tile (about 300 px) gives up all it can, and Open keeps its gly
   // Narrower still, the icon gives way before the name, the state or the buttons.
   const less = tileAt(285).el;
   assert.ok(!hasIcon(less) && !hasFolder(less) && byId(less, "kp-run-p1") && words(byId(less, "kp-behind-p1")).includes("▶ 2 · Open"));
-  assert.ok(hasIcon(tileAt(400).el) && hasFolder(tileAt(1100).el));
+  assert.ok(hasIcon(tileAt(400).el) && hasFolder(tileAt(1400).el));
 });
 
 test("a narrow tile whose Run and Open wait for the focus view keeps both, in shorter words", () => {
