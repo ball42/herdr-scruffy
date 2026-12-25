@@ -208,6 +208,8 @@ export default class KitJump extends View {
     const s = STATES[a.state];
     return h_flex().id(`jump-${a.address}`).items_center().gap(10).flex_none().h(ROW_H).px(10).rounded(6).cursor_pointer()
       .bg(here ? t.hover : t.background)
+      .role("list_box_option").accessibility_label([a.name, s.word, a.space].filter(Boolean).join(", ")).aria_selected(here)
+      .when(here, (el) => el.aria_active_descendant())
       .on_click((_e, cx) => { this.state = { ...this.state, index: i }; this.press({ keystroke: "enter" }, cx); })
       .child(h_flex().flex_none().w(76).gap(5).items_center().text_size(12).text_color(tone)
         .child(div().flex_none().font_semibold().child(s.glyph))
@@ -224,9 +226,12 @@ export default class KitJump extends View {
   pastRow(t, r, i, now) {
     const here = i === this.state.index;
     const note = this.opening === r.key ? "opening…" : this.trouble[r.key] ?? pastNote(r, here);
+    const say = [r.name, "past session", r.argv ? "resume" : "saved", r.space, ageWords(r.at, now), note?.replaceAll(" · ", ", ")].filter(Boolean).join(", ");
     return v_flex().id(r.key).justify_center().flex_none().h(note ? ROW_H + NOTE_H : ROW_H).px(here ? 8 : 10).rounded(6).cursor_pointer()
       .bg(here ? t.hover : t.background)
       .when(here, (el) => el.border_2().border_color(t.accent))
+      .role("list_box_option").accessibility_label(say).aria_selected(here)
+      .when(here, (el) => el.aria_active_descendant())
       .on_click((_e, cx) => {
         if (here) { this.press({ keystroke: "enter" }, cx); return; }
         this.state = { ...this.state, index: i };
@@ -256,7 +261,7 @@ export default class KitJump extends View {
     const { live, past, more } = this.shown();
     const label = (s) => div().flex_none().h(22).px(10).text_size(12).text_color(t.dim).child(s);
     const quiet = (s) => div().flex_none().text_size(13).text_color(t.dim).px(10).py(8).child(s);
-    const list = v_flex().id("kit-jump-scroll").h((this.past ? PAST_ROWS : ROWS) * ROW_H + 2 * PAD).flex_none().p(PAD)
+    const list = v_flex().id("kit-jump-scroll").role("list_box").accessibility_label(this.past ? "Agents and past sessions" : "Agents").h((this.past ? PAST_ROWS : ROWS) * ROW_H + 2 * PAD).flex_none().p(PAD)
       .overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll));
     if (this.past && live.length) list.child(label("Open now"));
     for (let i = 0; i < live.length; i++) list.child(this.row(t, live[i], i));
@@ -272,7 +277,7 @@ export default class KitJump extends View {
         .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child("Jump to"))
         .child(div().text_size(12).text_color(t.dim).child("type to filter · arrows move · enter goes · esc closes")))
       .child(div().id("jump-query").text_size(14).text_color(this.state.query ? t.foreground : t.dim).child(this.state.query ? `${this.state.query}▏` : this.past ? "start typing a name, open or past…" : "start typing a name…"));
-    const root = this.tabs.open(v_flex().id("kit-jump").size_full().min_h(0).bg(t.background), (e, kcx) => this.key(e, kcx))
+    const root = this.tabs.open(v_flex().id("kit-jump").size_full().min_h(0).bg(t.background).role("dialog").accessibility_label("Jump to an agent"), (e, kcx) => this.key(e, kcx))
       .child(head)
       .child(list);
     return this.tabs.shut(root, cx);

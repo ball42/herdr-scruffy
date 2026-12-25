@@ -32,6 +32,9 @@ export function blockedLabel(s, now) {
   return `✋ ${s.blocked} NEEDS YOU${age ? ` · ${age}` : ""}`;
 }
 
+/** Gives something the pointer can press its role and spoken name, which carries its state in words: a glyph is read out by its own long name. */
+export const spokenButton = (el, say) => el.role("button").accessibility_label(say);
+
 const agentsWord = (n) => `${n} ${n === 1 ? "agent" : "agents"}`;
 const clickTo = (where, key) => `Click to go to ${where}${key ? ` (${key})` : ""}.`;
 
@@ -52,6 +55,17 @@ const TIPS = {
   held: (n) => `${agentsWord(n)} finished while you focus. ${n === 1 ? "It is" : "They are"} listed when focus ends; a click here does nothing.`,
 };
 
+/** Each count as a screen reader says it: the tooltip's words are too many to hear on every pass. */
+const SAYS = {
+  blocked(s, now) {
+    const age = waitAge(s.oldest_since, now);
+    return `${agentsWord(s.blocked)} ${s.blocked === 1 ? "needs" : "need"} you${age ? `, ${s.blocked === 1 ? "" : "the longest "}waiting for ${age}` : ""}`;
+  },
+  asks: (n) => `${agentsWord(n)} ${n === 1 ? "has" : "have"} an ask for you`,
+  done: (n) => `${agentsWord(n)} finished`,
+  ready: (n) => `${agentsWord(n)} ready to merge`,
+};
+
 /**
  * The counts as buttons. Blocked and done go to the most urgent Claude
  * (`onUrgent`); the asks count goes to the next Claude with an open card
@@ -59,18 +73,18 @@ const TIPS = {
  * `keys` is the keycaps of the keys that do the same: {urgent, ask, ready} (view-key.js countKeys).
  */
 export function stripCounts(t, s, onUrgent, asks = 0, now = Date.now(), onAsks = onUrgent, scene = null, onReady = onUrgent, short = false, keys = {}) {
-  const count = (id, color, text, go, tip) => div().id(id).flex_none().px(4).rounded(4).cursor_pointer().text_color(color)
+  const count = (id, color, text, go, tip, say) => spokenButton(div().id(id), say).flex_none().px(4).rounded(4).cursor_pointer().text_color(color)
     .hover((st) => st.bg(t.hover))
     .on_click((_e, cx) => go(cx))
     .tooltip(tip)
     .child(text);
   const out = [];
-  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, short ? `✋ ${s.blocked}` : blockedLabel(s, now), onUrgent, TIPS.blocked(s, now, keys.urgent)));
-  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, TIPS.asks(asks, keys.ask)));
+  if (s.blocked > 0) out.push(count("strip-blocked", t.blocked, short ? `✋ ${s.blocked}` : blockedLabel(s, now), onUrgent, TIPS.blocked(s, now, keys.urgent), SAYS.blocked(s, now)));
+  if (asks > 0) out.push(count("strip-asks", t.foreground, asksLabel(t, asks, scene, short), onAsks, TIPS.asks(asks, keys.ask), SAYS.asks(asks)));
   const ready = s.ready ?? 0;
   // Ready is a subset of done, shown apart so one Claude isn't counted twice.
-  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s, short), onUrgent, TIPS.done(s, s.done - ready, keys.urgent)));
-  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready, short), onReady, TIPS.ready(ready, keys.ready)));
+  if (s.done - ready > 0) out.push(count("strip-done", t.done, doneLabel(s, short), onUrgent, TIPS.done(s, s.done - ready, keys.urgent), SAYS.done(s.done - ready)));
+  if (ready > 0) out.push(count("strip-ready", t.done, readyLabel(ready, short), onReady, TIPS.ready(ready, keys.ready), SAYS.ready(ready)));
   // Focus mode holds done Claudes: shown, but muted and not a button.
   if (s.held > 0) out.push(div().id("strip-held").px(4).text_color(t.muted).tooltip(TIPS.held(s.held)).child(heldLabel(s.held)));
   return out;
@@ -102,7 +116,8 @@ export function countLabels(s, now, asks, short, scene = null) {
 /** The focus toggle: "◎ focus", or "◎ focusing 23m" (in the foreground colour) while on. */
 export function focusButton(t, focus, now, onToggle, short = null) {
   const on = focusOn(focus);
-  return div().id("focus-toggle").px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
+  const say = `Focus mode, ${on ? focusLabel(focus, now).replace("◎ focusing ", "on for ").replace("◎ focusing", "on") : "off"}`;
+  return spokenButton(div().id("focus-toggle"), say).px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
     .hover((st) => st.text_color(t.foreground))
     .tooltip(on ? "Finished agents are held until focus ends. Click to end focus." : "Hold finished agents' alerts; blocked ones still alert.")
     .child(on || short === null ? focusLabel(focus, now) : short)
@@ -111,7 +126,7 @@ export function focusButton(t, focus, now, onToggle, short = null) {
 
 /** The share toggle: "◍ share", or "◍ sharing" (in the foreground colour) while names are masked. `short` is the narrower text (strip-fit.js). */
 export function shareButton(t, on, onToggle, short = null) {
-  return div().id("share-toggle").px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
+  return spokenButton(div().id("share-toggle"), on ? "Share mode, on: names are hidden" : "Share mode, off").px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
     .hover((st) => st.text_color(t.foreground))
     .tooltip(on ? "Names are hidden for sharing the screen. Click to show them." : "Hide names (spaces, tabs, agents, questions, commands) for a screen share or screenshot.")
     .child(on || short === null ? (on ? "◍ sharing" : "◍ share") : short)
@@ -121,7 +136,7 @@ export function shareButton(t, on, onToggle, short = null) {
 /** The one-minute digest line after focus ends; a click goes to the first finished Claude. Null once expired. */
 export function digestLine(t, digest, now, onGo) {
   if (!digest || now >= digest.until) return null;
-  return div().id("focus-digest").px(4).rounded(4).cursor_pointer().text_color(t.done)
+  return spokenButton(div().id("focus-digest"), `${agentsWord(digest.count)} finished while you focused, ${digest.minutes}`).px(4).rounded(4).cursor_pointer().text_color(t.done)
     .hover((st) => st.bg(t.hover))
     .on_click((_e, cx) => onGo(cx))
     .tooltip(`What finished while focus mode was on. ${clickTo("the first of them")}`)

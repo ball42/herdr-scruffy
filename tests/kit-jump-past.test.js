@@ -43,9 +43,9 @@ const type = (view, cx, s) => { for (const ch of s) view.key({ keystroke: ch, ke
 const enter = async (view, cx) => { view.key({ keystroke: "enter" }, cx); await tick(cx); };
 const names = (view) => view.shown().rows.map((r) => r.name);
 const ran = (word) => host.execs.filter(([, a]) => a[0] === word);
-/** Every piece of text the picker draws. */
+/** Every piece of text the picker draws: not what is only spoken (spoken-names.test.js). */
 function texts(el, out = []) {
-  for (const [, ...args] of el.calls) for (const a of args) if (typeof a === "string") out.push(a); else if (Array.isArray(a?.calls)) texts(a, out);
+  for (const [k, ...args] of el.calls) if (k !== "accessibility_label") for (const a of args) if (typeof a === "string") out.push(a); else if (Array.isArray(a?.calls)) texts(a, out);
   return out;
 }
 const drawn = (view, cx) => texts(view.render(cx));
