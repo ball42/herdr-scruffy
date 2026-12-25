@@ -9,7 +9,8 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { notify, openOverlay, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
 import { behindCount, behindShort, behindText, behindTile, behindTip } from "./behind.js";
-import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, tilePlan } from "./fit.js";
+import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, textPx, tilePlan } from "./fit.js";
+import { pillPx } from "./text-px.js";
 import { menuGroups, menuSpec } from "./menu.js";
 import { HeaderMenu } from "./menu-view.js";
 import { askText, awayText, awayTip, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
@@ -24,6 +25,8 @@ function folder(cwd) {
   const h = home();
   return cwd === h ? "~" : cwd.startsWith(h + "/") ? "~" + cwd.slice(h.length) : cwd;
 }
+
+const ASK_MAX = 360; // px: a finished agent's question
 
 /** The terminal a grid tile header is for: props is its address. Null on a pane. */
 export function tileTerminal(pr) {
@@ -189,8 +192,19 @@ export default class KitPane extends View {
     const behindWords = openText ? { full: openText, short: short(openText), count: behind ? `◌ ${behind.count}` : "◌ Open" }
       : behind ? { full: behindText(behind), short: behindShort(behind), count: behindCount(behind) } : null;
     const goWord = { go: goText ?? (!going && wait0 == null ? goLabel(st0) : null), goShort: goText ? short(goText) : null, goLeast: goText ? "◌ Run" : null };
+    const path = share ? MASK_FOLDER : folder(p.cwd);
+    const doneSince = kind === "done" && kit.attention.since ? `done ${waited(kit.attention.since)} ago` : null;
+    const asked = kind !== "blocked" && !r0 && kit?.card && kit?.ask_text ? withCard(kit.card, kit.ask_text) : null;
+    // What is drawn after Open, in px: the folder has what they leave.
+    const later = [
+      lost && pillPx(this.copied === `note-${pane}` ? "✓ Copied" : "⚠ Copy result"),
+      hidden > 0 && textPx(`▶ ${hiddenText(hidden)}`, METRICS.SMALL), hidden > 0 && pillPx("Show"),
+      snoozed && textPx(snoozeLabel(kit), METRICS.SMALL) * 1.06,
+      kind === "done" && METRICS.MARK, kind === "done" && kit.card && textPx("▶", METRICS.TEXT), doneSince && textPx(doneSince, METRICS.TINY),
+      asked && Math.min(ASK_MAX, textPx(asked, METRICS.SMALL)),
+    ].filter(Boolean);
     this.plan = tilePlan(this.width, {
-      icon: Boolean(pic), pin: tile && pinned, name, hint, folder: true,
+      icon: Boolean(pic), pin: tile && pinned, name, hint, folder: path, after: later,
       model: kit ? { full: kit.model?.label ?? "model ?", short: kit.model?.short ?? "?", letter: kit.model?.letter ?? "?" } : null,
       spinner: p.status === "working" || Boolean(kit?.away),
       blocked: kind === "blocked" ? {
@@ -231,7 +245,7 @@ export default class KitPane extends View {
       .when(tile && pinned && keep("pin"), (el) => el.child(div().flex_none().text_color(t.dim).child("⚲")))
       .when(keep("name"), (el) => el.child(div().flex_none().truncate().max_w(plan?.nameMax ?? NAME_MAX).font_medium().text_color(t.foreground).child(name)))
       .when(Boolean(hint) && keep("hint"), (el) => el.child(div().flex_none().truncate().max_w(220).text_color(t.muted).child(hint)))
-      .when(keep("folder"), (el) => el.child(div().flex_1().truncate().text_color(t.dim).child(share ? MASK_FOLDER : folder(p.cwd))))
+      .when(Boolean(plan ? plan.folder : path), (el) => el.child(div().flex_1().truncate().text_color(t.dim).child(plan?.folder ?? path)))
       .when(Boolean(kit) && keep("model"), (el) => el.child(modelChip(kit.model ?? null, t, plan?.model ?? "full")))
       .when(Boolean(kit?.away), (el) => el.child(div().id(`kp-away-${pane}`).w(12).flex_none().text_center().text_color(t.muted).tooltip(awayTip(kit.away)).child("⊘")))
       .when(p.status === "working" && !kit?.away, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
@@ -268,10 +282,10 @@ export default class KitPane extends View {
         .child(pill(t, `kp-show-${pane}`, "Show", showHidden, HEADER_INK)))
       .when(snoozed, (el) => el.child(div().flex_none().text_size(11).font_semibold().text_color(t.dim).child(snoozeLabel(kit))))
       .when(kind === "done", (el) => el.child(mark("done", false)).when(Boolean(kit.card), (e) => e.child(cardMark(kit.card, BLUE)))
-        .when(Boolean(kit.attention.since), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`done ${waited(kit.attention.since)} ago`))))
+        .when(Boolean(doneSince), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(doneSince))))
       // No Run card to show: the closing question it left, so the header says what it wants.
-      .when(kind !== "blocked" && !r0 && Boolean(kit?.card) && Boolean(kit?.ask_text), (el) => el
-        .child(div().id(`kp-ask-${pane}`).truncate().max_w(360).text_size(11).text_color(kind === "done" ? BLUE : t.foreground).tooltip(kit.ask_text).child(withCard(kit.card, kit.ask_text)))))
+      .when(Boolean(asked), (el) => el
+        .child(div().id(`kp-ask-${pane}`).truncate().max_w(ASK_MAX).text_size(11).text_color(kind === "done" ? BLUE : t.foreground).tooltip(kit.ask_text).child(asked))))
       .child(this.dotsButton(t, p, name, tile ? "tile" : "pane", this.groups(p, kit, { tile, lit, opening: Boolean(openText) }), { size: plan?.tight ? METRICS.MENU_TIGHT : METRICS.MENU, note: keep("pin") ? null : "Pinned" }))
       .child(this.flares.overlay(pane, !small ? { l: 8, r: 8, y: 2 } : { l: 4, r: 4, y: 2 })); // inside the header's side padding
   }

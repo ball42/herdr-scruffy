@@ -10,8 +10,8 @@ import { View, div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, focused, home, nextCommand, notify, openOverlay, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
-import { chipSize } from "./fit.js";
-import { CELL, CELL_GAP, alertArrows, arrowAction, arrowButton, flaring, stripArrows, switchVia } from "./arrow.js";
+import { chipSize, openHead } from "./fit.js";
+import { CELL, CELL_GAP, arrowAction, arrowButton, flaring, listArrows, spansOf, stripArrows, switchVia } from "./arrow.js";
 import { CARD_FLARE, CARD_PAD, CHIP_FLARE, CHIP_PAD, QUIET_PAD, cardTheme, hereBar, hereFill, hereOutline, hoverFill, railRows, restTheme, scrollStep, OPEN_FLARE } from "./here.js";
 import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TRAY_PAD, TRAY_RADIUS, ground, headingInk, trayLook } from "./tray.js";
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
@@ -22,11 +22,12 @@ import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
 import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
 import { agentLine, linesFor, tabClick } from "./lines.js";
-import { piece } from "./ladder.js";
+import { Ladder, fitSpan, onLadder, piece } from "./ladder.js";
 import { focusRing, lineRing, rowRing } from "./ring.js";
 import { donePlan, openPlan, runRoom } from "./run-fit.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { CHOICE_GAP, HEAD_GAP, listedAgents, orderChoices, orderNote } from "./order.js";
+import { STRIP_LINE, STRIP_PLAIN, buttonLines, dropLines } from "./strip-lines.js";
 import { FIRST_STOP, HOOKS_COMMAND, emptyCard, hooksCard } from "./first-open.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
 import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
@@ -42,7 +43,9 @@ const BOX_EDGE = 4; // px kept in view over and under the part of an open card s
 const LOOK_MS = 200; // how often the rail looks whether the keyboard is still on it: nothing tells it when it goes
 const LEFT_FOR = 1000; // ms after the keyboard was sent to a terminal in which a button that goes doesn't call it back
 const SPINNER = "mods/workspace-chrome/spinner.svg";
-const STRIP_LINE = 1.3; // a strip card's line height, times each line's text size
+const LIST_PAD = 8; // the rail list's p(8)
+const CHIP_GAP = 4; // between two chips
+const zoomed = (px) => px / (settings()?.zoom || 1); // Herdr tells sizes in window px
 
 /**
  * A Claude's open-card badge, or null. On a blocked, awake Claude it carries
@@ -185,6 +188,11 @@ function snooze(address, choice, status = null) {
   setShared("kit.snooze", snoozeSet(shared("kit.snooze"), address, choice));
 }
 
+/** What a row of the rail's list is known by from draw to draw. */
+const rowKey = (r) => `${r.kind}:${r.a?.address ?? r.r?.id ?? ""}`;
+/** What a row has under its card: its tray's foot and the gap after it, on the tray's last row. */
+const underCard = (row) => (["last", "only"].includes(row.tray.pos) ? TRAY_PAD + TRAY_GAP : 0);
+
 export default class Rail extends View {
   init(_props, cx) {
     this.flares = new Flares();
@@ -201,8 +209,14 @@ export default class Rail extends View {
     // Scrolls the focused Claude's card into view when focus moves (here.js).
     this.scroll = ScrollHandle.new();
     this.lastFocus = undefined;
-    this.stripAt = null; // where the strip's cards are: {left, view, full} (arrow.js stripArrows)
-    this.looking = null; // the timer that looks, while a card there waits
+    this.listAt = null; // where the list, the strip or the chip row is: {left, view, full} (arrow.js listArrows)
+    this.looking = null; // the timer that looks, while an agent there waits
+    this.pick = () => null; // that place -> the arrows it asks for, as last drawn
+    this.tall = new Map(); // a row of the rail's list -> its height, as Herdr tells it
+    this.cards = new Map(); // address -> its closed card's height
+    this.wide = new Map(); // address -> its chip's width
+    this.ladders = new Map(); // address -> where each part of its closed card is (ladder.js)
+    this.following = null; // the agent whose closed card is kept in view part by part, so a new height needs a draw
     this.markAt = null; // the row the text box's mark is drawn after (markBox)
     this.markSeen = null; // the place last scrolled to for it
     this.answer = new OpenCard(this.handle, (a, jcx) => click(a, jcx, true));
@@ -376,6 +390,11 @@ export default class Rail extends View {
   /** The open card, drawn by expand.js. */
   expanded(a, base, current = false) {
     const t = cardTheme(base, shared("kit.here"), current);
+    const mark = a.card && !a.stopped;
+    const fit = openHead(this.width, {
+      name: a.name, glyph: a.snoozed ? snoozeLabel(a) : null, mark, ctx: ctxMeter(a.ctx_left)?.figure ?? null,
+      icon: Boolean(a.model?.icon), model: { full: a.model?.label ?? "model ?", short: a.model?.short ?? "?", letter: a.model?.letter ?? "?" },
+    });
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : needMark(a) ?? statusGlyph(a, t);
     const meta = [
       a.away ? () => awayLine(a, t, "away-open") : null,
@@ -388,8 +407,9 @@ export default class Rail extends View {
     ].filter(Boolean);
     return this.answer.draw(a, t, {
       glyph,
-      mark: a.card && !a.stopped ? cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE) : null,
-      chip: modelChip(a.model ?? null, t, "full"),
+      fit,
+      mark: mark ? cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE) : null,
+      chip: modelChip(a.model ?? null, t, fit.chip),
       ctx: ctxBadge(a, t),
       edge: ctxEdge(ctxMeter(a.ctx_left), base, 7),
       meta,
@@ -687,6 +707,7 @@ export default class Rail extends View {
    * behave as on a card: one expands it, two jump to it.
    */
   quiet(a, base, current) {
+    this.ladders.delete(a.address); // one line: nothing to look for in it
     const t = current ? cardTheme(base, shared("kit.here"), true) : restTheme(base, "rail");
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : statusGlyph(a, t);
     const m = ctxMeter(a.ctx_left);
@@ -751,7 +772,54 @@ export default class Rail extends View {
       visibleRuns(a, shared("kit.runsDismissed")).length === 0 && a.status !== "blocked";
   }
 
+  /** A row of the rail's list, with its height kept in `this.tall` under `key`. */
+  row(el, key) {
+    return el.on_size_change((size, cx) => { this.tall.set(key, zoomed(size.height)); this.told(cx); });
+  }
+
+  /** Herdr told a size: draws again when that moves an arrow, or a part of the closed card the keyboard is on. */
+  told(cx, address = null) {
+    if (address && address === this.following) cx.notify();
+    else if (this.looking) this.look(cx);
+  }
+
+  /** Where each part of `address`'s closed card is, as the open card's are kept (ladder.js). */
+  ladderOf(address) {
+    const had = this.ladders.get(address);
+    if (had) return had;
+    const ladder = new Ladder((el, key) => v_flex().id(`part-${key}-${address}`).w_full().child(el)
+      .on_size_change((size, cx) => { ladder.tall[key] = zoomed(size.height); this.told(cx, address); }), {});
+    this.ladders.set(address, ladder);
+    return ladder;
+  }
+
+  /** What a strip card leaves out so its buttons are whole (strip-lines.js); nothing on the rail, whose cards are as tall as they need. */
+  dropped(a) {
+    if (!props()?.strip || a.stopped || visibleRuns(a, shared("kit.runsDismissed")).length) return new Set();
+    const blocked = a.attention.kind === "blocked";
+    const act = this.keyRow === a.address && !this.share ? a.badge?.action?.tip : null;
+    const lines = [
+      a.hint && { key: "hint", link: Boolean(a.badge?.url || a.badge?.action) }, hasPr(a) && { key: "pr", link: true }, a.away && { key: "away", link: true },
+      (blocked ? a.ask : a.card && a.ask_text) && { key: "ask" }, saidGist(a) && !a.away && { key: "said" },
+      (blocked || a.attention.kind === "done") && a.attention.since && { key: "since" }, a.status === "working" && a.tool && { key: "tool" },
+    ].filter(Boolean);
+    return dropLines(lines, this.stripTall ?? STRIP_PLAIN, {
+      needs: blocked, compact: canCompact(a), hidden: hiddenRuns(a, shared("kit.runsDismissed")) > 0,
+      buttons: this.active(a) ? buttonLines(a, [a.can_sleep && !this.share ? "☾ Sleep" : null, act].filter(Boolean)) : 0,
+    });
+  }
+
+  /** A closed card. On the rail its parts are pieces, each measured, so Tab can bring the right one into view (closedBox). */
   card(a, base, current, expandable = false) {
+    if (!expandable) return this.cardBody(a, base, current, false);
+    const ladder = this.ladderOf(a.address);
+    ladder.begin((a.attention.kind === "blocked" ? 2 : 1) + CARD_PAD.y, 2);
+    onLadder(ladder);
+    try { return this.cardBody(a, base, current, true); } finally { onLadder(null); }
+  }
+
+  cardBody(a, base, current, expandable) {
+    const gone = this.dropped(a);
     const t = current ? cardTheme(base, shared("kit.here"), true) : restTheme(base, "card");
     const badge = asksFor(a, current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
@@ -761,7 +829,14 @@ export default class Rail extends View {
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
       .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
       .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a, cx)))
-      .child(h_flex().gap(7).items_center()
+      .on_size_change((size, cx) => {
+        const h = zoomed(size.height);
+        this.cards.set(a.address, h);
+        const ladder = this.ladders.get(a.address);
+        if (ladder) ladder.tall.card = h;
+        this.told(cx, a.address);
+      })
+      .child(piece("head", () => h_flex().gap(7).items_center()
         .when(expandable && this.multi.showTick(a, this.active(a) ? a.address : null), (el) => el.child(this.multi.tick(a, t)))
         .when(Boolean(glyph), (el) => el.child(glyph))
         .when(Boolean(a.card) && !a.stopped, (el) => el.child(cardMark(a.card, a.card_stale && !current ? t.muted : a.attention.kind === "blocked" ? ORANGE : BLUE)))
@@ -770,28 +845,28 @@ export default class Rail extends View {
         .children(marks(a, t))
         .when(expandable && Boolean(this.multi.chip(a, t)), (el) => el.child(this.multi.chip(a, t)))
         .child(this.modelChip(a, t))
-        .when(Boolean(ctxBadge(a, t)), (el) => el.child(ctxBadge(a, t))))
-      .when(Boolean(a.hint), (el) => el.child(hintLine(a, t)))
-      .when(Boolean(prLine(a, t)), (el) => el.child(prLine(a, t)))
-      .when(a.attention.kind === "blocked" && Boolean(a.ask), (el) => el.child(div().truncate().text_size(11).text_color(t.needsInk ?? ORANGE).child(withCard(a.card, a.ask))))
+        .when(Boolean(ctxBadge(a, t)), (el) => el.child(ctxBadge(a, t)))))
+      .when(Boolean(a.hint) && !gone.has("hint"), (el) => el.child(piece("hint", () => hintLine(a, t))))
+      .when(hasPr(a), (el) => el.child(piece("pr", () => prLine(a, t))))
+      .when(a.attention.kind === "blocked" && Boolean(a.ask) && !gone.has("ask"), (el) => el.child(piece("ask", () => div().truncate().text_size(11).text_color(t.needsInk ?? ORANGE).child(withCard(a.card, a.ask)))))
       // A finished Claude's closing question, so it reads without expanding. One left 30 minutes is quieter, not faded.
-      .when(a.attention.kind !== "blocked" && Boolean(a.card) && Boolean(a.ask_text), (el) => el.child(div().id(`ask-${a.address}`).truncate().text_size(11)
-        .text_color(a.card_stale && !current ? t.muted : a.attention.kind === "done" ? t.doneInk ?? BLUE : t.foreground).tooltip(a.ask_text).child(withCard(a.card, a.ask_text))))
+      .when(a.attention.kind !== "blocked" && Boolean(a.card) && Boolean(a.ask_text) && !gone.has("ask"), (el) => el.child(piece("ask", () => div().id(`ask-${a.address}`).truncate().text_size(11)
+        .text_color(a.card_stale && !current ? t.muted : a.attention.kind === "done" ? t.doneInk ?? BLUE : t.foreground).tooltip(a.ask_text).child(withCard(a.card, a.ask_text)))))
       .when(Boolean(a.stopped), (el) => el.children(stoppedRows(a, t, {
         short: Boolean(props()?.strip),
         reply: expandable && !isRemote(a.address) ? (cx) => { this.answer.remember(); this.answer.expand(a, cx); } : null,
         open: (_e, cx) => click(a, cx, true),
         leave: (_e, cx) => this.answer.leave(a, cx),
       })))
-      .when(a.attention.kind === "blocked" && !a.stopped && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`)))
+      .when(a.attention.kind === "blocked" && !a.stopped && Boolean(a.attention.since) && !gone.has("since"), (el) => el.child(piece("since", () => div().text_size(11).text_color(t.muted).child(`waiting ${waited(a.attention.since)}`))))
       .when(Boolean(a.away) && Boolean(props()?.strip), (el) => el.child(awayLine(a, t, "away-cell")))
-      .when(Boolean(saidGist(a)) && !(a.away && props()?.strip), (el) => el.child(saidPeek(a, t)))
-      .when(a.attention.kind === "done" && Boolean(a.attention.since), (el) => el.child(div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`)))
-      .when(a.status === "working" && Boolean(a.tool), (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(a.tool)))
+      .when(Boolean(saidGist(a)) && !(a.away && props()?.strip) && !gone.has("said"), (el) => el.child(piece("said", () => saidPeek(a, t))))
+      .when(a.attention.kind === "done" && Boolean(a.attention.since) && !gone.has("since"), (el) => el.child(piece("since", () => div().text_size(11).text_color(t.muted).child(`done ${waited(a.attention.since)} ago`))))
+      .when(a.status === "working" && Boolean(a.tool) && !gone.has("tool"), (el) => el.child(piece("tool", () => div().truncate().text_size(11).text_color(t.dim).child(a.tool))))
       .children(this.runRows(a, t))
       .when(Boolean(ctxMeter(a.ctx_left)), (el) => el.child(ctxEdge(ctxMeter(a.ctx_left), base)))
-      .when(canCompact(a), (el) => el.child(h_flex().pt(3).child(this.compactPill(a, t))))
-      .when(this.active(a), (el) => el.child(this.hoverRow(a, t)))
+      .when(canCompact(a), (el) => el.child(piece("compact", () => h_flex().pt(3).child(this.compactPill(a, t)))))
+      .when(this.active(a), (el) => el.child(piece("acts", () => this.hoverRow(a, t))))
       .when(current, (el) => el.child(hereBar(shared("kit.here"), t)))
       .child(this.flares.overlay(a.address, CARD_FLARE));
     const out = outline(body, a.attention.kind, t);
@@ -839,7 +914,7 @@ export default class Rail extends View {
       .when(bottom, (el) => el.border_b(w).rounded_b(TRAY_RADIUS).pb(look.pad))
       .child(draw(row.a));
     // Rows touch (the list has no gap), so the edges and fill run on without a seam; the spacer below the last row is the gap between trays.
-    return div().id(`row-${row.a.address}`).w_full().when(bottom, (el) => el.pb(TRAY_GAP)).child(chrome);
+    return this.row(div().id(`row-${row.a.address}`), rowKey(row)).w_full().when(bottom, (el) => el.pb(TRAY_GAP)).child(chrome);
   }
 
   /**
@@ -891,6 +966,7 @@ export default class Rail extends View {
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .when(!current, (e) => e.hover((s) => s.bg(hoverFill(t, t.raised))))
       .on_click((_e, cx) => click(a, cx))
+      .on_size_change((size, cx) => { this.wide.set(a.address, zoomed(size.width)); this.told(cx); })
       .when(Boolean(glyph), (e) => e.child(glyph))
       .when(Boolean(a.card) && !a.stopped, (e) => e.child(cardMark(a.card, a.attention.kind === "blocked" ? ORANGE : BLUE)))
       .when(Boolean(badge), (e) => e.child(badge))
@@ -934,7 +1010,7 @@ export default class Rail extends View {
     const solid = (el) => div().flex_none().rounded(4).bg(ground(t)).child(el); // under its words, over a picture too
     const one = (c) => pill(t, `rail-order-${c.order}`, c.text, () => setShared("kit.railOrderWant", c.order), c.on ? t.foreground : PILL_INK, c.say)
       .tooltip(c.tip).when(c.on, (el) => el.font_semibold());
-    return h_flex().id("rail-order-row").flex_none().w_full().justify_end().items_center().gap(HEAD_GAP).px(8).pt(6)
+    return h_flex().id("rail-order-row").on_size_change((size, cx) => { this.orderTall = zoomed(size.height); this.fullTall(cx); }).flex_none().w_full().justify_end().items_center().gap(HEAD_GAP).px(8).pt(6)
       .when(Boolean(head), (el) => el.child(solid(div().text_size(11).text_color(PILL_INK).child(head))))
       .child(h_flex().flex_none().gap(CHOICE_GAP).children(choices.map((c) => solid(one(c)))));
   }
@@ -963,18 +1039,50 @@ export default class Rail extends View {
     if (step.index !== null) this.toRow(step.index);
   }
 
-  /** Reads where the strip's cards are, and redraws when that changed. Not while drawing: Herdr has it after layout. */
-  lookStrip(cx) {
-    const at = { left: this.scroll.offset().x, view: this.scroll.viewport_size().width, full: this.stripFull ?? null };
-    const was = this.stripAt;
-    if (was && at.full === was.full && Math.abs(at.left - was.left) < 1 && Math.abs(at.view - was.view) < 1) return;
-    this.stripAt = at;
-    cx.notify();
+  /** Reads where the list is, and redraws when that moves an arrow. Not while drawing: Herdr has it after layout. */
+  look(cx) {
+    const [at, view] = [this.scroll.offset(), this.scroll.viewport_size()];
+    const across = Boolean(props()?.strip || props()?.compact);
+    this.listAt = { left: across ? at.x : at.y, view: across ? view.width : view.height, full: this.full ?? null };
+    if (JSON.stringify(this.pick(this.listAt)) !== this.picked) cx.notify();
   }
 
-  /** While a card on the strip waits, looks where the strip is: nothing tells a mod it was scrolled. */
-  watchStrip(cards, cx) {
-    if (!cards.some(flaring)) { this.looking?.cancel(); this.looking = null; } else this.looking ??= cx.timer.every(LOOK_MS, (acx) => this.lookStrip(acx));
+  /** What the rail's list would have with no arrow over or under it: the rail less its order buttons. */
+  fullTall(cx) {
+    if (!(this.height > 0) || !(this.orderTall > 0)) return;
+    this.full = this.height - this.orderTall;
+    this.told(cx);
+  }
+
+  /**
+   * The arrows `pick` asks for, given where the list is. While one of `list` waits, looks where that is: nothing tells a
+   * mod it was scrolled. What was seen before the last wait is forgotten, so an arrow never goes by an old place.
+   */
+  ends(list, pick, rowOf, t, dirs, cx) {
+    if (!list.some(flaring)) { this.looking?.cancel(); this.looking = this.listAt = null; } else this.looking ??= cx.timer.every(LOOK_MS, (acx) => this.look(acx));
+    this.pick = pick;
+    const drawn = pick(this.listAt);
+    this.picked = JSON.stringify(drawn);
+    return this.arrows(drawn, rowOf, t, dirs);
+  }
+
+  /** The arrows for the rail's own list: each closed or open card's place, from the heights of the rows over it. */
+  railPick(listed, plan, here) {
+    return (at) => {
+      const { spans, total } = spansOf(plan.rows.map((r) => this.tall.get(rowKey(r))), 0, LIST_PAD);
+      const cards = listed.map((a) => {
+        const row = spans[plan.rowOf[a.address]];
+        const h = this.cardTall(a.address);
+        const to = row && row.to - underCard(plan.rows[plan.rowOf[a.address]]);
+        return row && Number.isFinite(h) ? { from: to - h, to } : null;
+      });
+      return listArrows(listed, cards, here, at && { ...at, total: total + LIST_PAD });
+    };
+  }
+
+  /** The height of `address`'s card, open or closed; undefined while it isn't known. */
+  cardTall(address) {
+    return this.answer.open?.address === address && !this.share ? this.answer.open.tall.card : this.cards.get(address);
   }
 
   /** Scrolls the list's row `n` into view. */
@@ -983,15 +1091,42 @@ export default class Rail extends View {
   }
 
   /**
-   * Puts a mark over what the keyboard is on in the open card (OpenCard.boxAt: a text box, a button's line, the
-   * answers) and scrolls to it: an open card can be taller than the rail, and Herdr scrolls only to a child of the list. The mark is that child: it draws nothing, comes after the card's row
-   * `n`, and its margins take it back up to that part and down again, so it takes no room. `under` is what the row has below its card.
+   * The part of a closed card to keep in view, as OpenCard.boxAt says it for the open one: for a card whose row is
+   * taller than the rail, which Herdr can't bring into view whole. The card if it fits, else what the keyboard is on
+   * in it. Null for the mouse, for a row that fits, and until its parts have been measured.
    */
-  markBox(rows, n, under) {
-    const box = this.answer.boxAt(this.scroll.viewport_size().height - 2 * BOX_EDGE);
-    this.markAt = box ? n : null;
+  closedBox(plan, view) {
+    const at = this.stops.current();
+    const row = at && plan.rows[plan.rowOf[at.row]];
+    const ladder = row && this.ladders.get(at.row);
+    this.following = null;
+    if (!this.byKeys || this.share || !ladder || this.answer.open?.address === at.row) return null;
+    this.following = at.row;
+    const [tall, card] = [this.tall.get(rowKey(row)), this.cards.get(at.row)];
+    if (!(tall > view + 2 * BOX_EDGE) || !(card > 0)) return null;
+    const own = at.part ? ladder.place(at.part) : null;
+    if (at.part && !own) return null;
+    const over = underCard(row) + card - tall; // the row's top, over the card's: its space's heading is there
+    const spans = own ? [{ from: 0, to: card }, { from: own.down, to: own.down + own.h }]
+      : at.id === rowId(at.row) ? [{ from: 0, to: card }] : [{ from: over, to: card }, { from: over, to: 0 }];
+    const fit = fitSpan(spans, view);
+    return { address: at.row, what: at.part ?? at.id, up: card - fit.down, ...fit };
+  }
+
+  /**
+   * Puts a mark over what the keyboard is on in a card taller than the rail (OpenCard.boxAt: a text box, a button's line,
+   * the answers; closedBox) and scrolls to it: Herdr scrolls only to a child of the list. The mark is that child: it draws
+   * nothing, comes after the card's row, and its margins take it back up to that part and down again, so it takes no room.
+   */
+  markBox(rows, plan) {
+    const view = this.scroll.viewport_size().height - 2 * BOX_EDGE;
+    const openRow = this.share ? undefined : plan.rowOf[this.answer.open?.address];
+    const closed = this.closedBox(plan, view);
+    const box = (openRow === undefined ? null : this.answer.boxAt(view)) ?? closed;
+    const n = box ? plan.rowOf[box.address] : null;
+    this.markAt = n;
     if (!box) { this.markSeen = null; return; }
-    const [up, h] = [box.up + under + BOX_EDGE, box.h + 2 * BOX_EDGE];
+    const [up, h] = [box.up + underCard(plan.rows[n]) + BOX_EDGE, box.h + 2 * BOX_EDGE];
     rows.splice(n + 1, 0, div().flex_none().w_full().mt(-up).h(h).mb(up - h));
     // Scrolled to again whenever the part itself moves: the screen's last lines come in over it, or the row changes place.
     const seen = [box.address, box.what, n, box.down, up, h].join(" ");
@@ -1040,26 +1175,33 @@ export default class Rail extends View {
       this.lastListed = others;
       this.rowOf = Object.fromEntries(others.map((a, i) => [a.address, i]));
       this.scrollTo(here, others.findIndex((a) => a.address === here));
-      this.watchStrip(others, cx);
-      const ends = this.arrows(stripArrows(others, here, this.stripAt), this.rowOf, t, ["left", "right"]);
+      const ends = this.ends(others, (at) => stripArrows(others, here, at), this.rowOf, t, ["left", "right"], cx);
       const list = h_flex().id("kit-cards-list").flex_1().min_w_0().h_full().gap(CELL_GAP).items_stretch()
         .overflow_x_scrollbar().track_scroll(this.scroll)
         .children(others.map((a) => div().id(`cell-${a.address}`).w(CELL).flex_none().child(this.cell(a, t, a.address === here))));
       this.keepKeyboard(cx);
       // Its width with no arrow in it, inside its px(8); size is in window px, the zoom divides out.
-      return keys(h_flex().id("kit-cards").on_size_change((size, scx) => { this.stripFull = size.width / (settings()?.zoom || 1) - 16; this.lookStrip(scx); })).size_full().px(8).py(6).gap(6).items_center().bg(t.chrome).border_t(1).border_color(t.border)
+      return keys(h_flex().id("kit-cards").on_size_change((size, scx) => {
+        const tall = zoomed(size.height);
+        if (tall !== this.stripTall) { this.stripTall = tall; scx.notify(); }
+        this.full = zoomed(size.width) - 16;
+        this.told(scx);
+      })).size_full().px(8).py(6).gap(6).items_center().bg(t.chrome).border_t(1).border_color(t.border)
         .children([ends.before, list, ends.after].filter(Boolean));
     }
 
     if (props()?.compact) {
       this.lastListed = agents;
       this.rowOf = Object.fromEntries(agents.map((a, i) => [a.address, i]));
-      const ends = this.arrows(alertArrows(agents, here), this.rowOf, t, ["left", "right"]);
-      const list = h_flex().id("kit-chips-list").flex_1().min_w_0().h_full().gap(4).items_center()
+      const ends = this.ends(agents, (at) => {
+        const { spans, total } = spansOf(agents.map((a) => this.wide.get(a.address)), CHIP_GAP);
+        return listArrows(agents, spans, here, at && { ...at, total });
+      }, this.rowOf, t, ["left", "right"], cx);
+      const list = h_flex().id("kit-chips-list").flex_1().min_w_0().h_full().gap(CHIP_GAP).items_center()
         .overflow_x_scrollbar().track_scroll(this.scroll)
         .children(agents.map((a) => this.chip(a, t, a.address === here)));
       this.keepKeyboard(cx);
-      return keys(h_flex().id("kit-chips")).size_full().px(8).gap(4).items_center().bg(t.chrome)
+      return keys(h_flex().id("kit-chips").on_size_change((size, scx) => { this.full = zoomed(size.width) - 16; this.told(scx); })).size_full().px(8).gap(4).items_center().bg(t.chrome)
         .children([ends.before, list, ends.after].filter(Boolean));
     }
 
@@ -1082,24 +1224,26 @@ export default class Rail extends View {
       if (!this.share && this.answer.open?.address === a.address) return this.expanded(a, t, current);
       return this.isQuiet(a) ? this.quiet(a, t, current) : this.card(a, t, current, !this.share);
     };
+    const drawn = new Set(plan.rows.map(rowKey));
+    for (const key of this.tall.keys()) if (!drawn.has(key)) this.tall.delete(key);
+    for (const kept of [this.cards, this.ladders]) for (const address of kept.keys()) if (!(address in rowOf)) kept.delete(address);
+    const other = (r) => this.row(div().id(`list-${rowKey(r)}`), rowKey(r)); // a row that is no agent's
     const rows = plan.rows.map((r, n) => {
       const own = r.kind === "claude" || r.kind === "resume";
       this.stops.enter(own ? r.a.address : r.r ? `${r.kind}:${r.r.id}` : r.kind, own ? r.a.name : null, n);
-      if (r.kind === "bar") return div().pb(ROW_GAP).child(bar);
+      if (r.kind === "bar") return other(r).pb(ROW_GAP).child(bar);
       if (r.kind === "claude") return this.trayRow(r, listed, model?.current_space, t, drawClaude);
       if (r.kind === "resume") return this.trayRow(r, listed, model?.current_space, t, (a) => resumeRow(a, onRail));
-      if (r.kind === "top") return div().pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t, linesFor(r.r, agents, listed), here));
-      if (r.kind === "hooks") return div().pb(TRAY_GAP).child(this.hooksRow(hooks, onRail));
-      if (r.kind === "empty" && model && !agents.length) return div().pb(ROW_GAP).child(emptyCard(onRail, shared("kit.sheetKey") ?? null, { keys: () => run("herdr-signals.keys"), scenes: () => run("herdr-signals.scenes") }));
-      if (r.kind === "empty") return div().pb(ROW_GAP).child(div().p(8).rounded(6).bg(ground(t)).text_size(12).text_color(onRail.dim).child(agents.length ? "No other agents" : "Looking for agents…"));
-      if (r.kind === "looseHead") return div().pb(ROW_GAP).child(div().pt(["claude", "resume"].includes(plan.rows[n - 1]?.kind) ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).text_size(10.5).font_semibold().text_color(onRail.muted)
+      if (r.kind === "top") return other(r).pb(plan.rows[n + 1]?.kind === "top" ? ROW_GAP : TRAY_GAP).child(this.topRow(r.r, t, linesFor(r.r, agents, listed), here));
+      if (r.kind === "hooks") return other(r).pb(TRAY_GAP).child(this.hooksRow(hooks, onRail));
+      if (r.kind === "empty" && model && !agents.length) return other(r).pb(ROW_GAP).child(emptyCard(onRail, shared("kit.sheetKey") ?? null, { keys: () => run("herdr-signals.keys"), scenes: () => run("herdr-signals.scenes") }));
+      if (r.kind === "empty") return other(r).pb(ROW_GAP).child(div().p(8).rounded(6).bg(ground(t)).text_size(12).text_color(onRail.dim).child(agents.length ? "No other agents" : "Looking for agents…"));
+      if (r.kind === "looseHead") return other(r).pb(ROW_GAP).child(div().pt(["claude", "resume"].includes(plan.rows[n - 1]?.kind) ? LOOSE_HEAD_AFTER_TRAY : LOOSE_HEAD_PT).pb(2).text_size(10.5).font_semibold().text_color(onRail.muted)
         .child(h_flex().child(div().px(2).rounded(3).bg(ground(t)).child("No agent on these"))));
-      return div().pb(ROW_GAP).child(this.looseRow(r.r, onRail));
+      return other(r).pb(ROW_GAP).child(this.looseRow(r.r, onRail));
     });
     this.stops.enter(null);
-    const openAt = this.share ? undefined : rowOf[this.answer.open?.address];
-    if (openAt === undefined) this.markAt = this.markSeen = null;
-    else this.markBox(rows, openAt, ["last", "only"].includes(plan.rows[openAt].tray.pos) ? TRAY_PAD + TRAY_GAP : 0);
+    this.markBox(rows, plan);
     this.scrollTo(here, hereRow);
     // Review in a batch's panel: its agent's card may be far down the list.
     if (this.reveal) {
@@ -1108,14 +1252,16 @@ export default class Rail extends View {
     }
     // The arrows sit outside the scrolling list, so they stay put while it scrolls;
     // the list is always its own element, so an arrow appearing keeps its scroll.
-    const ends = this.arrows(alertArrows(listed, here), rowOf, t, ["up", "down"]);
-    const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(8)
+    const ends = this.ends(listed, this.railPick(listed, plan, here), rowOf, t, ["up", "down"], cx);
+    const list = v_flex().id("kit-rail-list").flex_1().min_h_0().w_full().p(LIST_PAD)
       .overflow_y_scrollbar().track_scroll(this.scroll).children(rows);
     const edge = (el, top) => el && div().flex_none().w_full().px(8).when(top, (d) => d.pt(8)).when(!top, (d) => d.pb(8)).child(el);
     // The rail's width picks each chip's word (fit.js); size is in window px, the zoom divides out.
     const fit = (el) => el.on_size_change((size, scx) => {
-      const w = size.width / (settings()?.zoom || 1);
+      const w = zoomed(size.width);
       if (Math.abs(w - (this.width ?? 0)) >= 1) { this.width = w; scx.notify(); }
+      this.height = zoomed(size.height);
+      this.fullTall(scx);
     });
     const parts = [this.orderRow(order, t), edge(ends.before, true), list, edge(ends.after, false), this.orderSaid(agents, t)].filter(Boolean);
     this.keepKeyboard(cx);

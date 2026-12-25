@@ -1,10 +1,8 @@
-// The rail's alert arrows: when a Claude flares (blocked and unseen), an arrow
-// at the rail's edge points at it, flaring on the card's own beat. The edge
-// comes from the rail's order relative to the Claude you're in (the "here"
-// card): earlier in the order is the top edge (◀ in a row), later the bottom
-// (▶). The rail's rows and the chips have no set size, so the order decides there, not
-// the scroll position. The spotlight's strip has cards of one width, so its arrows
-// go by where it is scrolled: only a card out of view gets one (stripArrows).
+// The rail's alert arrows: when a Claude flares (blocked and unseen) and its card is scrolled out of view, or
+// cut by the edge, an arrow at that edge points at it, flaring on the card's own beat: the top edge for one
+// above (◀ in a row), the bottom for one below (▶). Never at a card in view. The spotlight's strip has cards of
+// one width; the rail's rows and the chips have no set size, so main.js keeps the size Herdr tells of each and
+// adds them up. A card whose place isn't known yet gets no arrow.
 import { div } from "gpui-kit";
 import { hoverFill, restTheme } from "./here.js";
 import { ORANGE } from "./look.js";
@@ -30,51 +28,51 @@ function target(list) {
   return { address: last.address, name: last.name, more: list.length - 1 };
 }
 
+const NONE = { before: null, after: null };
+
+/** Which way `span` ({from, to}) is out of a list scrolled to `left` with `view` px on screen, or null when it is wholly in view, or fills it. */
+function outOf(span, left, view) {
+  const seen = Math.min(span.to, left + view) - Math.max(span.from, left);
+  if (seen >= Math.min(span.to - span.from, view) - 1) return null;
+  return span.from < left ? "before" : "after";
+}
+
 /**
- * Each edge's target among the flaring Claudes before `here` in the rail's
- * order, and after it. With `here` not on the rail (or null), every flaring
- * Claude is before.
+ * The arrows of a list that scrolls: each end's target among the flaring `agents` out of view that way (never
+ * `here`). `spans` is where each one's card is, {from, to} in px from the list's start, or null while that isn't
+ * known. `at` is `{left, view, full, total}`: how far it is scrolled, the px on screen, what that would be with no
+ * arrow beside the list, and the px of all of it. An arrow takes room itself, so the cards are looked at without
+ * one first: when they are all in view then, an arrow that is up goes. None until Herdr has laid the list out (`at` null).
  */
-export function alertArrows(agents, here) {
-  const at = agents.findIndex((a) => a.address === here);
-  const before = [];
-  const after = [];
-  agents.forEach((a, i) => {
-    if (a.address === here || !flaring(a)) return;
-    if (at < 0 || i < at) before.push(a);
-    else after.push(a);
+export function listArrows(agents, spans, here, at) {
+  if (!at || !(at.view > 0)) return NONE;
+  const waits = agents.map((a, i) => ({ a, span: spans[i] })).filter(({ a, span }) => span && a.address !== here && flaring(a));
+  const full = Math.max(at.view, at.full ?? 0);
+  const left = Number.isFinite(at.total) ? Math.min(at.left, Math.max(0, at.total - full)) : at.left;
+  if (waits.every(({ span }) => outOf(span, left, full) === null)) return NONE;
+  const out = (side) => waits.filter(({ span }) => outOf(span, at.left, at.view) === side).map(({ a }) => a);
+  return { before: target(out("before").reverse()), after: target(out("after")) };
+}
+
+/** `sizes` one after another with `gap` between, from `start`: {spans, total}. Past a size that isn't known (undefined) no place is known (null), nor `total` (NaN). */
+export function spansOf(sizes, gap = 0, start = 0) {
+  let at = start;
+  const spans = sizes.map((s) => {
+    const from = at;
+    at += (Number.isFinite(s) ? s : NaN) + gap;
+    return Number.isFinite(at) ? { from, to: from + s } : null;
   });
-  return { before: target(at < 0 ? before : before.reverse()), after: target(after) };
+  return { spans, total: sizes.length ? at - gap : start };
 }
 
 /** A strip card's width and the gap between two, in px. */
 export const CELL = 220;
 export const CELL_GAP = 6;
-const STEP = CELL + CELL_GAP;
 
-/** Which way card `i` is out of a strip scrolled to `left` with `view` px on screen, or null when it is wholly in view. */
-function outOf(i, left, view) {
-  const start = i * STEP;
-  const seen = Math.min(start + CELL, left + view) - Math.max(start, left);
-  if (seen >= Math.min(CELL, view) - 1) return null;
-  return start < left ? "before" : "after";
-}
-
-/**
- * The strip's arrows: each end's target among the flaring `cards` out of view that way (never `here`).
- * `at` is `{left, view, full}`: how far it is scrolled, the px of cards on screen, and what that would be with no
- * arrow beside them. An arrow takes room itself, so the cards are looked at without one first: when they are all
- * in view then, an arrow that is up goes. None until Herdr has laid the strip out (`at` null).
- */
+/** The strip's arrows (listArrows): `at` is `{left, view, full}`, or null. */
 export function stripArrows(cards, here, at) {
-  const none = { before: null, after: null };
-  if (!at || !(at.view > 0)) return none;
-  const waits = cards.map((a, i) => ({ a, i })).filter(({ a }) => a.address !== here && flaring(a));
-  const full = Math.max(at.view, at.full ?? 0);
-  const left = Math.min(at.left, Math.max(0, cards.length * STEP - CELL_GAP - full));
-  if (waits.every(({ i }) => outOf(i, left, full) === null)) return none;
-  const out = (side) => waits.filter(({ i }) => outOf(i, at.left, at.view) === side).map(({ a }) => a);
-  return { before: target(out("before").reverse()), after: target(out("after")) };
+  const { spans, total } = spansOf(cards.map(() => CELL), CELL_GAP);
+  return listArrows(cards, spans, here, at && { ...at, total });
 }
 
 /**

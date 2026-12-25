@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./support/gpui-stub.js";
 
-const { ARROW_MODES, alertArrows, arrowAction, flaring, switchVia } = await import("../herdr/mods/kit-rail/arrow.js");
+const { ARROW_MODES, arrowAction, listArrows, flaring, switchVia } = await import("../herdr/mods/kit-rail/arrow.js");
 
 const ag = (address, blocked = false, pulse = true, snoozed = false, space = "s1") =>
   ({ address, name: address, space, attention: { kind: blocked ? "blocked" : "idle", pulse }, snoozed });
@@ -14,33 +14,41 @@ test("flaring: blocked, unseen and not snoozed", () => {
   assert.equal(flaring({ ...ag("a"), attention: { kind: "done", pulse: true } }), false);
 });
 
-test("alertArrows: the nearest flaring Claude each way, with how many more", () => {
-  const agents = [ag("a"), ag("b", true), ag("c"), ag("here"), ag("d"), ag("e", true), ag("f", true)];
-  assert.deepEqual(alertArrows(agents, "here"), {
-    before: { address: "b", name: "b", more: 0 },
-    after: { address: "e", name: "e", more: 1 },
+/** Rows of `h` px each, one under the other. */
+const spans = (hs) => { let y = 0; return hs.map((h) => { const from = y; y += h; return { from, to: y }; }); };
+const none = { before: null, after: null };
+
+test("listArrows: with every row in view there is no arrow, however the agents are ordered", () => {
+  const agents = [ag("a", true), ag("here"), ag("b", true)];
+  assert.deepEqual(listArrows(agents, spans([40, 20, 90]), "here", { left: 0, view: 200, full: 200, total: 150 }), none);
+  assert.deepEqual(listArrows(agents, spans([40, 20, 90]), null, { left: 0, view: 200, full: 200, total: 150 }), none);
+});
+
+test("listArrows: each end names the agent out of view there, with how many more", () => {
+  const agents = [ag("a", true), ag("b"), ag("c", true), ag("d", true), ag("e", true)];
+  const s = spans([50, 200, 60, 30, 90]);
+  assert.deepEqual(listArrows(agents, s, null, { left: 60, view: 250, full: 250, total: 430 }), {
+    before: { address: "a", name: "a", more: 0 }, after: { address: "d", name: "d", more: 1 },
   });
+  assert.equal(listArrows(agents, s, "a", { left: 60, view: 250, full: 250, total: 430 }).before, null, "never the one you're in");
 });
 
-test("alertArrows: nothing flaring gives no arrows", () => {
-  const agents = [ag("a", true, false), ag("here"), ag("b", true, true, true), { ...ag("c"), attention: { kind: "done", pulse: true } }];
-  assert.deepEqual(alertArrows(agents, "here"), { before: null, after: null });
+test("listArrows: a row cut by the edge is out of view, one taller than the list isn't while it fills it", () => {
+  const agents = [ag("a"), ag("b", true)];
+  assert.equal(listArrows(agents, spans([100, 100]), null, { left: 0, view: 150, full: 150, total: 200 }).after.address, "b");
+  assert.deepEqual(listArrows(agents, spans([100, 400]), null, { left: 150, view: 150, full: 150, total: 500 }), none);
 });
 
-test("alertArrows: the Claude you're in never points at itself", () => {
-  assert.deepEqual(alertArrows([ag("x"), ag("here", true)], "here"), { before: null, after: null });
+test("listArrows: nothing is claimed before Herdr has laid the list out, nor of a row whose place isn't known", () => {
+  const agents = [ag("a", true), ag("b", true)];
+  assert.deepEqual(listArrows(agents, spans([100, 100]), null, null), none);
+  assert.deepEqual(listArrows(agents, spans([100, 100]), null, { left: 0, view: 0, total: 200 }), none);
+  assert.deepEqual(listArrows(agents, [null, null], null, { left: 0, view: 50, total: 200 }), none);
 });
 
-test("alertArrows: in no Claude, every flaring one is before, nearest first", () => {
-  const agents = [ag("p", true), ag("q"), ag("r", true)];
-  const want = { before: { address: "p", name: "p", more: 1 }, after: null };
-  assert.deepEqual(alertArrows(agents, "elsewhere"), want);
-  assert.deepEqual(alertArrows(agents, null), want);
-});
-
-test("alertArrows: a flaring Claude in an earlier space is before", () => {
-  const agents = [ag("o", true, true, false, "s0"), ag("here", false, true, false, "s1")];
-  assert.equal(alertArrows(agents, "here").before.address, "o");
+test("listArrows: one seen, snoozed or done gets no arrow", () => {
+  const agents = [ag("x"), ag("a", true, false), ag("b", true, true, true), { ...ag("c"), attention: { kind: "done", pulse: true } }];
+  assert.deepEqual(listArrows(agents, spans([90, 90, 90, 90]), null, { left: 0, view: 90, full: 90, total: 360 }), none);
 });
 
 test("arrowAction: each mode, an unknown one, and a row that's gone", () => {
@@ -86,10 +94,10 @@ test("ARROW_MODES is herdr-signals' list (two copies: mods import only their own
   assert.deepEqual(ARROW_MODES, signals.ARROW_MODES);
 });
 
-test("alertArrows: each side points at the Claude that blocked last (the one behind the sound)", () => {
+test("listArrows: each side points at the Claude that blocked last (the one behind the sound)", () => {
   const at = (address, since) => ({ ...ag(address, true), attention: { kind: "blocked", pulse: true, since } });
-  const agents = [at("old", 1_000), at("new", 9_000), ag("here"), at("b1", 5_000), at("b2", 8_000)];
-  const got = alertArrows(agents, "here");
+  const agents = [at("old", 1_000), at("new", 9_000), ag("mid"), at("b1", 5_000), at("b2", 8_000)];
+  const got = listArrows(agents, spans([50, 50, 50, 50, 50]), null, { left: 100, view: 50, full: 50, total: 250 });
   assert.deepEqual(got.before, { address: "new", name: "new", more: 1 });
   assert.deepEqual(got.after, { address: "b2", name: "b2", more: 1 });
 });

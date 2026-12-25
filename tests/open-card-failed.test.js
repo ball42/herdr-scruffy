@@ -142,6 +142,29 @@ test("folding the card and opening it again offers no second send, until you hav
   assert.ok(!u.says(/^\? Sent/));
 });
 
+test("with that line held, a terminal that can't be read says so in place of reading…, and the line and Open to check stay", async () => {
+  for (const which of [["read"], ["get", "read"]]) {
+    const u = await open();
+    await u.click("perm-t1-1");
+    u.r.answer.collapse(u.cx, true);
+    const was = { ...u.hc };
+    for (const k of which) u.hc[k] = no;
+    u.r.answer.expand(agent(), u.cx);
+    assert.ok(u.says(/^reading…$/), "at first it is reading");
+    await u.cx.settle();
+    await u.cx.advance(9000);
+    assert.ok(!u.says(/reading…/), u.words().join(" | "));
+    assert.ok(u.says(/^✕ Can't read this agent's terminal right now\.$/), u.words().join(" | "));
+    assert.ok(u.says(/^\? Sent “1”/));
+    assert.equal(last(u.byId(OPEN), "child"), "↗ Open to check");
+    assert.equal(u.byId(AGAIN), undefined);
+    Object.assign(u.hc, was);
+    await u.cx.advance(2100);
+    assert.ok(!u.says(/Can't read/), "it goes once the terminal can be read");
+    assert.ok(u.says(/^\? Sent “1”/));
+  }
+});
+
 test("a key that errored may still have arrived, so it counts as sent", async () => {
   for (const type of [no, () => { throw new Error("timed out"); }]) {
     const u = await open(agent(), { type });

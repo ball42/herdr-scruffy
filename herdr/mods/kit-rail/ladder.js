@@ -1,5 +1,5 @@
-// Where each part of the open card is. Herdr tells a mod how big an element is, never where, and scrolls only to a
-// direct child of the list; an open card is one child and can be taller than the rail. So the card is drawn as
+// Where each part of a rail card is, the open one's and a closed one's. Herdr tells a mod how big an element is, never where, and scrolls only to a
+// direct child of the list; a card is one child and can be taller than the rail. So the card is drawn as
 // pieces, each measured, and a piece's place is worked out from the ones over it. A Tab stop drawn in a piece
 // belongs to it (stops.js inPart), so the rail knows what to bring into view for the button with the keyboard. Pure.
 import { inPart } from "./stops.js";
@@ -44,12 +44,12 @@ export class Ladder {
   }
 }
 
-// The open card being drawn, set for the length of its draw; every other card has none, and draws its parts bare.
+// The rail card being drawn, set for the length of its draw. The strip's cards and the quiet lines have none, and draw their parts bare.
 let live = null;
 export const onLadder = (ladder) => { live = ladder; };
 
 /**
- * What `make` draws, as the piece `name` of the open card. When it holds pieces itself they must be all of its
+ * What `make` draws, as the piece `name` of the card being drawn. When it holds pieces itself they must be all of its
  * children that take room, with `pad` px over the first and `gap` between them.
  */
 export const piece = (name, make, inside) => (live ? live.piece(name, make, inside) : make());
