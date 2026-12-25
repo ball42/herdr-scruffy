@@ -3,7 +3,11 @@
 herdr/mods/herdr-signals/scenes.js, into herdr/backgrounds/thumbs/. The scene
 picker (kit-scenes) shows them. It also writes each picture's mean luma (Pillow
 "L" at 302x196) and sha256 to herdr/backgrounds/luma.json, which tests/luma.test.js holds
-day pictures to (130 to 171, mid-tone). Run by hand after a picture changes,
+day pictures to (130 to 171, mid-tone), and `under`, the patches a short word
+is drawn over (64x32 of the picture's own pixels, averaged) at three places in
+their order from darkest to lightest: dark (1 in 100 is darker), mid (the middle
+one) and light (1 in 100 is lighter). tests/term-ink.test.js reads terminal
+words over them. Run by hand after a picture changes,
 then commit the output:  python3 scripts/thumbs.py   (needs Pillow)"""
 import hashlib
 import json
@@ -15,6 +19,22 @@ from PIL import Image, ImageStat
 ROOT = Path(__file__).resolve().parent.parent
 SIZE = (480, 270)
 
+WORD = (64, 32)
+
+
+def light(c):
+    """How light a colour is, as WCAG contrast measures it."""
+    lin = [v / 255 / 12.92 if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in c]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def under(img):
+    small = img.resize((round(img.width / WORD[0]), round(img.height / WORD[1])), Image.BOX)
+    patches = sorted((small.getpixel((x, y)) for y in range(small.height) for x in range(small.width)), key=light)
+    at = {"dark": 0.01, "mid": 0.5, "light": 0.99}
+    return {k: "#%02x%02x%02x" % patches[int(len(patches) * p)] for k, p in at.items()}
+
+
 scenes = (ROOT / "herdr/mods/herdr-signals/scenes.js").read_text()
 pictures = sorted(set(re.findall(r'"backgrounds/([\w.-]+\.jpg)"', scenes)))
 out = ROOT / "herdr/backgrounds/thumbs"
@@ -24,6 +44,7 @@ for name in pictures:
     img = Image.open(ROOT / "herdr/backgrounds" / name).convert("RGB")
     luma[name] = {
         "luma": round(ImageStat.Stat(img.convert("L").resize((302, 196))).mean[0], 1),
+        "under": under(img),
         "sha256": hashlib.sha256((ROOT / "herdr/backgrounds" / name).read_bytes()).hexdigest(),
     }
     # Cover-crop to 16:9 so a different source ratio doesn't stretch.

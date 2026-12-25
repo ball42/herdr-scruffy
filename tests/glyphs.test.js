@@ -5,6 +5,8 @@ import "./support/gpui-stub.js";
 
 const look = await import("../herdr/mods/kit-rail/look.js");
 
+// Every drawing returns an element, so the last check never fails on what is drawn. It guards one
+// thing: a glyph function that throws, or returns nothing, in one of the tones or pulse states.
 test("glyphs: every scene's glyph is an exported drawing, still and unseen, in both tones", () => {
   for (const [k, t] of Object.entries(look.TONES)) {
     assert.equal(typeof look[t.glyph], "function", `${k}: no glyph function "${t.glyph}"`);

@@ -4,10 +4,10 @@
   "selection": "#262a32",
   "cursor": "#a9b4c2",
   "ansi": [
-    "#24324a", "#ff9e7a", "#58a6ff", "#a9b4c2",
-    "#58a6ff", "#c3a6ff", "#8fd3ff", "#c9d6e8",
-    "#5a6b88", "#ffb89a", "#79c0ff", "#f0e2a6",
-    "#79c0ff", "#d6c2ff", "#b5e3ff", "#f4f8fc"
+    "#2b3039", "#ff9f68", "#58a6ff", "#aeb8c5",
+    "#58a6ff", "#c7ace1", "#92c6d4", "#ccd1d8",
+    "#656d7a", "#ffc8b1", "#79c0ff", "#d3d8df",
+    "#79c0ff", "#dac8ee", "#b8dee8", "#f4f6f8"
   ],
   "colors": {
     "blocked": "#ffb347",
