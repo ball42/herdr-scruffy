@@ -1013,7 +1013,8 @@ export default class Signals extends View {
   async checkHooks(cx, missing) {
     const said = missing ? (hooksInstalled(await readTextFile(`${home()}/.claude/settings.json`).catch(() => null)) ? "waiting" : "off") : null;
     if (said !== this.hooks) { this.hooks = said; cx.notify(); }
-    const card = said === "off" ? { folder: hooksFolder(this.updates.source, home()) } : null;
+    const source = said === "off" ? parseSource(await readTextFile(this.updatePath).catch(() => null)) : null; // read here: this.updates has it only with update_check on
+    const card = said === "off" ? { folder: hooksFolder(source, home()) } : null;
     if (JSON.stringify(shared("kit.hooks") ?? null) !== JSON.stringify(card)) setShared("kit.hooks", card);
   }
 
@@ -1288,8 +1289,8 @@ export default class Signals extends View {
 
   /** Everything wrong with config.json, the file itself first (config.js configNote). */
   configProblems() {
+    if (this.configProblem) return [this.configProblem]; // a broken file: what was wrong inside it before can't be known now
     return [
-      this.configProblem,
       ...this.unknown.map(unknownProblem),
       ...this.lookProblems.map((p) => valueProblem(/look\.\w+/.exec(p)?.[0] ?? "look", p.replace(/^⚠ /, ""))),
       valueProblem("alert_colors", this.alertProblem), valueProblem("alert_arrow", this.arrowProblem),

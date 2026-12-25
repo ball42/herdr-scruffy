@@ -1994,6 +1994,13 @@ test("a config.json broken by an edit keeps the last settings and says so; broke
   assert.equal(n.text, "⚠ config.json broken, last settings kept");
   assert.match(n.tip, /your last settings are kept[\s\S]*config\.json$/);
   assert.equal(view.cfg.rail_order, "active");
+  // A key named before the file broke isn't counted: the words would no longer fit, and nothing about it can be known now.
+  host.files[CONFIG] = '{"rail_ordr":"active"}';
+  await quiet(cx, 21_000);
+  assert.equal(said(named(strip(view, cx), "config-note")).text, "⚠ config: rail_ordr? Try rail_order");
+  host.files[CONFIG] = '{"rail_ordr":"active"';
+  await quiet(cx, 11_000);
+  assert.equal(said(named(strip(view, cx), "config-note")).text, "⚠ config.json broken, last settings kept");
   resetHost();
   const b = await start({}, { tree: coreTree(), files: { [CONFIG]: "{" } });
   assert.equal(said(named(strip(b.view, b.cx), "config-note")).text, "⚠ config.json broken, defaults used");
@@ -2048,6 +2055,12 @@ test("missing hooks: nothing in the first two minutes, whatever a past session l
   await later(cx, 20_000);
   assert.deepEqual(host.shared["kit.hooks"], { folder: "~/code/kit" });
   assert.equal(said(named(strip(view, cx), "hooks-note")).text, "⚠ hooks off");
+});
+
+test("missing hooks: the card names the install folder with update checks off too", async () => {
+  const { cx } = await hooked({ [CONFIG]: '{"update_check":false}', "/home/test/.config/herdr-kit/update-source": "root=/home/test/code/kit\nscript=/home/test/code/kit/scripts/update.sh\n" });
+  await later(cx, 130_000);
+  assert.deepEqual(host.shared["kit.hooks"], { folder: "~/code/kit" });
 });
 
 test("missing hooks: Not now takes both away, and they stay away after a restart", async () => {

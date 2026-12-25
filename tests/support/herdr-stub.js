@@ -103,6 +103,8 @@ function make(across) {
     if (k === "calls") return calls;
     if (k === "across") return across;
     if (k === "when") return (c, fn) => (c ? fn(p) : p);
+    // As Herdr's own, too: a view that adds nothing as a child isn't drawn at all.
+    if (k === "child") return (c) => { if (c === null || c === undefined || typeof c === "boolean") throw new TypeError("child(value) expects an element, a string, or an entity from cx.new(...)"); calls.push([k, c]); return p; };
     // As Herdr's own: anything but a handle from cx.focus_handle() throws.
     if (k === "track_focus") return (h) => { if (!h || typeof h !== "object" || Array.isArray(h.calls) || typeof h.focus !== "function") throw new TypeError("track_focus(handle) expects a FocusHandle from cx.focus_handle(), not a name or an element"); calls.push([k, h]); return p; };
     return (...a) => { calls.push([k, ...a]); return p; };

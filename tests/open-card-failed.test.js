@@ -269,3 +269,24 @@ test("a compact for an agent that has moved on types nothing and says so", async
   assert.deepEqual(u.typed, []);
   assert.ok(u.says(/^≠ Not sent: it had moved on\.$/), u.words().join(" | "));
 });
+
+test("after a send that didn't go through, Tab from the text box goes to Try again, never to a Send that isn't drawn", async () => {
+  const done = agent({ status: "done", attention: { kind: "done", since: 1, pulse: false }, card: "ask", ask: null, ask_text: "Ship it?", perm: null });
+  const u = await open(done);
+  u.r.answer.inputs.reply.text = "hello";
+  u.r.answer.replyNow = "hello";
+  u.draw();
+  u.hc.get = no;
+  u.r.answer.send(u.cx);
+  await u.cx.settle();
+  await u.cx.advance(1);
+  assert.ok(u.byId(AGAIN), u.words().join(" | "));
+  const drawn = new Set(walk(u.root).map((e) => last(e, "id")));
+  assert.deepEqual([...u.r.stops.byId.keys()].filter((id) => !drawn.has(id) && !id.startsWith("row:")), [], "every place Tab can go is on screen");
+  const went = [];
+  const focus = u.r.stops.focus.bind(u.r.stops);
+  u.r.stops.focus = (id) => { const ok = focus(id); if (ok) went.push(id); return ok; };
+  u.r.answer.typing = "reply";
+  u.r.tab(false, null);
+  assert.deepEqual(went, [AGAIN]);
+});

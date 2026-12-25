@@ -100,7 +100,7 @@ function goButton(t, id, label, enabled, action) {
 }
 
 /**
- * The button (or "sending…") and the key hint. After a send that didn't go
+ * The button (or "sending…") and the key hint. `button` makes it, called only when it is drawn: a button made is a Tab stop. After a send that didn't go
  * through there is neither: failedPart has the buttons that fit what happened.
  * `more` are the card's other buttons, after the first. The hint sits at the right
  * of the buttons' line, or under them, wrapped, when a narrow rail has no room beside them.
@@ -108,7 +108,7 @@ function goButton(t, id, label, enabled, action) {
 function actions(t, o, button, hint, more = []) {
   return h_flex().w_full().flex_wrap().mt(10).gap(6).items_center()
     .when(o.sending, (el) => el.child(div().text_size(11.5).text_color(t.muted).child("sending…")))
-    .when(!o.sending && !o.error && Boolean(button), (el) => el.child(button))
+    .when(!o.sending && !o.error && Boolean(button), (el) => el.child(button()))
     .children(more)
     .when(!o.error, (el) => el.child(div().min_w(0).ml_auto().text_size(10.5).text_color(t.dim).child(hint)));
 }
@@ -144,7 +144,6 @@ function tail(rail, a, t, font) {
     .child(`${o.tailOpen ? "▾" : "▸"} last ${lines.length || 15} lines`);
   const el = v_flex().mt(8).pt(6).border_t(1).border_color(t.border).child(head);
   if (!o.tailOpen) return el;
-  if (!lines.length && o.error?.kind === "unread") return null; // the card's own line says so
   if (!lines.length) return el.child(div().mt(4).text_size(10.5).text_color(t.dim).child(o.read ? "(nothing on screen)" : "reading…"));
   return el.child(div().relative().mt(4).h(Math.min(lines.length, TAIL_SHOW) * TAIL_ROW)
     .child(v_virtual_list(id, lines.length, TAIL_ROW, (i) => String(i),
@@ -173,10 +172,10 @@ function permControls(rail, a, t, font) {
   const out = [piece("options", () => v_flex().mt(OPTS_MT).gap(OPT_GAP).children(rows()), { pad: OPTS_MT, gap: OPT_GAP })];
   if (o.denyOpen) out.push(piece("deny", () => box(t, `deny-${a.address}`, Input.new(rail.inputs.deny), rail.typing === "deny")));
   const hint = `1–${p.options.length} pick · ⏎ send · Esc close`;
-  const go = () => (o.denyOpen || pick ? goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
+  const go = o.denyOpen || pick ? () => goButton(t, `perm-go-${a.address}`, pick === p.deny ? "Deny ⏎" : "Send ⏎", true, (_e, cx) => {
     if (!codex || (current() && o.permPick === pick)) rail.send(cx);
-  }) : null);
-  out.push(piece("send", () => actions(t, o, go(), hint)));
+  }) : null;
+  out.push(piece("send", () => actions(t, o, go, hint)));
   return out;
 }
 
@@ -195,7 +194,7 @@ function antigravityControls(rail, a, t, font) {
     if (rail.open === o && o.agyPick === pick && sameAntigravityQuestion(question, o.agyQuestion)) rail.send(cx);
   });
   return [piece("options", () => v_flex().mt(OPTS_MT).gap(OPT_GAP).children(rows()), { pad: OPTS_MT, gap: OPT_GAP }),
-    piece("send", () => actions(t, o, button(), "numbers pick · ⏎ submit"))];
+    piece("send", () => actions(t, o, button, "numbers pick · ⏎ submit"))];
 }
 
 function menuControls(rail, a, t, font, ready) {
@@ -222,14 +221,14 @@ function menuControls(rail, a, t, font, ready) {
       .when(ans.picks.includes(otherN) && Boolean(rail.inputs.other[qi]), (el) => el.child(piece(`other${qi}`, () => box(t, `other-${a.address}-${qi}`, Input.new(rail.inputs.other[qi]), rail.typing === `other${qi}`)))), { pad: Q_MT });
   });
   const hint = qs.length > 1 ? "numbers pick · ↓ next question" : "numbers pick · ⏎ submit";
-  return [...blocks, piece("send", () => actions(t, o, goButton(t, `menu-go-${a.address}`, "Submit ⏎", ready, (_e, cx) => rail.send(cx)), hint))];
+  return [...blocks, piece("send", () => actions(t, o, () => goButton(t, `menu-go-${a.address}`, "Submit ⏎", ready, (_e, cx) => rail.send(cx)), hint))];
 }
 
 function replyControls(rail, a, t, hasText) {
   const o = rail.open;
   return [
     piece("reply", () => box(t, `reply-${a.address}`, Textarea.new(rail.inputs.reply), rail.typing === "reply")),
-    piece("send", () => actions(t, o, goButton(t, `reply-go-${a.address}`, "Send ⏎", hasText, (_e, cx) => rail.send(cx)), a.stopped ? "⇧⏎ new line" : "⇧⏎ new line · Esc close",
+    piece("send", () => actions(t, o, () => goButton(t, `reply-go-${a.address}`, "Send ⏎", hasText, (_e, cx) => rail.send(cx)), a.stopped ? "⇧⏎ new line" : "⇧⏎ new line · Esc close",
       a.stopped ? stoppedPills(a, t, { open: (_e, cx) => rail.jump(a, cx), leave: (_e, cx) => rail.leave(a, cx) }) : [])),
   ];
 }
@@ -293,8 +292,8 @@ function expandedCard(rail, agent, t, x) {
     question ? () => div().mt(3).text_size(13).text_color(t.foreground).child(question) : null,
     detail ? () => mono(div().mt(6).px(8).py(6).rounded(5).border(1).border_color(t.border)
       .bg(t.background).text_size(11.5).text_color(t.foreground), x.font).child(detail) : null,
-    // The focused terminal is on screen already.
-    x.current || a.away ? null : () => tail(rail, a, t, x.font)].filter(Boolean);
+    // The focused terminal is on screen already, and one that can't be read has the card's own line saying so.
+    x.current || a.away || (o.tailOpen && !o.tail.length && o.error?.kind === "unread") ? null : () => tail(rail, a, t, x.font)].filter(Boolean);
   const border = a.attention.kind === "blocked" ? 2 : 1; // outline()'s, px
   rail.ladder.begin(border + OPEN_PAD.y, PART_GAP);
   onLadder(rail.ladder);
