@@ -20,7 +20,7 @@ import {
   AVATAR, BADGE, BAR_GAP, BAR_W, RAIL_CELL, RING_GAP, RING_WIDTH, SPARK_H, TAIL_GAP, TAIL_SIZE,
   barHeight, barHour, barLabel, bestInk, faviconCandidates, faviconFile, fnv, hourBars, isRail, mix, mostUrgent, quietInk,
   activityCommand, deepIcons, iconMapPath, ICON_PATHSPECS, mappedIcon, parseIconMap, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
-  strainFor, strainLabel, strainTip,
+  staleIcons, strainFor, strainLabel, strainTip,
 } from "./fit.js";
 import { BLUE, INK, ORANGE, awayText, awayTip, useTheme } from "./look.js";
 import { CURRENT_TINT, barTheme, tintOf } from "./bars.js";
@@ -63,6 +63,10 @@ const AT_ONCE = 6;
 const ACTIVITY_EVERY = 180000;
 // A repo's favicon is looked for again this often (a changed file gets a new cached copy).
 const FAVICON_EVERY = 300000;
+// Copies no repo here uses are looked for once a day, and go once they are a day old: another mod may use one it
+// made (docs/addons.md), and a repo closed for the afternoon keeps its own.
+const PRUNE_EVERY = 86400000;
+const PRUNE_AGE_MIN = "+1440";
 // A space with no turns today dims, and its tile and the bars' quiet ink take this.
 const DIM = 0.55;
 
@@ -125,7 +129,8 @@ export default class KitSpaces extends View {
     this.turnsAt = 0; // when they were last asked for
     this.yesterday = null; // { day, turns } for the day before, read once a day per command
     this.today = null; // { day, turns } from the last good read of today
-    this.icons = {}; // a local repo's top -> { at, file: its cached icon under Herdr's home, or null }
+    this.icons = {}; // a local repo's top -> { at, file: its cached icon under Herdr's home, or null, sure: the last look could tell }
+    this.prunedAt = -Infinity; // when unused copies were last looked for
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
@@ -222,27 +227,62 @@ export default class KitSpaces extends View {
         const mapped = text ? parseIconMap(text, mapPath, home()) : {};
         for (const top of tops) {
           const was = this.icons[top]?.file ?? null;
-          this.icons[top] = { at: Date.now(), file: was };
+          this.icons[top] = { at: Date.now(), file: was, sure: false };
           try {
             const own = mappedIcon(mapped, top, repos.get(top));
-            const hit = await this.findIcon([...(own ? [own] : []), ...faviconCandidates(top)]) ?? await this.findDeep(top);
-            if (!hit) { this.icons[top].file = null; continue; }
+            const near = await this.findIcon([...(own ? [own] : []), ...faviconCandidates(top)]);
+            const hit = near ?? await this.findDeep(top);
+            const sure = near !== undefined && hit !== undefined && !(mapPath && text === null);
+            if (!hit) { this.icons[top].file = null; this.icons[top].sure = sure; continue; }
             const { path, mtime } = hit;
             const file = faviconFile(path, mtime);
             // Run even when the name is unchanged: the copy is a no-op while it's there, and remade if it went.
             const home = appHome();
             const copy = await exec("/bin/sh", ["-c", COPY_ICON, "sh", path, `${home}/${file}`, `${home}/favicons/${fnv(path)}-`]);
             this.icons[top].file = copy.code === 0 && copy.stdout.trim() === "ok" ? file : null;
+            this.icons[top].sure = sure && this.icons[top].file !== null;
           } catch {
             this.icons[top].file = null;
           }
         }
+        await this.pruneIcons().catch(() => {}); // it can wait for the next pass
       } finally {
         this.findingIcons = false;
         this.publishIcons(repos.keys());
         cx.notify();
       }
     });
+  }
+
+  // The icons the local repos in the list use, or null while that isn't known for every one of them:
+  // no list, a space whose git hasn't answered, a repo whose icon couldn't be looked for.
+  iconsInUse() {
+    const sp = spaces(), ps = panes();
+    if (!sp.length) return null;
+    const used = [];
+    for (const s of sp) {
+      if (s.machine || !place(s, ps)) continue;
+      const key = where(s, ps);
+      if (!(key in this.git) || this.unsure.has(key)) return null;
+      const top = this.git[key]?.top;
+      if (!top) continue;
+      if (!this.icons[top]?.sure) return null;
+      if (this.icons[top].file) used.push(this.icons[top].file);
+    }
+    return used;
+  }
+
+  // Removes the cached copies no repo in the list uses any more. Nothing else in the folder is touched.
+  async pruneIcons() {
+    const now = Date.now();
+    if (checking() || now - this.prunedAt < PRUNE_EVERY || !this.iconsInUse()) return;
+    const dir = `${appHome()}/favicons`;
+    const r = await exec("find", [dir, "-maxdepth", "1", "-type", "f", "-mmin", PRUNE_AGE_MIN]);
+    const used = this.iconsInUse(); // asked again: a space may have opened meanwhile
+    if (r.code !== 0 || !used) return;
+    this.prunedAt = now;
+    const stale = staleIcons(r.stdout.split("\n"), dir, used);
+    if (stale.length) await exec("rm", ["-f", "--", ...stale]);
   }
 
   // What was found, for other mods (docs/addons.md): shared `space.icons`, a local repo's
@@ -253,17 +293,19 @@ export default class KitSpaces extends View {
     if (JSON.stringify(icons) !== JSON.stringify(shared("space.icons") ?? {})) setShared("space.icons", icons);
   }
 
-  // The first of `paths` that is a file, { path, mtime }, or null.
+  // The first of `paths` that is a file, { path, mtime }, or null; undefined when the look itself failed.
   async findIcon(paths) {
     const r = await exec("/bin/sh", ["-c", FIND_ICON, "sh", ...paths]);
+    if (r.code !== 0) return undefined;
     const [path, mtime] = r.stdout.split("\n");
-    return r.code === 0 && path && /^\d+$/.test(mtime ?? "") ? { path, mtime } : null;
+    return path && /^\d+$/.test(mtime ?? "") ? { path, mtime } : null;
   }
 
-  // The best icon anywhere in the repo, from git's index alone: no walk of the worktree.
+  // The best icon anywhere in the repo, from git's index alone: no walk of the worktree. Answers as findIcon does.
   async findDeep(top) {
     const r = await exec("git", ["ls-files", "-z", "--", ...ICON_PATHSPECS], { cwd: top, timeout: 10000 });
-    const files = r.code === 0 ? deepIcons(r.stdout.split("\0")).slice(0, 20) : [];
+    if (r.code !== 0) return undefined;
+    const files = deepIcons(r.stdout.split("\0")).slice(0, 20);
     return files.length ? this.findIcon(files.map((f) => `${top}/${f}`)) : null;
   }
 

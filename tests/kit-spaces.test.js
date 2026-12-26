@@ -4,13 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, mkdirSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import {
   MARK, NAME_SIZE, RAIL_BELOW, SIDE_MIN, SPARK_BELOW, SPARK_W, TILE_BLEND, barHeight, barHour, barLabel, bestInk, contrast, deepIcons, faviconCandidates, iconMapPath, mappedIcon, parseIconMap,
-  activityCommand, faviconFile, glyph, hourBars, isRail, mix, mostUrgent, nameRoom, quietInk, railCell, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar,
+  activityCommand, faviconFile, staleIcons, glyph, hourBars, isRail, mix, mostUrgent, nameRoom, quietInk, railCell, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar,
   sparkFits, spacing, tailText, textWidth, tileFill, turnsBySlug, turnsToday, strainFor, strainLabel, strainTip,
 } from "../herdr/mods/kit-spaces/fit.js";
 // look.js imports gpui-kit, which resolves only once the stub has registered: import it after.
@@ -738,6 +738,84 @@ test("the copy script: a temp file of its own, and another copy's is left alone"
   assert.equal(copy("abc-2.svg").stdout.trim(), "ok");
   assert.deepEqual(readdirSync(join(dir, "favicons")).sort(), ["abc-2.svg", "abc-2.svg.99999.part", "abc-2.svg.part"], "the older icon goes, the others' temp files stay");
   assert.equal(readFileSync(at("abc-2.svg"), "utf8"), "<svg/>");
+});
+
+/**
+ * Herdr's home as a temp folder with `files` in favicons/, two days old unless listed in `fresh`; find and rm run for real on it.
+ * `view` is kit-spaces with /w/site open, its icon looked for once. `left()` is what is in the folder.
+ */
+async function pruned({ files, fresh = [], have = ["/w/site/favicon.svg"], spaces = null, before = null, fail = null, extra = {} }) {
+  const dir = mkdtempSync(join(tmpdir(), "prune-"));
+  mkdirSync(join(dir, "favicons"));
+  const old = Date.now() / 1000 - 2 * 86400;
+  for (const f of files) {
+    writeFileSync(join(dir, "favicons", f), "x");
+    if (!fresh.includes(f)) utimesSync(join(dir, "favicons", f), old, old);
+  }
+  resetHost();
+  const sp = spaces ?? [{ id: "a", name: "site", status: "idle", active: true, tabs: [], folder: "/w/site", machine: null }];
+  const fake = icons({ have });
+  const exec = async (cmd, args) => {
+    if (fail?.(cmd, args)) return { code: 1, stdout: "", stderr: "no" };
+    if (cmd !== "find" && cmd !== "rm") return fake(cmd, args);
+    const r = spawnSync(cmd, args.map((a) => a.replace(/^\/app\//, `${dir}/`)), { encoding: "utf8" });
+    return { code: r.status, stdout: r.stdout.replaceAll(`${dir}/`, "/app/"), stderr: r.stderr };
+  };
+  const { view, cx } = await start({ width: 240, spaces: sp, exec, shared: { "kit.favicons": true, ...extra } });
+  view.git = { [JSON.stringify([null, "/w/site"])]: { name: "site", repo: "R", linked: false, top: "/w/site", common: "/w/site/.git" } };
+  before?.(view);
+  const pass = async () => { for (const i of Object.values(view.icons)) i.at = 0; view.refreshIcons(cx); await cx.settle(); };
+  await pass();
+  return { view, cx, pass, left: () => readdirSync(join(dir, "favicons")).sort(), ran: (cmd) => host.execs.filter(([c]) => c === cmd).length, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+const LIVE = faviconFile("/w/site/favicon.svg", "1700000000").slice("favicons/".length);
+const STALE = faviconFile("/w/gone/favicon.ico", "1600000000").slice("favicons/".length);
+
+test("main.js: a cached icon no repo here uses is removed; the one in use, a day-old copy and other files stay", async () => {
+  const other = ["notes.txt", "logo.png", `${STALE}.77.part`, "0123abcd-.png", "0123ABCD-12.png"];
+  const p = await pruned({ files: [LIVE, STALE, "0123abcd-99.png", ...other], fresh: ["0123abcd-99.png"] });
+  assert.deepEqual(p.left(), [LIVE, "0123abcd-99.png", ...other].sort());
+  await p.pass();
+  assert.equal(p.ran("find"), 1, "looked for once a day, not on every pass");
+  p.done();
+});
+
+test("main.js: no cached icon is removed while the list, a repo or an icon isn't known", async () => {
+  const site = { id: "a", name: "site", status: "idle", active: true, tabs: [], folder: "/w/site", machine: null };
+  for (const [why, over] of [
+    ["the list of spaces is empty", { spaces: [] }],
+    ["Herdr is checking", { before: () => { host.checking = true; } }],
+    ["a space's git hasn't answered yet", { spaces: [site, { ...site, id: "b", folder: "/w/new", active: false }] }],
+    ["a space's git couldn't be asked", { before: (v) => v.unsure.add(JSON.stringify([null, "/w/site"])) }],
+    ["the look for the icon failed", { fail: (c, a) => c === "/bin/sh" && a[1].includes("stat") }],
+    ["git couldn't list the files", { have: [], fail: (c, a) => c === "git" && a[0] === "ls-files" }],
+    ["the copy failed", { fail: (c, a) => c === "/bin/sh" && a[1].includes("sips") }],
+    ["the icon map couldn't be read", { extra: { "kit.spaceIcons": "~/map.json" } }],
+    ["the folder couldn't be listed", { fail: (c) => c === "find" }],
+    ["favicons are off", { extra: { "kit.favicons": false } }],
+  ]) {
+    const p = await pruned({ files: [LIVE, STALE], ...over });
+    assert.deepEqual(p.left(), [LIVE, STALE].sort(), why);
+    assert.equal(p.ran("rm"), 0, why);
+    p.done();
+  }
+});
+
+test("main.js: a prune put off for want of an answer runs once there is one, and a space opened during it keeps its icon", async () => {
+  let ok = false;
+  const p = await pruned({ files: [LIVE, STALE], fail: (c, a) => !ok && c === "/bin/sh" && a[1].includes("sips") });
+  assert.deepEqual(p.left(), [LIVE, STALE].sort());
+  ok = true;
+  await p.pass();
+  assert.deepEqual(p.left(), [LIVE]);
+  p.done();
+  const q = await pruned({ files: [LIVE, STALE], fail: (c) => { if (c === "find") host.spaces.push({ id: "b", name: "gone", status: "idle", tabs: [], folder: "/w/gone", machine: null }); return false; } });
+  assert.deepEqual(q.left(), [LIVE, STALE].sort());
+  q.done();
+});
+
+test("staleIcons names only files right in Herdr's favicons folder", () => {
+  assert.deepEqual(staleIcons(["/h/favicons/0123abcd-1.png", "/h/favicons/sub/0123abcd-1.png", "/x/0123abcd-1.png", "/h/favicons/0123abcd-2.svg", ""], "/h/favicons", ["favicons/0123abcd-2.svg"]), ["/h/favicons/0123abcd-1.png"]);
 });
 
 test("the mod carries Herdr's licence and says where it came from", () => {
