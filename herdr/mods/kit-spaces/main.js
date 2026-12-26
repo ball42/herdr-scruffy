@@ -12,7 +12,8 @@
 // ring and glyph, in the scene's colours (look.js); the compact rail shows the
 // avatars instead of indexes; init and render write nothing while Herdr checks
 // the mod; what can be pressed has a role and a spoken name; share mode shows
-// the rail's placeholders for spaces and machines, with no repo, branch or icon. The row, rail, colour and activity logic is fit.js.
+// the rail's placeholders for spaces and machines, with no repo, branch or icon,
+// and a right-click then opens the kit's own short menu. The row, rail, colour and activity logic is fit.js.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Avatar, AvatarImage, AvatarFallback } from "gpui-base";
@@ -23,7 +24,7 @@ import {
   activityCommand, deepIcons, iconMapPath, ICON_PATHSPECS, mappedIcon, parseIconMap, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
   staleIcons, strainFor, strainLabel, strainTip,
 } from "./fit.js";
-import { BLUE, INK, ORANGE, awayText, awayTip, maskMachine, spaceMasks, useTheme } from "./look.js";
+import { BLUE, INK, ORANGE, awayText, awayTip, maskMachine, shareMenu, spaceMasks, useTheme } from "./look.js";
 import { CURRENT_TINT, barTheme, tintOf } from "./bars.js";
 
 export { glyph, tone } from "./fit.js";
@@ -511,6 +512,7 @@ export default class KitSpaces extends View {
   }
 
   menu(w) {
+    if (this.masks) { openOverlay(shareMenu("space", { id: w.id })); return; }
     // A popup is as tall as its items; height is only the most.
     openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
   }

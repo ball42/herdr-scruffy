@@ -30,7 +30,7 @@
 // name's file (scruffyherdr.json, OLD_KIT_LAYOUT) and its .state stand in as
 // the existing file, with or without --from scruffyherdr.
 // The existing file's root link_handlers carries over when it is an array of strings, and its
-// terminal_menu and toast when each is a non-empty string.
+// terminal_menu and toast when each is a non-empty string; without a toast it gets kit-toast ("toast" names Herdr's own).
 // The config's optional "look" key overrides the defaults in herdr-signals/dress.js.
 // Its optional "addons" list names add-on mods (docs/addons.md): each one
 // present under <layouts dir>/../mods gets a 0-px block beside the strip.
@@ -77,13 +77,17 @@ export function withSignals(layout, props = null) {
   return out;
 }
 
+/** The mod that shows notifications (the layout's root `toast`), unless the shown layout names another. Herdr shows its own while it isn't loaded. */
+const TOAST = { toast: "kit-toast" };
+
 const RAIL = { id: "rail", type: "block", size: { px: 260 }, min: 200, max: 420, content: { mod: "kit-rail" } };
 
 /**
  * Returns a copy of `layout` with herdr-kit's focus view: named tabs
  * (kit-tabs), pane headers with alerts (kit-pane), the urgency rail at the
  * right of work-body, Herdr's own agents list hidden (the rail replaces it), and
- * the spaces list drawn by kit-spaces (Herdr's spaces, fitted to a narrow sidebar).
+ * the spaces list drawn by kit-spaces (Herdr's spaces, fitted to a narrow sidebar),
+ * and the status bar by kit-tabs (status.js: Herdr's, with share mode).
  */
 export function withKitChrome(layout) {
   const out = structuredClone(layout);
@@ -101,6 +105,8 @@ export function withKitChrome(layout) {
   if (sidebar) sidebar.size = { px: 200 };
   const spaces = find(out, "spaces");
   if (spaces?.content?.mod === "spaces") spaces.content = { ...spaces.content, mod: "kit-spaces" };
+  const bar = find(out, "status-bar");
+  if (bar?.content?.mod === "workspace-status") bar.content = { ...bar.content, mod: "kit-tabs", props: { ...bar.content.props, status: true } };
   return out;
 }
 
@@ -219,7 +225,7 @@ export function buildBase(live, classic) {
  * look, no add-ons and no carried sizes.
  */
 export function galleryLayout(main) {
-  return dress(withKitChrome(withSignals(main)), { scene: DEFAULT_SCENE, light: false, look: validLook(undefined).look, clicks: {} });
+  return dress(withRootFields(withKitChrome(withSignals(main)), TOAST), { scene: DEFAULT_SCENE, light: false, look: validLook(undefined).look, clicks: {} });
 }
 
 if (MAIN_SCRIPT && process.argv[2] === "--gallery") {
@@ -366,7 +372,7 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   }
   if (clicks.signals?.size?.px === OLD_STRIP_PX) delete clicks.signals.size;
   // Herdr's root link_handlers (the link mods it added, in the user's order), terminal_menu and toast survive the rewrite.
-  writeFileSync(dst, JSON.stringify(dress(withRootFields(base, existing), { scene, light: false, look, clicks }), null, 2) + "\n");
+  writeFileSync(dst, JSON.stringify(dress(withRootFields({ ...base, ...TOAST }, existing), { scene, light: false, look, clicks }), null, 2) + "\n");
   console.log(`wrote ${dst} (${activeScenes()[scene].label})`);
   setActiveScenes(null);
   if (cfg) {

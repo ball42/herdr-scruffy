@@ -102,3 +102,18 @@ export function lostToast(lost, sharing = false) {
     action: { name: "herdr-signals.copy-run-result" },
   };
 }
+
+/** Where sayToast notes what it posted; both are copies of look.js's (tests/look.test.js). */
+export const TOASTS_SAID = "kit.toastSaid";
+
+/**
+ * Posts one of the kit's own notifications. While sharing its words are masked by whoever made them, so they are
+ * noted (the last 8) for kit-toast, which hides the words of any it doesn't find here. `h` is {shared, setShared, notify}.
+ */
+export function sayToast(n, h) {
+  if (h.shared("kit.share") === true) {
+    const was = h.shared(TOASTS_SAID);
+    h.setShared(TOASTS_SAID, [...(Array.isArray(was) ? was : []), { title: n.title ?? "", body: n.body ?? "" }].slice(-8));
+  }
+  return h.notify(n);
+}

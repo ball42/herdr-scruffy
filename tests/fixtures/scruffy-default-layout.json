@@ -69,7 +69,10 @@
               "id": "status-bar",
               "type": "block",
               "content": {
-                "mod": "workspace-status"
+                "mod": "kit-tabs",
+                "props": {
+                  "status": true
+                }
               }
             },
             {
@@ -88,6 +91,7 @@
       ]
     }
   ],
+  "toast": "kit-toast",
   "background": {
     "image": "backgrounds/twin-suns.jpg",
     "fit": "cover"

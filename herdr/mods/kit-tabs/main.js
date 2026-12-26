@@ -1,11 +1,22 @@
 // The focus view's tab strip (based on Herdr's shipped "tabs" mod). Tabs show
 // herdr-kit names; a tab whose Claude needs you gets an orange outline and
-// twin suns (flaring once), a done tab a blue outline and a check.
+// twin suns (flaring once), a done tab a blue outline and a check. A block with
+// {status: true} is the status bar at the bottom left instead (status.js). This
+// file and status.js derive from Herdr's mods, under the Apache License 2.0
+// (LICENSE beside this file).
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { barTheme, tintOf } from "./bars.js";
-import { BLUE, Flares, ORANGE, maskModel, maskTab, useTheme, mark, snoozeGlyph, tabKind } from "./look.js";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { BLUE, Flares, ORANGE, maskModel, maskTab, sayToast, shareMenu, useTheme, mark, snoozeGlyph, tabKind } from "./look.js";
+import { statusBar } from "./status.js";
+import { spaces, notify as post, panes, props, run, openOverlay, setShared, theme, window, shared, layout, settings } from "herdr";
+
+/** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
+const notify = (n) => sayToast(n, { shared, setShared, notify: post });
+
+const PANELS = { files: "Files", changes: "Changes" };
+/** Files and Changes are Herdr's own and list real names, so they are closed while sharing: this says so. */
+const heldPanel = (id) => ({ title: `The ${PANELS[id] ?? "side"} panel is closed while you share`, body: "It shows real names, so it waits until you stop sharing.", level: "info" });
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -21,6 +32,36 @@ export default class Tabs extends View {
     this.pressed = null;
     this.flares = new Flares();
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
+    this.held = false; // sharing holds the side panel closed
+    this.closing = false; // it was asked to close since it was last seen open
+  }
+
+  /**
+   * While sharing the side panel is closed, once each time it is seen open, whoever opened it, with a note that says
+   * why. What each space had open is kept, and comes back when sharing ends. True while sharing.
+   */
+  holdPanel(share, space, panel, body, cx) {
+    if (!share) {
+      // As if the space had just been switched to: syncPanel opens what it had.
+      if (this.held) { this.held = false; this.closing = false; this.space = null; this.pending = null; }
+      return false;
+    }
+    const open = panel && !panel.hidden ? body?.active ?? null : null;
+    if (!this.held) {
+      this.held = true;
+      if (open && space) { this.panels[space.id] = open; localStorage.setItem("panels", JSON.stringify(this.panels)); }
+    }
+    if (!panel || panel.hidden) this.closing = false;
+    else if (!this.closing) {
+      this.closing = true;
+      try {
+        run("layout.hide", { id: "panel" });
+        cx.timer.after(0, () => notify(heldPanel(open)));
+      } catch (e) {
+        console.log(`kit-tabs: the side panel didn't close (${e})`);
+      }
+    }
+    return true;
   }
 
   // The side panel is remembered per space: switching shows that space's choice
@@ -52,6 +93,7 @@ export default class Tabs extends View {
   }
 
   render(cx) {
+    if (props()?.status) return statusBar(shared("kit.share") === true);
     const root = layout();
     const plain = theme();
     useTheme(plain, shared("kit.scene"), shared("kit.tones"));
@@ -80,14 +122,17 @@ export default class Tabs extends View {
         .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : c.active ? t.border : t.chrome)
         .bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count !== 2) return;
+          if (share) notify({ title: "Renaming waits while you share", body: "Herdr's box would show the tab's real name.", level: "info" });
+          else run("tab.rename", { id: c.id });
+        })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
           if (from === null) return; // the press never came: it closed a menu, or the view had just changed
           if (from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
           else run("tab.select", { id: c.id });
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay(share ? shareMenu("tab", { id: c.id, space: space.id }) : { mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(kit?.away === true, el => el.child(div().flex_none().text_size(11).text_color(t.muted).child("⊘")))
@@ -104,16 +149,18 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const enabled = shared("workspace.panels") ?? ["files", "changes"];
-    this.syncPanel(space, panel, body, enabled);
+    if (!this.holdPanel(share, space, panel, body, cx)) this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click(() => {
-          if (on) run("layout.hide", { id: "panel" });
+          if (share) notify(heldPanel(id));
+          else if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
-        }).child(svg(icon).size(14)).child(label);
+        })
+        .when(share, el => el.tooltip(heldPanel(id).title).child("◍")).when(!share, el => el.child(svg(icon).size(14))).child(label);
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })

@@ -196,7 +196,10 @@
               "id": "status-bar",
               "type": "block",
               "content": {
-                "mod": "workspace-status"
+                "mod": "kit-tabs",
+                "props": {
+                  "status": true
+                }
               }
             },
             {
@@ -215,6 +218,7 @@
       ]
     }
   ],
+  "toast": "kit-toast",
   "terminal_opacity": 0.45,
   "theme": {
     "light": "tatooine-day",

@@ -3,10 +3,13 @@
 // starts nothing. The keyboard starts on Close, never on ▶ Run. preview.js holds what it says.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, home, nextCommand, notify, panes, props, run, setShared, settings, shared, theme } from "herdr";
-import { BLUE, ORANGE, RunGate, commandLine, confirmRun, copyCommand, goLabel, heldRun, pressRun, runCard, runTextAll, runTick, useTheme } from "./look.js";
+import { checking, closeOverlay, home, nextCommand, notify as post, panes, props, run, setShared, settings, shared, theme } from "herdr";
+import { BLUE, ORANGE, RunGate, commandLine, confirmRun, copyCommand, goLabel, heldRun, pressRun, runCard, sayToast, runTextAll, runTick, useTheme } from "./look.js";
 import { previewRows, previewView, rowHeights } from "./preview.js";
 import { scrollRow } from "./scroll-row.js";
+
+/** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
+const notify = (n) => sayToast(n, { shared, setShared, notify: post });
 
 const PAD = 20;
 const BUTTONS = ["close", "copy", "again", "run"]; // in the order they are drawn

@@ -89,6 +89,16 @@ test("kit chrome draws the spaces list with kit-spaces, and leaves another mod t
   assert.deepEqual(node(withKitChrome(own), "spaces").content, { mod: "my-spaces" });
 });
 
+test("kit chrome draws the status bar with kit-tabs, and leaves another mod there alone", () => {
+  const main = JSON.parse(readFileSync(new URL("./fixtures/herdr-0.1.15-main.json", import.meta.url), "utf8"));
+  const out = withKitChrome(withSignals(main));
+  assert.deepEqual(node(out, "status-bar").content, { mod: "kit-tabs", props: { status: true } });
+  assert.deepEqual(withKitChrome(out), out);
+  const own = withSignals(main);
+  node(own, "status-bar").content = { mod: "my-status" };
+  assert.deepEqual(node(withKitChrome(own), "status-bar").content, { mod: "my-status" });
+});
+
 test("kit chrome is idempotent and pure", () => {
   const before = JSON.stringify(herdrMain);
   const once = withKitChrome(herdrMain);
@@ -623,12 +633,15 @@ test("make-layout keeps the existing file's terminal_menu and toast, with or wit
     const focus = read(join(h.kit, "layout-focus-scruffy.json"));
     assert.equal("terminal_menu" in focus || "toast" in focus, false, "the focus file stays Herdr's main shape");
   }
-  // Taken out by hand, they stay out; a malformed one drops.
+  // Taken out by hand or malformed, the menu goes, and the notifications go back to the kit's own mod.
   for (const [terminal_menu, toast] of [[undefined, undefined], ["", 3], [null, ["my-toast"]]]) {
     writeFileSync(f, JSON.stringify({ ...read(f), terminal_menu, toast }));
     assert.equal(build(h).status, 0);
-    assert.equal("terminal_menu" in read(f) || "toast" in read(f), false);
+    assert.deepEqual(["terminal_menu" in read(f), read(f).toast], [false, "kit-toast"]);
   }
+  writeFileSync(f, JSON.stringify({ ...read(f), toast: "toast" }));
+  assert.equal(build(h).status, 0);
+  assert.equal(read(f).toast, "toast", "Herdr's own, chosen by name, stays");
 });
 
 test("make-layout drops a malformed link_handlers", () => {
