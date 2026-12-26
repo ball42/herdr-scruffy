@@ -11,7 +11,8 @@ import { contrast } from "../herdr/mods/herdr-signals/colour.js";
 
 const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 const { kitKeys } = await import("../scripts/merge-config.js");
-const { KIT_LABELS, RAIL_KEYS } = await import("../herdr/mods/kit-keys/keys.js");
+const { KIT_LABELS } = await import("../herdr/mods/kit-keys/keys.js");
+const { RAIL_KEYS } = await import("../herdr/mods/kit-rail/rail-keys.js");
 const { Stops, stepRow } = await import("../herdr/mods/kit-rail/stops.js");
 const PANELS = JSON.parse(readFileSync(new URL("./fixtures/theme-panels.json", import.meta.url), "utf8"));
 
@@ -94,8 +95,8 @@ test("cmd-shift-r is the kit's, named on the key sheet and in the docs, and clas
   assert.equal(kitKeys().global["cmd-shift-r"], undefined);
   assert.equal(KIT_LABELS["kit-rail.reach"], "Put the keyboard on the rail, or back in the terminal");
   assert.match(readFileSync(new URL("../docs/keys.md", import.meta.url), "utf8"), /\| `cmd-shift-r` \|/);
-  assert.ok(RAIL_KEYS.some((r) => r.chords.includes("tab") && /buttons/.test(r.label)));
-  assert.ok(RAIL_KEYS.some((r) => r.chords.includes("up") && /agents/.test(r.label)));
+  assert.ok(RAIL_KEYS.some((r) => r.keys.includes("tab") && /buttons/.test(r.label)));
+  assert.ok(RAIL_KEYS.some((r) => r.keys.includes("up") && /agents/.test(r.label)));
 });
 
 test("the key puts the keyboard on the row of the agent you're in, and again gives it back to its terminal", async () => {

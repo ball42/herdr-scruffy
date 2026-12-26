@@ -7,6 +7,7 @@ import { hcPlain, logDecision } from "./expand.js";
 import { decisionOf } from "./decisions.js";
 import { promptKey } from "./answer.js";
 import { copyCommand } from "./look.js";
+import { isKey } from "./rail-keys.js";
 import { BATCHES, batchPanel, buildQueue, canTick, multiBar, newBatch, pruneSelection, resultChip, retryOf, runQueue, sendDraft, settleStale, tally, tickBox, toggleSelection, withResults } from "./multi.js";
 
 const SENT_FOR = 8000; // ms a card keeps its "sent" after a run; the other results stay as long as the batch does
@@ -120,7 +121,7 @@ export class MultiReply {
 
   /** Esc clears the selection. True when it did. */
   key(e, cx, cardOpen) {
-    if (e.keystroke !== "escape" || cardOpen || this.busy() || !this.selected().length) return false;
+    if (!isKey("close", e.keystroke) || cardOpen || this.busy() || !this.selected().length) return false;
     this.clear(cx);
     cx.stop_propagation();
     return true;

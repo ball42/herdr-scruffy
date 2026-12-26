@@ -9,6 +9,7 @@ import { BLUE, INK, ORANGE, PILL_INK, canCompact, compactPill, copyCommand, outl
 import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline, openFill } from "./here.js";
 import { Ladder, fitSpan, onLadder, piece } from "./ladder.js";
+import { isKey, keyAt } from "./rail-keys.js";
 import { focusRing } from "./ring.js";
 import { named, rowId, spoken, stateWords, stop as tabStop } from "./stops.js";
 import {
@@ -720,8 +721,8 @@ export class OpenCard {
     const o = this.open;
     if (!o) return false;
     const ks = e.keystroke;
-    if (ks === "escape") { this.collapse(cx, true); cx.stop_propagation(); return true; }
-    if (ks === "enter") {
+    if (isKey("close", ks)) { this.collapse(cx, true); cx.stop_propagation(); return true; }
+    if (isKey("send", ks)) {
       if (!this.typing && !this.handle.is_focused?.()) return false;
       if (!e.is_held) this.send(cx); // a held Enter is still the one that opened the card
       cx.stop_propagation();
@@ -733,9 +734,9 @@ export class OpenCard {
     const onRail = this.handle.is_focused?.(); // not on a button or row of it, where the arrows move the keyboard
     const kind = blockKind(a, o.shown);
     const can = canAnswer(kind, a, o.perm);
-    const digit = /^[1-9]$/.test(ks) ? Number(ks) : null;
+    const digit = keyAt("pick", ks) + 1; // 0: not one of them
     let handled = true;
-    if (ks === "]") this.openNext(cx);
+    if (isKey("next", ks)) this.openNext(cx);
     else if (digit && can && kind === "permission") {
       // The Deny number does what its row does: pick it and open the reason box.
       if (o.sending) { /* picks wait for the send */ }
@@ -747,8 +748,8 @@ export class OpenCard {
     } else if (digit && kind === "menu" && o.agyQuestion && !isRemote(a.address)) {
       if (!o.sending && o.agyQuestion.options[digit - 1]) o.agyPick = digit - 1;
     } else if (digit && can && kind === "menu") this.menuPick(o.q, digit, cx);
-    else if (onRail && (ks === "down" || ks === "up") && kind === "menu" && a.menu) {
-      o.q = Math.max(0, Math.min(a.menu.questions.length - 1, o.q + (ks === "down" ? 1 : -1)));
+    else if (onRail && isKey("question", ks) && kind === "menu" && a.menu) {
+      o.q = Math.max(0, Math.min(a.menu.questions.length - 1, o.q + (keyAt("question", ks) === 1 ? 1 : -1)));
     } else handled = false;
     if (handled) { cx.stop_propagation(); cx.notify(); }
     return handled;

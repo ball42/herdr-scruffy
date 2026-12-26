@@ -235,7 +235,7 @@ test("the key sheet: text a key types into the terminal is hidden, and can't be 
   const keys = [{ section: "global", keys: "cmd-1", action: "send:ssh zqhost" }, { section: "global", keys: "cmd-t", action: "tab.new" }];
   assert.match(JSON.stringify(buildSheet(keys)), NAME);
   assert.doesNotMatch(JSON.stringify(buildSheet(keys, "", true)), NAME);
-  assert.ok(JSON.stringify(buildSheet(keys, "", true)).includes("type your own text"));
+  assert.ok(JSON.stringify(buildSheet(keys, "", true)).includes("Type your own text"));
   assert.ok(!JSON.stringify(buildSheet(keys, "zqhost", true)).includes("your own text"));
 });
 
