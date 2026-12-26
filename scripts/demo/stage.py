@@ -11,7 +11,6 @@ It writes the names herdr-signals reads to $HOME/.config/herdr-kit/names/.
 import json, os, subprocess, sys, time
 
 AGENT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent.sh")
-NOW = int(time.time() * 1000)
 
 
 def do(cmd, args):
@@ -19,13 +18,29 @@ def do(cmd, args):
     return json.loads(r.stdout or "{}")
 
 
-def name(terminal, title, **extra):
-    rec = {"name": title, "hint": None, "session_id": "demo-" + terminal, "at": NOW, "ask": None,
-           "tool": None, "card": None, "runs": [], "asks": [], "note_turn": False, "ask_turn": False,
-           "menu": None, "perm": None, "ask_text": None, "said": None}
-    rec.update(extra)
-    with open(os.path.join(NAMES, terminal + ".json"), "w") as f:
-        json.dump(rec, f)
+def put(kit, sub, name, text):
+    os.makedirs(os.path.join(kit, sub), exist_ok=True)
+    with open(os.path.join(kit, sub, name), "w") as f:
+        f.write(text)
+
+
+def write_names(kit, made):
+    """The names file of every pretend Claude, stamped now."""
+    now = int(time.time() * 1000)
+    for t, title, extra, _ctx, _model in made:
+        put(kit, "names", t + ".json", json.dumps({
+            "name": title, "hint": None, "session_id": "demo-" + t, "at": now, "ask": None, "tool": None, "card": None,
+            "runs": [], "asks": [], "note_turn": False, "ask_turn": False, "menu": None, "perm": None, "ask_text": None,
+            "said": None, **extra}))
+
+
+def write_meters(kit, made):
+    """Each one's context left and model."""
+    now = int(time.time() * 1000)
+    for t, _title, _extra, ctx, model in made:
+        put(kit, "ctx", t, str(ctx))
+        put(kit, "model", t, json.dumps({"app": "claude-code", "session": "demo-" + t, "id": model["id"],
+                                         "name": model["name"], "provider": "anthropic", "at": now}))
 
 
 PLAN = [
@@ -76,50 +91,48 @@ def numbered(plan):
         yield space, rows
 
 
-args = sys.argv[1:]
-unknown = [a for a in args if a != "--dry-run"]
-if unknown:
-    sys.exit("stage.py: unknown argument " + unknown[0] + " (use --dry-run)")
-if "--dry-run" in args:
-    print(json.dumps([{"space": space, "agents": [{"state": st, "title": t, "lines": l, "extra": x, "ctx": c, "model": m}
-                                                  for st, t, l, x, c, m in agents]}
-                      for space, agents in numbered(PLAN)]))
-    sys.exit(0)
-if not os.environ.get("HERDR_APP_HOME"):
-    sys.exit("stage.py: set HERDR_APP_HOME (and HOME) to a test window's, not your own")
-NAMES = os.path.join(os.environ["HOME"], ".config/herdr-kit/names")
-os.makedirs(NAMES, exist_ok=True)
+def make_tabs(do):
+    """Opens every space and tab of the plan; [(terminal, title, extra, ctx, model)] for those that opened."""
+    made = []
+    for space, agents in numbered(PLAN):
+        sp = None
+        for state, title, lines, extra, ctx, model in agents:
+            argv = [AGENT, state, title] + lines
+            r = do("space.new", {"name": space, "folder": "/tmp", "argv": argv}) if sp is None \
+                else do("tab.new", {"space": sp, "folder": "/tmp", "argv": argv})
+            sp = sp or r.get("space")
+            t = r.get("terminal")
+            print(space, title, t or r.get("error"))
+            if t:
+                made.append((t, title, extra, ctx, model))
+    return made
 
-KIT = os.path.join(os.environ["HOME"], ".config/herdr-kit")
-made = []
-for space, agents in numbered(PLAN):
-    sp = None
-    for state, title, lines, extra, ctx, model in agents:
-        argv = [AGENT, state, title] + lines
-        r = do("space.new", {"name": space, "folder": "/tmp", "argv": argv}) if sp is None \
-            else do("tab.new", {"space": sp, "folder": "/tmp", "argv": argv})
-        sp = sp or r.get("space")
-        t = r.get("terminal")
-        print(space, title, t or r.get("error"))
-        if t:
-            made.append((t, title, extra, ctx, model))
 
-# herdr-signals takes a names file only when it is newer than the tab's own
-# name as first seen, so write the names once every tab exists, and again a
-# little later for a window that has only just started.
-time.sleep(3)
-NOW = int(time.time() * 1000)
-for sub in ("ctx", "model"):
-    os.makedirs(os.path.join(KIT, sub), exist_ok=True)
-for t, title, extra, ctx, model in made:
-    name(t, title, **extra)
-    with open(os.path.join(KIT, "ctx", t), "w") as f:
-        f.write(str(ctx))
-    with open(os.path.join(KIT, "model", t), "w") as f:
-        json.dump({"app": "claude-code", "session": "demo-" + t, "id": model["id"], "name": model["name"],
-                   "provider": "anthropic", "at": NOW}, f)
+def stage(kit, do=do, sleep=time.sleep):
+    """herdr-signals takes a names file only when it is newer than the tab's own
+    name as first seen, so the names are written once every tab exists, and again
+    a little later for a window that has only just started."""
+    made = make_tabs(do)
+    sleep(3)
+    write_names(kit, made)
+    write_meters(kit, made)
+    sleep(8)
+    write_names(kit, made)
 
-time.sleep(8)
-NOW = int(time.time() * 1000)
-for t, title, extra, ctx, model in made:
-    name(t, title, **extra)
+
+def main(args):
+    unknown = [a for a in args if a != "--dry-run"]
+    if unknown:
+        sys.exit("stage.py: unknown argument " + unknown[0] + " (use --dry-run)")
+    if "--dry-run" in args:
+        print(json.dumps([{"space": space, "agents": [{"state": st, "title": t, "lines": l, "extra": x, "ctx": c, "model": m}
+                                                      for st, t, l, x, c, m in agents]}
+                          for space, agents in numbered(PLAN)]))
+        return
+    if not os.environ.get("HERDR_APP_HOME"):
+        sys.exit("stage.py: set HERDR_APP_HOME (and HOME) to a test window's, not your own")
+    stage(os.path.join(os.environ["HOME"], ".config/herdr-kit"))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -734,7 +734,6 @@ async function publishedWith({ agents, names, models, dismissed = null, config =
   for (const [k, v] of Object.entries(models)) files[`${dir}/model/${k}`] = JSON.stringify(v);
   for (const [k, v] of Object.entries(ctx)) files[`${dir}/ctx/${k}`] = `${v}\n`;
   const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files });
-  if (Object.keys(ctx).length) await quiet(cx, 30_000); // ctx/ is read every 15 polls
   if (dismissed) { host.shared["kit.runsDismissed"] = dismissed; await quiet(cx, 6_000); }
   return Object.fromEntries((host.shared["herdr-kit"]?.agents ?? []).map((a) => [a.address, a]));
 }
@@ -767,6 +766,14 @@ test("a background session's context meter and model are on the terminal showing
   // Two terminals of that title: it can't be placed, so neither gets its reading.
   const two = await publishedWith({ agents: [...agents, { address: "t6", app: "claude-code", title: "bgwork" }], names, models, ctx: { "bg-s9": 41 } });
   assert.deepEqual([two.t5.ctx_left ?? null, two.t6.ctx_left ?? null], [null, null]);
+});
+
+test("the first model after a start or a reload has each Claude's context meter, not one read 30 s later", async () => {
+  const out = await publishedWith({
+    agents: [{ address: "t1", app: "claude-code", title: "origin" }], names: { t1: { session_id: "s1", name: "origin" } },
+    models: { t1: mrec("s1", "claude-haiku-5-5") }, ctx: { t1: 64 },
+  });
+  assert.equal(out.t1.ctx_left, 64);
 });
 
 test("herdr-signals says when it started, for the add-ons to send again what it ignores", async () => {

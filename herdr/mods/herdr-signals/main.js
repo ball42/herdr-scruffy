@@ -390,6 +390,7 @@ export default class Signals extends View {
       await exec("mkdir", ["-p", this.namesDir]).catch(() => null);
       await this.reloadNames();
       await this.reloadModels();
+      await this.reloadCtx(); // or the cards have no context meter until the poll reads it, 30 s on
       if (this.cfg.run_cards) {
         await exec("mkdir", ["-p", this.runDir]).catch(() => null);
         if (!this.retired) await this.pruneRunState();
@@ -2375,6 +2376,7 @@ export default class Signals extends View {
         // Where a finish happened and what the Claude said, for its block on the card.
         place: a.branch || (a.cwd ? a.cwd.split("/").filter(Boolean).pop() : null) || a.space_name || null,
         said: resolved.names[a.address].said ?? null,
+        promptAt: files[a.address]?.prompt_at ?? null,
       }));
       // ioreg only when an answer could change what Discord, the toast or the spotlight does.
       // An open card counts too: the user's return has to shrink it, even with every Claude idle.

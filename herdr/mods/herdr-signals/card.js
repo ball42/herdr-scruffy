@@ -59,19 +59,22 @@ export function initialCardState() {
 }
 
 /**
- * One poll. `snapshot` is [{address, status, since?, name, focused, ask?, card?, place?, said?}]
+ * One poll. `snapshot` is [{address, status, since?, name, focused, ask?, card?, place?, said?, promptAt?}]
  * (`since` is Herdr's own time for the status, see since.js; `place` the branch, repo or
- * space a finish is told with, `said` the name hook's last reply), `now` ms,
+ * space a finish is told with, `said` the name hook's last reply, `promptAt` when it
+ * last saw a prompt), `now` ms,
  * `cfg` is {away, graceSeconds, doneMinSeconds, resume?}. A row with
  * `snoozed` set is followed but never put on the card. `resume` is the card a
  * copy now gone left open ({since, waited, done}, away-claim.js): a copy that
  * starts while the user is away goes on with it. The episode is
  * {items, since, waited, sig}, `waited` being a record of each Claude that was on
  * it blocked (mergeWaited), its `until` set once it stops waiting. A finish whose
- * reply lands a poll late takes it then, while that Claude is still done. A row
+ * reply lands a poll late takes it then, while that Claude is still done and has
+ * had no prompt since. A row
  * with `card` "stopped" stopped without finishing, so its last turn leaves the finishes.
  * @returns {{state: object, action: null | {type: "post"|"edit", items: object[]}, ended?: object | null}}
- * `ended` is the episode the user's return just closed, for the back card.
+ * `ended` is the episode the user's return just closed, for the back card: a wait
+ * answered by this poll ends at it, one still open has no `until`.
  */
 export function cardStep(state, snapshot, now, cfg) {
   const agents = {};
@@ -105,7 +108,7 @@ export function cardStep(state, snapshot, now, cfg) {
       workingSince !== null && now - workingSince >= cfg.doneMinSeconds * 1000
     ) {
       finished.push({
-        address: a.address, kind: "done", name: a.name, minutes: Math.round((now - workingSince) / 60000),
+        address: a.address, kind: "done", name: a.name, at: since ?? now, minutes: Math.round((now - workingSince) / 60000),
         place: typeof a.place === "string" && a.place ? cut(a.place, MAX_PLACE) : null, said: saidLine(a.said) || null,
       });
       turnDone = true;
@@ -115,13 +118,6 @@ export function cardStep(state, snapshot, now, cfg) {
     agents[a.address] = { status: a.status, workingSince, blockedSince, skip, turnDone };
   }
 
-  const next = { started: true, agents, episode: state.episode };
-  if (!state.started || !cfg.away) {
-    // Being here ends the stretch; the next one gets a new card. No `sig`: a resumed card is always redrawn.
-    next.episode = resume ? { items: resume.done ?? [], since: resume.since, waited: mergeWaited([], resume.waited), sig: null } : null;
-    return { state: next, action: null, ended: state.started ? state.episode ?? null : null };
-  }
-
   const blocked = snapshot
     .filter((a) => {
       const s = agents[a.address];
@@ -129,6 +125,14 @@ export function cardStep(state, snapshot, now, cfg) {
         now - s.blockedSince >= cfg.graceSeconds * 1000;
     })
     .map((a) => ({ address: a.address, kind: "blocked", name: a.name, ask: a.ask ?? null, card: a.card ?? null, since: agents[a.address].blockedSince }));
+
+  const next = { started: true, agents, episode: state.episode };
+  if (!state.started || !cfg.away) {
+    // Being here ends the stretch; the next one gets a new card. No `sig`: a resumed card is always redrawn.
+    next.episode = resume ? { items: resume.done ?? [], since: resume.since, waited: mergeWaited([], resume.waited), sig: null } : null;
+    return { state: next, action: null, ended: state.started && state.episode ? endedNow(state.episode, blocked, now) : null };
+  }
+
   const stuck = new Set(blocked.filter((i) => i.card === "stopped").map((i) => i.address));
   const done = withLateReplies([...(state.episode ? state.episode.items.filter((i) => i.kind === "done") : []), ...finished], snapshot, agents)
     .filter((i) => !stuck.has(i.address));
@@ -142,7 +146,16 @@ export function cardStep(state, snapshot, now, cfg) {
   return { state: next, action: sig === state.episode.sig ? null : { type: "edit", items } };
 }
 
-/** The latest finish of each Claude still done, given its reply once the name hook has written it. */
+/** The stretch as the user's return leaves it: a wait answered by this poll is closed, and nobody new joins. */
+function endedNow(episode, blocked, now) {
+  const on = new Set(episode.waited.map(waitedKey));
+  return { ...episode, waited: waitedNow(episode.waited, blocked.filter((b) => on.has(b.address)), now) };
+}
+
+/**
+ * The latest finish of each Claude still done, given its reply once the name hook has written it.
+ * A prompt after the finish means a whole turn ran between two polls: the reply is that turn's.
+ */
 function withLateReplies(done, snapshot, agents) {
   const row = new Map(snapshot.map((a) => [a.address, a]));
   const seen = new Set();
@@ -151,7 +164,9 @@ function withLateReplies(done, snapshot, agents) {
     const i = out[n];
     if (seen.has(i.address)) continue;
     seen.add(i.address);
-    const said = agents[i.address]?.turnDone ? saidLine(row.get(i.address)?.said) : "";
+    const a = row.get(i.address);
+    const later = Number.isFinite(i.at) && Number.isFinite(a?.promptAt) && a.promptAt > i.at;
+    const said = agents[i.address]?.turnDone && !later ? saidLine(a?.said) : "";
     if (!i.said && said) out[n] = { ...i, said };
   }
   return out;
