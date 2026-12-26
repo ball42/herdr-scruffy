@@ -25,6 +25,7 @@ import { agentLine, linesFor, tabClick } from "./lines.js";
 import { Ladder, fitSpan, onLadder, piece } from "./ladder.js";
 import { focusRing, lineRing, rowRing } from "./ring.js";
 import { donePlan, openPlan, runRoom } from "./run-fit.js";
+import { isKey, keyAt, keysOf } from "./rail-keys.js";
 import { Stops, drawingWith, named, pillStop, rowId, spoken, stateWords, stepRow, stop } from "./stops.js";
 import { CHOICE_GAP, HEAD_GAP, listedAgents, orderChoices, orderNote } from "./order.js";
 import { STRIP_LINE, STRIP_PLAIN, buttonLines, dropLines } from "./strip-lines.js";
@@ -36,7 +37,7 @@ const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the 
 // Herdr's window, and a text box, take Tab before on_key_down hears it: the box types it. Bindings in the
 // rail's own key context, and in a box inside it, come first.
 const KEYS = "KitRail";
-const TABS = { "kit-rail-next": "tab", "kit-rail-prev": "shift-tab" };
+const TABS = Object.fromEntries(["kit-rail-next", "kit-rail-prev"].map((action, i) => [action, keysOf("step")[i]]));
 let bound = false; // the keymap is the app's: once is enough
 const NOTE_TOP = 30; // px: just under the order buttons' row
 const BOX_EDGE = 4; // px kept in view over and under the part of an open card scrolled to
@@ -296,7 +297,7 @@ export default class Rail extends View {
     this.readFrom = null;
     const at = this.stops.current();
     const open = this.answer.open;
-    const whole = ks === "escape" && at ? this.unfoldedAt(at.id) : null;
+    const whole = isKey("fold", ks) && at ? this.unfoldedAt(at.id) : null;
     if (whole) {
       this.fold(whole);
       cx.stop_propagation();
@@ -309,13 +310,14 @@ export default class Rail extends View {
     }
     if (open && this.answer.key(e, cx)) return;
     const across = Boolean(props()?.strip || props()?.compact);
-    if (ks === "tab" || ks === "shift-tab") this.tab(ks === "shift-tab", at);
-    else if (ks === (across ? "right" : "down") || ks === (across ? "left" : "up")) {
+    const way = across ? keyAt("across", ks) : keyAt("move", ks);
+    if (isKey("step", ks)) this.tab(keyAt("step", ks) === 1, at);
+    else if (way >= 0) {
       if (!at && !this.handle.is_focused?.()) return; // a text box's own
-      const to = at ? stepRow((this.lastListed ?? []).map((a) => a.address), at, ks === "down" || ks === "right" ? 1 : -1, this.rowOf) : null;
+      const to = at ? stepRow((this.lastListed ?? []).map((a) => a.address), at, way === 1 ? 1 : -1, this.rowOf) : null;
       if (to) this.stops.focus(rowId(to));
       else if (!at) this.toHome();
-    } else if (ks === "escape") this.leave();
+    } else if (isKey("close", ks)) this.leave();
     else return;
     cx.stop_propagation();
     cx.notify();

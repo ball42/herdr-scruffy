@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { KIT_LABELS, RAIL_KEYS, buildSheet, chordCaps, dialogSize, flatten, herdrLabel, isKitAction, keysStart, keysStep, kitLabel, scopeOf } from "../herdr/mods/kit-keys/keys.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { KIT_LABELS, buildSheet, chordCaps, dialogSize, flatten, hasWords, herdrLabel, isKitAction, keysStart, keysStep, kitLabel, namedArgs, scopeOf } from "../herdr/mods/kit-keys/keys.js";
+import { RAIL_KEYS, isKey, keyAt } from "../herdr/mods/kit-rail/rail-keys.js";
 import { KEYS_DIALOG } from "../herdr/mods/herdr-signals/strip-fit.js";
 import { kitKeys } from "../scripts/merge-config.js";
 
@@ -29,9 +31,9 @@ test("labels: the kit's table, a press-<id> button, a humanised unknown", () => 
   assert.equal(kitLabel("herdr-signals.keys"), "Show this key sheet");
   assert.equal(kitLabel("herdr-signals.press-day"), "Press the day button");
   assert.equal(kitLabel("kit-private.open_thing"), "Open thing");
-  assert.equal(herdrLabel("tab.new"), "tab new");
-  assert.equal(herdrLabel("pane.go:left"), "pane go left");
-  assert.equal(herdrLabel("send:ls"), 'type "ls"');
+  assert.equal(herdrLabel("tab.new"), "New tab");
+  assert.equal(herdrLabel("pane.go:left"), "Go to the pane on the left");
+  assert.equal(herdrLabel("send:ls"), 'Type "ls"');
   assert.equal(scopeOf("global"), "");
   assert.equal(scopeOf("layout:scruffy"), "scruffy");
   assert.ok(isKitAction("herdr-signals.x") && isKitAction("kit-private.press-day") && !isKitAction("tab.new") && !isKitAction("kit.x"));
@@ -56,7 +58,7 @@ test("buildSheet: Scruffy first, then the rail, then Herdr's groups in order, ea
   assert.deepEqual(sheet[0].rows.map((r) => r.label), ["Jump to an agent by name", "Show this key sheet", "Show the grid, or leave the grid", "Press the day button"]);
   assert.equal(sheet[0].rows[2].scope, "scruffy");
   assert.deepEqual(sheet[0].rows[0].caps, [["⇧", "⌘", "K"]]);
-  assert.equal(sheet[7].rows[0].label, "app quit");
+  assert.equal(sheet[7].rows[0].label, "Quit Herdr");
   assert.deepEqual(buildSheet([]).map((s) => s.title), ["On the rail"]);
   assert.deepEqual(buildSheet(null).map((s) => s.title), ["On the rail"]);
 });
@@ -76,13 +78,74 @@ test("buildSheet: the filter needs every word, in the label, chord, scope or sec
   assert.deepEqual(rows("shift-k"), ["Jump to an agent by name"]);
   assert.deepEqual(rows("JUMP agent"), ["Jump to an agent by name"]);
   assert.deepEqual(rows("scruffy grid"), ["Show the grid, or leave the grid"]);
-  assert.deepEqual(rows("tabs"), ["tab new"]);
+  assert.deepEqual(rows("tabs"), ["New tab"]);
   assert.deepEqual(rows("zzz"), []);
   assert.ok(rows("esc").some((l) => /Close the open card/.test(l)));
 });
 
-test("the rail section lists only keys the rail's handlers have", () => {
-  assert.deepEqual(RAIL_KEYS.map((r) => r.chords[0]), ["up", "tab", "enter", "escape", "escape", "enter", "]", "1–9", "up"]);
+const railFile = (name, mod = "kit-rail") => readFileSync(new URL(`../herdr/mods/${mod}/${name}`, import.meta.url), "utf8");
+
+test("the rail's keys are one list: the sheet has the rail's own copy", () => {
+  assert.equal(railFile("rail-keys.js", "kit-keys"), railFile("rail-keys.js"), "copy kit-rail/rail-keys.js over kit-keys/rail-keys.js");
+  const rail = buildSheet([]).find((s) => s.title === "On the rail");
+  assert.deepEqual(rail.rows.map((r) => r.label), RAIL_KEYS.map((r) => r.label));
+  assert.deepEqual(rail.rows.find((r) => /pick that option/.test(r.label)).chords, ["1–9"]);
+});
+
+test("the rail's handlers take every key from that list, and use every row of it", () => {
+  const used = new Set();
+  for (const name of readdirSync(new URL("../herdr/mods/kit-rail/", import.meta.url)).filter((f) => f.endsWith(".js") && f !== "rail-keys.js")) {
+    const src = railFile(name).replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
+    assert.doesNotMatch(src, /\b(ks|keystroke|key_char)\s*(\)\s*)?[!=]==?\s*["'`(]|\.test\((e\.)?(ks|keystroke)\)|keystroke:\s*["'`]/, `${name} names a key itself: add it to rail-keys.js`);
+    for (const m of src.matchAll(/\b(?:isKey|keyAt|keysOf)\("([^"]+)"/g)) used.add(m[1]);
+  }
+  // A row the window itself answers (Enter on a focused button is a click) has no handler here, and says so.
+  assert.deepEqual([...used].sort(), RAIL_KEYS.filter((r) => !r.window).map((r) => r.id).sort());
+  assert.throws(() => isKey("no-such-row", "x"));
+  assert.equal(isKey("next", "]"), true);
+  assert.equal(isKey("next", "["), false);
+  assert.equal(keyAt("pick", "3"), 2);
+});
+
+test("Herdr's own actions read in plain words", () => {
+  const said = {
+    "pane.split:right": "Split the pane: a new one on the right", "pane.go:up": "Go to the pane above", "tab.select:3": "Go to tab 3",
+    "space.select:9": "Go to space 9", "agent.next": "Next agent", "app.quit": "Quit Herdr", "mod.open:picker": "Go to a tab, space or agent",
+    "mod.open:kessel": "Open kessel", "layout.toggle:sidebar": "Show or hide the sidebar", "layout.switch": "Switch to the next layout",
+    "layout.switch:mine": "Switch to mine", "send:\x1bb": "Move back a word", "terminal": "Leave this key to the program in the terminal",
+    "pane.new_thing:odd": "Pane new thing odd",
+  };
+  for (const [action, words] of Object.entries(said)) assert.equal(herdrLabel(action), words);
+});
+
+test("every key Herdr ships with has words of its own, none the humanised guess", () => {
+  const args = { "pane.split": ["right", "down"], "pane.go": ["left", "right", "up", "down"], "pane.swap": ["left", "right", "up", "down"], "pane.resize": ["left", "right", "up", "down"], "tab.select": ["1", "9"], "space.select": ["1", "9"], "mod.open": ["picker"], "layout.toggle": ["sidebar"] };
+  const plain = ["app.quit", "app.hide", "app.hide_others", "app.palette", "app.settings", "app.help", "app.zoom_in", "app.zoom_out", "app.zoom_reset", "tab.new", "tab.close", "tab.next", "tab.prev", "tab.rename",
+    "space.new", "space.next", "space.prev", "space.rename", "agent.next", "agent.prev", "layout.switch", "pane.close", "pane.zoom", "window.minimize",
+    "terminal.select_all", "terminal.search", "terminal.copy", "terminal.paste", "terminal.paste_image", "send:\x1bb", "send:\x1bf", "send:\x17", "send:\x01", "send:\x05", "send:\x15"];
+  for (const a of [...plain, ...Object.entries(args).flatMap(([n, l]) => l.map((x) => `${n}:${x}`))]) assert.ok(hasWords(a), a);
+  assert.ok(!hasWords("pane.new_thing:odd"));
+});
+
+test("cmd-shift-s reads as switching to scruffy, apart from the plain layout key", () => {
+  const list = [k("cmd-shift-l", "layout.switch"), k("cmd-shift-s", "layout.switch"), k("cmd-t", "tab.new")];
+  const file = JSON.stringify(kitKeys());
+  const sheet = buildSheet(list, "", false, namedArgs(file));
+  assert.deepEqual(sheet[0].rows.map((r) => [r.label, r.chords]), [["Switch to scruffy", ["cmd-shift-s"]]]);
+  assert.deepEqual(sheet.find((s) => s.title === "Window").rows.map((r) => [r.label, r.chords]), [["Switch to the next layout", ["cmd-shift-l"]]]);
+  // A file that isn't there, or isn't JSON, only loses the name.
+  for (const bad of [null, "{", "[]", '{"global": 3}', '{"global": {"cmd-shift-s": null}}']) assert.equal(namedArgs(bad).size, 0);
+  // The file's word counts only for the command keys() reports there.
+  assert.equal(buildSheet([k("cmd-shift-s", "tab.new")], "", false, namedArgs(file))[0].title, "On the rail");
+});
+
+test("sharing: a name inside a binding is hidden, the kit's own and Herdr's plain ones stay", () => {
+  const list = [k("cmd-1", "space.new:acme"), k("cmd-2", "layout.switch:acme"), k("cmd-3", "mod.open:acme"), k("cmd-4", "app.theme:acme"), k("cmd-5", "tab.select:5"), k("cmd-6", "layout.switch:scruffy"), k("cmd-7", "send:\x1bb"), k("cmd-8", "mod.open:zed")];
+  const text = JSON.stringify(buildSheet(list, "", true));
+  assert.doesNotMatch(text, /acme|zed/);
+  assert.deepEqual(buildSheet(list, "acme", true), []);
+  for (const words of ["Go to tab 5", "Switch to scruffy", "Move back a word"]) assert.ok(text.includes(words), words);
+  assert.equal(buildSheet(list, "open", true).flatMap((s) => s.rows).filter((r) => /add-on/.test(r.label)).length, 2, "two hidden names are still two keys");
 });
 
 test("flatten: a head then its rows", () => {
@@ -91,24 +154,19 @@ test("flatten: a head then its rows", () => {
   assert.equal(items[0].count, RAIL_KEYS.length);
 });
 
-test("keysStep: typing filters and returns to the top, backspace deletes", () => {
-  let r = keysStep({ query: "", top: 5 }, { keystroke: "j", key_char: "j" }, 20);
-  assert.deepEqual(r, { state: { query: "j", top: 0 }, close: false, handled: true });
-  r = keysStep(r.state, { keystroke: "backspace" }, 20);
+test("keysStep: typing filters, backspace deletes", () => {
+  let r = keysStep({ query: "" }, { keystroke: "j", key_char: "j" });
+  assert.deepEqual(r, { state: { query: "j" }, scroll: null, close: false, handled: true });
+  r = keysStep(r.state, { keystroke: "backspace" });
   assert.equal(r.state.query, "");
-  r = keysStep(keysStart(), { keystroke: "cmd-c", key_char: "c" }, 20);
+  r = keysStep(keysStart(), { keystroke: "cmd-c", key_char: "c" });
   assert.equal(r.handled, false);
 });
 
-test("keysStep: arrows and page keys scroll within the list", () => {
-  const s = keysStart();
-  assert.equal(keysStep(s, { keystroke: "up" }, 20).state.top, 0);
-  assert.equal(keysStep(s, { keystroke: "down" }, 20).state.top, 1);
-  assert.equal(keysStep(s, { keystroke: "pagedown" }, 20).state.top, 8);
-  assert.equal(keysStep({ query: "", top: 19 }, { keystroke: "down" }, 20).state.top, 19);
-  assert.equal(keysStep({ query: "", top: 9 }, { keystroke: "pageup" }, 20).state.top, 1);
-  assert.equal(keysStep(s, { keystroke: "end" }, 20).state.top, 19);
-  assert.equal(keysStep({ query: "", top: 9 }, { keystroke: "home" }, 20).state.top, 0);
+test("keysStep: arrows, page keys, home and end scroll and leave the filter", () => {
+  for (const [ks, way] of [["up", "up"], ["ctrl-p", "up"], ["down", "down"], ["ctrl-n", "down"], ["pagedown", "pagedown"], ["pageup", "pageup"], ["home", "home"], ["end", "end"]]) {
+    assert.deepEqual(keysStep({ query: "a" }, { keystroke: ks }), { state: { query: "a" }, scroll: way, close: false, handled: true });
+  }
 });
 
 test("keysStep: escape and cmd-. close", () => {

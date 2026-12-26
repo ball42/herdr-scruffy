@@ -1,14 +1,14 @@
 // kit-keys: the key sheet. Opened as a dialog overlay by herdr-signals (the
 // keys command, cmd-.). It reads Herdr's keys() live, so an overlay's bindings
-// show too, and sorts them (keys.js) into the kit's, the rail's and Herdr's own
+// show too (keys.json only for the arguments keys() leaves out), and sorts them (keys.js) into the kit's, the rail's and Herdr's own
 // groups, each key a macOS keycap. Type to filter; arrows and page keys scroll;
 // esc or cmd-. closes.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, v_flex, h_flex } from "gpui-base";
-import { checking, closeOverlay, keys, nextCommand, props, setShared, shared, theme } from "herdr";
+import { appHome, checking, closeOverlay, keys, nextCommand, props, readTextFile, setShared, shared, theme } from "herdr";
 import { useTheme } from "./look.js";
 import { DialogKeys } from "./dialog-keys.js";
-import { HEADER, HEAD_H, LIST_H, PAD, ROW_H, buildSheet, flatten, keysStart, keysStep } from "./keys.js";
+import { HEADER, HEAD_H, LIST_H, PAD, ROW_H, buildSheet, flatten, keysStart, keysStep, namedArgs, scrollRow } from "./keys.js";
 
 export default class KitKeys extends View {
   init(_props, cx) {
@@ -21,6 +21,8 @@ export default class KitKeys extends View {
     this.handle.focus();
     this.state = keysStart();
     this.scroll = ScrollHandle.new();
+    this.scrolled = null; // the last scroll key's answer, and where the list was then
+    readTextFile(`${appHome()}/keys.json`).then((text) => { this.named = namedArgs(text); if (!this.closed) cx.notify(); }).catch(() => {});
     // herdr-signals reads this to make a second cmd-. close the sheet.
     this.mine = props()?.overlay ?? true;
     setShared("kit.keysOpen", this.mine);
@@ -42,7 +44,7 @@ export default class KitKeys extends View {
   }
 
   items() {
-    return flatten(buildSheet(keys(), this.state.query, shared("kit.share") === true));
+    return flatten(buildSheet(keys(), this.state.query, shared("kit.share") === true, this.named));
   }
 
   /** Clears the open flag only while it is this sheet's: a newer sheet may have set its own. */
@@ -57,14 +59,23 @@ export default class KitKeys extends View {
   }
 
   press(ev, cx) {
-    const r = keysStep(this.state, ev, this.items().length);
+    const r = keysStep(this.state, ev);
     if (!r.handled) return false;
-    const moved = r.state.top !== this.state.top;
+    const typed = r.state.query !== this.state.query;
     this.state = r.state;
-    if (moved) this.scroll?.scroll_to_item(r.state.top);
-    else if (r.state.query !== "") this.scroll?.scroll_to_item(0);
+    if (typed) { this.scrolled = null; this.scroll?.scroll_to_item(0); }
+    if (r.scroll) this.move(r.scroll);
     if (r.close) this.shut(); else cx.notify();
     return true;
+  }
+
+  /** Scrolls the list for an arrow, page, home or end key. */
+  move(way) {
+    if (!this.scroll) return;
+    const offset = this.scroll.offset().y;
+    const row = scrollRow(way, this.items(), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
+    this.scrolled = { row, offset };
+    this.scroll.scroll_to_item(row);
   }
 
   key(e, cx) {
