@@ -91,10 +91,10 @@ const enter = (u) => { u.r.command("reach", u.cx); u.draw(); };
 const acts = () => host.sets.filter(([k]) => !["kit.railOpen", "kit.land"].includes(k));
 
 test("cmd-shift-r is the kit's, named on the key sheet and in the docs, and clashes with none of the kit's keys", () => {
-  assert.equal(kitKeys()["layout:scruffy"]["cmd-shift-r"], "kit-rail.reach");
+  assert.equal(kitKeys()["layout:scruffy"]["cmd-shift-r"], "herdr-signals.reach");
   assert.equal(kitKeys().global["cmd-shift-r"], undefined);
-  assert.equal(KIT_LABELS["kit-rail.reach"], "Put the keyboard on the rail, or back in the terminal");
-  assert.match(readFileSync(new URL("../docs/keys.md", import.meta.url), "utf8"), /\| `cmd-shift-r` \|/);
+  assert.equal(KIT_LABELS["herdr-signals.reach"], "Put the keyboard on the rail, or back in the terminal");
+  assert.match(readFileSync(new URL("../docs/keys.md", import.meta.url), "utf8"), /\| `cmd-shift-r` \|[^\n]*hidden/);
   assert.ok(RAIL_KEYS.some((r) => r.keys.includes("tab") && /buttons/.test(r.label)));
   assert.ok(RAIL_KEYS.some((r) => r.keys.includes("up") && /agents/.test(r.label)));
 });
@@ -105,6 +105,27 @@ test("the key puts the keyboard on the row of the agent you're in, and again giv
   assert.match(u.at(), /^n-t1, idle/);
   u.r.command("reach", u.cx);
   assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p1" }]);
+});
+
+test("a rail brought back by the key takes the keyboard once, on the row of the agent you're in; the grid's extra copies, and an old ask, don't", async () => {
+  const list = [agent("t0"), agent("t1")];
+  const ask = (at = host.now) => ({ shared: { "kit.railReach": { at } } });
+  const u = rail(list, { shared: { "kit.railReach": { at: Date.now() } } });
+  await u.cx.advance(100);
+  u.draw();
+  assert.match(u.at(), /^n-t1/);
+  assert.equal(host.shared["kit.railReach"], null);
+  await u.key("down"); // it was there first already: a second ask leaves the keyboard where it is
+  host.shared["kit.railReach"] = { at: host.now };
+  const at = u.at();
+  u.draw(); await u.cx.advance(100); u.draw();
+  assert.equal(u.at(), at);
+  for (const o of [{ ...ask(), props: { compact: true } }, { ...ask(), props: { strip: true } }, ask(host.now - 60_000)]) {
+    const v = rail(list, o);
+    await v.cx.advance(100);
+    v.draw();
+    assert.equal(v.win.on, null, JSON.stringify(o));
+  }
 });
 
 test("after esc the row drops its snooze buttons, though Herdr moves the keyboard only after the rail has redrawn, and tells it nothing", async () => {

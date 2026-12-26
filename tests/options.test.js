@@ -169,6 +169,47 @@ test("a rail hidden by Herdr's own command comes back on the key too", async () 
   assert.ok(host.runs.some(([a, args]) => a === "layout.show" && args.id === "rail"));
 });
 
+test("cmd-shift-r with the rail shown goes to the rail as before, and saves nothing", async () => {
+  const { cx, view, saved } = await start();
+  view.command("reach", cx); await cx.settle();
+  await cx.advance(1_000);
+  assert.ok(host.runs.some(([a]) => a === "kit-rail.reach"));
+  assert.deepEqual(saved(), {});
+  assert.equal(host.shared["kit.railReach"] ?? null, null);
+});
+
+test("cmd-shift-r with the rail hidden shows it, and asks it to take the keyboard only once it is on screen", async () => {
+  const { cx, view, saved } = await start({ chosen: { rail: "hide" } });
+  view.command("reach", cx); await cx.settle();
+  assert.equal(saved().rail, "show");
+  await cx.advance(400);
+  assert.equal(host.shared["kit.railReach"] ?? null, null, "Herdr hasn't shown it yet");
+  host.layoutOptions = saved();
+  await cx.advance(400);
+  assert.equal(typeof host.shared["kit.railReach"]?.at, "number");
+  assert.ok(!host.runs.some(([a]) => a === "kit-rail.reach"), "a rail that starts now can't hear a command");
+});
+
+test("cmd-shift-r brings back a rail hidden by a choice and by Herdr's own command at once, in one press", async () => {
+  const { cx, view, saved } = await start({ chosen: { rail: "hide" } });
+  node(host.layout, "rail").hidden = true;
+  host.onRun = (a) => { if (a !== "layout.show") return; if (host.layoutOptions.rail === "hide") throw new Error("a choice holds it"); node(host.layout, "rail").hidden = false; };
+  view.command("reach", cx); await cx.settle();
+  host.layoutOptions = saved();
+  await cx.advance(600);
+  assert.equal(node(host.layout, "rail").hidden, false);
+  assert.equal(typeof host.shared["kit.railReach"]?.at, "number");
+});
+
+test("a rail that never comes isn't given the keyboard later, when it is shown some other way", async () => {
+  const { cx, view } = await start({ chosen: { rail: "hide" } });
+  view.command("reach", cx); await cx.settle();
+  await cx.advance(10_000);
+  host.layoutOptions = {};
+  await cx.advance(1_000);
+  assert.equal(host.shared["kit.railReach"] ?? null, null);
+});
+
 test("while the rail is hidden the strip has a button for it and still counts who needs you", async () => {
   const shown = await start({ agents: [agent("t1", "blocked")] });
   assert.equal(by(shown.view.render(shown.cx), "show-rail"), null);

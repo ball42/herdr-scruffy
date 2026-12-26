@@ -8,7 +8,7 @@ With scruffy in use, Herdr's Settings (`cmd-,`), Look, lists its choices under t
 | --- | --- | --- |
 | Pane gaps | `8` | Space between split panes: `Off`, `4`, `8` or `12`. The grid's tiles keep their own. |
 | Pane corners | `Round` | The corners of split panes: `Round`, `Slight` or `Square`. The grid's tiles keep their own. With `Square`, the title bar over a full-screen program takes that program's background. |
-| Agent rail | `Show` | `Hide` puts the rail away. `cmd-alt-r` shows or hides it too, and while it is hidden the strip has a `◨ show rail` button. The strip and the spaces list still say who needs you. |
+| Agent rail | `Show` | `Hide` puts the rail away. `cmd-alt-r` shows or hides it too, and while it is hidden the strip has a `◨ show rail` button and `cmd-shift-r` brings it back with the keyboard on it. The strip and the spaces list still say who needs you. |
 | Status strip | `Full` | `Needs you only` cuts the strip to the agents waiting for you and the asks, with a `⚠` when something is wrong (its tooltip says what). Its `⋯` button brings the rest back. The strip can't be hidden outright: it runs the rest of the kit. |
 
 Herdr keeps these in its own `settings.json`, under `layouts.scruffy`, so a rebuild, an update, or a switch to the grid and back keeps them. While a choice other than the default holds a size or a hidden rail, that divider can't be dragged and Herdr's own show and hide commands for it do nothing.

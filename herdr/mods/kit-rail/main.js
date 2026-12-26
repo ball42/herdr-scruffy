@@ -34,6 +34,7 @@ import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from 
 import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the keyboard comes first
+const REACH_FRESH_MS = 5_000; // an older ask for the keyboard is one nobody waits for any more
 // Herdr's window, and a text box, take Tab before on_key_down hears it: the box types it. Bindings in the
 // rail's own key context, and in a box inside it, come first.
 const KEYS = "KitRail";
@@ -201,6 +202,7 @@ export default class Rail extends View {
     this.gate = new RunGate();
     this.unfolded = new Map(); // runKey -> {key, pulled} of each Run card shown whole
     this.readFrom = null; // the button whose dialog has the keyboard, when keys opened it
+    this.reachSeen = null; // the last kit.railReach answered
     this.previewShut = shared("kit.previewShut") ?? null; // when a dialog last closed, as last seen
     this.handle = cx.focus_handle();
     this.stops = new Stops(() => cx.focus_handle());
@@ -263,6 +265,18 @@ export default class Rail extends View {
     this.previewShut = at;
     if (!this.readFrom) return;
     cx.timer.after(READ_BACK_MS, (acx) => this.command("focus", acx));
+  }
+
+  /** cmd-shift-r brought this rail back from hidden (herdr-signals handRail): the keyboard comes with it, once Herdr has drawn it. */
+  broughtBack(cx) {
+    const at = shared("kit.railReach")?.at ?? null;
+    if (at === null || at === this.reachSeen || props()?.strip || props()?.compact) return;
+    this.reachSeen = at;
+    if (Date.now() - at > REACH_FRESH_MS) return;
+    cx.timer.after(READ_BACK_MS, (acx) => {
+      setShared("kit.railReach", null);
+      if (!this.hasKeyboard()) this.command("reach", acx);
+    });
   }
 
   hasKeyboard() {
@@ -1152,6 +1166,7 @@ export default class Rail extends View {
     }
     runTick(this, agents.some((a) => (a.runs ?? []).some((r) => r.state?.state === "running")), cx);
     this.backFromRead(cx);
+    this.broughtBack(cx);
     const here = focused()?.terminal;
     this.flares.update(agents.map((a) => ({ key: a.address, kind: a.attention.kind, since: a.attention.since, pulse: a.attention.pulse, snoozed: Boolean(a.snoozed) })), cx);
     if (model) this.answer.tidyCompact(agents);

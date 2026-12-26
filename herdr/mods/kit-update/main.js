@@ -9,7 +9,8 @@ import { Background, PathBuilder, View, div, image, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, home, nextCommand, props, readTextFile, run, setShared, shared, theme } from "herdr";
 import { BLUE, MASK_FOLDER, isLight, useTheme } from "./look.js";
-import { bodyRows, dialogSize, dialogView, isRunning, parseShow, parseState, rowHeights, scrollTo, versionPx } from "./update.js";
+import { bodyRows, dialogSize, dialogView, isRunning, parseShow, parseState, rowHeights, versionPx } from "./update.js";
+import { scrollRow } from "./scroll-row.js";
 import { DialogKeys } from "./dialog-keys.js";
 
 const WATCH_MS = 500; // how often the state file is read while an update runs
@@ -244,7 +245,7 @@ export default class KitUpdate extends View {
   scrollKey(key) {
     if (this.closed || !this.scroll) return false;
     const offset = this.scroll.offset().y;
-    const row = scrollTo(key, rowHeights(bodyRows(this.view())), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
+    const row = scrollRow(key, rowHeights(bodyRows(this.view())), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
     if (row === null) return false;
     this.scrolled = { row, offset };
     this.scroll.scroll_to_item(row);

@@ -51,30 +51,5 @@ export function previewRows(steps) {
 
 const LINE_CHARS = 72; // about what fits on one line of a command
 
-/** A guess at each row's height: scrollTo scales them to the real one. */
+/** A guess at each row's height: scroll-row.js scales them to the real one. */
 export const rowHeights = (rows) => rows.map((r) => (r.kind === "step" ? 34 : 21 * Math.max(1, Math.ceil(r.line.length / LINE_CHARS)) + (r.first ? 8 : 0) + (r.last ? 8 : 0)));
-
-/**
- * (A copy of kit-update/update.js's: a mod can't import from another's folder.)
- * The row a key brings into view, or null for a key that doesn't scroll. Herdr's handle only reveals a row, with the
- * least movement, and can't say which are on screen: so this works that out from `heights` and where the area is
- * (`offset`, `viewport`, `content` in px, the mouse's scrolling included). `last` is the previous answer,
- * `{row, offset}`: when that moved nothing, the next row on is tried.
- */
-export function scrollTo(key, heights, { offset, viewport, content }, last = null) {
-  const end = heights.length - 1;
-  if (key === "home") return 0;
-  if (key === "end") return end;
-  const by = { down: 1, pagedown: viewport * 0.8, up: -1, pageup: -viewport * 0.8 }[key];
-  if (by === undefined || end < 0) return null;
-  const scale = (content || 1) / (heights.reduce((a, b) => a + b, 0) || 1);
-  const edge = (by > 0 ? offset + viewport : offset) + by;
-  let y = 0;
-  let row = end;
-  for (let i = 0; i <= end; i++) {
-    y += heights[i] * scale;
-    if (y >= edge) { row = i; break; }
-  }
-  if (last && last.offset === offset) row = by > 0 ? Math.max(row, last.row + 1) : Math.min(row, last.row - 1);
-  return Math.max(0, Math.min(end, row));
-}

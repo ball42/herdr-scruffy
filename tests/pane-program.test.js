@@ -1,5 +1,5 @@
-// The pane header over a full-screen program: it is filled with the program's background, whatever that is, and every
-// word on it reads 4.5:1 there, plain and with the pointer on it, in every scene, night and day.
+// The pane header, plain and over a full-screen program (then it is filled with the program's background, whatever that
+// is): every word on it reads 4.5:1, plain and with the pointer on it, in every scene, night and day.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -52,6 +52,35 @@ test("every word on the header reads 4.5:1 on whatever colour the program gives"
     n++;
   }
   assert.equal(n, 36 * COLOURS.length * Object.keys(STATES).length);
+});
+
+const quiet = ["~/repo", "a hint"];
+test("with no program background every word on the header reads 4.5:1 in every scene, night and day, over a picture too", () => {
+  let n = 0;
+  for (const scene of Object.keys(SCENES)) for (const file of ["night", "day"]) for (const chrome of [null, "#00000000"]) for (const [state, agent] of Object.entries(STATES)) {
+    const t = { ...PANELS[`${scene}-${file}`], ...(chrome && { chrome }) };
+    const el = header(t, scene, agent, null);
+    assert.equal(last(el, "bg"), t.background);
+    assert.deepEqual(faint(el, t.background, t.foreground), [], `${scene}-${file}, ${state}`);
+    n++;
+  }
+  assert.equal(n, 36 * 2 * Object.keys(STATES).length);
+});
+
+test("Needs you stands out most: it reads a tenth better than any quiet word beside it, and its line keeps the scene's own colour", () => {
+  for (const [scene, s] of Object.entries(SCENES)) for (const file of ["night", "day"]) {
+    const t = PANELS[`${scene}-${file}`];
+    for (const [state, word] of [["blocked", "Needs you"], ["stopped", "■ Stopped without finishing"]]) {
+      const el = header(t, scene, STATES[state], null);
+      const all = words(el, { bg: t.background, ink: t.foreground, opacity: 1, hovered: false });
+      const need = all.find((w) => w.text === word);
+      const rest = all.filter((w) => quiet.includes(w.text) || w.text.startsWith("· "));
+      assert.equal(rest.length, 3, String(all.map((w) => w.text)));
+      for (const w of rest) assert.ok(need.ratio >= 1.1 * w.ratio, `${scene}-${file}: ${word} ${need.ratio.toFixed(2)}, "${w.text}" ${w.ratio.toFixed(2)}`);
+      assert.notEqual(need.shown, t.foreground, `${scene}-${file}: still a colour of its own`);
+      assert.equal(last(el, "border_color"), s.needs[file === "day" ? "light" : "dark"]);
+    }
+  }
 });
 
 test("the line under it is the program's colour too, but a state keeps its own, seen on that colour", () => {

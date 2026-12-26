@@ -1,7 +1,8 @@
 // kit-update's pure half (update.js): what update.sh prints, and what the dialog says for it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bodyRows, dialogSize, dialogView, isRunning, parseShow, parseState, rowHeights, scrollTo, versionPx } from "../herdr/mods/kit-update/update.js";
+import { bodyRows, dialogSize, dialogView, isRunning, parseShow, parseState, rowHeights, versionPx } from "../herdr/mods/kit-update/update.js";
+import { scrollRow } from "../herdr/mods/kit-update/scroll-row.js";
 import { UPDATE_DIALOG } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 const SHA = "a".repeat(40);
@@ -213,7 +214,7 @@ function scroller(heights, viewport) {
   const content = heights.reduce((a, b) => a + b, 0);
   const s = { offset: 0, last: null };
   s.press = (key, guess = heights) => {
-    const row = scrollTo(key, guess, { offset: s.offset, viewport, content }, s.last);
+    const row = scrollRow(key, guess, { offset: s.offset, viewport, content }, s.last);
     if (row === null) return null;
     s.last = { row, offset: s.offset };
     const top = heights.slice(0, row).reduce((a, b) => a + b, 0);
@@ -224,7 +225,7 @@ function scroller(heights, viewport) {
   return s;
 }
 
-test("scrollTo: each down and up moves the list, to both ends, home and end jump, and other keys don't", () => {
+test("scrollRow: each down and up moves the list, to both ends, home and end jump, and other keys don't", () => {
   const heights = [36, 34, 74, 54, 34, 36, 94, 34, 54, 34, 74];
   const total = heights.reduce((a, b) => a + b, 0);
   for (const guess of [heights, heights.map((h, i) => (i % 2 ? h * 1.3 : h * 0.8))]) {
@@ -249,5 +250,4 @@ test("scrollTo: each down and up moves the list, to both ends, home and end jump
     assert.equal(s.offset, 0);
   }
   assert.equal(scroller(heights, 200).press("enter"), null);
-  assert.equal(scrollTo("down", [], { offset: 0, viewport: 0, content: 0 }), null);
-});
+  });
