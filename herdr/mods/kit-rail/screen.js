@@ -8,17 +8,22 @@ const AT_ONCE = 128; // the most rows terminalRows() gives
 
 const whole = (n) => (Number.isInteger(n) && n > 0 ? n : null);
 
-/** `herdr` is Herdr's {terminalRows, terminals, panes}. */
-export function screenText(address, { terminalRows, terminals, panes }) {
+/** Whether a view shows the terminal, so Herdr can read it. */
+export function inView(address, { terminalRows }) {
+  try { return terminalRows(address, 0, 1) !== null; } catch { return false; }
+}
+
+/** `herdr` is Herdr's {terminalRows, terminals, panes}; `height` the screen's rows as hc last gave them, or null. */
+export function screenText(address, { terminalRows, terminals, panes }, height = null) {
   try {
     const total = terminalRows(address, 0, 1)?.total;
     if (!whole(total)) return null;
-    // A pane has no scroll while a full-screen program has it: such a terminal is its screen and no more.
-    const pane = panes().find((p) => p.terminal === address);
-    const height = whole(terminals().find((t) => t.address === address)?.rows) ?? whole(pane?.scroll?.len) ?? (pane ? total : null);
-    if (!height) return null;
+    const scroll = panes().find((p) => p.terminal === address)?.scroll; // null for a full-screen program
+    const screen = whole(scroll?.len) ?? whole(terminals().find((t) => t.address === address)?.rows) ?? whole(height);
+    if (!screen) return null; // reading too far up could find a prompt answered long ago
+    const start = Math.max(0, total - screen - ABOVE);
     const rows = [];
-    for (let at = Math.max(0, total - height - ABOVE); at < total;) {
+    for (let at = start; at < total;) {
       const got = terminalRows(address, at, Math.min(AT_ONCE, total - at))?.rows;
       if (!got?.length) return null;
       rows.push(...got);
@@ -26,7 +31,7 @@ export function screenText(address, { terminalRows, terminals, panes }) {
     }
     const text = joined(rows);
     // hc finds a full-screen program's earlier lines by scrolling it; a screen too bare for the card needs them.
-    if (!pane?.scroll && total <= height && tailLines(text).length < TAIL_LINES) return null;
+    if (!scroll && start === 0 && tailLines(text).length < TAIL_LINES) return null;
     return text;
   } catch {
     return null;

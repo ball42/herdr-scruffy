@@ -17,7 +17,7 @@ import {
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 import { COMPACT_WORDS, failWords, sentWords } from "./failed.js";
-import { screenText } from "./screen.js";
+import { inView, screenText } from "./screen.js";
 
 const TAIL_EVERY = 2000; // ms between screen reads while a card is open
 const MENU_MAX = 4;      // the name hook keeps at most 4 questions
@@ -41,6 +41,11 @@ function statusOf(r) {
     const s = JSON.parse(r.stdout)?.status;
     return s && typeof s === "object" ? { app: s.app, state: s.state, kind: s.kind, msg: s.msg } : null;
   } catch { return null; }
+}
+
+/** How many rows its screen has, by the same answer, or null. */
+function rowsOf(r) {
+  try { return JSON.parse(r.stdout)?.rows ?? null; } catch { return null; }
 }
 
 /** The permission prompt on `a`'s screen, or null. */
@@ -347,6 +352,7 @@ export class OpenCard {
     this.replyPrev = "";
     this.replyNow = "";
     this.tailScroll = VirtualListScrollHandle.new();
+    this.heights = {}; // address -> its screen's rows, from the last hc get
     this.inputs = {
       deny: InputState.new({ placeholder: "Deny: tell Claude what to do instead" }),
       reply: TextareaState.new({ placeholder: "Reply to the agent…", rows: 3 }),
@@ -506,13 +512,18 @@ export class OpenCard {
   }
 
   /** Herdr's status and the screen of the terminal at `address`, as hc's two answers. */
-  look(address) {
-    return Promise.all([hcPlain(["get", address, "--json"]), this.screen(address)]);
+  async look(address) {
+    const status = hcPlain(["get", address, "--json"]);
+    // With no view both are asked at once; with one, the status says how tall the screen is.
+    if (!inView(address, { terminalRows })) return Promise.all([status, this.screen(address)]);
+    const g = await status;
+    this.heights = { [address]: rowsOf(g) }; // the open card's only
+    return [g, await this.screen(address)];
   }
 
   /** The screen as hc read answers it: read inside Herdr while a view shows the terminal (screen.js), else by hc. */
   async screen(address) {
-    const text = screenText(address, { terminalRows, terminals, panes });
+    const text = screenText(address, { terminalRows, terminals, panes }, this.heights[address] ?? null);
     return text === null ? hcPlain(["read", address, "--lines", PERMISSION_READ_LINES]) : { code: 0, stdout: text, stderr: "" };
   }
 

@@ -282,7 +282,11 @@ export default class KitSpaces extends View {
     if (r.code !== 0 || !used) return;
     this.prunedAt = now;
     const stale = staleIcons(r.stdout.split("\n"), dir, used);
-    if (stale.length) await exec("rm", ["-f", "--", ...stale]);
+    if (!stale.length) return;
+    // A closed space's repo is looked at afresh when it opens again: its icon may be among these.
+    const inUse = new Set(used);
+    for (const [top, icon] of Object.entries(this.icons)) if (!inUse.has(icon.file)) delete this.icons[top];
+    await exec("rm", ["-f", "--", ...stale]);
   }
 
   // What was found, for other mods (docs/addons.md): shared `space.icons`, a local repo's
@@ -446,7 +450,6 @@ export default class KitSpaces extends View {
   async check(key, cx) {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
-    this.unsure.delete(key);
     try {
       // Ref-only reads avoid scanning the worktree or waking its index watch.
       // Two reads: a folder name may itself contain a newline.
@@ -459,7 +462,10 @@ export default class KitSpaces extends View {
         if (!/not a git repository/i.test(r.code !== 0 ? r.stderr : common.stderr)) {
           this.unsure.add(key);
           this.git[key] ??= null;
-        } else this.git[key] = null;
+        } else {
+          this.git[key] = null;
+          this.unsure.delete(key);
+        }
         return;
       }
       // The repo's own .git folder names it; a worktree's top differs from it.
@@ -472,6 +478,7 @@ export default class KitSpaces extends View {
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
       const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top, common: repo };
       this.git[key] = info;
+      this.unsure.delete(key); // not before the answer: until then what it said is still in doubt
       if (!on) this.watch(repo, cx);
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.

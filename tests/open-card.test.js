@@ -21,10 +21,10 @@ function see(address, t) {
 
 /**
  * A rail whose card for `a` is open. `state` is what `hc get` answers and `screen()` what `hc read` does.
- * `shown` is a terminal a view shows.
+ * `shown` is a terminal a view shows, `rows` its height by `hc get`.
  * A redraw syncs the card, as the rail's render does. Past 60 calls `hc get` agrees with the model, so a loop ends and can be counted.
  */
-async function opened(a, { state = a.status, screen = () => "$ ", focused = null, shown = null } = {}) {
+async function opened(a, { state = a.status, screen = () => "$ ", focused = null, shown = null, rows = undefined } = {}) {
   resetHost();
   if (shown) see(a.address, shown);
   host.focused = focused;
@@ -32,7 +32,7 @@ async function opened(a, { state = a.status, screen = () => "$ ", focused = null
   host.exec = async (_cmd, args) => {
     const what = args[args.indexOf("hc") + 1];
     const said = host.execs.length > 60 ? host.shared["herdr-kit"].agents[0].status : state;
-    return { code: 0, stderr: "", stdout: what === "get" ? JSON.stringify({ status: { app: "claude-code", state: said } }) : screen() };
+    return { code: 0, stderr: "", stdout: what === "get" ? JSON.stringify({ status: { app: "claude-code", state: said }, rows }) : screen() };
   };
   const cx = fakeCx();
   const r = new Rail();
@@ -137,6 +137,16 @@ for (const address of ["t1", "mini/t7"]) {
     assert.equal(seen.r.answer.open.error, null);
   });
 }
+
+test("the screen's height is taken from hc get where Herdr's own lists don't say", async () => {
+  const t = terminal([" Do you want to proceed?", " ❯ 1. Yes", "   2. No", ...LINES], { height: 20 });
+  const a = agent({ status: "blocked", attention: { kind: "blocked" }, perm: { tool: "Bash", detail: "npm test" } });
+  const { r, cx } = await opened(a, { shown: { ...t, height: undefined, scroll: null }, rows: 20, screen: () => assert.fail("no hc read") });
+  await cx.advance(2000);
+  assert.deepEqual(asked(), ["get"]);
+  assert.equal(r.answer.open.tail.at(-1), "line 80");
+  assert.equal(r.answer.open.perm, null, "a prompt far above the screen isn't found");
+});
 
 test("a view that goes while the card is open: its screen is followed by hc from then on", async () => {
   const { r, cx } = await opened(agent(), { screen: () => "from hc", focused: { terminal: "t9" }, shown: terminal(LINES) });

@@ -814,6 +814,32 @@ test("main.js: a prune put off for want of an answer runs once there is one, and
   q.done();
 });
 
+test("main.js: a space opened again after its icon was removed has it looked for at once", async () => {
+  const p = await pruned({ files: [LIVE, STALE], have: ["/w/site/favicon.svg", "/w/gone/favicon.ico"], before: (v) => { v.icons["/w/gone"] = { at: Date.now(), file: `favicons/${STALE}`, sure: true }; } });
+  assert.deepEqual(p.left(), [LIVE]);
+  host.spaces.push({ id: "b", name: "gone", status: "idle", tabs: [], folder: "/w/gone", machine: null });
+  p.view.git[JSON.stringify([null, "/w/gone"])] = { name: "gone", repo: "G", linked: false, top: "/w/gone", common: "/w/gone/.git" };
+  p.view.refreshIcons(p.cx);
+  await p.cx.settle();
+  assert.equal(p.view.icons["/w/gone"].file, faviconFile("/w/gone/favicon.ico", "1700000000"), "the new copy, not the one removed");
+  p.done();
+});
+
+test("main.js: a place whose git failed stays in doubt while it is asked again", async () => {
+  const key = JSON.stringify([null, "/w/site"]);
+  const { view, cx } = await pruned({ files: [] });
+  view.unsure.add(key);
+  let answer;
+  host.exec = () => new Promise((r) => { answer ??= []; answer.push(r); });
+  const asked = view.check(key, cx);
+  assert.equal(view.unsure.has(key), true);
+  assert.equal(view.iconsInUse(), null);
+  for (const r of answer) r({ code: 128, stdout: "", stderr: "fatal: not a git repository" });
+  await asked;
+  assert.equal(view.unsure.has(key), false);
+  assert.equal(view.git[key], null);
+});
+
 test("staleIcons names only files right in Herdr's favicons folder", () => {
   assert.deepEqual(staleIcons(["/h/favicons/0123abcd-1.png", "/h/favicons/sub/0123abcd-1.png", "/x/0123abcd-1.png", "/h/favicons/0123abcd-2.svg", ""], "/h/favicons", ["favicons/0123abcd-2.svg"]), ["/h/favicons/0123abcd-1.png"]);
 });

@@ -55,11 +55,18 @@ test("a full-screen agent whose screen holds under 15 lines is left to hc, which
   assert.equal(read(t, { pane: false }), null, "nor where no pane says which kind it is");
 });
 
-test("the screen's height comes from the terminal, else its pane; with neither hc is asked", () => {
+test("the screen's height comes from its pane, the terminal or hc; with none of them hc reads it", () => {
   const t = terminal(count(200));
   same(t, { rows: null });
-  assert.equal(read(t, { rows: null, pane: false }), null);
-  same(terminal(count(40), { height: 20, full: true, older: null }), { rows: null });
+  same(t, { pane: false });
+  const blind = herdr(t, { rows: null, pane: false });
+  assert.equal(screenText("t1", blind), null);
+  assert.equal(screenText("t1", blind, 10), read(t));
+  // A pane that isn't attached says nothing about a terminal shown elsewhere: its whole history is not its screen.
+  const old = [" Do you want to proceed?", " ❯ 1. Yes", "   2. No"];
+  const tile = { ...herdr(terminal([...old, ...count(100)]), { rows: null }), panes: () => [{ terminal: "t1", scroll: null }] };
+  assert.equal(screenText("t1", tile), null);
+  assert.equal(parsePermission(screenText("t1", tile, 10)), null);
 });
 
 test("another machine's terminal reads the same while a view shows it", () => {

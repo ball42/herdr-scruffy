@@ -7,5 +7,5 @@ import { readFileSync, readdirSync } from "node:fs";
 test("no test file puts the clock back in a top-level after() hook", () => {
   const dir = new URL("./", import.meta.url);
   const files = readdirSync(dir).filter((f) => f.endsWith(".test.js"));
-  assert.deepEqual(files.filter((f) => /^(?:test\.)?after\([^\n]*Date\.now = /m.test(readFileSync(new URL(f, dir), "utf8"))), []);
+  assert.deepEqual(files.filter((f) => /^(?:test\.)?after\((?:(?!^\S).|\n(?!\S))*Date\.now = /m.test(readFileSync(new URL(f, dir), "utf8"))), []);
 });
