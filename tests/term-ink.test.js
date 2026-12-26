@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { contrast, mix } from "../herdr/mods/herdr-signals/colour.js";
+import { contrast, deltaESim, mix } from "../herdr/mods/herdr-signals/colour.js";
 import { DEFAULT_LOOK } from "../herdr/mods/herdr-signals/dress.js";
 import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
 
@@ -24,23 +24,50 @@ test("term-ink: every picture has the patches words are drawn over", () => {
   }
 });
 
-// The scenes added together: their rows were one scene's row copied, so each is held to its own picture.
-const TUNED = ["lothal", "crait", "yavin", "hyperspace", "kessel", "utapau"];
 // Slots 2 and 4 (and their bright pair, 10 and 12) are the kit's done-blue in every scene, not a scene's own colour.
 const WORDS = { 1: "red", 3: "yellow", 5: "magenta", 6: "cyan" };
+// These six are also held to 3:1 at night over all but the worst hundredth of their picture. The other twelve have a
+// sun, a moon or a lit window there by night, which no word colour reads over.
+const TUNED = ["lothal", "crait", "yavin", "hyperspace", "kessel", "utapau"];
 
-test("term-ink: the tuned scenes' coloured words read 4.5:1 over the middle of their picture, 3:1 over all but its worst hundredth", () => {
+test("term-ink: every scene's coloured words read 4.5:1 over the middle of its picture, and by day 3:1 over all but its worst hundredth", () => {
   const bad = [];
-  for (const k of TUNED) {
+  for (const [k, s] of Object.entries(SCENES)) {
     for (const [mode, look] of LOOKS) {
-      const t = theme(SCENES[k].theme[mode]);
-      const u = luma[SCENES[k].walls[mode].replace("backgrounds/", "")].under;
+      const t = theme(s.theme[mode]);
+      const u = luma[s.walls[mode].replace("backgrounds/", "")].under;
       const worst = mode === "light" ? u.dark : u.light;
       for (const [i, name] of Object.entries(WORDS)) {
         const mid = contrast(t.ansi[i], ground(t, u.mid)), low = contrast(t.ansi[i], ground(t, worst));
-        if (mid < 4.5 || low < 3) bad.push(`${k} ${look} ${name} ${t.ansi[i]}: ${mid.toFixed(2)}:1 over the middle, ${low.toFixed(2)}:1 at worst`);
+        const held = mode === "light" || TUNED.includes(k);
+        if (mid < 4.5 || (held && low < 3)) bad.push(`${k} ${look} ${name} ${t.ansi[i]}: ${mid.toFixed(2)}:1 over the middle, ${low.toFixed(2)}:1 at worst`);
       }
     }
+  }
+  assert.deepEqual(bad, []);
+});
+
+// Slots 0 and 8 are left out: black is the text's own colour.
+test("term-ink: every day theme's terminal colours read 3:1 on its background", () => {
+  const bad = [];
+  for (const [k, s] of Object.entries(SCENES)) {
+    const { background, ansi } = theme(s.theme.light);
+    ansi.forEach((c, i) => {
+      if (i % 8 && contrast(c, background) < 3) bad.push(`${k} ansi${i} ${c}: ${contrast(c, background).toFixed(2)}:1`);
+    });
+  }
+  assert.deepEqual(bad, []);
+});
+
+// Darkening every colour to the same contrast makes red and yellow one brown with deuteranopia, so lightness parts them.
+test("term-ink: by day a red word is never taken for a yellow or a green one", () => {
+  const bad = [];
+  for (const [k, s] of Object.entries(SCENES)) {
+    const { ansi } = theme(s.theme.light);
+    const [, red, green, yellow] = ansi;
+    if (deltaESim(red, yellow) < 5) bad.push(`${k} red ${red} is ${deltaESim(red, yellow).toFixed(1)} from yellow ${yellow}`);
+    if (deltaESim(red, green) < 15) bad.push(`${k} red ${red} is ${deltaESim(red, green).toFixed(1)} from green ${green}`);
+    if (!TUNED.includes(k) && contrast(red, green) < 1.2) bad.push(`${k} red ${red} is as light as green ${green}`);
   }
   assert.deepEqual(bad, []);
 });
