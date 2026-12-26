@@ -125,7 +125,7 @@ test("the rail is shown unless the choice or Herdr's own click hides it", () => 
 const SETTINGS = "/app/settings.json";
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 const agent = (address, status, extra = {}) => ({ address, status, since: 1, focused: false, tab: "tab-" + address, tab_name: "x", space: "s1", space_name: "S", pane: "p-" + address, seq: 1, app: "claude-code", title: address, ...extra });
 const walk = (n, f) => { if (Array.isArray(n)) n.forEach((x) => walk(x, f)); else if (Array.isArray(n?.calls)) { f(n); n.calls.forEach(([, ...a]) => walk(a, f)); } };
 const by = (root, id) => { let hit = null; walk(root, (n) => { if (n.calls.some(([o, a]) => o === "id" && a === id)) hit ??= n; }); return hit; };

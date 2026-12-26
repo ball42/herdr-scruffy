@@ -17,7 +17,7 @@ const PANELS = JSON.parse(readFileSync(new URL("./fixtures/theme-panels.json", i
 
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const agent = (address, over = {}) => ({
   address, name: `n-${address}`, space: "s1", space_name: "S", status: "idle", tool: null, ctx_left: 80,

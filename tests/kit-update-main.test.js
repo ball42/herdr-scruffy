@@ -7,7 +7,7 @@ const { default: KitUpdate } = await import("../herdr/mods/kit-update/main.js");
 
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const SHA = "a".repeat(40);
 const SH = "/kit dir/scripts/update.sh";

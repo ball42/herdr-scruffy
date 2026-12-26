@@ -10,7 +10,7 @@ const realFetch = globalThis.fetch;
 const realLog = console.log;
 Date.now = () => host.now;
 console.log = () => {};
-test.after(() => { Date.now = realNow; globalThis.fetch = realFetch; console.log = realLog; });
+process.on("exit", () => { Date.now = realNow; globalThis.fetch = realFetch; console.log = realLog; });
 
 let sent; // [method, url, body]
 let reply; // (method, url) => response, or a throw

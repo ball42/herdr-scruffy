@@ -10,7 +10,7 @@ const realLog = console.log;
 const realFetch = globalThis.fetch;
 Date.now = () => host.now;
 console.log = () => {};
-test.after(() => { Date.now = realNow; console.log = realLog; globalThis.fetch = realFetch; });
+process.on("exit", () => { Date.now = realNow; console.log = realLog; globalThis.fetch = realFetch; });
 
 const S1 = "11111111-2222-4333-8444-555555555555";
 const KIT = "/home/test/.config/herdr-kit";

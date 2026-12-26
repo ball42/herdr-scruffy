@@ -9,7 +9,7 @@ const { readAddon } = await import("../herdr/mods/herdr-signals/addons.js");
 
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const CFG = "/home/test/.config/herdr-kit/config.json";
 const SITE = "https://example.atlassian.net";
