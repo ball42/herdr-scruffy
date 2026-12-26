@@ -286,10 +286,14 @@ export function sendCompact(address, h) {
 // ---- The expanded card's view helpers (pure). ----
 
 export const TAIL_LINES = 15;
+// What hc adds under a screen it couldn't scroll: about the reading, not on the screen.
+const HC_NOTE = /^\[hc\] (?:only its screen|incomplete):/;
 
 /** The last `n` non-empty lines of a screen, right-trimmed. */
 export function tailLines(screen, n = TAIL_LINES) {
-  return String(screen || "").split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim()).slice(-n);
+  const lines = String(screen || "").split("\n").map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim());
+  if (HC_NOTE.test(lines.at(-1) ?? "")) lines.pop();
+  return lines.slice(-n);
 }
 
 /**

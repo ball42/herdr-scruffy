@@ -4,7 +4,7 @@
 // I/O; the functions above it only draw, from the OpenCard passed as `rail`.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { checking, exec, focused, home, readTextFile, run, setShared, settings, shared, writeTextFile } from "herdr";
+import { checking, exec, focused, home, panes, readTextFile, run, setShared, settings, shared, terminalRows, terminals, writeTextFile } from "herdr";
 import { BLUE, INK, ORANGE, PILL_INK, canCompact, compactPill, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
 import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline, openFill } from "./here.js";
@@ -17,6 +17,7 @@ import {
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 import { COMPACT_WORDS, failWords, sentWords } from "./failed.js";
+import { screenText } from "./screen.js";
 
 const TAIL_EVERY = 2000; // ms between screen reads while a card is open
 const MENU_MAX = 4;      // the name hook keeps at most 4 questions
@@ -506,7 +507,13 @@ export class OpenCard {
 
   /** Herdr's status and the screen of the terminal at `address`, as hc's two answers. */
   look(address) {
-    return Promise.all([hcPlain(["get", address, "--json"]), hcPlain(["read", address, "--lines", PERMISSION_READ_LINES])]);
+    return Promise.all([hcPlain(["get", address, "--json"]), this.screen(address)]);
+  }
+
+  /** The screen as hc read answers it: read inside Herdr while a view shows the terminal (screen.js), else by hc. */
+  async screen(address) {
+    const text = screenText(address, { terminalRows, terminals, panes });
+    return text === null ? hcPlain(["read", address, "--lines", PERMISSION_READ_LINES]) : { code: 0, stdout: text, stderr: "" };
   }
 
   readTail(cx) {
@@ -519,7 +526,7 @@ export class OpenCard {
     if (!blind && focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
     if (blind) { this.reread(cx); return; } // the card is itself again once this answers
     cx.spawn(async (acx) => {
-      const r = await hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES]);
+      const r = await this.screen(o.address);
       if (this.open !== o) return;
       o.misses = r.code === 0 ? 0 : o.misses + 1;
       const lost = o.misses >= TAIL_MISSES && !o.sending;
