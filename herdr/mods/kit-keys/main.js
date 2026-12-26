@@ -42,7 +42,7 @@ export default class KitKeys extends View {
   }
 
   items() {
-    return flatten(buildSheet(keys(), this.state.query));
+    return flatten(buildSheet(keys(), this.state.query, shared("kit.share") === true));
   }
 
   /** Clears the open flag only while it is this sheet's: a newer sheet may have set its own. */

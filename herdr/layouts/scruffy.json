@@ -131,7 +131,8 @@
                     },
                     "height": 30,
                     "position": "top",
-                    "reveal": "always"
+                    "reveal": "always",
+                    "program_background": true
                   }
                 }
               }

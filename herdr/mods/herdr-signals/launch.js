@@ -52,9 +52,9 @@ export function logProblem(after, step, pane) {
 /** Why a log didn't open, when Herdr refused its terminal (look.js NO_LOG_SPLIT). */
 export const NO_LOG_SPLIT = "Herdr couldn't open a terminal for it.";
 
-/** The toast for a log that didn't open: `where` is its path, and its machine when that isn't this one (look.js logToast). */
-export function logToast(why, where) {
-  return { title: "The log didn't open", body: `${why} The log is at ${where}`, level: "warning" };
+/** The toast for a log that didn't open: `where` is its path, and its machine when that isn't this one (look.js logToast). Sharing hides it. */
+export function logToast(why, where, sharing = false) {
+  return { title: "The log didn't open", body: `${why} ${sharing ? "Where it is stays hidden while you share your screen." : `The log is at ${where}`}`, level: "warning" };
 }
 
 /** The next kit.runLaunch with `why` on the card `launch` ({key}) names, for the rail to draw. */

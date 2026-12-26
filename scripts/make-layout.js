@@ -93,7 +93,8 @@ export function withKitChrome(layout) {
   const tabs = find(out, "tabs");
   if (tabs) tabs.content = { mod: "kit-tabs" };
   const header = find(out, "main")?.content?.pane?.header;
-  if (header) header.content = { mod: "kit-pane" };
+  // Over a full-screen program the header takes the program's background (kit-pane/program.js). Herdr does it on square panes only.
+  if (header) Object.assign(header, { content: { mod: "kit-pane" }, program_background: true });
   const agents = find(out, "agents");
   if (agents) agents.hidden = true;
   const sidebar = find(out, "sidebar");

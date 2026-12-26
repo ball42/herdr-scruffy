@@ -103,6 +103,28 @@ test("the sidebar's spaces list: names, branches, counts, headers and notes", ()
   });
 });
 
+test("a sidebar row while it is dragged: an outline marks it, and its words read as they did", () => {
+  const find = (el, id) => { for (const [, ...a] of el?.calls ?? []) for (const x of a.flat()) if (Array.isArray(x?.calls)) { if (last(x, "id") === id) return x; const hit = find(x, id); if (hit) return hit; } return null; };
+  eachBar((t, scene, where, layout, behind) => {
+    // The current row, a quiet one, and one of each state; the pointer is over another row.
+    for (const id of ["a", "b", "c", "d", "e"]) {
+      const v = sidebar(t, scene, layout, 420);
+      const still = find(v.render(cxOf()), `space-${id}`);
+      assert.equal(find(still, "space-dragged"), null, `${where}: ${id} at rest has no outline`);
+      v.pressed = id;
+      v.over = id === "a" ? "b" : "a";
+      const el = v.render(cxOf());
+      reads(el, behind("sidebar"), t, `${where}, ${id} dragged`, ["alpha", "bravo"]);
+      const row = find(el, `space-${id}`);
+      const mark = find(row, "space-dragged");
+      assert.ok(mark, `${where}: ${id} is marked`);
+      assert.ok(mark.calls.some(([k]) => k === "border_dashed"), "a dashed line, not a colour alone");
+      assert.ok(contrast(last(mark, "border_color"), behind("sidebar")) >= 4.5, where);
+      assert.equal(last(row, "opacity"), undefined);
+    }
+  });
+});
+
 test("the narrow sidebar: every space's letter reads, a quiet one's too", () => {
   eachBar((t, scene, where, layout, behind) => {
     const v = sidebar(t, scene, layout, 60);

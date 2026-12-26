@@ -66,7 +66,7 @@ const node = (l, id) => {
 test("kit chrome swaps tabs and pane header", () => {
   const out = withKitChrome(herdrMain);
   assert.deepEqual(node(out, "tabs").content, { mod: "kit-tabs" });
-  assert.deepEqual(node(out, "main").content.pane.header.content, { mod: "kit-pane" });
+  assert.deepEqual(node(out, "main").content.pane.header, { content: { mod: "kit-pane" }, height: 30, program_background: true }, "and the header may take a full-screen program's background");
   assert.equal(node(out, "main").content.pane.header.height, 30);
 });
 

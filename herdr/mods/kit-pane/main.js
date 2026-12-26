@@ -13,6 +13,7 @@ import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, textPx, tile
 import { pillPx } from "./text-px.js";
 import { menuGroups, menuSpec } from "./menu.js";
 import { HeaderMenu } from "./menu-view.js";
+import { programFill, programTheme, ratio, wordInk } from "./program.js";
 import { askText, awayText, awayTip, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
 
 function icon(p, size, color) {
@@ -125,11 +126,18 @@ export default class KitPane extends View {
   render(cx) {
     // "waiting 4m" is relative to now and the model doesn't change as time passes: redraw every 30 s.
     if (!this.clock && !this.menu) this.clock = cx.timer.every(30_000, (acx) => { this.dots = null; acx.notify(); });
-    const t = theme();
-    useTheme(t, shared("kit.scene"), shared("kit.tones"));
+    const plain = theme();
     const p = this.me();
+    // Over a full-screen program the header takes the program's own background, and every colour here is worked out for it.
+    const fill = this.menu ? null : programFill(p);
+    const t = fill ? programTheme(plain, fill) : plain;
+    useTheme(t, shared("kit.scene"), shared("kit.tones"));
     if (this.menu) return this.drawMenu(t, p, cx);
     if (!p) return div();
+    const [needs, done] = [ORANGE, BLUE].map((c) => (fill ? wordInk(t, c) : c));
+    // The needs-you glyph keeps its scene's colours: on a program's colour that would swallow them it gets a plate.
+    const glyph = (pulse) => (!fill || ratio(ORANGE, fill) >= 3 ? mark("blocked", pulse)
+      : div().id(`kp-plate-${p.pane}`).flex_none().rounded(3).bg(ratio(ORANGE, "#000000") > ratio(ORANGE, "#ffffff") ? "#000000" : "#ffffff").child(mark("blocked", pulse)));
     const tile = Boolean(tileTerminal(props())) && shared("kit.view") === "grid";
     const spot = shared("kit.grid")?.spotlight ?? null;
     const lit = tile && spot === p.terminal;
@@ -236,7 +244,7 @@ export default class KitPane extends View {
       .when(small, (el) => el.px(METRICS.PAD_SMALL / 2))
       .bg(t.background)
       .border_b(kind === "blocked" ? 2 : 1)
-      .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : t.border)
+      .border_color(kind === "blocked" ? needs : kind === "done" ? done : fill ?? t.border)
       .text_size(12)
       .on_click(() => (tile ? toggleSpot() : run("pane.focus", { pane })))
       // What the bar says, cut at its end when there is no room; the ⋯ after it is never cut.
@@ -250,22 +258,22 @@ export default class KitPane extends View {
       .when(Boolean(kit?.away), (el) => el.child(div().id(`kp-away-${pane}`).w(12).flex_none().text_center().text_color(t.muted).tooltip(awayTip(kit.away)).child("⊘")))
       .when(p.status === "working" && !kit?.away, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
       .when(kind === "blocked", (el) => el
-        .child(mark("blocked", kit.attention.pulse))
-        .when(Boolean(kit.card) && !kit.stopped && keep("card"), (e) => e.child(cardMark(kit.card, ORANGE)))
-        .child(div().id(`kp-need-${pane}`).flex_none().text_size(10.5).font_semibold().text_color(ORANGE).tooltip(nameCut ? `${name}\n${stopWord}` : stopWord).child(plan?.word === "short" && kit.stopped ? "■ Stopped" : stopWord))
+        .child(glyph(kit.attention.pulse))
+        .when(Boolean(kit.card) && !kit.stopped && keep("card"), (e) => e.child(cardMark(kit.card, needs)))
+        .child(div().id(`kp-need-${pane}`).flex_none().text_size(10.5).font_semibold().text_color(needs).tooltip(nameCut ? `${name}\n${stopWord}` : stopWord).child(plan?.word === "short" && kit.stopped ? "■ Stopped" : stopWord))
         .when(Boolean(kit.attention.since) && keep("waited"), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(`· ${waited(kit.attention.since)}`)))
-        .when(Boolean(kit.ask) && keep("ask"), (e) => e.child(div().truncate().max_w(320).text_size(11).text_color(ORANGE).child(withCard(kit.card, kit.ask)))))
+        .when(Boolean(kit.ask) && keep("ask"), (e) => e.child(div().truncate().max_w(320).text_size(11).text_color(needs).child(withCard(kit.card, kit.ask)))))
       .when(Boolean(r0), (el) => el
         .when(keep("label"), (e) => e.child(div().id(`kp-lb-${pane}`).flex_none().truncate().max_w(plan?.labelMax ?? LABEL_MAX).text_size(11).text_color(t.foreground).tooltip(`${r0.label}\n\n${r0.command}`).child(runLabel)))
         .when(Boolean(live), (e) => e.child(div().id(`kp-live-${pane}`).flex_none().text_size(11).text_color(t.foreground).tooltip(`${liveNote.full}\n${runLabel}`).child(note(liveNote))))
-        .when(Boolean(stopNote) && (keep("note") || !stopNote.onGo), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(st0.tip).child(st0.text)))
+        .when(Boolean(stopNote) && (keep("note") || !stopNote.onGo), (e) => e.child(div().id(`kp-stop-${pane}`).flex_none().text_size(11).text_color(needs).tooltip(st0.tip).child(st0.text)))
         .when(Boolean(goText), (e) => e.child(snug(waitPill(t, `kp-run-wait-${pane}`, goWords(goWord, plan))).tooltip(`${goText}\n${runLabel}`)))
-        .when(Boolean(launchNote) && (keep("note") || !launchNote.onGo), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : ORANGE).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
-        .when(!going && wait0 == null, (e) => e.child(snug(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), ORANGE))
+        .when(Boolean(launchNote) && (keep("note") || !launchNote.onGo), (e) => e.child(div().id(`kp-st-${pane}`).flex_none().text_size(11).text_color(launch0.held ? t.foreground : needs).tooltip(launch0.tip ?? launch0.text).child(launch0.text)))
+        .when(!going && wait0 == null, (e) => e.child(snug(pill(t, `kp-run-${pane}`, goLabel(st0), go(`${p.terminal}-${r0.id ?? r0.label}`, [r0]), needs))
           .when(!keep("label") || Boolean(moved), (b) => b.tooltip([moved, r0.label, "", r0.command].filter((x, i) => x || i === 2).join("\n")))
           .when(Boolean(moved), (b) => b.role("button").accessibility_label(`${goLabel(st0).slice(2)} ${r0.label}. ${moved.replace("\n", " ")}`))))
-        .when(!going && wait0 != null, (e) => e.child(div().id(`kp-wait-${pane}`).flex_none().text_size(11).text_color(ORANGE).tooltip(`${waitNote.full}\n${runLabel}`).child(note(waitNote))))
-        .when(!going && Boolean(seq0) && keep("all"), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), ORANGE)))
+        .when(!going && wait0 != null, (e) => e.child(div().id(`kp-wait-${pane}`).flex_none().text_size(11).text_color(needs).tooltip(`${waitNote.full}\n${runLabel}`).child(note(waitNote))))
+        .when(!going && Boolean(seq0) && keep("all"), (e) => e.child(pill(t, `kp-all-${pane}`, `▶ Run all ${seq0.length}`, go(`${p.terminal}-all`, seq0), needs)))
         .when(Boolean(logText) && keep("logwait"), (e) => e.child(waitPill(t, `kp-log-wait-${pane}`, plan && plan.go !== "full" ? short(logText) : logText)))
         .when(logs && !logText && keep("log"), (e) => e.child(pill(t, `kp-log-${pane}`, "log", () => openRunLog(p.terminal, r0.state.log, { panes, shared, setShared, run, notify }, r0.label))))
         .when(keep("copy"), (e) => e.child(pill(t, `kp-cp-${pane}`, this.copied === pane ? "✓ Copied" : "Copy", (_e, cx2) => copyCommand(this, pane, realRun(r0).command, cx2))))
@@ -276,16 +284,16 @@ export default class KitPane extends View {
         .role("button").accessibility_label(keep("name") ? behindText(behind) : `${name}: ${behindText(behind)}`).tab_index(0)
         .focus((s) => s.border_color(t.foreground))
         .tooltip(behindTip(behind, name, viewKey, share))))
-      .when(Boolean(lost), (el) => el.child(pill(t, `kp-note-${pane}`, this.copied === `note-${pane}` ? "✓ Copied" : "⚠ Copy result", (_e, cx2) => copyCommand(this, `note-${pane}`, lost.message, cx2), ORANGE).tooltip(`${lost.text}\n${lost.tip}`)))
+      .when(Boolean(lost), (el) => el.child(pill(t, `kp-note-${pane}`, this.copied === `note-${pane}` ? "✓ Copied" : "⚠ Copy result", (_e, cx2) => copyCommand(this, `note-${pane}`, lost.message, cx2), needs).tooltip(`${lost.text}\n${lost.tip}`)))
       .when(hidden > 0, (el) => el
         .child(div().id(`kp-hidden-${pane}`).flex_none().text_size(11).text_color(t.dim).child(`▶ ${hiddenText(hidden)}`))
         .child(pill(t, `kp-show-${pane}`, "Show", showHidden, HEADER_INK)))
       .when(snoozed, (el) => el.child(div().flex_none().text_size(11).font_semibold().text_color(t.dim).child(snoozeLabel(kit))))
-      .when(kind === "done", (el) => el.child(mark("done", false)).when(Boolean(kit.card), (e) => e.child(cardMark(kit.card, BLUE)))
+      .when(kind === "done", (el) => el.child(div().flex_none().text_size(12).font_semibold().text_color(done).child("✓")).when(Boolean(kit.card), (e) => e.child(cardMark(kit.card, done)))
         .when(Boolean(doneSince), (e) => e.child(div().flex_none().text_size(10.5).text_color(t.muted).child(doneSince))))
       // No Run card to show: the closing question it left, so the header says what it wants.
       .when(Boolean(asked), (el) => el
-        .child(div().id(`kp-ask-${pane}`).truncate().max_w(ASK_MAX).text_size(11).text_color(kind === "done" ? BLUE : t.foreground).tooltip(kit.ask_text).child(asked))))
+        .child(div().id(`kp-ask-${pane}`).truncate().max_w(ASK_MAX).text_size(11).text_color(kind === "done" ? done : t.foreground).tooltip(kit.ask_text).child(asked))))
       .child(this.dotsButton(t, p, name, tile ? "tile" : "pane", this.groups(p, kit, { tile, lit, opening: Boolean(openText) }), { size: plan?.tight ? METRICS.MENU_TIGHT : METRICS.MENU, note: keep("pin") ? null : "Pinned" }))
       .child(this.flares.overlay(pane, !small ? { l: 8, r: 8, y: 2 } : { l: 4, r: 4, y: 2 })); // inside the header's side padding
   }
