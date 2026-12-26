@@ -62,6 +62,7 @@ export const KIT_LABELS = {
   "herdr-signals.keys": "Show this key sheet",
   "herdr-signals.check-update": "Check for updates",
   "herdr-signals.rail": "Show or hide the agent rail",
+  "herdr-signals.reach": "Put the keyboard on the rail, or back in the terminal",
   "kit-rail.reach": "Put the keyboard on the rail, or back in the terminal",
   "layout.switch:scruffy": "Switch to scruffy",
 };
@@ -257,42 +258,14 @@ export function flatten(sections) {
 
 export const keysStart = () => ({ query: "" });
 
-const heightOf = (it) => (it.kind === "head" ? HEAD_H : ROW_H);
-const PAGE = 0.8; // of the window, a page key's step
-
-/**
- * The item (its place in the flat list) a scroll key asks Herdr's handle to reveal. The handle only reveals an item,
- * with the least movement, so this picks the first one that far past the edge: an arrow moves the list a row at
- * least, from wherever it is (the wheel's scrolling included). `offset`, `viewport` and `content` are the
- * area's, in window px; `last` is the previous answer, {row, offset}: while the list hasn't moved since, the next
- * item on, so a quick second press counts too.
- * @param way "up", "down", "pageup", "pagedown", "home" or "end"
- */
-export function scrollRow(way, items, { offset, viewport, content }, last = null) {
-  const end = items.length - 1;
-  if (way === "home" || end < 0) return 0;
-  if (way === "end") return end;
-  const scale = (content || 1) / items.reduce((h, it) => h + heightOf(it), 0); // Herdr's zoom
-  const down = way === "down" || way === "pagedown";
-  const by = way.startsWith("page") ? viewport * PAGE : HEAD_H * scale;
-  const slack = 0.5; // px, for sizes that aren't whole
-  let y = 0;
-  let row = down ? end : 0;
-  for (let i = 0; i <= end; i++) {
-    const bottom = y + heightOf(items[i]) * scale;
-    if (down && bottom >= offset + viewport + by - slack) { row = i; break; }
-    if (!down && y <= offset - by + slack) row = i;
-    y = bottom;
-  }
-  if (last && last.offset === offset) row = down ? Math.max(row, last.row + 1) : Math.min(row, last.row - 1);
-  return Math.max(0, Math.min(end, row));
-}
+/** Each item's height, for scroll-row.js. */
+export const heightsOf = (items) => items.map((it) => (it.kind === "head" ? HEAD_H : ROW_H));
 
 const SCROLL = { down: "down", "ctrl-n": "down", up: "up", "ctrl-p": "up", pagedown: "pagedown", pageup: "pageup", home: "home", end: "end" };
 
 /**
  * One key press. `ev` is {keystroke, key_char}. Typing edits the query and backspace deletes; the arrows, page keys,
- * home and end give the way to `scroll` (scrollRow's), else null; escape or cmd-. closes. Other keys change nothing.
+ * home and end give the way to `scroll` (scroll-row.js's key), else null; escape or cmd-. closes. Other keys change nothing.
  * @returns {{state: {query: string}, scroll: string|null, close: boolean, handled: boolean}}
  */
 export function keysStep(state, ev) {

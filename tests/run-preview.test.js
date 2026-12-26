@@ -422,11 +422,6 @@ test("previewView never offers a run for a part of a set", () => {
   assert.equal(v.canRun, false);
 });
 
-test("scrollTo is kit-update's own", () => {
-  const fn = (p) => /export function scrollTo[\s\S]*?\n\}\n/.exec(readFileSync(new URL(p, import.meta.url), "utf8"))[0];
-  assert.equal(fn("../herdr/mods/kit-preview/preview.js"), fn("../herdr/mods/kit-update/update.js"));
-});
-
 test("a run from the dialog is marked on a card that has run before, so the rail holds its button", () => {
   const failed = { state: "done", exit: 1, terminal: "t9", since: 5, ended: 6 };
   const d = dialog([ONE], { runs: [{ ...ONE, state: failed }] });

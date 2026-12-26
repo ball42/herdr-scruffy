@@ -5,7 +5,8 @@ import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, home, nextCommand, notify, panes, props, run, setShared, settings, shared, theme } from "herdr";
 import { BLUE, ORANGE, RunGate, commandLine, confirmRun, copyCommand, goLabel, heldRun, pressRun, runCard, runTextAll, runTick, useTheme } from "./look.js";
-import { previewRows, previewView, rowHeights, scrollTo } from "./preview.js";
+import { previewRows, previewView, rowHeights } from "./preview.js";
+import { scrollRow } from "./scroll-row.js";
 
 const PAD = 20;
 const BUTTONS = ["close", "copy", "again", "run"]; // in the order they are drawn
@@ -78,7 +79,7 @@ export default class KitPreview extends View {
     }
     if (!this.scroll) return false;
     const offset = this.scroll.offset().y;
-    const row = scrollTo(ks, rowHeights(previewRows(this.steps)), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
+    const row = scrollRow(ks, rowHeights(previewRows(this.steps)), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
     if (row === null) return false;
     this.scrolled = { row, offset };
     this.scroll.scroll_to_item(row);

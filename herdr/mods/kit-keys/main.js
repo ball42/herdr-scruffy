@@ -8,7 +8,8 @@ import { ScrollHandle, v_flex, h_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, keys, nextCommand, props, readTextFile, setShared, shared, theme } from "herdr";
 import { useTheme } from "./look.js";
 import { DialogKeys } from "./dialog-keys.js";
-import { HEADER, HEAD_H, LIST_H, PAD, ROW_H, buildSheet, flatten, keysStart, keysStep, namedArgs, scrollRow } from "./keys.js";
+import { HEADER, HEAD_H, LIST_H, PAD, ROW_H, buildSheet, flatten, heightsOf, keysStart, keysStep, namedArgs } from "./keys.js";
+import { scrollRow } from "./scroll-row.js";
 
 export default class KitKeys extends View {
   init(_props, cx) {
@@ -73,7 +74,8 @@ export default class KitKeys extends View {
   move(way) {
     if (!this.scroll) return;
     const offset = this.scroll.offset().y;
-    const row = scrollRow(way, this.items(), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
+    const row = scrollRow(way, heightsOf(this.items()), { offset, viewport: this.scroll.viewport_size().height, content: this.scroll.content_size().height }, this.scrolled);
+    if (row === null) return;
     this.scrolled = { row, offset };
     this.scroll.scroll_to_item(row);
   }
