@@ -209,6 +209,19 @@ test("the update dialog hides the checkout even before the checkout has answered
   assert.match(v.words("Run git pull in /opt/zqclone first"), /zqclone/);
 });
 
+test("the update dialog hides the branch the checkout is on", () => {
+  stage(true, { overlay: "ov1", root: "/opt/zqclone", script: "/opt/zqclone/scripts/update.sh" });
+  const v = new Update();
+  v.root = "/opt/zqclone";
+  const said = (branch) => `Not on main (on ${branch}). Switch to main, then update again.`; // update.sh's words
+  for (const branch of ["zqclient", "zq/fix-(1)"]) assert.equal(v.words(said(branch)), "Not on main (on another branch). Switch to main, then update again.");
+  assert.equal(v.words(said("a detached HEAD")), said("a detached HEAD"));
+  v.root = null; // before the checkout has answered
+  assert.doesNotMatch(v.words(said("zqclient")), /zq/);
+  host.shared["kit.share"] = false;
+  assert.equal(v.words(said("zqclient")), said("zqclient"));
+});
+
 test("the strip: an add-on's button keeps its label, and its tooltip waits", async () => {
   const at = async (share) => {
     stage(share);

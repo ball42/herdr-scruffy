@@ -164,3 +164,20 @@ test("a prompt's options come from the view's screen", async () => {
   assert.deepEqual(r.answer.open.perm.options.map((o) => o.label), ["Yes", "No"]);
   assert.deepEqual(asked(), ["get"]);
 });
+
+test("closing a card leaves you in the terminal you have gone to since, not the one you opened it from", async () => {
+  const { r, cx } = await opened(agent(), { focused: { terminal: "t8", pane: "p8" } });
+  r.answer.back = { terminal: "t8", pane: "p8" };
+  r.answer.collapse(cx, true);
+  assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p8" }], "the keyboard goes back to it");
+  r.answer.back = { terminal: "t8", pane: "p8" };
+  r.answer.expand(agent(), cx);
+  host.focused = { terminal: "t9", pane: "p9" }; // a click on another tab
+  r.answer.collapse(cx, true);
+  assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p9" }]);
+  r.answer.back = { terminal: "t8", pane: "p8" };
+  r.answer.expand(agent(), cx);
+  host.focused = null; // Herdr can't say
+  r.answer.collapse(cx, true);
+  assert.deepEqual(host.runs.at(-1), ["pane.focus", { pane: "p8" }]);
+});

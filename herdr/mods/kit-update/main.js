@@ -271,10 +271,13 @@ export default class KitUpdate extends View {
     cx.stop_propagation();
   }
 
-  /** A path or a reason for people: ~ for the home folder, and no checkout path while sharing. */
+  /** A path or a reason for people: ~ for the home folder, and no checkout path or branch while sharing. */
   words(text) {
     const root = this.show?.root || this.root;
-    if (!root || shared("kit.share") !== true) return text.replaceAll(home(), "~");
+    if (shared("kit.share") !== true) return text.replaceAll(home(), "~");
+    // update.sh's "Not on main (on <branch>).": a branch can be named for a client.
+    text = text.replace(/^(Not on main \(on )(?!a detached HEAD\)).*(\)\. Switch)/, (_all, a, b) => `${a}another branch${b}`);
+    if (!root) return text.replaceAll(home(), "~");
     // update.sh's by_hand writes the path for a shell, with a backslash before these.
     const typed = root.replace(/[\][ '"\\`$&|;<>(){}*?!#~^]/g, "\\$&");
     return text.replaceAll(typed, MASK_FOLDER).replaceAll(root, MASK_FOLDER).replaceAll(home(), "~");
