@@ -1,5 +1,6 @@
-// The header over a full-screen program (btop, vim): Herdr gives it the program's solid background
-// (PaneInfo.program_background), which can be any colour at all. This works out a theme that reads on it. Pure.
+// The header's colours: a theme whose every word reads on it. Usually its fill is the theme's background; over a
+// full-screen program (btop, vim) Herdr gives it the program's solid background (PaneInfo.program_background), which
+// can be any colour at all. Pure.
 import { flat, isLight, quietInk } from "./look.js";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -28,6 +29,30 @@ export function programTheme(t, bg) {
   return { ...out, muted: ink(t.muted), dim: ink(t.dim), working: ink(t.working), border: flat(`${foreground}55`, bg) };
 }
 
-const fills = (t) => [t.background, flat(t.hover, t.background)];
+const isHex = (c) => HEX.test(c ?? "");
+const fills = (t) => [t.background, flat(t.hover, t.background)].filter(isHex);
+// What a quiet word sits on in the usual header: the header, a hovered button, and the unknown model's chip (clear over a picture).
+const quietFills = (t) => [...fills(t), t.chrome].filter(isHex);
+
+/** `t` for the usual header, on the theme's own background: only its quiet colours change, each as far toward the text colour as it needs to read 4.5:1. */
+export function headerTheme(t) {
+  const ink = (c) => quietInk({ muted: c, foreground: t.foreground }, quietFills(t));
+  return { ...t, muted: ink(t.muted), dim: ink(t.dim) };
+}
+
+const OVER_QUIET = 1.1; // how much better the needs-you words read than the quiet ones: some scenes' colour is hard to tell from grey with deuteranopia
+
+/** The needs-you colour as a word's ink on the usual header (`t` from headerTheme): moved toward the text colour until it stands out from every quiet word there. */
+export function needsInk(t, colour) {
+  const on = fills(t);
+  if (!isHex(colour) || !isHex(t.foreground)) return colour;
+  const least = on.map((f) => OVER_QUIET * Math.max(4.5, ...[t.muted, t.dim].filter(isHex).map((c) => ratio(c, f))));
+  for (let i = 0; i < 20; i++) {
+    const c = flat(`${t.foreground}${Math.round((255 * i) / 20).toString(16).padStart(2, "0")}`, colour);
+    if (on.every((f, n) => ratio(c, f) >= least[n])) return c;
+  }
+  return t.foreground;
+}
+
 /** A state colour as a word's ink on this header: itself where it reads 4.5:1, else moved toward the text colour until it does. */
 export const wordInk = (t, colour) => quietInk({ muted: colour, foreground: t.foreground }, fills(t));

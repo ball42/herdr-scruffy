@@ -13,7 +13,7 @@ import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, textPx, tile
 import { pillPx } from "./text-px.js";
 import { menuGroups, menuSpec } from "./menu.js";
 import { HeaderMenu } from "./menu-view.js";
-import { programFill, programTheme, ratio, wordInk } from "./program.js";
+import { headerTheme, needsInk, programFill, programTheme, ratio, wordInk } from "./program.js";
 import { askText, awayText, awayTip, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
 
 function icon(p, size, color) {
@@ -130,11 +130,13 @@ export default class KitPane extends View {
     const p = this.me();
     // Over a full-screen program the header takes the program's own background, and every colour here is worked out for it.
     const fill = this.menu ? null : programFill(p);
-    const t = fill ? programTheme(plain, fill) : plain;
+    const t = this.menu ? plain : fill ? programTheme(plain, fill) : headerTheme(plain);
     useTheme(t, shared("kit.scene"), shared("kit.tones"));
     if (this.menu) return this.drawMenu(t, p, cx);
     if (!p) return div();
-    const [needs, done] = [ORANGE, BLUE].map((c) => (fill ? wordInk(t, c) : c));
+    // The state colours as words. The line under the usual header keeps the scene's own: a line needs only 3:1.
+    const [needs, done] = [fill ? wordInk(t, ORANGE) : needsInk(t, ORANGE), wordInk(t, BLUE)];
+    const [needsLine, doneLine] = fill ? [needs, done] : [ORANGE, BLUE];
     // The needs-you glyph keeps its scene's colours: on a program's colour that would swallow them it gets a plate.
     const glyph = (pulse) => (!fill || ratio(ORANGE, fill) >= 3 ? mark("blocked", pulse)
       : div().id(`kp-plate-${p.pane}`).flex_none().rounded(3).bg(ratio(ORANGE, "#000000") > ratio(ORANGE, "#ffffff") ? "#000000" : "#ffffff").child(mark("blocked", pulse)));
@@ -244,7 +246,7 @@ export default class KitPane extends View {
       .when(small, (el) => el.px(METRICS.PAD_SMALL / 2))
       .bg(t.background)
       .border_b(kind === "blocked" ? 2 : 1)
-      .border_color(kind === "blocked" ? needs : kind === "done" ? done : fill ?? t.border)
+      .border_color(kind === "blocked" ? needsLine : kind === "done" ? doneLine : fill ?? t.border)
       .text_size(12)
       .on_click(() => (tile ? toggleSpot() : run("pane.focus", { pane })))
       // What the bar says, cut at its end when there is no room; the ⋯ after it is never cut.
