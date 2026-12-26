@@ -241,12 +241,17 @@ test("Files and Changes close while sharing, say why, and come back after", asyn
   assert.deepEqual([u.runs(), host.notes], [[], []]);
 });
 
-test("a panel that won't close is asked once, not at every draw", async () => {
+test("a panel that won't close says so once and is tried again", async () => {
   const u = bar(true);
   host.onRun = () => { throw new Error("set by an option"); };
   for (let i = 0; i < 5; i++) u.draw();
   await u.cx.advance(1);
-  assert.equal(u.runs().length, 1);
+  assert.deepEqual(host.notes.splice(0).map((n) => n.title), ["The Files panel didn't close"], "it says once that names still show");
+  host.runs.length = 0;
+  host.onRun = (a) => { if (a === "layout.hide") host.layout.children[0].hidden = true; };
+  u.draw();
+  await u.cx.advance(1);
+  assert.deepEqual([u.runs(), host.notes.map((n) => n.title)], [[["layout.hide", "panel"]], ["The Files panel is closed while you share"]], "and it is tried again");
 });
 
 test("a closed panel stays closed when sharing ends", () => {
@@ -284,6 +289,23 @@ test("a right-click on a tab or a space: while sharing the kit's own menu, witho
     assert.deepEqual([host.runs, host.closed], [[[`${kind}.close`, { id: spec.props.target.id }]], ["ov9"]]);
     if (kind === "tab") { handler(byId(draw(), "kpm-new-tab"), "on_click")({}, EVENT); assert.deepEqual(host.runs, [["tab.new", { space: "s1" }]]); }
   }
+});
+
+test("the rail's ✋ arrow: an agent out of reach is a placeholder in the note it gets", () => {
+  const draw = (share) => {
+    stage(share);
+    host.shared["kit.view"] = "grid";
+    host.shared["kit.alertArrow"] = "switch";
+    host.shared["herdr-kit"] = { ...MODEL, agents: MODEL.agents.map((a, i) => (i ? a : { ...a, away: { machine: "zqmac", when: "3:40p", why: null, gone: true } })) };
+    const v = new Rail();
+    v.init({}, cxOf());
+    const el = v.arrows({ before: { address: "t1", name: "x", more: 0 } }, { t1: 0 }, JSON.parse(host.themeJson), ["up", "down"]).before;
+    all(el).find((e) => e.calls.some(([k]) => k === "on_click")).calls.find(([k]) => k === "on_click")[1]({}, cxOf());
+    assert.equal(host.notes.length, 1);
+    return host.notes[0].title + host.notes[0].body;
+  };
+  assert.match(draw(false), /zq/);
+  assert.doesNotMatch(draw(true), /zq/);
 });
 
 test("a pane's header and a grid tile's, wide and narrow, with its ⋯", () => {

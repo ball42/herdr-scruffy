@@ -1011,7 +1011,8 @@ export default class Rail extends View {
         const act = arrowAction(shared("kit.alertArrow"), rowOf[target.address] ?? -1);
         if (act.scroll !== null) this.toRow(act.scroll);
         if (act.flash) this.flares.flash(target.address, cx);
-        const a = act.switch ? (shared("herdr-kit")?.agents ?? []).find((x) => x.address === target.address) : null;
+        // Masked while sharing: an agent out of reach is named in a note.
+        const a = act.switch ? (maskModel(shared("herdr-kit"), shared("kit.share") === true)?.agents ?? []).find((x) => x.address === target.address) : null;
         if (a && switchVia(shared("kit.view")) === "card") click(a);
         else if (a) run("agent.focus", { terminal: a.address });
       },

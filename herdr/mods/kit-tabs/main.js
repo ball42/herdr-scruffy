@@ -34,6 +34,7 @@ export default class Tabs extends View {
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.held = false; // sharing holds the side panel closed
     this.closing = false; // it was asked to close since it was last seen open
+    this.stuck = false; // it didn't, and a note said so
   }
 
   /**
@@ -43,7 +44,7 @@ export default class Tabs extends View {
   holdPanel(share, space, panel, body, cx) {
     if (!share) {
       // As if the space had just been switched to: syncPanel opens what it had.
-      if (this.held) { this.held = false; this.closing = false; this.space = null; this.pending = null; }
+      if (this.held) { this.held = false; this.closing = false; this.stuck = false; this.space = null; this.pending = null; }
       return false;
     }
     const open = panel && !panel.hidden ? body?.active ?? null : null;
@@ -58,7 +59,11 @@ export default class Tabs extends View {
         run("layout.hide", { id: "panel" });
         cx.timer.after(0, () => notify(heldPanel(open)));
       } catch (e) {
+        this.closing = false; // the next draw tries again
+        if (this.stuck) return true;
+        this.stuck = true;
         console.log(`kit-tabs: the side panel didn't close (${e})`);
+        cx.timer.after(0, () => notify({ title: `The ${PANELS[open] ?? "side"} panel didn't close`, body: "It still shows real names. Close it by hand while you share.", level: "warning" }));
       }
     }
     return true;
