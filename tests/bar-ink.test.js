@@ -72,6 +72,21 @@ test("the tab bar: every tab, its zz and the panel buttons", () => {
   });
 });
 
+test("the status bar at the bottom left, sharing or not", () => {
+  eachBar((t, scene, where, layout, behind) => {
+    for (const share of [false, true]) {
+      stage(t, scene, layout);
+      host.props = { status: true };
+      host.shared["kit.share"] = share;
+      host.spaces = [{ id: "s", active: true, machine: "studio", branch: "feat/long", tabs: [] }];
+      host.agents = [{ status: "blocked" }, { status: "done" }];
+      const v = new Tabs();
+      v.init({}, cxOf());
+      reads(v.render(cxOf()), behind("status"), t, where, [share ? "Another computer" : "studio", share ? "branch hidden" : "feat/long", "2 agents", "1 needs you", "commands"]);
+    }
+  });
+});
+
 const GIT = { name: "repo", branch: "feat/long", ahead: 3, behind: 2, repo: "r", linked: false, top: "/w", common: "/w/.git" };
 function sidebar(t, scene, layout, width) {
   stage(t, scene, layout);

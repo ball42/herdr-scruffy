@@ -10,7 +10,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import {
-  agents, appHome, checking, exec, focused, hc, home, keys, knownAgents, layout, layoutOptions, layouts, machines, nextCommand, closeOverlay, notify, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
+  agents, appHome, checking, exec, focused, hc, home, keys, knownAgents, layout, layoutOptions, layouts, machines, nextCommand, closeOverlay, notify as post, openOverlay, panes, props, readTextFile, run, setAgentOrder, setBadge, settings, setShared, shared, spaces, terminals, theme, watchFolder, writeTextFile,
 } from "herdr";
 import { deckApprove } from "./approve.js";
 import { deckAsks, deckUsage, dockCount, fitDeck, readyNext, summary } from "./policy.js";
@@ -33,7 +33,7 @@ import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackg
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
 import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
 import { WHY_EVERY_MS, downList, downStep, holdRows, markAway, parseMachines, readDown, withReasons } from "./machines-down.js";
-import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, shownRuns } from "./launch.js";
+import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, sayToast, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
 import { countKeys, sheetKey, viewKey, viewTip } from "./view-key.js";
 import { ClickGuard } from "./click-guard.js";
@@ -111,6 +111,8 @@ const DEFAULTS = {
 };
 /** Whether share mode (kit.share) is on. */
 const shareOn = () => shared("kit.share") === true;
+/** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
+const notify = (n) => sayToast(n, { shared, setShared, notify: post });
 const README_TTL_MS = 60000;
 const DECK_HEARTBEAT_MS = 30000;
 const AUTO_SPOTLIGHT_IDLE_S = 5;

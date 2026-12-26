@@ -7,14 +7,17 @@
 // that is a copy of this mod with { menu, pane, terminal }.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { notify, openOverlay, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
+import { notify as post, openOverlay, panes, props, run, settings, setShared, shared, theme, home } from "herdr";
 import { behindCount, behindShort, behindText, behindTile, behindTip } from "./behind.js";
 import { LABEL_MAX, METRICS, NAME_MAX, goText as goWords, noteText, textPx, tilePlan } from "./fit.js";
 import { pillPx } from "./text-px.js";
-import { menuGroups, menuSpec } from "./menu.js";
+import { menuGroups, menuSpec, shareGroups } from "./menu.js";
 import { HeaderMenu } from "./menu-view.js";
 import { headerTheme, needsInk, programFill, programTheme, ratio, wordInk } from "./program.js";
-import { askText, awayText, awayTip, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
+import { askText, awayText, awayTip, BLUE, Flares, HEADER_INK, modelChip, MASK_FOLDER, ORANGE, maskModel, realRun, useTheme, RunGate, cardMark, copyCommand, dismissRun, goLabel, hiddenRuns, hiddenText, launchStatus, mark, openInFocus, OPENING, OPENING_SHORT, openRunLog, paneRun, pill, planRuns, pressRun, runCard, sayToast, runKey, runStatus, runningText, runTick, showRuns, snoozeLabel, snoozeSet, settleSet, undelivered, visibleRuns, waited, waitPill, withCard } from "./look.js";
+
+/** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
+const notify = (n) => sayToast(n, { shared, setShared, notify: post });
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -76,6 +79,7 @@ export default class KitPane extends View {
 
   /** The popup's copy: the menu for its pane. It goes when the pane does, or when the view it was opened in does. */
   drawMenu(t, p, cx) {
+    if (["tab", "space"].includes(props().menu)) return this.drawShareMenu(t, cx);
     const tile = props().menu === "tile";
     if (!p || tile !== (shared("kit.view") === "grid")) {
       cx.timer.after(0, () => this.menu.close());
@@ -85,6 +89,16 @@ export default class KitPane extends View {
     const lit = tile && (shared("kit.grid")?.spotlight ?? null) === p.terminal;
     const opening = tile && Boolean(askText(shared("kit.afterView"), p.terminal, { what: "Open" }));
     return this.menu.draw(t, cx, this.groups(p, kit, { tile, lit, opening }), this.name(p, kit), (id) => this.act(id, p, kit, lit));
+  }
+
+  /** A tab's or a space's menu while sharing, in place of Herdr's (look.js shareMenu). It goes when sharing does. */
+  drawShareMenu(t, cx) {
+    const { menu: kind, target } = props();
+    if (shared("kit.share") !== true) {
+      cx.timer.after(0, () => this.menu.close());
+      return div();
+    }
+    return this.menu.draw(t, cx, shareGroups(kind), `this ${kind}`, (id) => (id === "new-tab" ? run("tab.new", { space: target.space }) : run(`${kind}.close`, { id: target.id })));
   }
 
   /** The model's row for this pane's agent, masked while sharing; undefined for a plain terminal. */

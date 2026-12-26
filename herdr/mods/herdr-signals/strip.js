@@ -128,7 +128,7 @@ export function focusButton(t, focus, now, onToggle, short = null) {
 export function shareButton(t, on, onToggle, short = null) {
   return spokenButton(div().id("share-toggle"), on ? "Share mode, on: names are hidden" : "Share mode, off").px(8).rounded(4).cursor_pointer().text_color(on ? t.foreground : t.muted)
     .hover((st) => st.text_color(t.foreground))
-    .tooltip(on ? "Names are hidden for sharing the screen. Click to show them." : "Hide names (spaces, tabs, agents, questions, commands) for a screen share or screenshot.")
+    .tooltip(on ? "Names are hidden for sharing the screen. Herdr's own menus and boxes may still show some. Click to stop sharing." : "Hide names (spaces, tabs, agents, questions, commands) for a screen share or screenshot. Herdr's own menus and boxes may still show some.")
     .child(on || short === null ? (on ? "◍ sharing" : "◍ share") : short)
     .on_click(() => onToggle());
 }

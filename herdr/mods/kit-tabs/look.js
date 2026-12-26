@@ -1916,6 +1916,28 @@ export const MASK_FOLDER = "folder hidden";
 
 const HIDDEN = "hidden";
 
+/** Where sayToast notes what it posted. */
+export const TOASTS_SAID = "kit.toastSaid";
+
+/**
+ * Posts one of the kit's own notifications. While sharing its words are masked by whoever made them, so they are
+ * noted (the last 8) for kit-toast, which hides the words of any it doesn't find here. `h` is {shared, setShared, notify}.
+ */
+export function sayToast(n, h) {
+  if (h.shared("kit.share") === true) {
+    const was = h.shared(TOASTS_SAID);
+    h.setShared(TOASTS_SAID, [...(Array.isArray(was) ? was : []), { title: n.title ?? "", body: n.body ?? "" }].slice(-8));
+  }
+  return h.notify(n);
+}
+
+/**
+ * The menu a right-click on a tab or a space opens while sharing, in place of Herdr's own, whose Rename and worktree
+ * rows open boxes with real names in them. kit-pane draws it (menu.js shareGroups; the heights are its rows').
+ * `target` is {id}, and a tab's {id, space}.
+ */
+export const shareMenu = (kind, target) => ({ mod: "kit-pane", kind: "popup", width: 252, height: kind === "tab" ? 118 : 109, props: { menu: kind, target } });
+
 /**
  * A Run card with its label and command replaced. `real` keeps the original so
  * ▶ Run and Copy still act on the true command, and `id` keeps the dismiss key

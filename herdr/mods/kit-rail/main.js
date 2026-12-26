@@ -8,7 +8,7 @@
 // don't expand: a click there still jumps.
 import { View, div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { checking, focused, home, nextCommand, notify, openOverlay, panes, props, run, settings, setShared, shared, theme } from "herdr";
+import { checking, focused, home, nextCommand, notify as post, openOverlay, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
 import { chipSize, openHead } from "./fit.js";
 import { CELL, CELL_GAP, arrowAction, arrowButton, flaring, listArrows, spansOf, stripArrows, switchVia } from "./arrow.js";
@@ -31,7 +31,10 @@ import { CHOICE_GAP, HEAD_GAP, listedAgents, orderChoices, orderNote } from "./o
 import { STRIP_LINE, STRIP_PLAIN, buttonLines, dropLines } from "./strip-lines.js";
 import { FIRST_STOP, HOOKS_COMMAND, emptyCard, hooksCard } from "./first-open.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
-import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, sayToast, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+
+/** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
+const notify = (n) => sayToast(n, { shared, setShared, notify: post });
 
 const READ_BACK_MS = 60; // after a dialog closes, Herdr's own hand-over of the keyboard comes first
 const REACH_FRESH_MS = 5_000; // an older ask for the keyboard is one nobody waits for any more
@@ -1008,7 +1011,8 @@ export default class Rail extends View {
         const act = arrowAction(shared("kit.alertArrow"), rowOf[target.address] ?? -1);
         if (act.scroll !== null) this.toRow(act.scroll);
         if (act.flash) this.flares.flash(target.address, cx);
-        const a = act.switch ? (shared("herdr-kit")?.agents ?? []).find((x) => x.address === target.address) : null;
+        // Masked while sharing: an agent out of reach is named in a note.
+        const a = act.switch ? (maskModel(shared("herdr-kit"), shared("kit.share") === true)?.agents ?? []).find((x) => x.address === target.address) : null;
         if (a && switchVia(shared("kit.view")) === "card") click(a);
         else if (a) run("agent.focus", { terminal: a.address });
       },

@@ -26,7 +26,10 @@ export class HeaderMenu {
 
   /** `act(id)` does what a row says, after the menu has closed: some of them take this pane away. */
   draw(t, cx, groups, name, act) {
-    const row = (it) => this.keys.button(h_flex().id(`kpm-${it.id}`), it.id)
+    // A row that is off says why, and is neither a button nor a Tab stop.
+    const off = (it) => h_flex().id(`kpm-${it.id}`).h(MENU.ROW).px(8).gap(9).items_center().text_color(t.muted)
+      .child(div().w(18).flex_none().text_size(12).child(it.glyph)).child(div().flex_1().min_w(0).truncate().child(it.label));
+    const row = (it) => it.off ? off(it) : this.keys.button(h_flex().id(`kpm-${it.id}`), it.id)
       .role("menu_item").accessibility_label(it.label).tab_index(0)
       .h(MENU.ROW).px(8).gap(9).rounded(6).border(1).border_color("#00000000").items_center().cursor_pointer()
       .text_color(t.foreground).hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.hover).border_color(t.foreground))

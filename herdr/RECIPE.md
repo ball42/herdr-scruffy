@@ -28,7 +28,8 @@ The nerf Herdr for your agents: Herdr's own window, built so you never miss the 
 
 **Built from:**
 
-- The node tree is Herdr's main layout plus four changes. `tabs` becomes `kit-tabs`, and `spaces` becomes `kit-spaces`. `main` gets `pane.header` set to `kit-pane`. The work row gains `rail` (`kit-rail`) after the hidden Files and Changes panel, and the `status` block becomes a row of Herdr's `workspace-status` and `signals` (`herdr-signals`). The rest is Herdr's own `workspace-chrome`, `agents`, `files` and `changes`.
+- The node tree is Herdr's main layout plus four changes. `tabs` becomes `kit-tabs`, and `spaces` becomes `kit-spaces`. `main` gets `pane.header` set to `kit-pane`. The work row gains `rail` (`kit-rail`) after the hidden Files and Changes panel, and the `status` block becomes a row of Herdr's status bar (`kit-tabs` with `{status: true}`, which hides names in share mode) and `signals` (`herdr-signals`). The root's `toast` is `kit-toast`, Herdr's notifications with the same masking. The rest is Herdr's own `workspace-chrome`, `agents`, `files` and `changes`.
+- `kit-toast` is Herdr's `toast` mod and `kit-tabs/status.js` its `workspace-status` (Herdr 0.1.21), under the same licence (`LICENSE` in each folder).
 - `kit-spaces` is Herdr's `spaces` mod (Herdr 0.1.18) with its row fitting and rail cells replaced; `fit.js` holds that logic, pure. It keeps Herdr's licence (Apache 2.0, `mods/kit-spaces/LICENSE`) and runs `git` and `hc machine ls` as Herdr's does.
 - **`herdr-signals` is the brain**; the `kit-*` mods only draw. Each poll it reads `agents()`, `spaces()` and `panes()` and publishes a view model with `setShared("herdr-kit")`. It rewrites this layout in place with `layout.set` to change scene, picture, glass and view (focus or grid). Shared keys: `kit.scene`, `kit.view`, `kit.scenes`, `kit.sceneWant`, `kit.scenePin`, `kit.sceneFavorites`, `kit.appearance`, `kit.appearanceWant`, `kit.rotate`, `kit.rotateWant`, `kit.scenesOpen`, `kit.railOpen`, `kit.viewWant`, `kit.grid`, `kit.gridAll`, `kit.spotlight`, `kit.gridFocus`, `kit.pins`, `kit.snooze`.
 - **Layout options:** pane gaps, pane corners, the rail and the strip, in Herdr's Settings, Look. The strip's choice makes its block small, never `hidden`: a hidden block doesn't start its mod, and `herdr-signals` runs the rest.
@@ -40,7 +41,7 @@ The nerf Herdr for your agents: Herdr's own window, built so you never miss the 
 
 **Watch out:**
 
-- **Copy the art too.** Besides `layouts/scruffy.json` and the six mods the layout uses (`mods/herdr-signals`, `mods/kit-rail`, `mods/kit-tabs`, `mods/kit-pane`, `mods/kit-spaces` and `mods/kit-scenes`; `kit-readme` is opt-in and not in the layout), copy `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`. Without `themes/`, Herdr refuses the layout outright ("theme "tatooine-night" is not one of graphite, ink, moss, paper"). Without `backgrounds/`, it opens with plain theme colours and no picture, and herdr-signals drops the glass.
+- **Copy the art too.** Besides `layouts/scruffy.json` and the seven mods the layout uses (`mods/herdr-signals`, `mods/kit-rail`, `mods/kit-tabs`, `mods/kit-pane`, `mods/kit-spaces`, `mods/kit-scenes` and `mods/kit-toast`; `kit-readme` is opt-in and not in the layout), copy `themes/`, `backgrounds/`, `glyphs/` and `layouts/scruffy.svg`. Without `themes/`, Herdr refuses the layout outright ("theme "tatooine-night" is not one of graphite, ink, moss, paper"). Without `backgrounds/`, it opens with plain theme colours and no picture, and herdr-signals drops the glass.
 - **Restart Herdr after adding `mods/kit-spaces`.** Herdr loads a new mod folder only on a restart, and the layout's sidebar names it; until then the spaces list may not draw. `./install.sh` ends on `Quit and reopen Herdr, so it loads the new mods: kit-spaces.` when it links it.
 - Merge `keys.json`. Its global `cmd-shift-s` switches to `scruffy`.
 - **Without the hooks you get Herdr's names.** The rail shows Herdr's own names ("Claude Code"), with no questions, permission details or context meters. The name hook and the prompt tap come as a Claude Code plugin: run `/plugin marketplace add ball42/herdr-scruffy`, then `/plugin install scruffyherdr@scruffyherdr`, in Claude Code and restart your sessions. A plugin can't feed the status line, so the context meters still need the repo's `./install.sh --hooks`, which wraps it (and adds no second name hook beside the plugin's).
@@ -50,7 +51,7 @@ The nerf Herdr for your agents: Herdr's own window, built so you never miss the 
 
 **Done when:**
 
-- `herdr-app check` passes for `herdr-signals`, `kit-rail`, `kit-tabs`, `kit-pane`, `kit-spaces` and `kit-scenes`.
+- `herdr-app check` passes for `herdr-signals`, `kit-rail`, `kit-tabs`, `kit-pane`, `kit-spaces`, `kit-scenes` and `kit-toast`.
 - At 200px a space named `5-3-1-workout` far behind its upstream shows its whole name and no `↓` count; dragged below 160px, the list is coloured letters with status glyphs, no numbers.
 - `layout.switch {name: "scruffy"}` opens it, with the Tatooine picture behind glass.
 - An agent waiting on a permission prompt shows orange with ☀☀ on its rail card, tab and pane header, and the strip says "✋ 1 NEEDS YOU".

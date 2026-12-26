@@ -27,6 +27,17 @@ export function menuGroups(m) {
   return [snooze, ...rest].filter((g) => g.length);
 }
 
+/**
+ * What a right-click on a tab or a space offers while sharing (look.js shareMenu): Herdr's own menu less the rows that
+ * open a box with real names in it. Those say why they do nothing (`off`).
+ */
+export function shareGroups(kind) {
+  const off = (id, what) => ({ id: `off-${id}`, glyph: "◍", label: `${what} off while sharing`, off: true });
+  const close = [{ id: "close", icon: "close", label: kind === "tab" ? "Close tab" : "Close space" }];
+  return kind === "tab" ? [[{ id: "new-tab", glyph: "+", label: "New tab" }], [off("rename", "Rename is")], close]
+    : [[off("rename", "Rename is"), off("worktrees", "Worktrees are")], close];
+}
+
 /** How tall the menu is, px. */
 export const menuHeight = (groups) => 2 * MENU.PAD + groups.reduce((h, g) => h + g.length * MENU.ROW, 0) + (groups.length - 1) * MENU.LINE;
 

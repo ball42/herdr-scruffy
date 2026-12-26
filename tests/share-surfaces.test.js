@@ -10,7 +10,7 @@ const mod = async (m) => (await import(`../herdr/mods/${m}/main.js`)).default;
 const [Spaces, Tabs, Pane, Rail, Jump, Readme, Update, Signals] = await Promise.all(["kit-spaces", "kit-tabs", "kit-pane", "kit-rail", "kit-jump", "kit-readme", "kit-update", "herdr-signals"].map(mod));
 const Preview = await mod("kit-preview");
 const { maskMachine, maskModel, openRunLog, spaceMasks } = await import("../herdr/mods/kit-rail/look.js");
-globalThis.localStorage ??= { getItem: () => null, setItem() {} };
+globalThis.localStorage ??= { kept: null, getItem() { return this.kept; }, setItem() {} };
 
 const THEME = { background: "#101010", foreground: "#ffffff", hover: "#33333380", raised: "#202020", chrome: "#101010", popover: "#111111", border: "#444444", muted: "#aaaaaa", dim: "#999999", accent: "#58a6ff", working: "#aaaaaa", blocked: "#fd9f01", selected: "#33333380" };
 const SAID = new Set(["child", "tooltip", "accessibility_label"]);
@@ -121,6 +121,191 @@ test("the tab bar", () => {
     v.init({}, cxOf());
     return v.render(cxOf());
   });
+});
+
+const all = (e, out = []) => { if (Array.isArray(e)) { e.forEach((x) => all(x, out)); return out; } if (!Array.isArray(e?.calls)) return out; out.push(e); for (const [, ...a] of e.calls) a.forEach((x) => typeof x !== "function" && all(x, out)); return out; };
+const byId = (e, id) => all(e).find((x) => x.calls.some(([k, y]) => k === "id" && y === id));
+const handler = (e, op) => e.calls.filter(([k]) => k === op).at(-1).at(-1);
+const EVENT = { stop_propagation() {}, notify() {} };
+
+test("the status bar: no branch and no machine name, and the same words as Herdr's own while not sharing", () => {
+  const draw = (share, space = { machine: "zqmac", branch: "zqbranch" }) => {
+    stage(share, { status: true });
+    host.spaces = [{ id: "s1", active: true, name: "Zqspace1", tabs: [], ...space }];
+    host.agents = [{ status: "blocked" }, { status: "idle" }];
+    host.keys = [{ section: "global", action: "app.palette", keys: "cmd-shift-p" }];
+    const v = new Tabs();
+    v.init({}, cxOf());
+    return v.render(cxOf());
+  };
+  const got = hides("the status bar", draw);
+  assert.deepEqual(got, ["Another computer", "branch hidden", "2 agents", "· 1 needs you", "⇧ Super P  commands"]);
+  assert.deepEqual(said(draw(false)), ["zqmac", "zqbranch", "2 agents", "· 1 needs you", "⇧ Super P  commands"]);
+  for (const share of [false, true]) assert.deepEqual(said(draw(share, { machine: null, branch: null })).slice(0, 2), ["This computer", "2 agents"]);
+  handler(byId(draw(true), "palette"), "on_click")();
+  assert.deepEqual(host.runs, [["app.palette", undefined]]);
+});
+
+const Toast = await mod("kit-toast");
+const { sayToast, shareMenu, TOASTS_SAID } = await import("../herdr/mods/kit-rail/look.js");
+const { sayToast: signalsSay } = await import("../herdr/mods/herdr-signals/launch.js");
+const { menuHeight, shareGroups } = await import("../herdr/mods/kit-pane/menu.js");
+const toast = (share, props) => { stage(share, { overlay: "ov1", ...props }); return new Toast().render(cxOf()); };
+
+test("a notification: Herdr's about an agent says its placeholder and what happened", () => {
+  for (const [title, status, want] of [["zqname1 needs you", "blocked", "Agent 1 needs you"], ["zq-needs-you finished", "done", "Agent 2 finished"], ["zqname3 zq", "working", "Agent 3 has a message"]]) {
+    const n = MODEL.agents.findIndex((a) => a.status === status) + 1;
+    const props = { title, body: `Zqspace${n}`, level: "info", icon: "icons/claude.svg", action: { name: "agent.focus", args: { terminal: `t${n}` } } };
+    const got = hides(title, (share) => toast(share, props));
+    assert.ok(got.includes(want), got.join(" | "));
+    assert.ok(got.includes(`space ${"ABC"[n - 1]}`));
+    handler(byId(toast(true, props), "toast"), "on_click")();
+    assert.deepEqual([host.runs, host.closed], [[["agent.focus", { terminal: `t${n}` }]], ["ov1"]], "a click still goes there");
+  }
+});
+
+test("any other notification keeps its words back, says so, and still does what a click did", () => {
+  for (const [level, want] of [["error", "Something went wrong"], ["warning", "A warning came in"], ["success", "Something finished"], ["info", "A notification came in"], [undefined, "A notification came in"]]) {
+    const props = { title: "zqclient", body: "/home/zq/x", level, icon: "icons/zq.png", action: { name: "app.settings", args: {} } };
+    assert.deepEqual(hides(String(level), (share) => toast(share, props)), [want, "Its words are hidden while you share your screen."]);
+    handler(byId(toast(true, props), "toast"), "on_click")();
+    assert.deepEqual(host.runs, [["app.settings", {}]]);
+  }
+});
+
+test("a machine that needs a login isn't named, and Copy copies the real command", () => {
+  const props = { title: "zqmac", body: "zqmac needs login; run hc machine login zqmac", level: "warning" };
+  const got = hides("the login note", (share) => toast(share, props));
+  assert.deepEqual(got, ["Another computer needs a login", "command hidden", "command hidden", "Copy"]);
+  let copied = null;
+  handler(byId(toast(true, props), "toast-login-copy"), "on_click")({}, { ...EVENT, write_to_clipboard: (x) => { copied = x; } });
+  assert.equal(copied, "hc machine login zqmac");
+});
+
+test("the kit's own notifications, masked already, keep their words while sharing", () => {
+  for (const say of [sayToast, signalsSay]) {
+    stage(true);
+    const h = { shared: (k) => host.shared[k], setShared: (k, v) => { host.shared[k] = v; }, notify: (n) => { host.notes.push(n); return "n"; } };
+    for (let i = 0; i < 20; i++) say({ title: "Not woken", body: `why ${i}` }, h);
+    const known = host.shared[TOASTS_SAID];
+    assert.deepEqual([host.notes.length, known.length], [20, 8]);
+    host.props = { title: "Not woken", body: "why 19", level: "warning", overlay: "ov1" };
+    assert.deepEqual(said(new Toast().render(cxOf())), ["Not woken", "why 19"]);
+    host.props = { title: "Not woken", body: "zq", overlay: "ov1" };
+    assert.deepEqual(names(new Toast().render(cxOf())), []);
+    stage(false);
+    say({ title: "zq" }, h);
+    assert.equal(host.shared[TOASTS_SAID], undefined, "nothing is noted while names show");
+  }
+});
+
+/** The tab bar with a side panel. */
+function bar(share, { hidden = false, active = "files", kept = {} } = {}) {
+  stage(share);
+  globalThis.localStorage.kept = JSON.stringify(kept);
+  host.spaces = [{ id: "s1", active: true, tabs: [{ id: "tab1", name: "zqtab", status: null, active: true }] }];
+  host.layout = { id: "root", children: [{ id: "panel", hidden, children: [{ id: "panel-body", active, children: [] }] }] };
+  host.onRun = (a) => { if (a === "layout.hide") host.layout.children[0].hidden = true; if (a === "layout.show") host.layout.children[0].hidden = false; };
+  const v = new Tabs();
+  const cx = Object.assign(cxOf(), {});
+  v.init({}, cx);
+  return { v, cx, draw: () => v.render(cx), runs: () => host.runs.splice(0).map(([a, o]) => [a, o.id ?? o.child]) };
+}
+
+test("Files and Changes close while sharing, say why, and come back after", async () => {
+  const u = bar(false);
+  u.draw();
+  assert.deepEqual(u.runs(), []);
+  host.shared["kit.share"] = true;
+  let el = u.draw();
+  await u.cx.advance(1);
+  assert.deepEqual(u.runs(), [["layout.hide", "panel"]]);
+  assert.deepEqual(host.notes.splice(0).map((n) => n.title), ["The Files panel is closed while you share"]);
+  el = u.draw();
+  for (const id of ["files", "changes"]) {
+    const b = byId(el, `panel-${id}`);
+    assert.ok(said(b).includes("◍") && said(b).some((x) => /while you share/.test(x)), said(b).join(" | "));
+    handler(b, "on_click")({}, EVENT);
+  }
+  assert.deepEqual([u.runs(), host.notes.splice(0).length], [[], 2], "a press opens nothing and says why");
+  // A key of Herdr's own opens it: it closes again, once each time.
+  host.layout.children[0].hidden = false;
+  u.draw(); u.draw();
+  await u.cx.advance(1);
+  assert.deepEqual([u.runs(), host.notes.splice(0).length], [[["layout.hide", "panel"]], 1]);
+  u.draw();
+  host.shared["kit.share"] = false;
+  u.draw();
+  assert.deepEqual(u.runs(), [["layout.select", "files"], ["layout.show", "panel"]]);
+  u.draw();
+  assert.deepEqual([u.runs(), host.notes], [[], []]);
+});
+
+test("a panel that won't close says so once and is tried again", async () => {
+  const u = bar(true);
+  host.onRun = () => { throw new Error("set by an option"); };
+  for (let i = 0; i < 5; i++) u.draw();
+  await u.cx.advance(1);
+  assert.deepEqual(host.notes.splice(0).map((n) => n.title), ["The Files panel didn't close"], "it says once that names still show");
+  host.runs.length = 0;
+  host.onRun = (a) => { if (a === "layout.hide") host.layout.children[0].hidden = true; };
+  u.draw();
+  await u.cx.advance(1);
+  assert.deepEqual([u.runs(), host.notes.map((n) => n.title)], [[["layout.hide", "panel"]], ["The Files panel is closed while you share"]], "and it is tried again");
+});
+
+test("a closed panel stays closed when sharing ends", () => {
+  const u = bar(false, { hidden: true });
+  for (const share of [false, true, false]) { host.shared["kit.share"] = share; u.draw(); }
+  assert.deepEqual([u.runs(), host.notes], [[], []]);
+});
+
+test("renaming a tab by a double click waits while sharing, with the reason; else it opens Herdr's box", () => {
+  for (const share of [true, false]) {
+    const u = bar(share, { hidden: true });
+    byId(u.draw(), "tab-tab1").calls.find(([k, b]) => k === "on_mouse_down" && b === "left")[2]({ click_count: 2 }, EVENT);
+    assert.deepEqual(u.runs(), share ? [] : [["tab.rename", "tab1"]]);
+    assert.deepEqual(host.notes.map((n) => n.title), share ? ["Renaming waits while you share"] : []);
+  }
+});
+
+test("a right-click on a tab or a space: while sharing the kit's own menu, without what shows a name", () => {
+  for (const kind of ["tab", "space"]) {
+    const open = (share) => {
+      if (kind === "tab") byId(bar(share, { hidden: true }).draw(), "tab-tab1").calls.find(([k, b]) => k === "on_mouse_down" && b === "right")[2]({}, EVENT);
+      else { const v = sidebar(share, 420); v.render(cxOf()); v.menu(host.spaces[1]); }
+      return host.overlays.at(-1);
+    };
+    assert.equal(open(false).mod, "menu");
+    const spec = open(true);
+    assert.deepEqual(spec, shareMenu(kind, spec.props.target));
+    assert.equal(spec.height, menuHeight(shareGroups(kind)));
+    const draw = () => { stage(true, { ...spec.props, overlay: "ov9" }); host.panes = []; const v = new Pane(); v.init({}, cxOf()); return v.render(cxOf()); };
+    const el = draw();
+    assert.deepEqual(names(el), []);
+    assert.ok(said(el).includes("Rename is off while sharing"));
+    assert.equal(byId(el, "kpm-off-rename").calls.some(([k]) => k === "on_click"), false);
+    handler(byId(draw(), "kpm-close"), "on_click")({}, EVENT);
+    assert.deepEqual([host.runs, host.closed], [[[`${kind}.close`, { id: spec.props.target.id }]], ["ov9"]]);
+    if (kind === "tab") { handler(byId(draw(), "kpm-new-tab"), "on_click")({}, EVENT); assert.deepEqual(host.runs, [["tab.new", { space: "s1" }]]); }
+  }
+});
+
+test("the rail's ✋ arrow: an agent out of reach is a placeholder in the note it gets", () => {
+  const draw = (share) => {
+    stage(share);
+    host.shared["kit.view"] = "grid";
+    host.shared["kit.alertArrow"] = "switch";
+    host.shared["herdr-kit"] = { ...MODEL, agents: MODEL.agents.map((a, i) => (i ? a : { ...a, away: { machine: "zqmac", when: "3:40p", why: null, gone: true } })) };
+    const v = new Rail();
+    v.init({}, cxOf());
+    const el = v.arrows({ before: { address: "t1", name: "x", more: 0 } }, { t1: 0 }, JSON.parse(host.themeJson), ["up", "down"]).before;
+    all(el).find((e) => e.calls.some(([k]) => k === "on_click")).calls.find(([k]) => k === "on_click")[1]({}, cxOf());
+    assert.equal(host.notes.length, 1);
+    return host.notes[0].title + host.notes[0].body;
+  };
+  assert.match(draw(false), /zq/);
+  assert.doesNotMatch(draw(true), /zq/);
 });
 
 test("a pane's header and a grid tile's, wide and narrow, with its ⋯", () => {
