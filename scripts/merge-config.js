@@ -45,7 +45,7 @@ const LAYOUT_KEYS = {
   [`layout:${KIT_LAYOUT}`]: {
     "cmd-shift-g": "herdr-signals.view-toggle", "cmd-shift-s": "herdr-signals.scenes",
     "cmd-shift-.": "herdr-signals.scene-next", "cmd-shift-,": "herdr-signals.scene-prev", ...GRID_KEYS,
-    "cmd-shift-r": "kit-rail.reach", "cmd-alt-r": "herdr-signals.rail",
+    "cmd-shift-r": "herdr-signals.reach", "cmd-alt-r": "herdr-signals.rail",
   },
   global: {
     "cmd-shift-u": "herdr-signals.urgent",
@@ -66,12 +66,14 @@ export function kitKeys() {
 // still hold exactly these: each scene's focus and grid layouts (before the
 // one layout), and before scenes, "kit" and "kit-grid"; the one layout's
 // under its old name (OLD_KIT_LAYOUT); and the day view's key from before the
-// day view became an add-on (its add-on binds it now).
+// day view became an add-on (its add-on binds it now). The rail's key went straight to
+// kit-rail, which can't hear it while the rail is hidden.
 const LEGACY_KEYS = {
   global: {
     "cmd-shift-j": "herdr-signals.day",
     "cmd-shift-s": { command: "layout.switch", args: { name: OLD_KIT_LAYOUT } },
   },
+  [`layout:${KIT_LAYOUT}`]: { "cmd-shift-r": "kit-rail.reach" },
   [`layout:${OLD_KIT_LAYOUT}`]: { "cmd-shift-g": "herdr-signals.view-toggle", "cmd-shift-s": "herdr-signals.scenes", ...GRID_KEYS },
   ...Object.fromEntries(SCENE_NAMES.flatMap((s) => [
     [`layout:${s}`, { "cmd-shift-g": { command: "layout.switch", args: { name: `${s}-grid` } } }],

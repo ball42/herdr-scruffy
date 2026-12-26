@@ -159,6 +159,7 @@ const LEAVE_BUTTON = { id: "leave-retired", glyph: "→", label: "open scruffy",
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
 const LAND_CHECK_MS = 150;
+const REACH_FOR_MS = 5_000; // how long cmd-shift-r waits for a hidden rail to be on screen
 const SCENE_NOTE_MS = 8_000; // how long the strip says why a scene request changed nothing
 // The copy that polls (standsDown, poller.js): {owner: its copyId, at}.
 const POLLER_KEY = "kit.poller";
@@ -222,6 +223,7 @@ export default class Signals extends View {
     this.railOrderCfg = "spaces"; // config rail_order, checked
     this.railHeld = null; // rail-order.js's hold on the open card's row
     this.railCard = null; // the open card's address, as last seen
+    this.reachAt = null; // when cmd-shift-r was pressed with the rail hidden, while it waits for it
     this.keyOrder = null; // what setAgentOrder last got, as JSON
     this.permState = {}; // perms.js's memory of which permission prompt was on screen
     this.railOrderProblem = null;
@@ -378,7 +380,7 @@ export default class Signals extends View {
       if (this.owns()) setShared("kit.share", this.cfg?.share_mode === true);
       // Shared state also outlives a restart for these two, which only mean something while it runs:
       // a stale key-sheet flag would make the first cmd-. close nothing, and a stale landing would refocus.
-      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.strain", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null);
+      if (this.owns() && !checking()) { setShared("kit.keysOpen", null); setShared("kit.land", null); setShared("kit.strain", null); setShared("kit.scenesOpen", null); setShared("kit.railOpen", null); setShared("kit.railReach", null);
         // A picker choice left waiting when Herdr quit is stale too: only a click made now may change a setting.
         setShared("kit.appearanceWant", null); setShared("kit.rotateWant", null); setShared("kit.railOrderWant", null); setShared("kit.railOrderNote", null); setShared("kit.resumeWant", null); setShared("kit.sleepWant", null); }
       await this.loadRotate();
@@ -404,6 +406,7 @@ export default class Signals extends View {
       this.every(cx, LAND_CHECK_MS, (cx) => {
         // Its own try: a landing that throws must not take the picker's rows with it.
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
+        if (this.reachAt) this.handRail(Date.now());
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.railOrderWant")) this.chooseRailOrder();
         else this.dropOrderNote();
@@ -815,6 +818,7 @@ export default class Signals extends View {
     if (c === "jump") { this.openJump(); return; }
     if (c === "keys") { this.openKeys(); return; }
     if (c === "rail") { this.toggleRail(cx); return; }
+    if (c === "reach") { this.reachRail(cx); return; }
     if (c === "update") { this.openUpdate(); return; }
     if (c === "check-update") { this.checkNow(cx); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
@@ -873,11 +877,40 @@ export default class Signals extends View {
   toggleRail(cx) {
     if (shared("layout") !== KIT_LAYOUT || !cx) return;
     if (railShown(layout(), this.chosen())) { this.choose(cx, "rail", "hide"); return; }
-    if (findNode(layout(), "rail")?.hidden) {
-      // While the choice holds the field Herdr refuses the command, and then that hidden click waits for the next press.
-      try { run("layout.show", { id: "rail" }); } catch (e) { console.log(`herdr-signals: rail not shown: ${e}`); }
-    }
+    this.showRail(cx);
+  }
+
+  showRail(cx) {
+    // While the choice holds the field Herdr refuses the command, and then that hidden click waits for the next press.
+    this.unhideRail();
     this.choose(cx, "rail", "show");
+  }
+
+  /** Undoes a click of Herdr's own that hid the rail. */
+  unhideRail() {
+    if (!findNode(layout(), "rail")?.hidden) return;
+    try { run("layout.show", { id: "rail" }); } catch (e) { console.log(`herdr-signals: rail not shown: ${e}`); }
+  }
+
+  /**
+   * The rail's keyboard key. A rail on screen takes it itself. A hidden one hears no command, and one that has never
+   * shown hasn't started: so it is brought back, and handRail asks it through shared state once it is on screen.
+   */
+  reachRail(cx) {
+    if (shared("layout") !== KIT_LAYOUT || !cx) return;
+    if (railShown(layout(), this.chosen())) { run("kit-rail.reach"); return; }
+    this.reachAt = Date.now();
+    this.showRail(cx);
+  }
+
+  /** While cmd-shift-r waits for the rail: asks it to take the keyboard once it is there, and gives up after a while. */
+  handRail(now) {
+    if (now - this.reachAt > REACH_FOR_MS || !this.owns()) { this.reachAt = null; return; }
+    // The choice is off by now, so Herdr takes this where it refused it at the press.
+    if (layoutChoices(this.chosen()).rail === "show") this.unhideRail();
+    if (!railShown(layout(), this.chosen())) return;
+    this.reachAt = null;
+    setShared("kit.railReach", { at: now });
   }
 
   /** Saves one of Scruffy's choices where Herdr's Settings keeps it, so the two always agree. A failure is said on the strip. */
