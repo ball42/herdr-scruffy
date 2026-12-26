@@ -84,6 +84,21 @@ test("strip: the asks count draws twin suns over a dune on Tatooine, the default
   assert.equal(tat.glyph, "☀☀", "the picker shows the text glyph");
 });
 
+test("strip: both drawn suns stay inside the glyph's box", () => {
+  for (const background of ["#14111f", "#fbf5ef"]) {
+    const [tat] = stripCounts({ ...T, background, foreground: "#f", accent: "#a" }, { blocked: 0, done: 0 }, () => {}, 1, 0, () => {}, "tatooine");
+    const glyph = call(call(tat, "child")[1], "child")[1];
+    const [w, h] = [call(glyph, "w")[1], call(glyph, "h")[1]];
+    assert.deepEqual([w, h], [13, 12]);
+    const suns = glyph.calls.filter((c) => c[0] === "child").map((c) => c[1]).slice(0, 2);
+    for (const s of suns) {
+      assert.equal(call(s, "loop"), undefined, "the strip's suns hold still, so where they are drawn is as low as they go");
+      const [left, top, size] = ["left", "top", "size"].map((k) => call(s, k)[1]);
+      assert.ok(left >= 0 && top >= 0 && left + size <= w && top + size <= h, `${left},${top} size ${size} leaves ${w} by ${h}`);
+    }
+  }
+});
+
 test("strip: the asks count shows a fir with a firefly on Endor", () => {
   const t = { ...T, foreground: "#f", accent: "#a" };
   const [hoth] = stripCounts(t, { blocked: 0, done: 0 }, () => {}, 1, 0, () => {}, "hoth");

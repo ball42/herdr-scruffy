@@ -24,7 +24,7 @@ const entry = (label) => ({
   needs: { dark: "#ffe5de", light: "#d76549" },
   asks: "*",
   status: "trial",
-  tones: { glyph: "layered", dark: { orange: "#ffe5de", blue: "#58a6ff", ink: "#0d1117" }, light: { orange: "#d76549", blue: "#0969da", ink: "#ffffff" } },
+  tones: { glyph: "layered", dark: { orange: "#ffe5de", blue: "#58a6ff", ink: "#0d1117", body: "#9ab0c4", sun: "#ffd1bd" }, light: { orange: "#d76549", blue: "#0969da", ink: "#ffffff", body: "#4a6680", sun: "#e8896a" } },
 });
 const sceneFile = (keys) => JSON.stringify(Object.fromEntries(keys.map((k) => [k, entry(k)])));
 const BASE_TREE = () => ({
@@ -197,6 +197,26 @@ test("a scene list that is gone, or that another copy wrote while it polled, is 
   setActiveScenes(null);
 });
 
+test("the note about a dropped scene request goes by itself: its end asks for the redraw", async () => {
+  const { cx, view } = await start({}, { tree: coreTree(), sceneWant: "nowhere" });
+  view.sceneNote = null;
+  host.shared["kit.sceneWant"] = "nowhere";
+  await quiet(cx, 3_000);
+  assert.match(view.sceneNote?.text ?? "", /no scene "nowhere"/);
+  const until = view.sceneNote.at + 8_000;
+  // Nothing draws the strip here, so only the clock can end the note.
+  let ended = null;
+  while (ended === null && host.now < until + 3_000) {
+    const n = cx.notifies;
+    await quiet(cx, 100);
+    if (view.sceneNote === null) ended = { at: host.now, drew: cx.notifies > n };
+  }
+  assert.ok(ended, "still up 3 s after its time");
+  assert.ok(ended.at >= until && ended.at <= until + 1_000, `gone at ${ended.at - until} ms past its time`);
+  assert.ok(ended.drew, "and the strip is asked to draw again in that same step");
+  setActiveScenes(null);
+});
+
 test("a changed scene file updates the second page on the next config tick", async () => {
   const files = { [SCENE_FILE]: sceneFile(["fixture-scene"]) };
   const { cx } = await start(FILE_BLOCK, { tree: coreTree(), files });
@@ -219,7 +239,7 @@ test("a file that turns bad after it loaded drops the second page; the core scen
   await quiet(cx, 11_000);
   assert.equal(host.shared["kit.scene"], "hoth");
   host.shared["kit.sceneWant"] = "fixture-scene";
-  await quiet(cx, 11_000);
+  await quiet(cx, 3_000);
   assert.equal(host.shared["kit.sceneWant"], null, "a request for a scene that is gone is dropped");
   assert.match(view.sceneNote?.text ?? "", /no scene "fixture-scene"/);
   setActiveScenes(null);

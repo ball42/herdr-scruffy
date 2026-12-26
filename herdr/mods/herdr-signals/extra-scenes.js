@@ -8,6 +8,8 @@ import { SCENES } from "./scenes.js";
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const MODES = ["dark", "light"];
 const STATUSES = ["trial", "declined"];
+// What the layered glyph is drawn in (kit-rail/look.js layered): the light, done, the edge, the body and the mover.
+const TONE_KEYS = ["orange", "blue", "ink", "body", "sun"];
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const str = (v) => typeof v === "string" && v !== "";
 
@@ -36,7 +38,7 @@ function entryProblems(key, e, readTheme) {
       const t = e.tones[mode];
       if (!isObj(t)) out.push(`${at}: tones.${mode} is missing`);
       else {
-        for (const k of ["orange", "blue", "ink"]) {
+        for (const k of TONE_KEYS) {
           if (!str(t[k])) out.push(`${at}: tones.${mode}.${k} is missing`);
           else if (!HEX.test(t[k])) out.push(`${at}: tones.${mode}.${k} is not a #rrggbb colour`);
         }
@@ -67,7 +69,7 @@ function entryProblems(key, e, readTheme) {
 /**
  * Check a scene file's parsed JSON. Returns the entries that pass, each a
  * SCENES entry plus `status` ("trial" or "declined") and `tones` ({ glyph?,
- * dark, light }, each with at least orange, blue and ink), and a problem for
+ * dark, light }, each with at least orange, blue, ink, body and sun), and a problem for
  * each entry dropped.
  * @param raw the parsed file
  * @param readTheme (name) => the parsed theme JSON, or null when there is none

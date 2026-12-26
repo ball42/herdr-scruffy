@@ -33,8 +33,10 @@ test("useTheme in the Endor scene swaps orange for moss lemon, keeps blue", () =
   look.useTheme({ background: "#f4f8f4" }, "endor");
   assert.equal(look.ORANGE, "#8b8810");
   assert.equal(look.BLUE, "#0969da");
-  look.useTheme({ background: "#0c1a18" }, "main");
+  look.useTheme({ background: "#f4f8f4" }, "main");
   assert.equal(look.ORANGE, "#8b8810", "an unknown scene key keeps the last tone, not Tatooine's");
+  look.useTheme({ background: "#0c1a18" }, "main");
+  assert.equal(look.ORANGE, "#c9c510", "and that scene's own dark tone on a dark theme");
   look.useTheme({ background: "#0c1a18" }, null);
   assert.equal(look.ORANGE, "#fd9f01", "no scene gets Tatooine's");
 });
@@ -56,6 +58,51 @@ test("Tatooine: twin suns setting over rolling dunes, sinking while unseen", asy
     assert.ok(contrast(t.dune, panel) >= 3, `${mode} dune stands out on the glass`);
     assert.ok(deltaESim(t.dune, t.orange) >= 15, `${mode} dune isn't mistaken for needs-you with deuteranopia`);
   }
+});
+
+/** Each drawn part's box, {left, top, right, bottom}, at both ends of its loops. */
+const boxesOf = (el) => {
+  const last = (k) => el.calls.findLast((c) => c[0] === k)?.[1];
+  const loops = Object.fromEntries(el.calls.filter((c) => c[0] === "loop").map((c) => [c[1], c[2]]));
+  return ["from", "to"].map((end) => {
+    const at = (k, size) => loops[k]?.[end] ?? last(k) ?? last(size) ?? 0;
+    const [left, top] = [at("left"), at("top")];
+    return { left, top, right: left + at("width", "w") + (loops.width || last("w") !== undefined ? 0 : last("size")), bottom: top + at("height", "h") + (loops.height || last("h") !== undefined ? 0 : last("size")) };
+  });
+};
+
+test("both suns stay inside the glyph's box, at the top of their sink and at the bottom", () => {
+  for (const background of ["#14111f", "#fbf5ef"]) {
+    look.useTheme({ background }, "tatooine");
+    for (const pulse of [true, false]) {
+      const g = look.suns(pulse);
+      const [w, h] = ["w", "h"].map((k) => g.calls.find((c) => c[0] === k)[1]);
+      assert.deepEqual([w, h], [16, 14]);
+      const pair = g.calls.filter((c) => c[0] === "child").map((c) => c[1]).slice(0, 2);
+      for (const [i, sun] of pair.entries()) {
+        for (const b of boxesOf(sun)) assert.ok(b.left >= 0 && b.top >= 0 && b.right <= w && b.bottom <= h, `sun ${i}, pulse ${pulse}: ${JSON.stringify(b)} leaves ${w} by ${h}`);
+      }
+    }
+  }
+});
+
+test("Tatooine's pale sun reads as a second sun on either glass, not a lighter needs-you", async () => {
+  const { deltaESim } = await import("../herdr/mods/herdr-signals/colour.js");
+  for (const [mode, panel] of [["dark", "#14111f"], ["light", "#fbf5ef"]]) {
+    const t = look.TONES.tatooine[mode];
+    assert.ok(deltaESim(t.sun, t.orange) >= 23, `${mode}: ${deltaESim(t.sun, t.orange)} from needs-you`);
+    assert.ok(deltaESim(t.sun, panel) >= 23, `${mode}: ${deltaESim(t.sun, panel)} from the glass`);
+  }
+});
+
+test("Hyperspace's burst grows and shrinks round its own centre", () => {
+  look.useTheme({ background: "#0d1117" }, "hyperspace");
+  const burst = look.streaks(true).calls.find((c) => c[0] === "child")[1];
+  const loops = burst.calls.filter((c) => c[0] === "loop");
+  assert.equal(new Set(loops.map((c) => c[2].period)).size, 1, "one beat, or the centre wanders between the ends");
+  for (const b of boxesOf(burst)) assert.deepEqual([(b.left + b.right) / 2, (b.top + b.bottom) / 2], [7, 7], JSON.stringify(b));
+  const still = look.streaks(false).calls.find((c) => c[0] === "child")[1];
+  for (const b of boxesOf(still)) assert.deepEqual([(b.left + b.right) / 2, (b.top + b.bottom) / 2], [7, 7]);
 });
 
 test("Tatooine's glyph on an overlay scene with no glyph of its own still colours its dune", () => {
@@ -323,6 +370,17 @@ test("useTheme keeps the last tone and glyph for an outside key whose full set h
   look.useTheme({ background: "#0d1117" }, "fixture-scene", null);
   assert.equal(look.ORANGE, "#123abc");
   assert.equal(svgOf(kidsOf()[0]), look.glyphLayers("fixture-scene").body, "still its layered glyph");
+  // The theme can turn light or dark in that same moment: the kept scene follows it, with its own colours for that mode.
+  look.useTheme({ background: "#ffffff" }, "late-scene", null);
+  assert.deepEqual([look.ORANGE, look.BLUE, look.INK], ["#d76549", "#0969da", "#ffffff"], "the kept scene's light tones on a light theme");
+  assert.equal(svgOf(kidsOf()[0]), look.glyphLayers("fixture-scene").body, "in the glyph that goes with them");
+  look.useTheme({ background: "#0d1117" }, "late-scene", null);
+  assert.equal(look.ORANGE, "#123abc", "and back");
+  // With the config's own colours over a scene, those are kept for the new mode too.
+  look.useTheme({ background: "#0f1726" }, "hoth", { scene: "hoth", dark: { orange: "#123456" }, light: { orange: "#654321" } });
+  look.useTheme({ background: "#f6f9fc" }, "late-scene", { scene: "other", light: { orange: "#999999" } });
+  assert.equal(look.ORANGE, "#654321");
+  look.useTheme({ background: "#0d1117" }, "fixture-scene", { scene: "fixture-scene", full });
   // A core key with a stray full set ignores it, with its own tones and glyph.
   look.useTheme({ background: "#0d1117" }, "hoth", { scene: "hoth", full });
   assert.equal(look.ORANGE, "#ffe5de");

@@ -30,7 +30,7 @@ export const TONES = {
       },
     },
     light: {
-      orange: "#b35900", blue: "#0969da", sun: "#e8a35a", dune: "#7a4f4a", count: "#9d4d00", badge: "#f6f0ef", ink: "#ffffff",
+      orange: "#b35900", blue: "#0969da", sun: "#f5c000", dune: "#7a4f4a", count: "#9d4d00", badge: "#f6f0ef", ink: "#ffffff",
       models: {
         opus: { fill: "#42248f", ink: "#ffffff" }, sonnet: { fill: "#1a4a4d", ink: "#ffffff" }, haiku: { fill: "#79a970", ink: "#0d1117" },
         fable: { fill: "#d94cc9", ink: "#0d1117" }, codex: { fill: "#67727e", ink: "#ffffff" }, other: { fill: "#623911", ink: "#ffffff" },
@@ -416,6 +416,8 @@ let tone = TONES.tatooine.dark;
 let models = TONES.tatooine.dark.models;
 let scene = "tatooine";
 let glyph = TONES.tatooine.glyph;
+// What useTheme last drew from, for a scene key whose tones haven't arrived: {scene, tones, resolved, carried}.
+let last = { scene: "tatooine", tones: TONES.tatooine, resolved: null, carried: false };
 
 /** Whether a `#rrggbb` background is light (luminance over half). */
 export function isLight(hex) {
@@ -489,11 +491,11 @@ export function quietInk(t, fills) {
 
 /**
  * Pick the tone for theme `t` (from theme()) in scene `sceneKey` (shared
- * "kit.scene"): its scene's (an overlay's scene is drawn from `resolved.full`; until that arrives the last tone stays), Tatooine's for null, with
+ * "kit.scene"): its scene's (an overlay's scene is drawn from `resolved.full`; until that arrives the last scene's stay, in the theme's own mode), Tatooine's for null, with
  * `resolved` (shared "kit.tones": the config's alert colours, resolved by
  * herdr-signals) laid over it, unless it names another scene (a render
- * between herdr-signals' kit.scene and kit.tones writes). Nothing is cached
- * across calls, so a scene or colour change shows on the next render.
+ * between herdr-signals' kit.scene and kit.tones writes). Only that last scene is
+ * kept across calls, so a scene or colour change shows on the next render.
  * `here` (shared "kit.here") gives the focused card's fill, so PILL_INK reads on it too.
  */
 export function useTheme(t, sceneKey = null, resolved = null, here = null) {
@@ -502,17 +504,21 @@ export function useTheme(t, sceneKey = null, resolved = null, here = null) {
   // A scene outside TONES (an overlay's) is drawn from `resolved.full`, which names it.
   const carried = !Object.hasOwn(TONES, sceneKey) && resolved?.scene === sceneKey && resolved.full && typeof resolved.full === "object" ? resolved.full : null;
   // A key outside TONES whose tones haven't arrived yet (kit.tones follows kit.scene) keeps what was drawn last, never Tatooine.
-  if (!carried && sceneKey != null && !Object.hasOwn(TONES, sceneKey)) return;
-  scene = carried || Object.hasOwn(TONES, sceneKey) ? sceneKey : "tatooine";
-  const tones = carried ?? TONES[scene] ?? TONES.tatooine;
+  // The theme may have turned light or dark in the same moment, so the mode is still picked below.
+  if (carried || sceneKey == null || Object.hasOwn(TONES, sceneKey)) {
+    const key = sceneKey ?? "tatooine";
+    const mine = resolved && (resolved.scene === undefined || resolved.scene === key);
+    last = { scene: key, tones: carried ?? TONES[key], resolved: mine ? resolved : null, carried: Boolean(carried) };
+  }
+  scene = last.scene;
+  const tones = last.tones;
   glyph = tones.glyph;
   const mode = isLight(t?.background) ? "light" : "dark";
-  const mine = resolved && (resolved.scene === undefined || resolved.scene === scene);
-  const over = mine && typeof resolved[mode] === "object" ? resolved[mode] : null;
+  const over = typeof last.resolved?.[mode] === "object" ? last.resolved[mode] : null;
   tone = over ? { ...tones[mode], ...over } : tones[mode];
-  // A carried scene need only name orange, blue and ink: its glyph's body and sun take the blue and orange,
-  // and the suns glyph it falls back to draws its dune in a neutral grey, never a state colour.
-  if (carried) tone = { body: tone.blue, sun: tone.orange, dune: mode === "light" ? "#6e7781" : "#8b949e", ...tone };
+  // A carried scene names its body and sun (extra-scenes.js), and never a dune: the suns glyph draws that in a
+  // neutral grey, never a state colour. The blue and orange stand in should a body or sun not come.
+  if (last.carried) tone = { body: tone.blue, sun: tone.orange, dune: mode === "light" ? "#6e7781" : "#8b949e", ...tone };
   ORANGE = tone.orange; BLUE = tone.blue; INK = tone.ink;
   // An overlay's scene may name no model tones: Tatooine's stand in.
   models = tone.models ?? TONES.tatooine[mode].models;
@@ -849,11 +855,11 @@ export function temple(pulse) {
     .child(svg(TEMPLE_SVG).absolute().left(0).top(0).size(14).text_color(tone.stone));
 }
 
-/** Hyperspace: a starburst whose rays stretch while unseen, as if the jump is about to drop out. */
+/** Hyperspace: a starburst whose rays stretch from its centre while unseen, as if the jump is about to drop out. */
 export function streaks(pulse) {
   const burst = svg(BURST_SVG).absolute().left(0).top(0).size(14).text_color(ORANGE);
   return div().relative().flex_none().w(14).h(14)
-    .child(pulse ? burst.loop("width", { from: 10, to: 14, period: 1600 }).loop("height", { from: 10, to: 14, period: 1600 }) : burst);
+    .child(pulse ? ["left", "top"].reduce((el, side) => el.loop(side, { from: 2, to: 0, period: 1600 }), burst.loop("width", { from: 10, to: 14, period: 1600 }).loop("height", { from: 10, to: 14, period: 1600 })) : burst);
 }
 
 /** Kessel: an open spiral that turns and brightens while unseen, winding in. */
