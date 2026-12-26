@@ -120,7 +120,7 @@ test("Herdr's own actions read in plain words", () => {
 
 test("every key Herdr ships with has words of its own, none the humanised guess", () => {
   const args = { "pane.split": ["right", "down"], "pane.go": ["left", "right", "up", "down"], "pane.swap": ["left", "right", "up", "down"], "pane.resize": ["left", "right", "up", "down"], "tab.select": ["1", "9"], "space.select": ["1", "9"], "mod.open": ["picker"], "layout.toggle": ["sidebar"] };
-  const plain = ["app.quit", "app.hide", "app.hide_others", "app.palette", "app.settings", "app.help", "app.zoom_in", "app.zoom_out", "app.zoom_reset", "tab.new", "tab.close", "tab.next", "tab.prev", "tab.rename",
+  const plain = ["app.reset", "app.quit", "app.hide", "app.hide_others", "app.palette", "app.settings", "app.help", "app.zoom_in", "app.zoom_out", "app.zoom_reset", "tab.new", "tab.close", "tab.next", "tab.prev", "tab.rename",
     "space.new", "space.next", "space.prev", "space.rename", "agent.next", "agent.prev", "layout.switch", "pane.close", "pane.zoom", "window.minimize",
     "terminal.select_all", "terminal.search", "terminal.copy", "terminal.paste", "terminal.paste_image", "send:\x1bb", "send:\x1bf", "send:\x17", "send:\x01", "send:\x05", "send:\x15"];
   for (const a of [...plain, ...Object.entries(args).flatMap(([n, l]) => l.map((x) => `${n}:${x}`))]) assert.ok(hasWords(a), a);
@@ -137,6 +137,19 @@ test("cmd-shift-s reads as switching to scruffy, apart from the plain layout key
   for (const bad of [null, "{", "[]", '{"global": 3}', '{"global": {"cmd-shift-s": null}}']) assert.equal(namedArgs(bad).size, 0);
   // The file's word counts only for the command keys() reports there.
   assert.equal(buildSheet([k("cmd-shift-s", "tab.new")], "", false, namedArgs(file))[0].title, "On the rail");
+});
+
+// As Herdr 0.1.21 reports one, seen in a window: the whole binding as JSON, not the command alone.
+test("a binding Herdr reports as JSON reads as its command and value, sharing too", () => {
+  const json = (command, args) => JSON.stringify({ command, args });
+  const list = [k("cmd-shift-s", json("layout.switch", { name: "scruffy" })), k("cmd-1", json("tab.select", { index: 2 })), k("cmd-2", json("tab.new", { name: "a", folder: "/b" })), k("cmd-3", json("layout.switch", { name: "acme" }))];
+  for (const named of [new Map(), namedArgs(JSON.stringify(kitKeys()))]) {
+    const rows = buildSheet(list, "", false, named).flatMap((s) => s.rows).filter((r) => !r.rail);
+    assert.deepEqual(rows.map((r) => [r.label, r.chords[0]]), [["Switch to scruffy", "cmd-shift-s"], ["Go to tab 2", "cmd-1"], ["New tab", "cmd-2"], ["Switch to acme", "cmd-3"]]);
+  }
+  assert.equal(buildSheet(list)[0].rows[0].label, "Switch to scruffy", "in the kit's own section");
+  assert.doesNotMatch(JSON.stringify(buildSheet(list, "", true)), /acme|\/b|\{\\"/);
+  for (const odd of ["{", "{}", '{"command":3}', "[1]"]) assert.doesNotThrow(() => buildSheet([k("cmd-9", odd)]));
 });
 
 test("sharing: a name inside a binding is hidden, the kit's own and Herdr's plain ones stay", () => {

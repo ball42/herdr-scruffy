@@ -104,6 +104,7 @@ const HERDR_LABELS = {
   "layout.switch": "Switch to the next layout", "layout.toggle:sidebar": "Show or hide the sidebar", "layout.reset": "Put the layout back as it shipped",
   "mod.open:picker": "Go to a tab, space or agent",
   "app.quit": "Quit Herdr", "app.hide": "Hide Herdr", "app.hide_others": "Hide other apps", "app.show_all": "Show all apps", "app.restart": "Restart Herdr",
+  "app.reset": "Set your layout and keys aside, for Herdr's own screen",
   "app.palette": "Find any command by name", "app.settings": "Open Settings", "app.help": "Show Herdr's own list of keys", "app.welcome": "Show the welcome again",
   "app.whats_new": "Show what's new in Herdr", "app.feedback": "Send feedback about Herdr", "app.check_updates": "Check for a newer Herdr", "app.update": "Restart into the new Herdr",
   "app.zoom_in": "Make everything bigger", "app.zoom_out": "Make everything smaller", "app.zoom_reset": "Back to normal size",
@@ -164,6 +165,15 @@ export function namedArgs(text) {
   }
   return out;
 }
+/** A binding with arguments, which Herdr's keys() may give whole as JSON: "command:value" for one plain argument, else the command. */
+function unpacked(action) {
+  if (!action.startsWith("{")) return action;
+  let b = null;
+  try { b = JSON.parse(action); } catch { /* shown as it came */ }
+  if (typeof b?.command !== "string") return action;
+  const values = Object.values(b.args ?? {});
+  return values.length === 1 && ["string", "number"].includes(typeof values[0]) ? `${b.command}:${values[0]}` : b.command;
+}
 const placeOf = (section, chord) => `${scopeOf(section)} ${chordCaps(chord).join("")}`;
 
 const HERDR_GROUPS = [
@@ -219,7 +229,7 @@ export function buildSheet(list, query = "", share = false, named = new Map()) {
     const [name, value] = split(action);
     return share && value.startsWith("#") ? HIDDEN_VALUES[name] ?? herdrLabel(name) : herdrLabel(action);
   };
-  const all = (Array.isArray(list) ? list : []).filter((k) => k && typeof k.action === "string" && typeof k.keys === "string").map(full).map(hide);
+  const all = (Array.isArray(list) ? list : []).filter((k) => k && typeof k.action === "string" && typeof k.keys === "string").map((k) => ({ ...k, action: unpacked(k.action) })).map(full).map(hide);
   const kit = all.filter((k) => isKitAction(k.action));
   const rest = all.filter((k) => !isKitAction(k.action));
   const sections = [{ title: "Scruffy", rows: merge(kit, kitLabel) }];

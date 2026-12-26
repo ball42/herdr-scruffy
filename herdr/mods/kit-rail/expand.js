@@ -408,8 +408,10 @@ export class OpenCard {
     if (f?.terminal) this.back = { pane: f.pane, terminal: f.terminal };
   }
 
+  /** Gives the keyboard back: to the terminal you're in, which a click on a tab may have changed since the card opened, else the saved one. */
   goBack() {
-    const b = this.back;
+    const f = focused();
+    const b = f?.terminal ? { pane: f.pane, terminal: f.terminal } : this.back;
     this.back = null;
     this.wentBack = Date.now();
     if (b?.pane) run("pane.focus", { pane: b.pane });
