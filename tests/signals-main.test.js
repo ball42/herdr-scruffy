@@ -12,7 +12,7 @@ const { SCENES, activeScenes, setActiveScenes } = await import("../herdr/mods/he
 
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const themeText = (n) => readFileSync(new URL(`../herdr/themes/${n}.json`, import.meta.url), "utf8");
 const SCENE_FILE = "/overlay/scenes.json";
@@ -143,6 +143,57 @@ test("kit.tones carries the full tone set for a scene outside core's, and only t
   setActiveScenes(null);
   await start({}, { tree: coreTree() });
   assert.equal(host.shared["kit.tones"].full, undefined, "a core scene publishes no full set");
+  setActiveScenes(null);
+});
+
+/** How often the scene list is built and turned to text while `fn` runs: each scene's label is read once a build. */
+async function sceneWork(view, fn) {
+  const work = { built: 0, stringified: 0 };
+  const label = SCENES.hoth.label, text = JSON.stringify;
+  Object.defineProperty(SCENES.hoth, "label", { configurable: true, enumerable: true, get() { work.built++; return label; } });
+  JSON.stringify = (v, ...rest) => { if (Array.isArray(v) && v[0]?.thumbs) work.stringified++; return text(v, ...rest); };
+  try { await fn(); } finally {
+    JSON.stringify = text;
+    Object.defineProperty(SCENES.hoth, "label", { configurable: true, enumerable: true, writable: true, value: label });
+  }
+  return work;
+}
+
+test("the scene list is built and compared only when the scenes, the look or the colours change", async () => {
+  const CONFIG = "/home/test/.config/herdr-kit/config.json";
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree(), files: { [SCENE_FILE]: sceneFile(["fixture-scene"]), [CONFIG]: "{}" } });
+  let passes = 0;
+  const step = view.applyStep;
+  view.applyStep = function (...a) { passes++; return step.apply(this, a); };
+  assert.deepEqual(await sceneWork(view, () => quiet(cx, 60_000)), { built: 0, stringified: 0 });
+  assert.ok(passes >= 10, `${passes} passes`);
+  for (const [what, change] of [
+    ["config", () => { host.files[CONFIG] = JSON.stringify({ alert_colors: { scenes: { hoth: { needs: "#ffd84d" } } } }); }],
+    ["the scene file", () => { host.files[SCENE_FILE] = sceneFile(["fixture-scene", "fixture-two"]); }],
+  ]) {
+    const before = host.shared["kit.scenes"];
+    change();
+    const work = await sceneWork(view, () => quiet(cx, 60_000));
+    assert.ok(work.built >= 1 && work.built <= 2, `${what}: built ${work.built} times`);
+    assert.notDeepEqual(host.shared["kit.scenes"], before, what);
+  }
+  assert.equal(host.shared["kit.scenes"].find((s) => s.key === "hoth").needs.dark, "#ffd84d");
+  setActiveScenes(null);
+});
+
+test("a scene list that is gone, or that another copy wrote while it polled, is put right", async () => {
+  const { cx, view } = await start(FILE_BLOCK, { tree: coreTree(), files: { [SCENE_FILE]: sceneFile(["fixture-scene"]) } });
+  host.shared["kit.scenes"] = null;
+  await quiet(cx, 11_000);
+  assert.deepEqual(keys(host.shared["kit.scenes"]), [...CORE, "fixture-scene"]);
+  host.shared["kit.poller"] = { owner: "other", at: host.now };
+  await quiet(cx, 5_000);
+  assert.equal(view.stoodDown, true);
+  host.shared["kit.scenes"] = host.shared["kit.scenes"].slice(0, -1); // the other copy closed before it read the scene file
+  host.shared["kit.poller"] = null;
+  await quiet(cx, 11_000);
+  assert.equal(view.stoodDown, false);
+  assert.deepEqual(keys(host.shared["kit.scenes"]), [...CORE, "fixture-scene"]);
   setActiveScenes(null);
 });
 
