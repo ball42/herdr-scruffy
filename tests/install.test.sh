@@ -671,7 +671,7 @@ if [ ! -e "$HERDR_APP_HOME/layouts/scruffy.json" ] && [ ! -e "$HOME/.config/herd
 else
   fail "uninstall removes scruffy.json, layout-focus-scruffy.json, sizes.json, rotate.json, scene-favorites.json and hooks-away.json"
 fi
-if [ ! -e "$HOME/.config/herdr-kit/glyphs-seen" ]; then
+if [ ! -e "$HOME/.config/herdr-kit/glyphs-seen" ] && [ ! -e "$HOME/.config/herdr-kit/pictures-seen" ]; then
   pass "uninstall removes the glyph record"
 else
   fail "uninstall removes the glyph record"
@@ -1651,6 +1651,29 @@ else
   fail "no private/: changed glyph art behind a link asks for a restart"
 fi
 mv "$PUB/mover.keep" "$PUB/herdr/glyphs/small-moon-mover.svg"
+"$PUB/install.sh" --no-hooks >/dev/null 2>&1
+# so does a redrawn scene picture, once; a picture under a new name was never drawn, so it asks for nothing
+SHOWN="Quit and reopen Herdr, so it shows the scene pictures as they are now."
+cp "$PUB/herdr/backgrounds/bespin.jpg" "$PUB/herdr/backgrounds/brand-new.jpg"
+OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
+if ! echo "$OUT" | grep -q "reopen Herdr"; then pass "pictures: a new one asks for no restart"; else fail "pictures: a new one asks for no restart"; echo "$OUT" | tail -4; fi
+rm "$PUB/herdr/backgrounds/brand-new.jpg"
+cp "$PUB/herdr/backgrounds/bespin.jpg" "$PUB/bespin.keep"
+echo redrawn >> "$PUB/herdr/backgrounds/bespin.jpg"
+OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
+AGAIN="$("$PUB/install.sh" --no-hooks 2>&1)"
+if [ "$(echo "$OUT" | grep -cxF "  1. $SHOWN")" = "1" ] && ! echo "$OUT" | grep -q "^restart Herdr" && ! echo "$AGAIN" | grep -q "reopen Herdr"; then
+  pass "pictures: one redrawn behind its link asks for a restart, once"
+else
+  fail "pictures: one redrawn behind its link asks for a restart, once"; echo "$OUT" | tail -4
+fi
+mv "$PUB/bespin.keep" "$PUB/herdr/backgrounds/bespin.jpg"
+OUT="$(HERDR_KIT_UPDATE=1 "$PUB/install.sh" 2>&1)"
+if [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to show the scene pictures as they are now" ]; then pass "pictures: an update prints the line the updater reads"; else fail "pictures: an update prints the line the updater reads"; echo "$OUT" | tail -4; fi
+# an install from before the record can't tell what changed, so it asks once
+rm "$HOME/.config/herdr-kit/pictures-seen"
+OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
+if echo "$OUT" | grep -qF "$SHOWN" && [ -f "$HOME/.config/herdr-kit/pictures-seen" ]; then pass "pictures: with no record yet it asks once"; else fail "pictures: with no record yet it asks once"; fi
 
 # a link left by an older private override, whose file is gone with private/: check flags it, install puts the kit's picture back
 ln -sf "$PUB/private/herdr/backgrounds/small-moon.jpg" "$HERDR_APP_HOME/backgrounds/small-moon.jpg"
@@ -1739,6 +1762,16 @@ if [ "$(readlink "$HERDR_APP_HOME/backgrounds/bespin.jpg")" = "$OVPIC" ] \
 else
   fail "an overlay outside the checkout keeps its picture override"
 fi
+# the kit's own picture linked where the overlay has one is drift, counted once
+ln -sfn "$REPO/herdr/backgrounds/bespin.jpg" "$HERDR_APP_HOME/backgrounds/bespin.jpg"
+OUT="$(HERDR_KIT_PRIVATE="$OV/install.sh" "$REPO/install.sh" --check --verbose </dev/null 2>&1)"; RC=$?
+if [ $RC -eq 1 ] && [ "$(echo "$OUT" | grep -c "bespin.jpg")" = "3" ] \
+  && echo "$OUT" | grep -qxF "DRIFT $HERDR_APP_HOME/backgrounds/bespin.jpg (the kit's own, not the overlay's: rerun ./install.sh)" \
+  && echo "$OUT" | tail -n 1 | grep -q '^! 1 drift: backgrounds/bespin.jpg · '; then
+  pass "the kit's own picture where the overlay has one is drift"
+else
+  fail "the kit's own picture where the overlay has one is drift"; echo "$OUT" | grep "bespin\|drift"
+fi
 
 # An unknown argument (a typo, the old --export, a stray word, two modes) prints the usage and
 # exits 2 before touching anything: HOME and HERDR_APP_HOME list the same before and after.
@@ -1805,6 +1838,24 @@ if [ $RC -eq 0 ] && echo "$OUT" | tail -n 1 | grep -qE "$SUMMARY_OK" && [ "$(ech
 else
   fail "check: a clean run is a few lines and a summary, --verbose lists the ok lines"
 fi
+# The feature report (tests/readiness.test.js) sits above the summary, and changes neither the count nor the exit code.
+if echo "$OUT" | grep -qxF "Features that need something outside Herdr:" && echo "$OUT" | grep -q "^  ? can't tell  Names and questions: " \
+  && echo "$OUT" | grep -q "^  – off .*Jira.*--verbose" && echo "$VOUT" | grep -q "^  – off         Jira: addons doesn't list kit-jira"; then
+  pass "check: it reports what each feature needs"
+else
+  fail "check: it reports what each feature needs"; echo "$OUT"
+fi
+mkdir -p "$HOME/.codex"
+echo '{"addons":["kit-jira"],"acli":"/nowhere/acli","run_cards":true}' > "$HOME/.config/herdr-kit/config.json"
+echo '{nope' > "$HOME/.codex/hooks.json"
+OUT2="$("$REPO/install.sh" --check </dev/null 2>&1)"
+if echo "$OUT2" | grep -q "^  ! missing     Jira: " && echo "$OUT2" | grep -q "^  ! missing     Run cards from Codex: Codex's hooks.json isn't valid" \
+  && echo "$OUT2" | grep -q "^  ! missing     Run cards from Claude Code: "; then
+  pass "check: the report names a missing acli, a broken hooks.json and a missing card hook"
+else
+  fail "check: the report names a missing acli, a broken hooks.json and a missing card hook"; echo "$OUT2"
+fi
+rm -r "$HOME/.codex"; cp "$REPO/config.example.json" "$HOME/.config/herdr-kit/config.json"
 # The summary's ok count is the number of ok lines --verbose prints.
 n_verbose="$(echo "$VOUT" | grep -c '^ok ')"
 if echo "$OUT" | tail -n 1 | grep -q "^✓ $n_verbose ok "; then pass "check: the summary counts every ok line"; else fail "check: the summary counts every ok line ($n_verbose)"; fi
@@ -1832,6 +1883,7 @@ case "$1" in
     echo "ok    $HERDR_APP_HOME/backgrounds/bespin.jpg"
     echo "ok    $HOME/overlay-thing (an overlay check)"
     echo "note  an overlay remark"
+    printf 'feature\tstale\tTickets\tlast read 3 days ago\topen it\n'
     [ -f "$HOME/overlay-drift" ] && echo "DRIFT $HOME/.config/herdr-kit/config.json (overlay says so)"
     [ -f "$HOME/overlay-same" ] && echo "DRIFT $HERDR_APP_HOME/mods/kit-tabs"
     if [ -f "$HOME/overlay-warn" ]; then
@@ -1851,6 +1903,7 @@ n_verbose="$(echo "$VOUT" | grep -c '^ok ')"
 if [ $RC -eq 0 ] && [ "$(echo "$VOUT" | grep -c 'backgrounds/bespin.jpg')" = "1" ] \
   && echo "$VOUT" | grep -qxF "ok    $HOME/overlay-thing (an overlay check)" \
   && ! echo "$OUT" | grep -q "overlay-thing" && echo "$OUT" | grep -qxF "note  an overlay remark" \
+  && echo "$OUT" | grep -qxF "  ⟳ stale       Tickets: last read 3 days ago" \
   && echo "$OUT" | tail -n 1 | grep -q "^✓ $n_verbose ok · 0 drift"; then
   pass "overlay check: its ok lines counted, an override listed once, other lines pass through"
 else
