@@ -18,8 +18,8 @@ const entry = () => ({
   status: "trial",
   tones: {
     glyph: "layered",
-    dark: { orange: "#ffe5de", blue: "#58a6ff", ink: "#0d1117" },
-    light: { orange: "#d76549", blue: "#0969da", ink: "#ffffff" },
+    dark: { orange: "#ffe5de", blue: "#58a6ff", ink: "#0d1117", body: "#9ab0c4", sun: "#ffd1bd" },
+    light: { orange: "#d76549", blue: "#0969da", ink: "#ffffff", body: "#4a6680", sun: "#e8896a" },
   },
 });
 
@@ -93,12 +93,23 @@ test("a theme that can't be read drops the entry", () => {
   assert.match(r.problems[0], /theme nope-night not found/);
 });
 
-test("tones need dark and light objects with orange, blue and ink", () => {
-  const e = entry();
-  delete e.tones.light.ink;
-  const r = validateScenes({ "fixture-scene": e }, readTheme);
-  assert.deepEqual(r.scenes, {});
-  assert.match(r.problems[0], /tones\.light/);
+test("tones need dark and light objects with every colour a layered glyph is drawn in", () => {
+  for (const mode of ["dark", "light"]) {
+    for (const k of ["orange", "blue", "ink", "body", "sun"]) {
+      const e = entry();
+      delete e.tones[mode][k];
+      const r = validateScenes({ "fixture-scene": e }, readTheme);
+      assert.deepEqual(r.scenes, {});
+      assert.deepEqual(r.problems, [`extra scene "fixture-scene": tones.${mode}.${k} is missing`]);
+    }
+  }
+});
+
+test("the docs' example scene names every tones colour the check asks for", () => {
+  const docs = readFileSync(new URL("../docs/addons.md", import.meta.url), "utf8");
+  const example = JSON.parse(/```json\n(\{\s*"example-dusk"[\s\S]*?\n\})\n```/.exec(docs)[1])["example-dusk"];
+  // Its themes are made up, so only the theme check may speak.
+  assert.deepEqual(validateScenes({ "example-dusk": example }, () => null).problems.filter((p) => !/theme .* not found/.test(p)), []);
 });
 
 test("a non-object raw gives no scenes and one problem", () => {
@@ -131,12 +142,12 @@ test("a theme whose done differs from DONE drops the entry", () => {
 });
 
 test("each tones colour must be #rrggbb", () => {
-  for (const k of ["orange", "blue", "ink"]) {
+  for (const k of ["orange", "blue", "ink", "body", "sun"]) {
     const e = entry();
     e.tones.dark[k] = "red";
     const r = validateScenes({ "fixture-scene": e }, readTheme);
     assert.deepEqual(r.scenes, {}, k);
-    assert.match(r.problems.join(), new RegExp(`tones\\.dark\\.${k}`));
+    assert.match(r.problems.join(), new RegExp(`tones\\.dark\\.${k} is not a #rrggbb colour`));
   }
 });
 

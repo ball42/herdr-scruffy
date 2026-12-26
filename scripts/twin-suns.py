@@ -325,8 +325,7 @@ def day():
     # heat shimmer at the far mouth: faint wavering bright lines over the distant dunes
     lay, d = new_layer((255, 240, 225))
     for i in range(7):
-        y = H * (0.525 + i * 0.008)
-        y += H * 0.05
+        y = H * (0.525 + i * 0.008) + H * 0.05
         pts = [(x, y + 2.5 * S * math.sin(x / (38 * S) + i * 1.7)) for x in range(int(W * 0.2), int(W * 0.8), 6)]
         d.line(pts, fill=(255, 240, 225, 46 - i * 5), width=max(1, int(2 * S)))
     img.alpha_composite(blur(lay, 2.2 * S))

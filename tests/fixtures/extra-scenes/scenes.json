@@ -9,8 +9,8 @@
     "status": "trial",
     "tones": {
       "glyph": "layered",
-      "dark": { "orange": "#ffe5de", "blue": "#58a6ff", "ink": "#0d1117" },
-      "light": { "orange": "#d76549", "blue": "#0969da", "ink": "#ffffff" }
+      "dark": { "orange": "#ffe5de", "blue": "#58a6ff", "ink": "#0d1117", "body": "#9ab0c4", "sun": "#ffd1bd" },
+      "light": { "orange": "#d76549", "blue": "#0969da", "ink": "#ffffff", "body": "#4a6680", "sun": "#e8896a" }
     }
   }
 }

@@ -15,7 +15,7 @@ export const SCENES = {
     needs: { dark: "#fd9f01", light: "#b35900" },
     asks: "suns",
     // The drawn strip glyph's own colours, the same as kit-rail look.js TONES.tatooine (tests/strip.test.js).
-    strip: { dark: { sun: "#fff1d6", dune: "#a8714f" }, light: { sun: "#e8a35a", dune: "#7a4f4a" } },
+    strip: { dark: { sun: "#fff1d6", dune: "#a8714f" }, light: { sun: "#f5c000", dune: "#7a4f4a" } },
   },
   endor: {
     label: "Endor",

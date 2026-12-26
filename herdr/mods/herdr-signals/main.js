@@ -159,6 +159,7 @@ const LEAVE_BUTTON = { id: "leave-retired", glyph: "→", label: "open scruffy",
 const RUNSTATE_PRUNE_MS = 3_600_000;
 const CONFIG_RELOAD_MS = 10_000;
 const LAND_CHECK_MS = 150;
+const SCENE_NOTE_MS = 8_000; // how long the strip says why a scene request changed nothing
 // The copy that polls (standsDown, poller.js): {owner: its copyId, at}.
 const POLLER_KEY = "kit.poller";
 const LAYOUT_READ_TIMEOUT_MS = 5000;
@@ -406,6 +407,7 @@ export default class Signals extends View {
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.railOrderWant")) this.chooseRailOrder();
         else this.dropOrderNote();
+        if (this.dropSceneNote()) cx.notify();
         if (shared("kit.hooksAway") && !this.hooksAwaySaved) { this.saveHooksAway(); cx.notify(); }
         // A card opened or closed on the rail holds its row, or lets it go.
         if (openCard(shared("kit.railOpen")) !== this.railCard) { this.railCard = openCard(shared("kit.railOpen")); this.placeRail(); }
@@ -1430,6 +1432,13 @@ export default class Signals extends View {
     const next = chooseRailOrder(this.railOrder, want, this.railOrderCfg);
     if (next !== this.railOrder) this.setRailOrder(next, true);
     if (why || shared("kit.railOrderNote")) setShared("kit.railOrderNote", why && { ...why, at: Date.now() });
+  }
+
+  /** Ends the strip's note about a scene request once its time is up; true when it did, so the caller asks for the redraw. */
+  dropSceneNote() {
+    if (!this.sceneNote || Math.abs(Date.now() - this.sceneNote.at) < SCENE_NOTE_MS) return false;
+    this.sceneNote = null;
+    return true;
   }
 
   /** The line about a press that moved nothing goes by itself. */
@@ -2836,7 +2845,7 @@ export default class Signals extends View {
     const s = summary(this.model?.agents ?? agents());
     const parts = [];
     // A layout or scene-picker problem first; config.json's come after the counts and stay until it is fixed.
-    if (this.sceneNote && Date.now() - this.sceneNote.at > 8000) this.sceneNote = null;
+    this.dropSceneNote();
     const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? (this.appearanceUnsaved ? "herdr-signals: appearance not saved" : null) ?? this.sceneProblem();
     if (problem) parts.push(div().text_color(t.muted).child(problem));
     // Clicking a count does what cmd-shift-u does.
