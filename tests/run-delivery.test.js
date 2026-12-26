@@ -24,7 +24,7 @@ const realNow = Date.now;
 const realLog = console.log;
 Date.now = () => host.now;
 const homes = [];
-test.after(() => { Date.now = realNow; console.log = realLog; for (const h of homes) rmSync(h, { recursive: true, force: true }); });
+process.on("exit", () => { Date.now = realNow; console.log = realLog; for (const h of homes) rmSync(h, { recursive: true, force: true }); });
 
 // --- the runner, under a real zsh ---
 

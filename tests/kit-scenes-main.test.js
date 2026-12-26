@@ -14,7 +14,7 @@ const { default: KitScenes } = await import("../herdr/mods/kit-scenes/main.js");
 const PANELS = JSON.parse(readFileSync(new URL("./fixtures/theme-panels.json", import.meta.url), "utf8"));
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 /** themes() as Herdr gives it: each scene theme's panels and the colours its file names. */
 const THEMES = Object.values(SCENES).flatMap((s) => Object.values(s.theme)).map((name) => {

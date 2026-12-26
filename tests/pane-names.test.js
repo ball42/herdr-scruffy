@@ -14,7 +14,7 @@ const { default: Signals } = await import("../herdr/mods/herdr-signals/main.js")
 
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const AGENT = { pane: "p1", terminal: "t1", tab: "b1", cwd: "/w", focused: true };
 const OTHER = { pane: "p2", terminal: "t2", tab: "b2", cwd: "/x", focused: false };

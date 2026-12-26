@@ -8,7 +8,7 @@ const realNow = Date.now;
 const realLog = console.log;
 Date.now = () => host.now;
 console.log = () => {};
-test.after(() => { Date.now = realNow; console.log = realLog; });
+process.on("exit", () => { Date.now = realNow; console.log = realLog; });
 
 const S1 = "11111111-2222-4333-8444-555555555555";
 const KIT = "/home/test/.config/herdr-kit";

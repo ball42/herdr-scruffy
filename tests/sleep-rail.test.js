@@ -7,7 +7,7 @@ const { default: Rail } = await import("../herdr/mods/kit-rail/main.js");
 const { maskModel } = await import("../herdr/mods/kit-rail/look.js");
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const MIN = 60_000;
 const agent = (over = {}) => ({

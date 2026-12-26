@@ -188,10 +188,10 @@ const UPDATE_CHECK_KEY = "kit.updateCheck"; // the check key's answer for kit-up
 const passes = (status) => status === null || status === 429 || status >= 500;
 
 export default class Signals extends View {
-  init(initProps, cx) {
+  init(_props, cx) {
     // The scene file the block's props name (the overlay's extra scenes), or "core" for none.
-    // A layout block's props come from props(): Herdr hands init() no props for a layout block.
-    const blockProps = props() ?? initProps;
+    // A layout block's props come from props(): Herdr hands init() none (tests/check-init.test.js).
+    const blockProps = props();
     this.scenesProp = typeof blockProps?.scenes === "string" && blockProps.scenes !== "" ? blockProps.scenes : "core";
     // A copy started by an old second kit layout (its props name a layout other than KIT_LAYOUT) is retired:
     // it publishes and writes nothing, so it can't disown or undress the one layout.
@@ -231,6 +231,7 @@ export default class Signals extends View {
     if (!checking()) setShared(ADDON_KEYS.since, this.started);
     // Module state outlives a copy: the extras this copy loaded from the scene file (null until it loads), set on every entry (useScenes).
     this.sceneSet = null;
+    this.scenesFrom = null; // what kit.scenes was last built from (publishConfigKeys)
     this.useScenes();
     // The scene picker (kit-scenes) can't import SCENES, so it reads them from here (again on each config change).
     // The core scenes are listed at once; the file's come on its first good read.
@@ -1201,6 +1202,7 @@ export default class Signals extends View {
     const holder = pollerOwner(claim);
     if (down !== this.stoodDown) {
       this.stoodDown = down;
+      this.scenesFrom = null; // the copy that polled meanwhile may have left another list
       console.log(down ? `herdr-signals: copy ${this.copyId} stands down; copy ${holder} polls` : `herdr-signals: copy ${this.copyId} polls again`);
     }
     return down;
@@ -1220,8 +1222,14 @@ export default class Signals extends View {
   publishConfigKeys() {
     if (!this.owns() || !this.cfg) return;
     this.useScenes();
-    const list = withLook(sceneList(activeScenes(), this.cfg.alert_colors), this.look);
-    if (JSON.stringify(shared("kit.scenes") ?? null) !== JSON.stringify(list)) setShared("kit.scenes", list);
+    // Every apply pass comes here, so the scene list is built again only for another scene set, config or look
+    // (each a new object when it is read), or when it is gone.
+    const from = [this.sceneSet, this.cfg, this.look];
+    if (!shared("kit.scenes") || !this.scenesFrom || from.some((v, i) => v !== this.scenesFrom[i])) {
+      const list = withLook(sceneList(activeScenes(), this.cfg.alert_colors), this.look);
+      if (JSON.stringify(shared("kit.scenes") ?? null) !== JSON.stringify(list)) setShared("kit.scenes", list);
+      this.scenesFrom = from;
+    }
     const pipe = typeof this.cfg.run_log_pipe === "string" ? this.cfg.run_log_pipe.trim() : "";
     if ((shared("kit.runLogPipe") ?? "") !== pipe) setShared("kit.runLogPipe", pipe);
     const mode = validArrowMode(this.cfg.alert_arrow).mode;

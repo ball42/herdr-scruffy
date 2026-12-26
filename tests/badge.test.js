@@ -32,7 +32,7 @@ test("badgeStep: calls only on a change; the first step always calls, so off cle
 // herdr-signals under the stub.
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const CONFIG = "/home/test/.config/herdr-kit/config.json";
 const BASE_TREE = () => ({

@@ -14,7 +14,7 @@ const { previewRows, previewView } = await import("../herdr/mods/kit-preview/pre
 
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const CMD = "cd ~/code/weather-app\n# test first\n\nnpm test -- radar\n  --reporter dot";
 const ONE = { id: "r1", label: "Test and build", command: CMD, state: null };

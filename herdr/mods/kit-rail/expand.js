@@ -4,7 +4,7 @@
 // I/O; the functions above it only draw, from the OpenCard passed as `rail`.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { checking, exec, focused, home, readTextFile, run, setShared, settings, shared, writeTextFile } from "herdr";
+import { checking, exec, focused, home, panes, readTextFile, run, setShared, settings, shared, terminalRows, terminals, writeTextFile } from "herdr";
 import { BLUE, INK, ORANGE, PILL_INK, canCompact, compactPill, copyCommand, outline, pill, replyBlock, settleSet } from "./look.js";
 import { stoppedPills } from "./stuck.js";
 import { OPEN_PAD, hereFill, hereOutline, openFill } from "./here.js";
@@ -17,6 +17,7 @@ import {
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 import { COMPACT_WORDS, failWords, sentWords } from "./failed.js";
+import { inView, screenText } from "./screen.js";
 
 const TAIL_EVERY = 2000; // ms between screen reads while a card is open
 const MENU_MAX = 4;      // the name hook keeps at most 4 questions
@@ -40,6 +41,11 @@ function statusOf(r) {
     const s = JSON.parse(r.stdout)?.status;
     return s && typeof s === "object" ? { app: s.app, state: s.state, kind: s.kind, msg: s.msg } : null;
   } catch { return null; }
+}
+
+/** How many rows its screen has, by the same answer, or null. */
+function rowsOf(r) {
+  try { return JSON.parse(r.stdout)?.rows ?? null; } catch { return null; }
 }
 
 /** The permission prompt on `a`'s screen, or null. */
@@ -346,6 +352,7 @@ export class OpenCard {
     this.replyPrev = "";
     this.replyNow = "";
     this.tailScroll = VirtualListScrollHandle.new();
+    this.heights = {}; // address -> its screen's rows, from the last hc get
     this.inputs = {
       deny: InputState.new({ placeholder: "Deny: tell Claude what to do instead" }),
       reply: TextareaState.new({ placeholder: "Reply to the agent…", rows: 3 }),
@@ -505,8 +512,19 @@ export class OpenCard {
   }
 
   /** Herdr's status and the screen of the terminal at `address`, as hc's two answers. */
-  look(address) {
-    return Promise.all([hcPlain(["get", address, "--json"]), hcPlain(["read", address, "--lines", PERMISSION_READ_LINES])]);
+  async look(address) {
+    const status = hcPlain(["get", address, "--json"]);
+    // With no view both are asked at once; with one, the status says how tall the screen is.
+    if (!inView(address, { terminalRows })) return Promise.all([status, this.screen(address)]);
+    const g = await status;
+    this.heights = { [address]: rowsOf(g) }; // the open card's only
+    return [g, await this.screen(address)];
+  }
+
+  /** The screen as hc read answers it: read inside Herdr while a view shows the terminal (screen.js), else by hc. */
+  async screen(address) {
+    const text = screenText(address, { terminalRows, terminals, panes }, this.heights[address] ?? null);
+    return text === null ? hcPlain(["read", address, "--lines", PERMISSION_READ_LINES]) : { code: 0, stdout: text, stderr: "" };
   }
 
   readTail(cx) {
@@ -519,7 +537,7 @@ export class OpenCard {
     if (!blind && focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
     if (blind) { this.reread(cx); return; } // the card is itself again once this answers
     cx.spawn(async (acx) => {
-      const r = await hcPlain(["read", o.address, "--lines", PERMISSION_READ_LINES]);
+      const r = await this.screen(o.address);
       if (this.open !== o) return;
       o.misses = r.code === 0 ? 0 : o.misses + 1;
       const lost = o.misses >= TAIL_MISSES && !o.sending;

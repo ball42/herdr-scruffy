@@ -438,6 +438,17 @@ export function faviconFile(path, mtime) {
   return `favicons/${fnv(path)}-${mtime}.${ext}`;
 }
 
+const ICON_COPY = /^[0-9a-f]{8}-\d+\.(?:png|svg)$/;
+
+/** The files of `dir` (Herdr's favicons folder) among `paths` that are named as faviconFile names a copy, and that none of `used` (its names) is. */
+export function staleIcons(paths, dir, used) {
+  const kept = new Set(used);
+  return paths.filter((p) => {
+    const name = p.startsWith(`${dir}/`) ? p.slice(dir.length + 1) : "";
+    return ICON_COPY.test(name) && !kept.has(`favicons/${name}`);
+  });
+}
+
 /** The activity command's output for one day: each project folder's turn times (epoch s). Anything malformed is skipped. */
 export function turnsBySlug(day) {
   const out = {};

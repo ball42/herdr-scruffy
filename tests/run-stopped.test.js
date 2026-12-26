@@ -20,7 +20,7 @@ const HAS_ZSH = spawnSync("zsh", ["-c", "true"]).status === 0;
 const realNow = Date.now;
 const realLog = console.log;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; console.log = realLog; });
+process.on("exit", () => { Date.now = realNow; console.log = realLog; });
 
 const going = (over = {}) => ({ state: "running", exit: null, terminal: "t40", log: null, since: 1000, ended: null, ...over });
 const both = [{ name: null, layout: "ready" }, { name: "studio", layout: "ready" }];

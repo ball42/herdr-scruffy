@@ -259,6 +259,14 @@ test("tailLines keeps the last 15 non-empty lines, right-trimmed", () => {
   assert.deepEqual(tailLines(null), []);
 });
 
+test("tailLines leaves out the note hc puts under a screen, and only there", () => {
+  const note = "[hc] only its screen: it is working; read again once it stops for its history";
+  assert.deepEqual(tailLines(`a\nb\n${note}\n`), ["a", "b"]);
+  assert.deepEqual(tailLines("a\n[hc] incomplete: older output may be missing\n"), ["a"]);
+  assert.deepEqual(tailLines(`${note}\na`), [note, "a"], "a line the program printed stays");
+  assert.equal(tailLines(`${Array.from({ length: 20 }, (_, i) => i).join("\n")}\n${note}`).length, 15);
+});
+
 test("dropEnter takes back the newline a plain Enter typed", () => {
   assert.equal(dropEnter("hello", "hello\n"), "hello");
   assert.equal(dropEnter("ab", "a\nb"), "ab");

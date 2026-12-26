@@ -17,7 +17,7 @@ const { jumpRows, STATES } = await import("../herdr/mods/kit-jump/jump.js");
 const realNow = Date.now;
 const realLog = console.log;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; console.log = realLog; });
+process.on("exit", () => { Date.now = realNow; console.log = realLog; });
 
 const T = new Date(2026, 11, 24, 15, 40).getTime();
 const up = [{ name: null, layout: "ready" }, { name: "studio", layout: "ready" }];

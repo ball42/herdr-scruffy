@@ -10,7 +10,7 @@ const { STRAIN_SH } = await import("../herdr/mods/herdr-signals/strain.js");
 
 const realNow = Date.now;
 Date.now = () => host.now;
-test.after(() => { Date.now = realNow; });
+process.on("exit", () => { Date.now = realNow; });
 
 const FULL = "cpus 10\nload { 1.0 1.0 1.0 }\nswap total = 1.00G  used = 0.00M  free = 1.00G\nmem 17179869184\npressure 1\ndisk /dev/disk3s1 100 96 4 96% /System/Volumes/Data\n";
 const FINE = FULL.replace("96%", "40%");
