@@ -2,8 +2,8 @@
 # Link herdr-scruffy's mods, themes and pictures into Herdr's home so the clone stays the record.
 #   ./install.sh          link everything (backs up any regular file it replaces), a line a step,
 #                         ending on what to do next; --verbose lists every link too
-#   ./install.sh --check  report links that drifted (exit 1 on any), ending on one summary line;
-#                         --verbose lists every ok line too
+#   ./install.sh --check  report links that drifted (exit 1 on any), then what each feature that needs something
+#                         outside Herdr can do right now, ending on one summary line; --verbose lists every ok line too
 #   ./install.sh --uninstall  remove the Claude hooks (name and card), Codex's Run card hook and the prompt tap, our keys, the kit layout and
 #                             the links install made in Herdr's home, and restore the status line install wrapped.
 #                             Real files, links to anywhere else and config.json stay. --verbose lists the links
@@ -245,6 +245,11 @@ OVERRIDES="$(dirname "$PRIVATE")/herdr"
 overridden() {
   [ -L "$1" ] && [ -f "$PRIVATE" ] && [ -f "$OVERRIDES/$2" ] && [ "$(readlink "$1")" = "$OVERRIDES/$2" ]
 }
+# The kit's own file is linked where the overlay has one to put over it: the overlay's install hasn't
+# had its turn, or something put the kit's back.
+not_overridden() {
+  [ -f "$PRIVATE" ] && [ -f "$OVERRIDES/$2" ] && [ "$(readlink "$1")" = "$SRC/$2" ] && [ "$OVERRIDES" != "$SRC" ]
+}
 
 # Herdr reloads assets saved under mods/ live, but new mod folders, themes and glyph art
 # in glyphs/ only on a restart. glyphs_note: on a first install (FIRST, set before the
@@ -267,8 +272,35 @@ glyphs_note() {
   return 0
 }
 
+# pictures_note: Herdr's own docs promise a live update only for a picture saved under mods/, so a scene picture
+# redrawn behind its unchanged link counts as shown again only after a restart. When the file behind a link
+# differs from what the last install saw (~/.config/herdr-kit/pictures-seen) it sets PICTURES_NEW. A picture
+# under a new name was never drawn, so it asks for nothing. An install from before this record can't
+# tell, so it asks once. It runs after the overlay script and never stops the install, as glyphs_note.
+pictures_note() {
+  set --
+  for f in "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/*; do
+    if [ -L "$f" ] && [ -f "$f" ]; then set -- "$@" "$f"; fi
+  done
+  [ $# -gt 0 ] || return 0
+  now="$(cksum "$@" 2>/dev/null)" || return 0
+  record="$KIT_HOME/pictures-seen"
+  if [ -n "$FIRST" ]; then
+    :
+  elif [ ! -f "$record" ]; then
+    PICTURES_NEW=1
+  elif [ -n "$(printf '%s\n' "$now" | awk '
+    { sum = $1 " " $2; name = $0; sub(/^[0-9]+ [0-9]+ /, "", name) }
+    FILENAME != "-" { was[name] = sum; next }
+    (name in was) && was[name] != sum { print name; exit }' "$record" -)" ]; then
+    PICTURES_NEW=1
+  fi
+  { mkdir -p "$KIT_HOME" && printf '%s\n' "$now" > "$record"; } 2>/dev/null || true
+  return 0
+}
+
 # restart_step: what Herdr loads only when it starts, as one of the next steps: everything on a first install, else
-# the mod folders it hasn't seen (a new kit mod after a pull), by name, and new glyph art. An update prints a line
+# the mod folders it hasn't seen (a new kit mod after a pull), by name, new glyph art and redrawn pictures. An update prints a line
 # starting "restart Herdr" as well: scripts/update.sh reads those out of its log for the update dialog and the
 # on-update hook, and an update runs under the older updater, so their words stay.
 restart_step() {
@@ -285,9 +317,17 @@ restart_step() {
       load="the new mods:$NEW_MODS${load:+, and $load}"
       [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to load the new mods:$NEW_MODS"
     fi
+    if [ -n "$PICTURES_NEW" ]; then
+      [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to show the scene pictures as they are now"
+    fi
   fi
   # Herdr hasn't run yet: opening it is already the next step.
-  [ -z "$load" ] || [ -n "$BUILD_LATER" ] || next_step "Quit and reopen Herdr, so it loads $load."
+  [ -z "$BUILD_LATER" ] || return 0
+  if [ -n "$load" ]; then
+    next_step "Quit and reopen Herdr, so it loads $load${PICTURES_NEW:+, and shows the scene pictures as they are now}."
+  elif [ -n "$PICTURES_NEW" ]; then
+    next_step "Quit and reopen Herdr, so it shows the scene pictures as they are now."
+  fi
 }
 
 # Keeps the newest few backups of each file and says how to put one back (scripts/backups.mjs). An
@@ -361,7 +401,7 @@ if [ "$MODE" = "--uninstall" ]; then
     if rm -f "$APP_HOME/layouts/$name.json"; then had=1; else LEFT=1; note_line "couldn't remove $APP_HOME/layouts/$name.json"; fi
   done
   if [ -n "$had" ]; then GONE=1; done_line "Removed the kit layout"; fi
-  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/hooks-away.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
+  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/hooks-away.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/pictures-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
     [ -e "$f" ] || continue
     if rm -f "$f"; then GONE=1; else LEFT=1; note_line "couldn't remove $f"; fi
   done
@@ -446,7 +486,11 @@ if [ "$MODE" = "--check" ]; then
   }
   for rel in $(targets); do
     dst="$APP_HOME/$rel"
-    if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$SRC/$rel" ]; then
+    if [ -L "$dst" ] && not_overridden "$dst" "$rel"; then
+      drift_line "$rel" "$dst (the kit's own, not the overlay's: rerun ./install.sh)"
+      drifts_seen="$drifts_seen$dst
+"
+    elif [ -L "$dst" ] && [ "$(readlink "$dst")" = "$SRC/$rel" ]; then
       ok_line "$dst"
     elif overridden "$dst" "$rel"; then
       ok_line "$dst (private override)"
@@ -511,14 +555,17 @@ if [ "$MODE" = "--check" ]; then
   fi
   # Codex's Run card hook, on a Mac with Codex. Missing is drift only beside the Claude hooks: without
   # them the hooks were declined. With run_cards off nothing asks for it, but one that is there is checked.
+  codex_said="" # what the feature report below is told
   if [ -d "$CODEX_DIR" ] && command -v node >/dev/null 2>&1; then
     codex_name="$(short_name "$CODEX_HOOKS")"
     listed=listed
     [ "$CARDS" != "yes" ] || listed=""
     if codex_inline; then
+      codex_said=inline
       echo "skip  $CODEX_DIR/config.toml runs a Codex Run card hook of your own"
     else
       codex_out="$(codex_hooks check "$listed" 2>/dev/null || true)"
+      codex_said="$(printf '%s\n' "$codex_out" | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')"
       case "$codex_out" in
         "") warn_line "couldn't check Codex's hooks in $CODEX_HOOKS: rerun ./install.sh --check" ;;
         ok) ok_line "$CODEX_HOOKS (Codex's Run card hook)" ;;
@@ -530,7 +577,7 @@ if [ "$MODE" = "--check" ]; then
             echo "skip  $CODEX_HOOKS (no Run card hook, so Codex gets no Run cards: ./install.sh --hooks adds it)"
           fi
           ;;
-        *) drift_line "$codex_name" "$CODEX_HOOKS (Codex's Run card hook $(printf '%s\n' "$codex_out" | awk 'NR > 1 { printf "; " } { printf "%s", $0 }'): rerun ./install.sh)" ;;
+        *) drift_line "$codex_name" "$CODEX_HOOKS (Codex's Run card hook $codex_said: rerun ./install.sh)" ;;
       esac
     fi
   fi
@@ -550,8 +597,10 @@ if [ "$MODE" = "--check" ]; then
     drift_line "prompt tap" "$TAP_LINK (missing: rerun ./install.sh)"
   fi
   # The status line wrap is reported, never drift: declining the hooks declines it too.
+  status_state=""
   if [ -f "$CLAUDE_SETTINGS" ] && command -v node >/dev/null 2>&1; then
-    case "$(node "$REPO/scripts/merge-config.js" statusstate "$CLAUDE_SETTINGS" node "$REPO" "$(ctx_fresh)" "$STATUS_PREV" 2>/dev/null || true)" in
+    status_state="$(node "$REPO/scripts/merge-config.js" statusstate "$CLAUDE_SETTINGS" node "$REPO" "$(ctx_fresh)" "$STATUS_PREV" 2>/dev/null || true)"
+    case "$status_state" in
       wrapped) ok_line "status line wrapped: it feeds ctx-tap, then runs your old one" ;;
       wired) ok_line "status line already feeds ctx-tap" ;;
       moved) drift_line "status line" "status line wrapper points at another checkout: rerun ./install.sh" ;;
@@ -565,6 +614,7 @@ if [ "$MODE" = "--check" ]; then
   # addons lists it, look where the mod looks (kit-jira/kit.js acliPlaces): the config's
   # "acli", else Homebrew's two folders, then acli on PATH. Herdr's PATH may be shorter than
   # this shell's, so an acli found only on PATH is a warning too.
+  acli_said=""
   if command -v node >/dev/null 2>&1; then
     places="$(node --input-type=module -e '
 import { readFileSync } from "node:fs";
@@ -598,10 +648,13 @@ if (listed) console.log(acliPlaces(cfg).join("\n"));
       set +f
       IFS="$old_ifs"
       if [ -n "$acli_at" ]; then
+        acli_said="$acli_at"
         ok_line "acli at $acli_at (kit-jira)"
       elif [ -n "$acli_path" ]; then
+        acli_said="path $acli_path"
         warn_line "kit-jira runs acli from Herdr's PATH, which may not reach $acli_path: set config \"acli\" to $acli_path"
       else
+        acli_said=none
         warn_line "kit-jira is in addons, but acli wasn't found (tried $tried): install acli, or set config \"acli\" to its path"
       fi
     fi
@@ -612,8 +665,9 @@ if (listed) console.log(acliPlaces(cfg).join("\n"));
       if [ -n "$line" ]; then warn_line "$line"; fi
     done < <(node "$REPO/scripts/alert-check.mjs" "$KIT_HOME/config.json" 2>/dev/null || true)
   fi
-  # The overlay's lines (docs/addons.md, Overlays), counted the same way. Its exit code
-  # still decides: non-zero is drift, with or without a DRIFT line.
+  # The overlay's lines (docs/addons.md, Overlays), counted the same way. Its feature lines go in the report below.
+  ov_features=""
+  # Its exit code still decides: non-zero is drift, with or without a DRIFT line.
   if [ -f "$PRIVATE" ]; then
     ov_rc=0
     ov_out="$(bash "$PRIVATE" --check)" || ov_rc=$?
@@ -644,6 +698,10 @@ if (listed) console.log(acliPlaces(cfg).join("\n"));
           rest="${rest#"${rest%%[! ]*}"}"
           warn_line "$rest"
           ;;
+        "feature	"*)
+          ov_features="$ov_features$line
+"
+          ;;
         *) printf '%s\n' "$line" ;;
       esac
     done
@@ -653,6 +711,19 @@ if (listed) console.log(acliPlaces(cfg).join("\n"));
       drift=1
       [ "$n_drift" -gt "$ov_drift_before" ] || drift_line "the overlay's check" "the overlay's check failed (exit $ov_rc)"
     fi
+  fi
+  # What each feature that needs something outside Herdr can do right now (scripts/readiness.mjs). It counts
+  # nothing: a feature that is off or can't be read isn't drift.
+  if command -v node >/dev/null 2>&1; then
+    hooks_said=no
+    if [ "$(name_plugin_on)" = "yes" ]; then hooks_said=plugin; elif [ "$(name_hook_on)" = "yes" ]; then hooks_said=yes; fi
+    card_said=no
+    if card_hook_in; then card_said=yes; fi
+    printf '%s' "$ov_features" | node "$REPO/scripts/readiness.mjs" "$KIT_HOME" "hooks=$hooks_said" "card=$card_said" \
+      "status=$status_state" "codexdir=$CODEX_DIR" "codexhook=$codex_said" "acli=$acli_said" "verbose=$VERBOSE" 2>/dev/null \
+      || echo "Features: can't tell what each one needs (the report failed: node scripts/readiness.mjs)"
+  else
+    echo "Features: can't tell what each one needs without Node: install it, then ./install.sh --check again"
   fi
   # The checkout against its upstream branch as last fetched (never fetched here): a merged
   # fix that was never pulled leaves every link ok. Nothing without a git checkout (a
@@ -1164,7 +1235,9 @@ fi
 # Only notes from here on, which never fail the install: they come after the overlay so
 # glyphs_note sees its glyph overrides.
 GLYPHS_NEW=""
+PICTURES_NEW=""
 glyphs_note || true
+pictures_note || true
 restart_step
 [ -z "$HOOKS_NEW" ] || next_step "Restart any Claude Code sessions that are open, so they load the hooks."
 [ -z "$OPEN_HINT" ] || next_step "Open the layout: press cmd-shift-s in Herdr, or pick $KIT_LAYOUTS in Settings > Look."

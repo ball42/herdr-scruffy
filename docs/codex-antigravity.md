@@ -12,6 +12,14 @@ On a Mac with a `~/.codex` folder (or `$CODEX_HOME`), install puts the entries b
 
 `./install.sh --check` names an entry that is missing, runs twice, has no timeout, or runs a copy of the kit that is gone, and the next install puts it right. Entries you added by hand count: yours keep their command and their timeout. If you run the hook from `config.toml` instead, install leaves it to you. An update adds no entry and changes only a broken one, since Codex would stop running a changed hook; its log says when the hook isn't in.
 
+**No card shows?** The `Run cards from Codex` line of `./install.sh --check --verbose` says which part is missing: `run_cards` is off, Codex has no hook, `hooks.json` isn't valid, or the hook runs a copy of the kit that is gone. It can't read whether Codex trusts the hook, so it says `can't tell` until the hook has run. To find out, in a Herdr pane:
+
+1. Type `/hooks` in Codex and trust the Run card hook, then start a new session.
+2. Ask Codex for a Run card for `pwd`.
+3. The agent's card on the rail shows **▶ Run** and **Copy**. Run prints the pane's folder in a new terminal, and the card then shows how it ended.
+
+Outside a Herdr pane the hook does nothing, so there is no card in another terminal.
+
 To add them by hand, append these to the event lists in `hooks.json`. Substitute the absolute path to this checkout, and use an absolute path to Node if it is unavailable on the hook's PATH.
 
 ```json

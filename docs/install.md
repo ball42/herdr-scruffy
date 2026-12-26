@@ -15,7 +15,7 @@ cd herdr-scruffy
 ./install.sh
 ```
 
-Then quit and reopen Herdr: new mods, themes and glyph art load only at start. If the window doesn't open on scruffy, open it with `cmd-shift-s`, or Settings > Look > scruffy (install's next steps say so when it couldn't switch the window itself).
+Then quit and reopen Herdr: new mods, themes and glyph art load only at start. A later install asks for it again when a scene picture was redrawn, since Herdr promises a live update only for pictures inside a mod. If the window doesn't open on scruffy, open it with `cmd-shift-s`, or Settings > Look > scruffy (install's next steps say so when it couldn't switch the window itself).
 
 Install links the files under `herdr/` into `~/.config/herdr-app/`, builds the `scruffy` layout from Herdr's own main layout, and adds its key bindings to Herdr's `keys.json`, touching only its own entries and backing the file up first.
 
@@ -47,7 +47,19 @@ Check the install, or undo it:
 ./install.sh --uninstall
 ```
 
-`--check` changes nothing. It prints each link or setting that drifted from what install would write, and warnings that don't count as drift (kit-jira listed without `acli`, or a checkout behind its upstream branch as last fetched: it never fetches, so run `git fetch` first for a fresh answer). It ends on one summary line, `✓ 97 ok · 0 drift` or `! 2 drift: mods/kit-rail, layouts/scruffy.json · 95 ok`, and exits 1 on any drift. A clean run prints only the skips, the checkout line and the summary; `--verbose` lists every ok line as well.
+`--check` changes nothing. It prints each link or setting that drifted from what install would write, and warnings that don't count as drift (kit-jira listed without `acli`, or a checkout behind its upstream branch as last fetched: it never fetches, so run `git fetch` first for a fresh answer). It ends on one summary line, `✓ 97 ok · 0 drift` or `! 2 drift: mods/kit-rail, layouts/scruffy.json · 95 ok`, and exits 1 on any drift. A clean run prints only the skips, the feature report, the checkout line and the summary; `--verbose` lists every ok line as well.
+
+**What each feature needs.** Above the summary, `--check` says where each feature stands that needs something outside Herdr: a hook, a command line tool, a sign-in, the Stream Deck app. Each has a mark, a state and, when there is something to do, one next step:
+
+| State | Means |
+| --- | --- |
+| `✓ working` | It was seen working in the last day, and the line says when |
+| `– off` | You haven't turned it on. These share one line; `--verbose` says how to turn each on |
+| `! missing` | It is on, and something it needs isn't there |
+| `⟳ stale` | It worked, but not in the last day, which may only mean you haven't used it |
+| `? can't tell` | This check can't see whether it works: a sign-in, for one, or whether Codex trusts a hook. The next step says how to find out |
+
+The report reads files, looks for programs and tries the deck's port on this Mac. It runs none of your commands, sends nothing, and never counts as drift.
 
 `--hooks` and `--no-hooks` go with either. Any other argument prints the usage and exits 2 without changing anything.
 
