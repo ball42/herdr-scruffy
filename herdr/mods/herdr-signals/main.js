@@ -2010,12 +2010,12 @@ export default class Signals extends View {
     // The card says why, and a toast too: the card may have gone with the agent.
     const failed = (why) => {
       setShared("kit.runLaunch", launchFailed(shared("kit.runLaunch"), after.launch, why, Date.now()));
-      notify({ title: "Run didn't start", body: `"${after.launch.label}": ${why}`, level: "warning" });
+      notify({ title: "Run didn't start", body: shareOn() ? why : `"${after.launch.label}": ${why}`, level: "warning" });
     };
     const why = after.launch ? launchProblem(after, step, p, Date.now()) : null;
     if (why) { failed(why); return; }
     const noLog = after.log ? logProblem(after, step, p) : null;
-    if (noLog) { notify(logToast(noLog, after.log)); return; }
+    if (noLog) { notify(logToast(noLog, after.log, shareOn())); return; }
     if (step !== "run") return;
     try {
       run("agent.focus", { terminal: after.address });
@@ -2027,7 +2027,7 @@ export default class Signals extends View {
       }
     } catch (e) {
       if (after.launch) failed(NO_SPLIT);
-      else if (after.log) notify(logToast(NO_LOG_SPLIT, after.log));
+      else if (after.log) notify(logToast(NO_LOG_SPLIT, after.log, shareOn()));
       else throw e;
     }
   }
@@ -2965,7 +2965,8 @@ export default class Signals extends View {
     // Add-on buttons: a click tells the add-on (kit.addon.press), which does the rest.
     addonButtons.forEach((ab, i) => {
       const words = ab.alert ? extraTexts[i].slice(0, -(ALERT_SEP.length + ab.alert.length)) : extraTexts[i];
-      right.push(btn(`addon-${ab.id}`, words, ab.tip, () => this.press(ab.id), ab.alert ? `${ab.label}, ${ab.alert.replace(/^✋ (\d+)$/, "$1 need you")}` : ab.label, ab.alert));
+      // Its tooltip is the add-on's own words, which can hold a name.
+      right.push(btn(`addon-${ab.id}`, words, sharing ? `${ab.label}\nThe rest is hidden while you share your screen.` : ab.tip, () => this.press(ab.id), ab.alert ? `${ab.label}, ${ab.alert.replace(/^✋ (\d+)$/, "$1 need you")}` : ab.label, ab.alert));
     });
     right.push(btn("scene-open", b.scene, sceneTip(sceneName, pin, mode), () => this.command("scenes"), sceneTip(sceneName, pin, mode)));
     if (b.view !== null) right.push(btn("view-switch", b.view, viewTip(grid, shared("kit.viewKey") ?? null), (bcx) => this.command("view-toggle", bcx), viewTip(grid, null)));

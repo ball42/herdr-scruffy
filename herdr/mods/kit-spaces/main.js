@@ -11,7 +11,8 @@
 // each avatar (a repo's mapped icon or own favicon when it has one) wears its space's state as a
 // ring and glyph, in the scene's colours (look.js); the compact rail shows the
 // avatars instead of indexes; init and render write nothing while Herdr checks
-// the mod; what can be pressed has a role and a spoken name. The row, rail, colour and activity logic is fit.js.
+// the mod; what can be pressed has a role and a spoken name; share mode shows
+// the rail's placeholders for spaces and machines, with no repo, branch or icon. The row, rail, colour and activity logic is fit.js.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Avatar, AvatarImage, AvatarFallback } from "gpui-base";
@@ -22,7 +23,7 @@ import {
   activityCommand, deepIcons, iconMapPath, ICON_PATHSPECS, mappedIcon, parseIconMap, railCell as railFor, ringFor, rowFit, sidebarWidth, slugOf, spaceAvatar, sparkFits, spacing, tileFill, turnsBySlug, turnsToday,
   staleIcons, strainFor, strainLabel, strainTip,
 } from "./fit.js";
-import { BLUE, INK, ORANGE, awayText, awayTip, useTheme } from "./look.js";
+import { BLUE, INK, ORANGE, awayText, awayTip, maskMachine, spaceMasks, useTheme } from "./look.js";
 import { CURRENT_TINT, barTheme, tintOf } from "./bars.js";
 
 export { glyph, tone } from "./fit.js";
@@ -559,28 +560,36 @@ export default class KitSpaces extends View {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
+  // What the list calls a space, its avatar's letter, and a machine: their own names, or while sharing the rail's
+  // placeholders (look.js spaceMasks). Everything drawn, hovered or spoken here takes a name from these.
+  nameOf(w) { return this.masks ? this.masks.get(w.id) ?? "space" : w.name; }
+  letterOf(w) { return this.masks ? this.nameOf(w).split(" ").at(-1) : spaceAvatar(w.name); }
+  machineOf(m) { return this.masks && m ? this.machineMasks?.get(m) ?? "a machine" : m; }
+
   // A strained machine's line (herdr-signals' kit.strain, strain.js): under its header, or with no headers
   // at the top naming the machine; on the narrow rail a ⚠ cell whose tooltip says it. [] when all is well.
   strainLine(t, collapsed, m, headed) {
     const text = strainFor(shared("kit.strain"), m);
     if (!text) return [];
     const id = `machine-strain-${m ?? "local"}`;
+    const said = this.machineOf(m);
     if (collapsed) {
       return [railCell(div().id(id).w(RAIL_CELL).h(20).flex().items_center().justify_center().text_size(12).text_color(t.needsInk ?? ORANGE)
-        .tooltip(strainTip(text, m)).child("⚠"))];
+        .tooltip(strainTip(text, said)).child("⚠"))];
     }
     return [div().id(id).flex_none().pl(headed ? 28 : 8).pr(8).pb(4).text_size(11).text_color(t.needsInk ?? ORANGE).truncate()
-      .tooltip(strainTip(text, m)).child(strainLabel(text, m, headed))];
+      .tooltip(strainTip(text, said)).child(strainLabel(text, said, headed))];
   }
 
-  // The machine `m` when Herdr can't reach it, else null: {machine, when, why}. herdr-signals' kit.machinesDown
+  // The machine `m` (as the list calls it) when Herdr can't reach it, else null: {machine, when, why}. The reason can name a host, so sharing leaves it out. herdr-signals' kit.machinesDown
   // says since when; where it isn't loaded, Herdr's own list still says that it is.
   down(m, machine) {
     if (!m || this.rebuilt(machine)) return null;
     const feed = shared("kit.machinesDown");
     const d = Array.isArray(feed) ? feed.find((x) => x?.machine === m && typeof x.when === "string") : null;
-    if (d) return { machine: m, when: d.when, why: d.why ?? machine?.why ?? null };
-    return machine?.state === "unreachable" ? { machine: m, when: null, why: machine.why ?? null } : null;
+    const as = (when, why) => ({ machine: this.machineOf(m), when, why: this.masks ? null : why ?? null });
+    if (d) return as(d.when, d.why ?? machine?.why);
+    return machine?.state === "unreachable" ? as(null, machine.why) : null;
   }
 
   // Its line, where a strained machine's goes: an unreachable one's strain isn't known.
@@ -600,6 +609,7 @@ export default class KitSpaces extends View {
     this.activeAt = -1;
     let before = 0;
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    this.machineMasks = new Map(remote.map((m, i) => [m, maskMachine(i)]));
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
@@ -616,21 +626,24 @@ export default class KitSpaces extends View {
     const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
+      const said = this.machineOf(m); // what is drawn and spoken; `m` is what is asked for
       const repair = this.reconnecting[m];
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
+      const loginSaid = this.masks ? "command hidden while you share" : login; // Copy still copies the real one
+      const wrong = repair?.error ? (this.masks ? "Couldn't connect." : repair.error) : null;
       const down = login || repair ? null : this.down(m, machine);
       const folded = this.folded.has(m);
       const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected && !down ? t.ansi2 : t.dim);
-      const there = m ?? "this computer";
+      const there = said ?? "this computer";
       const link = rebuilt ? "rebuilt" : login ? "needs a login" : down ? awayText(down, "it").slice(2) : connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ");
       const act = collapsed && login ? "opens the machine settings" : `list ${folded ? "folded" : "open"}`;
-      const head = spokenButton(h_flex().id(`machine-${m ?? "local"}`), `${m ?? "This computer"}, ${link}, ${act}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
+      const head = spokenButton(h_flex().id(`machine-${m ?? "local"}`), `${said ?? "This computer"}, ${link}, ${act}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
         .when(!collapsed && Boolean(down), el => el.tooltip(awayTip(down)))
-        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : down ? awayTip(down) : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
+        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? (this.masks ? `${said} needs a login. Click for its settings.` : `${m} needs a login: run ${login}. Click for Copy.`) : down ? awayTip(down) : m ? `${said} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
@@ -638,18 +651,18 @@ export default class KitSpaces extends View {
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
           cx.notify();
         })
-        .when(machine?.keeps_running_after_logout === false, el => el.child(spokenButton(div().id(`machine-logout-${m}`), `Agents on ${m} stop when you disconnect: see the fix`)
+        .when(machine?.keeps_running_after_logout === false, el => el.child(spokenButton(div().id(`machine-logout-${m}`), `Agents on ${said} stop when you disconnect: see the fix`)
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
         .when(!collapsed, el => el.child(icon))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
-        .when(!collapsed, el => el.child(div().flex_1().truncate().child(m ?? "This computer"))
+        .when(!collapsed, el => el.child(div().flex_1().truncate().child(said ?? "This computer"))
           .when(!connected && !rebuilt && !login && !down, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
-            .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
-            .child(spokenButton(div().id(`machine-connect-${m}`), `${repair?.busy ? "Connecting" : "Connect"} to the new ${m}${repair?.error ? `. ${repair.error}` : ""}`).text_color(repair?.error ? t.blocked : t.muted)
+            .child(div().max_w(140).truncate().child(wrong || "rebuilt ·"))
+            .child(spokenButton(div().id(`machine-connect-${m}`), `${repair?.busy ? "Connecting" : "Connect"} to the new ${said}${wrong ? `. ${wrong}` : ""}`).text_color(wrong ? t.blocked : t.muted)
               .hover(s => s.text_color(t.foreground))
-              .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
+              .tooltip(wrong || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected && !down, el => el.child(spokenButton(div().id(`machine-add-${m ?? "local"}`), `New space on ${there}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -668,8 +681,8 @@ export default class KitSpaces extends View {
       const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
         .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
         .child(h_flex().gap(5).items_center()
-          .child(div().flex_1().min_w(0).truncate().tooltip(login).text_size(11).text_color(t.muted).child(login))
-          .child(spokenButton(div().id(`machine-login-copy-${m}`), `${this.copiedLogin === login ? "Copied" : "Copy"} the login command for ${m}`).flex_none().px(5).py(2).rounded(4)
+          .child(div().flex_1().min_w(0).truncate().tooltip(loginSaid).text_size(11).text_color(t.muted).child(loginSaid))
+          .child(spokenButton(div().id(`machine-login-copy-${m}`), `${this.copiedLogin === login ? "Copied" : "Copy"} the login command for ${said}`).flex_none().px(5).py(2).rounded(4)
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
@@ -749,31 +762,34 @@ export default class KitSpaces extends View {
     }));
   }
 
-  // A space's favicon, while the config allows them and it's on this computer.
+  // A space's favicon, while the config allows them, it's on this computer and nobody else is watching: a logo names its project.
   iconOf(w, g) {
-    return this.view.icons && !w.machine && g?.top ? (this.icons[g.top]?.file ?? null) : null;
+    return this.view.icons && !this.masks && !w.machine && g?.top ? (this.icons[g.top]?.file ?? null) : null;
   }
 
   // A space as a screen reader says it: "alpha, needs you, current space, on studio".
   spoken(w) {
     const down = this.view.down.has(w.machine);
-    const state = down ? `can't reach ${w.machine}` : this.view.rings[w.id]?.word || (this.view.status[w.id] ? "state not known" : "no agents");
-    return [w.name, state, w.active && "current space", w.machine && !down && `on ${w.machine}`].filter(Boolean).join(", ");
+    const on = this.machineOf(w.machine);
+    const state = down ? `can't reach ${on}` : this.view.rings[w.id]?.word || (this.view.status[w.id] ? "state not known" : "no agents");
+    return [this.nameOf(w), state, w.active && "current space", w.machine && !down && `on ${on}`].filter(Boolean).join(", ");
   }
 
-  row({ w, i, g, tree }, bar, sidebar) {
+  row({ w, i, g: git, tree }, bar, sidebar) {
     const on = w.active;
     const t = on ? this.inked(true) : bar; // the current row's words sit on its accent too
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
+    const g = this.masks ? null : git; // its repo and branch are names too
+    const name = this.nameOf(w);
     const fill = tileFill(colors[w.id], t);
     const gap = spacing(sidebar);
-    const fit = rowFit({ width: sidebar, name: w.name, git: g, tree: Boolean(tree) });
+    const fit = rowFit({ width: sidebar, name, git: g, tree: Boolean(tree) });
     const tail = Boolean(fit.where) || fit.counts.length > 0;
     const ring = this.view.rings[w.id] ?? ringFor(null, t, this.view.tones);
     const spark = this.view.sparks[w.id] ?? null;
     const quiet = Boolean(spark?.quiet);
-    const line = Boolean(spark) && sparkFits({ width: sidebar, name: w.name, git: g, tree: Boolean(tree) });
+    const line = Boolean(spark) && sparkFits({ width: sidebar, name, git: g, tree: Boolean(tree) });
     // A quiet space dims only while nothing in it is asking, done or working.
     const dim = ring.dim || (quiet && !ring.ring);
     const ink = dim ? quietInk(t) : t.foreground;
@@ -787,7 +803,8 @@ export default class KitSpaces extends View {
       .rounded(8)
       .when(on, (el) => this.current(el, t, 8))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-      .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
+      // Dragged: a dashed outline. A fade would take its words under 4.5:1.
+      .when(this.pressed === w.id && this.over !== w.id, (el) => el.child(div().id("space-dragged").absolute().inset_0().rounded(8).border_1().border_dashed().border_color(t.foreground)))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)
           .when(fromIndex < i, line => line.bottom(0))
@@ -824,11 +841,11 @@ export default class KitSpaces extends View {
           .gap(gap.gap)
           .items_center()
           .when(Boolean(tree), el => el.pl(gap.indent).child(this.stateFrame(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim), 13, ring, t, dim, `state-${w.id}`)))
-          .when(!tree, el => el.child(this.stateFrame(this.face(spaceAvatar(w.name), fill, this.iconOf(w, g), t, dim), AVATAR, ring, t, false, `state-${w.id}`)))
+          .when(!tree, el => el.child(this.stateFrame(this.face(this.letterOf(w), fill, this.iconOf(w, g), t, dim), AVATAR, ring, t, false, `state-${w.id}`)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(h_flex().min_w(0).gap(gap.gap).items_center()
               // The name keeps its whole width while a tail is shown (rowFit checked it fits); alone, it truncates.
-              .child(div().flex_initial().min_w(0).truncate().text_color(ink).child(w.name))
+              .child(div().flex_initial().min_w(0).truncate().text_color(ink).child(name))
               .when(tail, el => el.child(this.gitTail(fit, t))))
             .when(line, el => el.child(quiet
               ? div().text_size(10).text_color(quietInk(t)).child("quiet today")
@@ -838,7 +855,7 @@ export default class KitSpaces extends View {
 
   // A rail cell: the space's avatar in its state, as its full row shows it, the name and state on hover.
   compact({ w, g }, t) {
-    const cell = railFor({ name: w.name, status: w.id in this.view.status ? this.view.status[w.id] : w.status, color: (shared("space.colors") ?? {})[w.id], active: w.active }, t, this.view.tones);
+    const cell = railFor({ name: this.nameOf(w), status: w.id in this.view.status ? this.view.status[w.id] : w.status, color: (shared("space.colors") ?? {})[w.id], active: w.active }, t, this.view.tones);
     const quiet = Boolean(this.view.sparks[w.id]?.quiet);
     const dim = cell.ring.dim || (quiet && !cell.ring.ring);
     return railCell(spokenButton(h_flex(), this.spoken(w))
@@ -853,7 +870,7 @@ export default class KitSpaces extends View {
       .when(cell.active, (el) => this.current(el, t, 6))
       .when(!cell.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
-      .child(this.stateFrame(this.face(cell.avatar, cell.fill, this.iconOf(w, g), t, dim), AVATAR, cell.ring, t, false)));
+      .child(this.stateFrame(this.face(this.letterOf(w), cell.fill, this.iconOf(w, g), t, dim), AVATAR, cell.ring, t, false)));
   }
 
   // What every row reads this render: each space's state and ring, its activity line, the line's scale.
@@ -902,6 +919,7 @@ export default class KitSpaces extends View {
     const collapsed = isRail(sidebar);
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
+    this.masks = shared("kit.share") === true ? spaceMasks(shared("herdr-kit"), sp) : null; // set while sharing alone
     const ids = new Set(sp.map(p => p.id));
     const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;

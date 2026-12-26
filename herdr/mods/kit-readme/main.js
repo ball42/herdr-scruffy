@@ -3,7 +3,7 @@
 // Props: { file } (absolute path). Re-reads every few seconds, so edits show.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { home, props, readTextFile, run, spaces, theme } from "herdr";
+import { home, props, readTextFile, run, shared, spaces, theme } from "herdr";
 import { readmeRunArgs, shellBlocks } from "./shell-blocks.js";
 
 const RELOAD_MS = 3000;
@@ -62,15 +62,16 @@ export default class KitReadme extends View {
     const t = theme();
     const file = props()?.file ?? "";
     const document = this.document;
+    const where = shared("kit.share") === true ? "folder hidden" : tilde(file); // look.js MASK_FOLDER
     const body = this.missing
-      ? div().text_color(t.dim).child(file ? `No README at ${tilde(file)}` : "No README file given.")
+      ? div().text_color(t.dim).child(file ? `No README at ${where}` : "No README file given.")
       : TextView.markdown("kit-readme-body", document?.markdown ?? "").selectable(true)
         .when(Boolean(document?.commands.size), (el) => el
           .on_link_click((url, cx) => this.openLink(url, cx, file, document)));
     return v_flex().id("kit-readme").size_full().min_h(0).bg(t.background)
       .child(h_flex().flex_none().h(28).px(16).items_center().border_b(1).border_color(t.border)
-        .text_size(11.5).text_color(t.dim).child(tilde(file)))
-      .when(Boolean(this.error), (el) => el.child(div().px(16).text_color(t.foreground).child(this.error)))
+        .text_size(11.5).text_color(t.dim).child(where))
+      .when(Boolean(this.error), (el) => el.child(div().px(16).text_color(t.foreground).child(shared("kit.share") === true ? "That command didn't start." : this.error)))
       .child(div().id("kit-readme-scroll").flex_1().min_h(0).overflow_y_scrollbar()
         .child(div().max_w(860).px(28).py(20).text_size(13.5).text_color(t.foreground).child(body)));
   }

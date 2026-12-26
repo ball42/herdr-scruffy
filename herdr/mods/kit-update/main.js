@@ -273,7 +273,7 @@ export default class KitUpdate extends View {
 
   /** A path or a reason for people: ~ for the home folder, and no checkout path while sharing. */
   words(text) {
-    const root = this.show?.root;
+    const root = this.show?.root || this.root;
     if (!root || shared("kit.share") !== true) return text.replaceAll(home(), "~");
     // update.sh's by_hand writes the path for a shell, with a backslash before these.
     const typed = root.replace(/[\][ '"\\`$&|;<>(){}*?!#~^]/g, "\\$&");

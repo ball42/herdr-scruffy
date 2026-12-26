@@ -1466,8 +1466,8 @@ export const NO_LOG_SPLIT = "Herdr couldn't open a terminal for it.";
 const logWhere = (address, log) => (String(address).includes("/") ? `${log} on ${String(address).slice(0, String(address).indexOf("/"))}` : log);
 
 /** The toast for a log that didn't open. (A copy is in herdr-signals/launch.js, for one handed over from the grid.) */
-function logToast(why, where) {
-  return { title: "The log didn't open", body: `${why} The log is at ${where}`, level: "warning" };
+function logToast(why, where, sharing) {
+  return { title: "The log didn't open", body: `${why} ${sharing ? "Where it is stays hidden while you share your screen." : `The log is at ${where}`}`, level: "warning" };
 }
 
 /**
@@ -1480,7 +1480,7 @@ function logToast(why, where) {
 export function openRunLog(address, log, h, label = null) {
   if (!log) return false;
   const where = logWhere(address, log);
-  const failed = (why) => { h.notify?.(logToast(why, where)); return false; };
+  const failed = (why) => { h.notify?.(logToast(why, where, h.shared("kit.share") === true)); return false; };
   const p = h.panes().find((x) => x.terminal === address);
   if (!p) return failed("The agent's pane is gone.");
   const argv = ["less", "-R", log];
@@ -1891,6 +1891,23 @@ export const maskName = (index) => `Agent ${index + 1}`;
 /** The placeholder for a space's `order`th appearance (0-based): "space A", then "space B"; past Z, "space 27". */
 export const maskSpace = (order) => `space ${order < 26 ? String.fromCharCode(65 + order) : order + 1}`;
 
+/** The placeholder for the machine at 0-based `index` in the spaces list: "machine 1". This computer keeps its own words. */
+export const maskMachine = (index) => `machine ${index + 1}`;
+
+/** Each space's place in the placeholders' order: the spaces of the model's agents, by first appearance. */
+function spaceOrder(model) {
+  const order = new Map();
+  for (const a of model?.agents ?? []) if (!order.has(a.space)) order.set(a.space, order.size);
+  return order;
+}
+
+/** Every space's placeholder by id, for the spaces list: the one its agents' cards say, then the next letters, in list order, for spaces with no agent. */
+export function spaceMasks(model, spaces) {
+  const order = spaceOrder(model);
+  for (const s of spaces ?? []) if (!order.has(s.id)) order.set(s.id, order.size);
+  return new Map([...order].map(([id, i]) => [id, maskSpace(i)]));
+}
+
 /** A tab with no agent name of its own, by its 0-based place in its space: "Tab 2". */
 export const maskTab = (index) => `Tab ${index + 1}`;
 
@@ -1961,11 +1978,8 @@ const masked = new WeakMap();
 export function maskModel(model, share) {
   if (!share || !model) return model;
   if (masked.has(model)) return masked.get(model);
-  const order = new Map();
-  const agents = (model.agents ?? []).map((a, i) => {
-    if (!order.has(a.space)) order.set(a.space, order.size);
-    return maskRow(a, i, maskSpace(order.get(a.space)));
-  });
+  const order = spaceOrder(model);
+  const agents = (model.agents ?? []).map((a, i) => maskRow(a, i, maskSpace(order.get(a.space))));
   const byTab = new Map(agents.map((a) => [String(a.tab), a]));
   const tabs = Object.fromEntries(Object.entries(model.tabs ?? {}).map(([id, t]) => [id, { ...t, name: t.name === null ? null : byTab.get(id)?.name ?? null }]));
   const names = new Map(agents.map((a) => [a.address, a.name]));

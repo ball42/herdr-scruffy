@@ -135,11 +135,18 @@ const textOf = (r, title) => [title, r.label, r.scope, r.action, ...(r.chords ??
  * The sheet's sections from Herdr's keys() list, in order: "Scruffy" (the kit's
  * actions), "On the rail" (static), then Herdr's own groups. `query` keeps the
  * rows where every typed word is in the label, the chord, the action or the
- * section's name. Empty sections go. Each section is {title, rows}, each row
+ * section's name. Empty sections go. `share` (share mode) hides the text a `send:` key types. Each section is {title, rows}, each row
  * {label, scope, caps: [[cap, ...], ...], chords}.
  */
-export function buildSheet(list, query = "") {
-  const all = (Array.isArray(list) ? list : []).filter((k) => k && typeof k.action === "string" && typeof k.keys === "string");
+export function buildSheet(list, query = "", share = false) {
+  const typed = []; // sharing: each text a key types becomes its number here, so neither the row nor the filter can say it
+  const hide = (k) => {
+    if (!share || !k.action.startsWith("send:")) return k;
+    if (!typed.includes(k.action)) typed.push(k.action);
+    return { ...k, action: `send:${typed.indexOf(k.action) + 1}` };
+  };
+  const label = (action) => (share && action.startsWith("send:") ? "type your own text" : herdrLabel(action));
+  const all = (Array.isArray(list) ? list : []).filter((k) => k && typeof k.action === "string" && typeof k.keys === "string").map(hide);
   const kit = all.filter((k) => isKitAction(k.action));
   const rest = all.filter((k) => !isKitAction(k.action));
   const sections = [{ title: "Scruffy", rows: merge(kit, kitLabel) }];
@@ -147,7 +154,7 @@ export function buildSheet(list, query = "") {
   const seen = new Set();
   for (const [title, re] of HERDR_GROUPS) {
     const mine = rest.filter((k) => !seen.has(k) && re.test(k.action) && (seen.add(k) || true));
-    sections.push({ title, rows: merge(mine, herdrLabel) });
+    sections.push({ title, rows: merge(mine, label) });
   }
   const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   return sections
