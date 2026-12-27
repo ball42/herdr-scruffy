@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
 const { default: Signals } = await import("../herdr/mods/herdr-signals/main.js");
+const { countCopies } = await import("../herdr/mods/herdr-signals/polling.js");
 const { dress } = await import("../herdr/mods/herdr-signals/dress.js");
 const { SCENES, activeScenes, setActiveScenes } = await import("../herdr/mods/herdr-signals/scenes.js");
 
@@ -486,6 +487,64 @@ test("after a Mac sleep the polling copy keeps the poll, even when another copy 
   assert.ok(b.view.polls - was.b >= 40, "the shown copy polls on: " + (b.view.polls - was.b));
   assert.equal(host.shared["kit.poller"]?.owner, b.view.copyId);
   assert.equal(lines.filter((l) => /polls again|takes the poll/.test(l)).length, 0, lines.join("\n"));
+  setActiveScenes(null);
+});
+
+// Each polling copy leaves a mark of its own, which ./install.sh --check counts (polling.js, scripts/copies.mjs).
+const marksNow = () => Object.entries(host.files).filter(([p]) => /\/\.config\/herdr-kit\/polling\/.*\.json$/.test(p)).map(([p, t]) => ({ id: p.split("/").pop().slice(0, -5), ...JSON.parse(t) }));
+const copies = () => countCopies({ marks: marksNow(), now: host.now, since: 0, started: 1_000 });
+
+test("a polling copy marks itself, one that stood down stops, and the count is one after a reload", async () => {
+  const a = await start({}, { tree: coreTree() });
+  await quiet(a.cx, 60_000);
+  assert.deepEqual(marksNow().map((m) => [m.id, m.app]), [[a.view.copyId, "/app"]]);
+  assert.equal(copies().copies, 1);
+  const b = await second();
+  await together([a.cx, b.cx], 55_000);
+  assert.equal(marksNow().length, 2, "the old copy's mark is still there");
+  assert.deepEqual([copies().state, copies().copies], ["counted", 1]);
+  await b.view.close(b.cx);
+  await quiet(a.cx, 70_000);
+  assert.deepEqual([copies().state, copies().copies], ["counted", 1], "the copy left polls again, and is one");
+  setActiveScenes(null);
+});
+
+test("two copies that both poll are counted as two", async () => {
+  const a = await start({}, { tree: coreTree() });
+  const b = await second();
+  a.view.standsDown = () => false; // a copy that never heard of the claim
+  await together([a.cx, b.cx], 60_000);
+  assert.deepEqual([copies().state, copies().copies], ["counted", 2]);
+  setActiveScenes(null);
+});
+
+test("a mark whose write never ends doesn't stop the next ones", async () => {
+  const a = await start({}, { tree: coreTree() });
+  const hung = host.holdRead;
+  let held = 0;
+  host.holdRead = (p) => (p.includes("/polling/") && held++ === 0 ? new Promise(() => {}) : hung?.(p));
+  try { await quiet(a.cx, 90_000); } finally { host.holdRead = hung; }
+  assert.ok(held > 1, "it tried again");
+  assert.ok(host.now - marksNow()[0].at <= 16_000, "and its mark is fresh");
+  setActiveScenes(null);
+});
+
+test("a mark that is gone is written again", async () => {
+  const a = await start({}, { tree: coreTree() });
+  await quiet(a.cx, 20_000);
+  for (const p of Object.keys(host.files)) if (p.includes("/polling/")) delete host.files[p];
+  await quiet(a.cx, 40_000);
+  assert.equal(marksNow().length, 1);
+  setActiveScenes(null);
+});
+
+test("Herdr's own loader check leaves no mark", async () => {
+  host.checking = true;
+  try {
+    const a = await start({}, { tree: coreTree() });
+    await quiet(a.cx, 20_000);
+    assert.deepEqual(marksNow(), []);
+  } finally { host.checking = false; }
   setActiveScenes(null);
 });
 

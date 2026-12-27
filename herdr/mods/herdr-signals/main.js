@@ -18,6 +18,7 @@ import { normalizeLimits, paceAdd, parseLimits, usageView } from "./usage.js";
 import { initialCardState, cardStep, buildCard, buildBackCard, mergeWaited, stoppedAsk } from "./card.js";
 import { cardHold, renewDue, STILL_POLLS, watchClaim } from "./away-claim.js";
 import { pollerOwner, pollerStep } from "./poller.js";
+import { markStep } from "./polling.js";
 import { parseHidIdleSeconds } from "./idle.js";
 import { initialNamesMemo, resolveNames } from "./names.js";
 import { attentionStep, autoSpotlight, awayStep, awayToast, buildModel, lastWords, needStatus, readRunState, railOrder, urgentHit } from "./model.js";
@@ -165,6 +166,7 @@ const REACH_FOR_MS = 5_000; // how long cmd-shift-r waits for a hidden rail to b
 const SCENE_NOTE_MS = 8_000; // how long the strip says why a scene request changed nothing
 // The copy that polls (standsDown, poller.js): {owner: its copyId, at}.
 const POLLER_KEY = "kit.poller";
+const POLL_MARK_LIMIT_MS = 10_000; // a mark still being written after this is given up on
 const LAYOUT_READ_TIMEOUT_MS = 5000;
 const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
 const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
@@ -259,6 +261,9 @@ export default class Signals extends View {
     // (poller.js: close() is best effort).
     this.stoodDown = false;
     this.pollerSeen = null; // sightings of an unrenewed claim (poller.js)
+    this.pollMark = null; // {from, at}: this copy's stretch of polling, as last marked (polling.js)
+    this.pollMarkDir = `${home()}/.config/herdr-kit/polling`;
+    this.pollMarkBusy = null; // when the write under way began
     if (this.owns() && !checking()) {
       setShared(POLLER_KEY, { owner: this.copyId, at: Date.now() });
       console.log(`herdr-signals: copy ${this.copyId} polls`);
@@ -1239,10 +1244,37 @@ export default class Signals extends View {
     const holder = pollerOwner(claim);
     if (down !== this.stoodDown) {
       this.stoodDown = down;
+      this.pollMark = null; // a stretch of polling ended, or a new one begins
       this.scenesFrom = null; // the copy that polled meanwhile may have left another list
       console.log(down ? `herdr-signals: copy ${this.copyId} stands down; copy ${holder} polls` : `herdr-signals: copy ${this.copyId} polls again`);
     }
     return down;
+  }
+
+  /** Leaves this copy's mark that it polls, for ./install.sh --check to count (polling.js). A failure is logged and
+   *  tried again when the next mark is due. */
+  async markPolling(now) {
+    // A write Herdr never answers mustn't stop the ones after it.
+    if (checking() || (this.pollMarkBusy !== null && Math.abs(now - this.pollMarkBusy) < POLL_MARK_LIMIT_MS)) return;
+    const mark = markStep(this.pollMark, now);
+    if (!mark) return;
+    this.pollMarkBusy = now;
+    const begins = this.pollMark === null;
+    this.pollMark = mark;
+    try {
+      if (begins) {
+        await exec("mkdir", ["-p", this.pollMarkDir]);
+        // Marks of copies long gone.
+        await exec("find", [this.pollMarkDir, "-name", "*.json", "-mmin", "+60", "-delete"]).catch(() => null);
+      }
+      const path = `${this.pollMarkDir}/${this.copyId}.json`;
+      const prev = await readTextFile(path).catch(() => null);
+      await writeTextFile(path, JSON.stringify({ app: appHome(), ...mark }) + "\n", prev);
+    } catch (e) {
+      console.log(`herdr-signals: polling mark not saved: ${e}`);
+    } finally {
+      if (this.pollMarkBusy === now) this.pollMarkBusy = null;
+    }
   }
 
   /** Herdr's last call when the block goes: a copy that held the poll lets it go, for a copy left behind to take. */
@@ -2302,6 +2334,7 @@ export default class Signals extends View {
     // Another copy may set the badge while this one isn't shown, so set it afresh on taking over.
     if (this.retired) { this.leaveRetired(); return; }
     this.noteLook(Date.now());
+    cx.spawn(async () => { await this.markPolling(Date.now()); });
     this.useScenes();
     this.namePanes();
     this.publishViewKey();

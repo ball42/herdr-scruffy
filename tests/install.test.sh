@@ -738,7 +738,7 @@ if [ ! -e "$HERDR_APP_HOME/layouts/scruffy.json" ] && [ ! -e "$HOME/.config/herd
 else
   fail "uninstall removes scruffy.json, layout-focus-scruffy.json, sizes.json, rotate.json, scene-favorites.json and hooks-away.json"
 fi
-if [ ! -e "$HOME/.config/herdr-kit/glyphs-seen" ] && [ ! -e "$HOME/.config/herdr-kit/pictures-seen" ] && [ ! -e "$HOME/.config/herdr-kit/restart-asks" ]; then
+if [ ! -e "$HOME/.config/herdr-kit/glyphs-seen" ] && [ ! -e "$HOME/.config/herdr-kit/pictures-seen" ] && [ ! -e "$HOME/.config/herdr-kit/restart-asks" ] && [ ! -e "$HOME/.config/herdr-kit/polling" ]; then
   pass "uninstall removes the glyph record"
 else
   fail "uninstall removes the glyph record"
@@ -1910,6 +1910,45 @@ if [ $RC -eq 0 ] && echo "$OUT" | tail -n 1 | grep -qE "$SUMMARY_OK" && [ "$(ech
 else
   fail "check: a clean run is a few lines and a summary, --verbose lists the ok lines"
 fi
+# How many copies of the kit poll (tests/polling.test.js): always said, "can't tell" in a Herdr that runs none.
+if echo "$OUT" | grep -q "^?     can't tell how many copies of the kit poll Herdr: none " && ! echo "$OUT" | grep -q "cop.* polling Herdr"; then
+  pass "check: with no copy running it can't tell how many poll"
+else
+  fail "check: with no copy running it can't tell how many poll"; echo "$OUT"
+fi
+SINCE="$HOME/.config/herdr-kit/polling/since"
+since_was="$(cat "$SINCE" 2>/dev/null)"
+# poll_mark <name>: a copy that has polled for ten minutes
+poll_mark() {
+  node -e 'const n = Date.now(); console.log(JSON.stringify({ app: process.argv[1], from: n - 600000, at: n }))' "$HERDR_APP_HOME" > "$HOME/.config/herdr-kit/polling/$1.json"
+}
+poll_mark a
+OUT3="$("$REPO/install.sh" --check </dev/null 2>&1)"
+herdr_starts
+"$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+poll_mark a
+OUT4="$("$REPO/install.sh" --check --verbose </dev/null 2>&1)"
+poll_mark b
+OUT5="$("$REPO/install.sh" --check </dev/null 2>&1)"; RC5=$?
+if [ -n "$since_was" ] && [ "$(cat "$SINCE")" = "$since_was" ] && echo "$OUT3" | grep -q "^?     can't tell .*Quit and reopen Herdr once"; then
+  pass "check: until Herdr has started since the marks came in, it can't tell; a later install keeps that time"
+else
+  fail "check: until Herdr has started since the marks came in, it can't tell; a later install keeps that time"; echo "$OUT3"
+fi
+if echo "$OUT4" | grep -q "^ok    1 copy of the kit is polling Herdr" && echo "$OUT4" | tail -n 1 | grep -q "^✓ $(echo "$OUT4" | grep -c '^ok ') ok "; then
+  pass "check: one copy is said and counted"
+else
+  fail "check: one copy is said and counted"; echo "$OUT4"
+fi
+if [ $RC5 -eq 0 ] && echo "$OUT5" | grep -q "^warn  2 copies of the kit are polling Herdr" && echo "$OUT5" | tail -n 1 | grep -q "0 drift · [0-9]* warning"; then
+  pass "check: two copies are a warning, not drift"
+else
+  fail "check: two copies are a warning, not drift"; echo "$OUT5"
+fi
+rm -f "$HOME/.config/herdr-kit/polling/"*.json
+: > "$SINCE"
+"$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+if [ -s "$SINCE" ]; then pass "install: an empty note of when the marks came in is written again"; else fail "install: an empty note of when the marks came in is written again"; fi
 # The feature report (tests/readiness.test.js) sits above the summary, and changes neither the count nor the exit code.
 if echo "$OUT" | grep -qxF "Features that need something outside Herdr:" && echo "$OUT" | grep -q "^  ? can't tell  Names and questions: " \
   && echo "$OUT" | grep -q "^  – off .*Jira.*--verbose" && echo "$VOUT" | grep -q "^  – off         Jira: addons doesn't list kit-jira"; then
