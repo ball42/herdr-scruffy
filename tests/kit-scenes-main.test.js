@@ -344,6 +344,22 @@ test("Night and Day: a click chooses the list's pictures, and nothing else", asy
   untouched();
 });
 
+test("Night and Day by keyboard: Enter switches the look and applies nothing, and the arrows, Return and Escape go on as before", async () => {
+  const u = await open();
+  while (u.at() !== "Day pictures") await u.key("tab");
+  await u.key("enter");
+  assert.equal(u.at(), "Day pictures, selected", "the keyboard stays, and the new state is in the name");
+  assert.equal(u.said("look-night"), "Night pictures");
+  await u.key("down");
+  assert.equal(u.at(), "(dialog)");
+  assert.equal(u.said("scene-hoth"), "Hoth, day pictures");
+  untouched("moving and previewing");
+  assert.deepEqual(host.closed, []);
+  await u.key("enter");
+  assert.equal(host.shared["kit.sceneWant"], "hoth:auto");
+  assert.deepEqual(host.closed, ["ov1"]);
+});
+
 test("the pictures follow the look on screen until Night or Day is chosen", async () => {
   const u = await open({ theme: "endor-day" });
   assert.equal(u.said("look-day"), "Day pictures, selected");

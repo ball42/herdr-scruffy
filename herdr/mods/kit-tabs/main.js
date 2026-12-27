@@ -11,6 +11,10 @@ import { BLUE, Flares, ORANGE, maskModel, maskTab, sayToast, shareMenu, useTheme
 import { statusBar } from "./status.js";
 import { spaces, notify as post, panes, props, run, openOverlay, setShared, theme, window, shared, layout, settings } from "herdr";
 
+// Gives a button its role and its spoken name, with its state in words.
+const spokenButton = (el, say) => el.role("button").accessibility_label(say);
+const KIND_WORDS = { blocked: "needs you", done: "done" };
+
 /** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
 const notify = (n) => sayToast(n, { shared, setShared, notify: post });
 
@@ -29,7 +33,7 @@ function find(node, id) {
 
 export default class Tabs extends View {
   init() {
-    this.pressed = null;
+    this.pressed = null; // the id of the tab the pointer went down on
     this.flares = new Flares();
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.held = false; // sharing holds the side panel closed
@@ -113,7 +117,7 @@ export default class Tabs extends View {
     const asleep = (id) => kitTabs[id]?.snoozed === true || (agents.some(a => a.tab === id) && agents.filter(a => a.tab === id).every(a => a.snoozed));
     this.flares.update(shown.map(c => ({ key: c.id, kind: kitTabs[c.id]?.kind ?? null, since: kitTabs[c.id]?.since ?? null, pulse: kitTabs[c.id]?.pulse ?? false, snoozed: asleep(c.id) })), cx);
     const stop = (_e, cx) => cx.stop_propagation();
-    const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+    const button = (id, say, label, action) => spokenButton(div().id(id), say).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const item = (c, i) => {
       const program = panes().find(p => p.tab === c.id && p.program?.agent)?.program ?? panes().find(p => p.tab === c.id)?.program;
@@ -122,21 +126,25 @@ export default class Tabs extends View {
       const sleeping = asleep(c.id);
       // Sharing: a one-Claude tab shows its Claude's placeholder, any other "Tab N".
       const name = share ? kit?.name ?? maskTab(i) : kit?.name ?? (/^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name);
-      return h_flex().id(`tab-${c.id}`).relative().h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
+      // The marks drawn below, in words, as a screen reader says them: "alpha, needs you, current tab".
+      const state = kit?.away ? "offline" : KIND_WORDS[kind] ?? (c.status === "working" ? "working" : null);
+      const say = [name, state, Boolean(kind) && sleeping && "snoozed", c.zoomed && "zoomed", c.active && "current tab"].filter(Boolean).join(", ");
+      return h_flex().id(`tab-${c.id}`).role("tab").accessibility_label(say).aria_selected(Boolean(c.active)).set_position(i + 1, shown.length).relative().h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         .border(kind === "blocked" ? 2 : 1)
         .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : c.active ? t.border : t.chrome)
         .bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count !== 2) return;
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count !== 2) return;
           if (share) notify({ title: "Renaming waits while you share", body: "Herdr's box would show the tab's real name.", level: "info" });
           else run("tab.rename", { id: c.id });
         })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
-          if (from === null) return; // the press never came: it closed a menu, or the view had just changed
-          if (from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
-          else run("tab.select", { id: c.id });
+          // Null when the press never came: it closed a menu, or the view had just changed.
+          if (from !== null && from !== c.id && shown.some(x => x.id === from)) run("tab.move", { id: from, index: i + 1 });
         })
+        // A click, not the button coming up: a screen reader's press is a click too. A drag onto another tab is none.
+        .on_click(() => run("tab.select", { id: c.id }))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay(share ? shareMenu("tab", { id: c.id, space: space.id }) : { mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
@@ -144,7 +152,7 @@ export default class Tabs extends View {
         .when(c.status === "working" && !kit?.away, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(Boolean(kind) && !sleeping, el => el.child(mark(kind, kit?.pulse ?? false)))
         .when(Boolean(kind) && sleeping, el => el.child(snoozeGlyph(t.dim)))
-        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))
+        .when(c.active, el => el.child(spokenButton(div().id(`close-${c.id}`), `Close ${name}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))
         .child(this.flares.overlay(c.id, { l: 8, r: 8, y: 3 }));
     };
     const sidebar = find(root, "sidebar"), w = window();
@@ -157,7 +165,7 @@ export default class Tabs extends View {
     if (!this.holdPanel(share, space, panel, body, cx)) this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
+      return spokenButton(h_flex().id(`panel-${id}`), `${label} panel, ${share ? "closed while you share" : on ? "open" : "closed"}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .on_click(() => {
@@ -170,12 +178,12 @@ export default class Tabs extends View {
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
-      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
+      .child(h_flex().id("tab-scroll").role("tab_list").accessibility_label("Tabs").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
+      .child(button("tab-new", "New tab, agent or space", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
-        .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
-        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
+      .when(w?.buttons, el => el.child(button("minimize", "Minimize the window", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+        .child(button("maximize", w.maximized ? "Restore the window" : "Maximize the window", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
+        .child(button("close-window", "Close the window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
   }
 }

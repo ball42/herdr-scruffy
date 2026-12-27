@@ -207,7 +207,7 @@ export default class KitScenes extends View {
 
   /** The search box, with a button to clear it once something is typed. */
   searchBox(t) {
-    return h_flex().id("scene-find").h(FIND_H).flex_none().pl(8).pr(4).gap(6).items_center().rounded(6).cursor_text()
+    return h_flex().id("scene-find").role("search").accessibility_label("Scene search").h(FIND_H).flex_none().pl(8).pr(4).gap(6).items_center().rounded(6).cursor_text()
       .border_1().border_color(this.typing ? t.foreground : t.border)
       .on_click((_e, cx) => { this.search?.focus(); cx.notify(); })
       .child(div().flex_none().text_size(14).text_color(t.muted).child("⌕"))
@@ -246,8 +246,11 @@ export default class KitScenes extends View {
         ? div().h(24).flex_none().pt(6).pl(3).text_size(12).text_color(t.muted).child(r.head)
         : this.row(t, r))));
     if (!rows.length) {
+      const none = this.tiles.length ? `No scene matches “${this.query.trim()}”` : "No scenes yet";
       list.child(v_flex().py(24).gap(10).items_center()
-        .child(div().max_w(SPLIT.left - 20).truncate().text_size(13).text_color(t.muted).child(this.tiles.length ? `No scene matches “${this.query.trim()}”` : "No scenes yet"))
+        // With no row to read, this is what a screen reader reads as the list has the keyboard.
+        .child(div().id("scene-none").role("status").accessibility_label(none).aria_active_descendant()
+          .max_w(SPLIT.left - 20).truncate().text_size(13).text_color(t.muted).child(none))
         .when(this.tiles.length > 0, (el) => el.child(this.button(div(), "scene-show-all", "Show all scenes", (cx) => this.clear(cx))
           .px(9).py(2).rounded(5).border_1().border_color(t.border).text_size(13).text_color(t.foreground).hover((s) => s.bg(t.hover)).child("Show all scenes"))));
     }

@@ -260,7 +260,9 @@ export default class KitJump extends View {
     useTheme(t, shared("kit.scene"), shared("kit.tones"));
     const { live, past, more } = this.shown();
     const label = (s) => div().flex_none().h(22).px(10).text_size(12).text_color(t.dim).child(s);
-    const quiet = (s) => div().flex_none().text_size(13).text_color(t.dim).px(10).py(8).child(s);
+    // What stands where rows would. With no row at all it is what a screen reader reads as the picker has the keyboard.
+    const quiet = (s) => div().id("jump-note").role("status").accessibility_label(s.replaceAll(" · ", ", "))
+      .when(!live.length && !past.length, (el) => el.aria_active_descendant()).flex_none().text_size(13).text_color(t.dim).px(10).py(8).child(s);
     const list = v_flex().id("kit-jump-scroll").role("list_box").accessibility_label(this.past ? "Agents and past sessions" : "Agents").h((this.past ? PAST_ROWS : ROWS) * ROW_H + 2 * PAD).flex_none().p(PAD)
       .overflow_y_scrollbar().when(this.scroll !== null, (el) => el.track_scroll(this.scroll));
     if (this.past && live.length) list.child(label("Open now"));
@@ -272,11 +274,14 @@ export default class KitJump extends View {
       if (more > 0) list.child(quiet(`${more} more · type to narrow`));
       if (!past.length && !this.listing && this.searching === null) list.child(quiet(this.state.query ? "no past session matches" : "no past sessions"));
     } else if (!live.length) list.child(quiet(this.rows.length ? "no agent matches" : "no agents yet"));
+    const { query } = this.state;
+    const hint = this.past ? "start typing a name, open or past" : "start typing a name";
     const head = v_flex().flex_none().h(HEADER).px(PAD + 10).pt(12).gap(4)
       .child(h_flex().items_center().gap(6)
         .child(div().flex_1().text_size(20).font_semibold().text_color(t.foreground).child("Jump to"))
         .child(div().text_size(12).text_color(t.dim).child("type to filter · arrows move · enter goes · esc closes")))
-      .child(div().id("jump-query").text_size(14).text_color(this.state.query ? t.foreground : t.dim).child(this.state.query ? `${this.state.query}▏` : this.past ? "start typing a name, open or past…" : "start typing a name…"));
+      .child(div().id("jump-query").role("search_input").accessibility_label(query ? `Typed: ${query}` : `Nothing typed: ${hint}`)
+        .text_size(14).text_color(query ? t.foreground : t.dim).child(query ? `${query}▏` : `${hint}…`));
     const root = this.tabs.open(v_flex().id("kit-jump").size_full().min_h(0).bg(t.background).role("dialog").accessibility_label("Jump to an agent"), (e, kcx) => this.key(e, kcx))
       .child(head)
       .child(list);

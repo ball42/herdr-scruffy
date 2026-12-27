@@ -138,9 +138,10 @@ test("the status bar: no branch and no machine name, and the same words as Herdr
     v.init({}, cxOf());
     return v.render(cxOf());
   };
+  const SPOKEN = "Commands: open the command palette"; // the button's name for a screen reader, not drawn
   const got = hides("the status bar", draw);
-  assert.deepEqual(got, ["Another computer", "branch hidden", "2 agents", "· 1 needs you", "⇧ Super P  commands"]);
-  assert.deepEqual(said(draw(false)), ["zqmac", "zqbranch", "2 agents", "· 1 needs you", "⇧ Super P  commands"]);
+  assert.deepEqual(got, ["Another computer", "branch hidden", "2 agents", "· 1 needs you", SPOKEN, "⇧ Super P  commands"]);
+  assert.deepEqual(said(draw(false)), ["zqmac", "zqbranch", "2 agents", "· 1 needs you", SPOKEN, "⇧ Super P  commands"]);
   for (const share of [false, true]) assert.deepEqual(said(draw(share, { machine: null, branch: null })).slice(0, 2), ["This computer", "2 agents"]);
   handler(byId(draw(true), "palette"), "on_click")();
   assert.deepEqual(host.runs, [["app.palette", undefined]]);
