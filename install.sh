@@ -386,10 +386,11 @@ if [ "$MODE" = "--uninstall" ]; then
     if rm -f "$APP_HOME/layouts/$name.json"; then had=1; else LEFT=1; note_line "couldn't remove $APP_HOME/layouts/$name.json"; fi
   done
   if [ -n "$had" ]; then GONE=1; done_line "Removed the kit layout"; fi
-  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/hooks-away.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/pictures-seen" "$KIT_HOME/restart-asks" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
+  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/hooks-away.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/pictures-seen" "$KIT_HOME/restart-asks" "$KIT_HOME"/polling/* "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
     [ -e "$f" ] || continue
     if rm -f "$f"; then GONE=1; else LEFT=1; note_line "couldn't remove $f"; fi
   done
+  rmdir "$KIT_HOME/polling" 2>/dev/null || true
   # The links go after the overlay's script: one that puts a file of the kit's back over its own (docs/addons.md,
   # Overrides) made a link of the kit's.
   n=0
@@ -710,6 +711,18 @@ if (listed) console.log(acliPlaces(cfg).join("\n"));
   else
     echo "Features: can't tell what each one needs without Node: install it, then ./install.sh --check again"
   fi
+  # How many copies of the kit poll Herdr, from the mark each one leaves (scripts/copies.mjs). Always printed. Not
+  # known is said so, and counts in nothing.
+  copies_said="$(node "$REPO/scripts/copies.mjs" "$KIT_HOME" "$APP_HOME" 2>/dev/null || true)"
+  case "$copies_said" in
+    "ok "*)
+      n_ok=$((n_ok + 1))
+      echo "ok    ${copies_said#ok }"
+      ;;
+    "warn "*) warn_line "${copies_said#warn }" ;;
+    "? "*) echo "?     ${copies_said#\? }" ;;
+    *) echo "?     can't tell how many copies of the kit poll Herdr: the count failed (node scripts/copies.mjs)" ;;
+  esac
   # The checkout against its upstream branch as last fetched (never fetched here): a merged
   # fix that was never pulled leaves every link ok. Nothing without a git checkout (a
   # download, which mustn't wake macOS's git installer) or without an upstream (a detached
@@ -875,6 +888,11 @@ if [ -d "$SRC/mods" ]; then
 fi
 
 mkdir -p "$KIT_HOME"
+# When polling copies of the kit began to leave a mark, noted once: --check trusts a count of one only when Herdr has
+# started since, as an older copy still running leaves none (scripts/copies.mjs).
+if [ ! -e "$KIT_HOME/polling/since" ]; then
+  { mkdir -p "$KIT_HOME/polling" && date +%s > "$KIT_HOME/polling/since"; } 2>/dev/null || true
+fi
 if [ ! -f "$KIT_HOME/config.json" ]; then
   (umask 077 && cp "$REPO/config.example.json" "$KIT_HOME/config.json")
   done_line "Created $(tilde "$KIT_HOME/config.json") (optional settings: docs/settings.md)"

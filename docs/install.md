@@ -47,7 +47,17 @@ Check the install, or undo it:
 ./install.sh --uninstall
 ```
 
-`--check` changes nothing. It prints each link or setting that drifted from what install would write, and warnings that don't count as drift (kit-jira listed without `acli`, or a checkout behind its upstream branch as last fetched: it never fetches, so run `git fetch` first for a fresh answer). It ends on one summary line, `✓ 97 ok · 0 drift` or `! 2 drift: mods/kit-rail, layouts/scruffy.json · 95 ok`, and exits 1 on any drift. A clean run prints only the skips, the feature report, the checkout line and the summary; `--verbose` lists every ok line as well.
+`--check` changes nothing. It prints each link or setting that drifted from what install would write, and warnings that don't count as drift (kit-jira listed without `acli`, or a checkout behind its upstream branch as last fetched: it never fetches, so run `git fetch` first for a fresh answer). It ends on one summary line, `✓ 97 ok · 0 drift` or `! 2 drift: mods/kit-rail, layouts/scruffy.json · 95 ok`, and exits 1 on any drift. A clean run prints only the skips, the feature report, the copies line, the checkout line and the summary; `--verbose` lists every ok line as well.
+
+**How many copies are running.** An install reloads the kit while Herdr runs, and only one copy of it should go on reading Herdr. Each copy that does leaves a mark in `~/.config/herdr-kit/polling/` every 15 seconds, and `--check` counts them:
+
+| Line | Means |
+| --- | --- |
+| `ok    1 copy of the kit is polling Herdr` | As it should be |
+| `warn  2 copies of the kit are polling Herdr` | Names, Discord cards and the deck can be sent twice. Quit and reopen Herdr |
+| `?     can't tell how many copies of the kit poll Herdr` | The line says why: Herdr is closed, a copy has only just started, or Herdr hasn't been reopened since the first install that counts them |
+
+After an update, wait a minute before you check.
 
 **What each feature needs.** Above the summary, `--check` says where each feature stands that needs something outside Herdr: a hook, a command line tool, a sign-in, the Stream Deck app. Each has a mark, a state and, when there is something to do, one next step:
 
