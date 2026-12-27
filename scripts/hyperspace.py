@@ -56,6 +56,10 @@ def day():
         t = max(0.0, min(1.0, (v - a) / (b - a)))
         return t * t * (3 - 2 * t)
 
+    def aside(u):
+        """How far into the picture's right end a place u of the way across is, 0 to 1: the app's rail of faint names sits over it."""
+        return smooth(0.62, 0.77, u)
+
     deep, blue, pale, white = rgb("#1c46a0"), rgb("#4a8ae0"), rgb("#a2d0fa"), rgb("#fafdff")
     cyan, lilac = rgb("#2fc6e6"), rgb("#8a62e6")
 
@@ -94,13 +98,15 @@ def day():
             a = math.atan2(dy, dx) + 0.34 * lr            # the walls turn as they come toward us
             v = walls(a, lr)
             side = v - walls(a + 0.030, lr + 0.035)         # lit from one side of each billow
-            c = lerp(deep, blue, smooth(0.34, 0.50, v))
-            c = lerp(c, pale, 0.95 * smooth(0.46, 0.60, v + 1.1 * side))
-            c = lerp(c, white, 0.80 * smooth(0.53, 0.70, v + 1.6 * side))
+            calm = aside(i / n)                             # thinner cloud over a lighter wall there
+            dim = lerp(deep, blue, 0.65 * calm)
+            c = lerp(dim, blue, smooth(0.34, 0.50, v))
+            c = lerp(c, pale, 0.95 * (1 - 0.12 * calm) * smooth(0.46, 0.60, v + 1.1 * side))
+            c = lerp(c, white, 0.80 * (1 - 0.65 * calm) * smooth(0.53, 0.70, v + 1.6 * side))
             tint = wrap(a, lr, 3, 1.5, 2, 150)
             c = lerp(c, cyan, 0.78 * smooth(0.50, 0.68, tint) * smooth(0.70, 0.46, v))
-            c = lerp(c, lilac, 0.74 * smooth(0.46, 0.28, tint) * smooth(0.70, 0.46, v))
-            c = lerp(c, deep, 0.34 * smooth(0.20, 0.62, r))
+            c = lerp(c, lilac, (0.74 - 0.26 * calm) * smooth(0.46, 0.28, tint) * smooth(0.70, 0.46, v))
+            c = lerp(c, dim, 0.34 * smooth(0.20, 0.62, r))
             c = lerp(c, pale, 0.70 * math.exp(-(r / 0.135) ** 2))
             c = lerp(c, white, 0.96 * math.exp(-(r / 0.095) ** 1.3))      # the light at the end, wide and soft
             px[i, j] = tuple(int(q) for q in c)
@@ -126,7 +132,8 @@ def day():
                 for t, g in ((t0, 1), (t1, 1), (t1, -1), (t0, -1)):
                     r, w = d0 + (d1 - d0) * t, wide * (0.15 + 0.85 * t) * smooth(1.06, 0.90, t) / 2 * g
                     q.append((2 * CX + ca * r + nx * w, 2 * CY + sa * r + ny * w))
-                d.polygon(q, fill=int(255 * bright * (0.10 + 0.90 * t1) * smooth(0.04, 0.30, r / R)))
+                faint = 1 - 0.45 * aside(q[1][0] / (W * 2))
+                d.polygon(q, fill=int(255 * bright * faint * (0.10 + 0.90 * t1) * smooth(0.04, 0.30, r / R)))
         small = mask.resize((max(1, W // 2), max(1, H // 2)), Image.BOX).filter(ImageFilter.GaussianBlur(5 * S)).resize((W * 2, H * 2), Image.BICUBIC)
         layer = Image.new("RGB", (W * 2, H * 2), rgb(col))
         img = Image.composite(layer, img, small.point(lambda v: int(min(255, v * much * 1.1))))

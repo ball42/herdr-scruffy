@@ -93,6 +93,8 @@ else:
     DUST, DUST_DARK = rgb("#566883"), rgb("#141d2e")
     THICK, SHADE = 0.0075, 0.70
 
+GRASS_SOFT, LOW_SKY = rgb("#86763f"), rgb("#d3c7a4")       # the grass's shade and the low sky behind the rail by day
+
 # (x, z, height, foot radius, seed)
 TOWERS = [(-25.0, 41.0, 21.0, 3.1, 3), (-25.5, 55.0, 15.0, 2.9, 11), (31.0, 52.0, 20.0, 3.2, 23), (37.0, 80.0, 35.0, 4.8, 31),
           (-52.0, 170.0, 30.0, 6.0, 43), (-69.0, 270.0, 33.0, 7.5, 59), (44.0, 310.0, 40.0, 8.5, 61), (112.0, 150.0, 25.0, 5.5, 71)]
@@ -101,6 +103,11 @@ FARM = (6.9, 25.0)
 
 def haze(z):
     return 1 - math.exp(-max(0, z - 12) * THICK)
+
+
+def aside(sx):
+    """How far into the picture's right end a place is, 0 to 1: the app's rail of faint names sits over it by day."""
+    return smooth(0.62 * W, 0.77 * W, sx) if DAY else 0.0
 
 
 def path(z):
@@ -150,7 +157,9 @@ def sky():
         up = max(0.012, (hz - j) / h)
         far = smooth(0.02, 0.16, up)
         for i in range(w):
-            px[i, j] = base
+            calm = aside(i / w * W)
+            back = lerp(base, LOW_SKY, 0.85 * calm * smooth(0.40, 0.80, j / hz))
+            px[i, j] = back
             if j >= hz:
                 continue
             x, y = (i / w - 0.5) * 0.62 / (up + 0.10), 0.42 / (up + 0.10)
@@ -161,7 +170,7 @@ def sky():
                 continue
             lit = 0.62 + 3.6 * (d - fbm(x * 3.1 + 5 - 0.18, y * 4.4 + 0.06, 5) - cover)
             body = lerp(CLOUD_DARK, CLOUD, lit - 0.35 * smooth(0.66, 0.85, d))
-            px[i, j] = lerp(base, lerp(SKY[-1][1], body, 0.35 + 0.65 * far), a * (0.80 if DAY else 0.60))
+            px[i, j] = lerp(back, lerp(SKY[-1][1], body, 0.35 + 0.65 * far), a * (1 - 0.55 * calm) * (0.80 if DAY else 0.60))
     im = im.resize((W, H), Image.BICUBIC)
     r = random.Random(4)
     if DAY:
@@ -292,7 +301,7 @@ def soil(x, z, slope_x, slope_z):
     lam = max(0.0, (slope_x * LX + LY + slope_z * LZ) / math.sqrt(1 + slope_x * slope_x + slope_z * slope_z))
     lit = shade(x, z)
     t = (0.25 + 0.95 * lam) * (1 - SHADE * (1 - lit)) + 0.30 * wind(x, z) * smooth(260, 60, z)
-    col = lerp(GRASS_DARK, meadow(x, z), t)
+    col = lerp(lerp(GRASS_DARK, GRASS_SOFT, 0.6 * aside(CX + F * x / z)), meadow(x, z), t)
     on = smooth(0.62, 0.42, abs(x - path(z))) if z < FARM[1] - 1.5 else 0
     if on:
         rut = smooth(0.12, 0.03, abs(abs(x - path(z)) - 0.26))
@@ -361,9 +370,10 @@ def grass(d, z0, z1, r):
             tx, ty = project(x + lean, b + tall * (1 - 0.25 * abs(w)), zz)
             mx, my = project(x + lean * 0.35, b + tall * 0.55, zz)
             t = (0.22 + 0.62 * tone + 0.55 * w) * (1 - SHADE * (1 - shade(x, zz)))
-            col = lerp(GRASS_DARK, meadow(x, zz), t)
+            calm = aside(sx)
+            col = lerp(lerp(GRASS_DARK, GRASS_SOFT, 0.6 * calm), meadow(x, zz), t)
             if tone > 0.72:
-                col = lerp(col, TIP, 0.55 * t)
+                col = lerp(col, TIP, 0.55 * (1 - 0.2 * calm) * t)
             col = lerp(col, AIR, f)
             u = max(1.6 * S, F / zz * 0.0042 * (0.7 + bend))
             d.polygon([(sx - u, sy), (mx - u * 0.8, my), (tx, ty), (mx + u * 0.8, my), (sx + u, sy)], fill=col)
@@ -371,7 +381,7 @@ def grass(d, z0, z1, r):
                 ux, uy = project(x + lean * 1.30, b + tall * (1.24 - 0.25 * abs(w)), zz)
                 qx, qy = (tx + ux) / 2, (ty + uy) / 2
                 q = u * (0.9 + 0.8 * near)
-                d.polygon([(tx - q * 0.5, ty), (qx - q, qy), (ux, uy), (qx + q * 0.8, qy + q * 0.4), (tx + q * 0.5, ty)], fill=lerp(col, TIP, 0.45 * t))
+                d.polygon([(tx - q * 0.5, ty), (qx - q, qy), (ux, uy), (qx + q * 0.8, qy + q * 0.4), (tx + q * 0.5, ty)], fill=lerp(col, TIP, 0.45 * (1 - 0.2 * calm) * t))
         z *= 0.9835
 
 

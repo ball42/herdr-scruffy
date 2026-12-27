@@ -92,6 +92,7 @@ else:
     BANDS = [rgb(c) for c in ("#7a3818", "#b85e28", "#e08c48", "#9a4a20", "#f0aa66", "#c46a30")]
     HOLE = rgb("#07080c")
     SHADE = 0.5
+LEAF_SOFT, HORIZON = rgb("#547554"), rgb("#c6cdb4")     # the leaves' shade and the low sky behind the rail by day
 THICK = 0.0046                           # how fast distance fades into the air
 
 # (x, z, turn in degrees, half width, height over the canopy, tiers, seed)
@@ -106,6 +107,11 @@ def haze(z):
 def air(sx):
     """The haze's colour across the picture, warmer under the giant."""
     return lerp(AIR, WARM, 0.85 * math.exp(-((sx - GX) / (0.30 * W)) ** 2))
+
+
+def aside(sx):
+    """How far into the picture's right end a place is, 0 to 1: the app's rail of faint names sits over it by day."""
+    return smooth(0.62 * W, 0.77 * W, sx) if DAY else 0.0
 
 
 def height(x, z):
@@ -146,6 +152,8 @@ def sky():
         for i in range(w):
             near = math.exp(-((i / w - GX / W) / 0.34) ** 2) * smooth(0.45, 0.0, up)
             base = lerp(row, WARM, 0.55 * near)
+            calm = aside(i / w * W)
+            base = lerp(base, HORIZON, 0.8 * calm * smooth(0.45, 0.85, j / hz))
             px[i, j] = base
             if j >= hz:
                 continue
@@ -154,7 +162,7 @@ def sky():
             a = smooth(0.50, 0.70, dd) * smooth(0.0, 0.10, up)
             if a > 0:
                 lit = 0.55 + 3.2 * (dd - fbm(x * 2.0 + 15 - 0.15, y * 3.6 + 2.05, 4))
-                px[i, j] = lerp(base, lerp(under, cloud, lit), a * (0.62 if DAY else 0.34))
+                px[i, j] = lerp(base, lerp(under, cloud, lit), a * (0.62 if DAY else 0.34) * (1 - 0.4 * calm))
     im = im.resize((W, H), Image.BICUBIC)
     if DAY:
         return im
@@ -231,7 +239,8 @@ def crown(d, x, z, r, key):
     tone = rr.uniform(0.82, 1.14)
     flat = rr.uniform(0.62, 0.86)
     count = 22 if p > 130 * S else 14 if p > 45 * S else 7 if p > 18 * S else 3
-    deep = lerp(LEAF_DARK, sky_col, f)
+    dark = lerp(LEAF_DARK, LEAF_SOFT, 0.85 * aside(cx))
+    deep = lerp(dark, sky_col, f)
     d.ellipse([cx - p * 0.80, cy - p * flat * 0.6, cx + p * 0.80, cy + p * 0.66], fill=deep)
     lobes = []
     for k in range(count):
@@ -244,14 +253,14 @@ def crown(d, x, z, r, key):
     for w, u, v, lr in lobes:
         lx, ly = cx + u * p * 0.80, cy - (v * flat - 0.72 * w) * p * 0.72
         lp = lr * p
-        d.ellipse([lx - lp, ly - lp * 0.80, lx + lp, ly + lp * 0.95], fill=lerp(lerp(LEAF_DARK, leaf, (0.10 + 0.34 * v + 0.16 * max(0.0, -u)) * tone), sky_col, f))
+        d.ellipse([lx - lp, ly - lp * 0.80, lx + lp, ly + lp * 0.95], fill=lerp(lerp(dark, leaf, (0.10 + 0.34 * v + 0.16 * max(0.0, -u)) * tone), sky_col, f))
         for _ in range(max(3, int(1.5 * (lp / size) ** 2))):
             a, q = rr.uniform(0, 6.2832), math.sqrt(rr.random())
             ex, ey = q * math.cos(a), q * math.sin(a)
             ez = math.sqrt(1 - q * q)
             lam = (0.62 * ex + 0.5 * u) * LX + (0.62 * ey + 0.62 * v + 0.16) * LY - (0.5 * ez + 0.4 * w) * LZ
             t = (0.10 + 0.16 * v + 1.05 * max(0.0, lam) * (1 - SHADE * (1 - lit))) * tone + rr.uniform(-0.06, 0.06)
-            col = lerp(LEAF_DARK, leaf, t * 1.25)
+            col = lerp(dark, leaf, t * 1.25)
             if t > 0.52:
                 col = lerp(col, TIP, (t - 0.52) * (1.0 if DAY else 0.62) * (0.35 + 0.65 * lit))
             col = lerp(col, sky_col, f)
@@ -394,7 +403,7 @@ while z > near:
         x = (c / 120 - 0.5) * 1.02 * W / F * z
         floor.append(project(x, height(x, z) - 1.5, z))
     for (xa, ya), (xb, yb) in zip(floor, floor[1:]):
-        d.polygon([(xa, ya), (xb, yb), (xb, yb + F * 9 / z), (xa, ya + F * 9 / z)], fill=lerp(LEAF_DARK, air(xa), haze(z)))
+        d.polygon([(xa, ya), (xb, yb), (xb, yb + F * 9 / z), (xa, ya + F * 9 / z)], fill=lerp(lerp(LEAF_DARK, LEAF_SOFT, aside(xa)), air(xa), haze(z)))
     for i in sorted(range(-reach, reach + 1), key=lambda i: (i * 7919 + row * 31) % 97):
         key = (i + 4000) * 10007 + row
         jig = random.Random(key)

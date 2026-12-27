@@ -89,6 +89,8 @@ else:
     LEG, LEG_DARK = rgb("#42566a"), rgb("#080f18")
     PANE = rgb("#0f1a26")
     RAIN = rgb("#9db4ca")
+# Behind the rail by day: the hull's light, and the shade of the cloud and the sea.
+HULL_SOFT, CLOUD_SOFT, DEEP_SOFT = rgb("#ccd4d6"), rgb("#6d8292"), rgb("#476676")
 LAMP = rgb("#f3cf8e")
 THICK = 0.00125                          # how fast rain hides what's far
 BX, BY = 0.20 * W, 0.17 * H              # where the light comes through the cloud
@@ -106,6 +108,11 @@ def haze(z):
 
 def project(x, h, z):
     return CX + F * x / z, HZ - F * (h - EYE) / z
+
+
+def aside(sx):
+    """How far into the picture's right end a place is, 0 to 1: the app's rail of faint names sits over it by day."""
+    return smooth(0.62 * W, 0.77 * W, sx) if DAY else 0.0
 
 
 def light(nx, ny, nz):
@@ -133,7 +140,8 @@ def sky():
             lit = 0.46 + 3.0 * (dd - fbm(x * 1.5 + 21 + 1.2 * warp - 0.14, y * 2.6 + 6.12 + 1.2 * warp, 5)) + 0.9 * (0.5 - dd)
             near = math.hypot((i - bx) / (0.26 * w), (j - by) / (0.27 * h))
             burst = math.exp(-near * near * 1.6)
-            c = lerp(base, lerp(CLOUD_DARK, CLOUD, lit + (0.35 if DAY else 0.22) * burst), 0.85 * smooth(0.0, 0.16, up) + 0.10)
+            shady = lerp(CLOUD_DARK, CLOUD_SOFT, aside(i / w * W))
+            c = lerp(base, lerp(shady, CLOUD, lit + (0.35 if DAY else 0.22) * burst), 0.85 * smooth(0.0, 0.16, up) + 0.10)
             thin = smooth(0.52, 0.36, dd)                  # light comes through where the cloud is thinnest
             c = lerp(c, BREAK, burst * ((0.14 + 0.70 * thin) if DAY else (0.04 + 0.46 * thin)))
             px[i, j] = c
@@ -225,9 +233,10 @@ def turned(d, x, z, prof, dark, lit, seed, ribs=0, tint=0.0):
             t += 0.10 * max(0.0, ny) + 0.13 * (fbm(c * 26 + seed, seed + 0.5, 3) - 0.5)
             if ribs:
                 t += 0.10 * smooth(0.80, 0.98, math.cos(c * ribs) ** 2)
-            col = lerp(dark, lit, t)
+            calm = aside(project(x - rm * math.cos(c), ym, z - rm * math.sin(c))[0])
+            col = lerp(dark, lerp(lit, HULL_SOFT, calm) if lit == HULL else lit, t)
             gloss = max(0.0, nx * -0.50 + ny * 0.62 + nz * -0.60) ** 14
-            col = lerp(col, WETLIT, 0.55 * gloss)
+            col = lerp(col, WETLIT, 0.55 * (1 - 0.7 * calm) * gloss)
             q = [project(x - r * math.cos(p), y, z - r * math.sin(p)) for r, y, p in ((ra, ya, a), (ra, ya, b), (rb, yb, b), (rb, yb, a))]
             col = lerp(col, AIR, f)
             d.polygon(q, fill=col, outline=col)
@@ -326,7 +335,8 @@ def water(u, z):
     face = max(0.0, min(1.0, -nz + ny * (EYE - h) / z))
     mirror = (1 - face) ** 2.6
     f, fine = haze(z), smooth(1800, 250, z)
-    col = lerp(DEEP, SHEEN, 0.08 + 0.70 * mirror + 0.55 * (light(nx, ny, nz) - 0.5))
+    calm = aside(CX + F * u)
+    col = lerp(lerp(DEEP, DEEP_SOFT, calm), SHEEN, 0.08 + 0.70 * mirror + 0.55 * (light(nx, ny, nz) - 0.5))
     col = lerp(col, GREEN, 0.80 * smooth(0.50, 0.95, a) * smooth(0.10, 0.50, face))
     spark = noise(x * 0.30, z * 0.35)
     glint = math.exp(-((u - (BX - CX) / F) / 0.18) ** 2)
@@ -346,7 +356,7 @@ def water(u, z):
         q = math.hypot(x - px, z - pz) / pr
         if q < 1.1:                                        # white water round the legs
             trail = max(trail, 0.85 * smooth(1.05, 0.65, q) * smooth(0.40, 0.56, edge))
-    col = lerp(col, lerp(FOAM, GREEN, 0.30 * (1 - smooth(0.35, 0.75, light(nx, ny, nz)))), min(0.94, foam + trail) * (0.30 + 0.70 * fine))
+    col = lerp(col, lerp(FOAM, GREEN, 0.30 * (1 - smooth(0.35, 0.75, light(nx, ny, nz)))), min(0.94, foam + trail) * (0.30 + 0.70 * fine) * (1 - 0.35 * calm))
     return lerp(col, AIR, f)
 
 

@@ -82,12 +82,19 @@ else:
     MOSS, LEAF, LEAF_DARK = rgb("#4c6b45"), rgb("#33523f"), rgb("#050d0a")
     WATER, DEEP = 0.46, rgb("#040b0a")
     THICK = 0.030
+BARK_SOFT, LEAF_SOFT, DULL = rgb("#5b6757"), rgb("#5f7560"), rgb("#aeb9a3")   # the shade, and the mist, behind the rail by day
 AW, AH = 378, max(2, round(378 * H / W))
+
+
+def aside(sx):
+    """How far into the picture's right end a place is, 0 to 1: the app's rail of faint names sits over it by day."""
+    return smooth(0.62 * W, 0.77 * W, sx) if DAY else 0.0
 
 
 def air_at(u, v):
     """The lit air behind everything: a gradient, and the glow of the light in it."""
     col = ramp(SKY, v)
+    col = lerp(col, DULL, 0.70 * aside(u * W) * smooth(0.10, 0.45, v))
     r = math.hypot(u - GLOW[0], (v - GLOW[1]) * H / W * 1.15)
     g = math.exp(-(r / REACH * 2.1) ** 2) * (0.75 + 0.5 * (cloudy(u * 5 + 3, v * 7) - 0.5))
     return lerp(col, SHINE, (0.80 if DAY else 0.62) * g)
@@ -162,10 +169,11 @@ def tube(d, pts, sign, seed, merge=None, dark=None, run=0.0):
                     lam = max(0.0, merge * LX + math.sqrt(1 - merge * merge) * LZ) * (1 - own) + lam * own
                 groove = noise(arc * 9 + seed, s * 1.1 + noise(arc * 3, s) * 1.5) * 0.6 + noise(arc * 23 + seed, s * 3.5) * 0.4
                 t = 0.06 + 0.95 * lam * (0.45 + 0.9 * groove) + 0.22 * (groove - 0.5)
-                col = lerp(BARK_DARK, BARK, t)
+                shady = lerp(BARK_DARK, BARK_SOFT, 0.8 * aside(line[c][0]))
+                col = lerp(shady, BARK, t)
                 furry = smooth(0.50, 0.72, noise(arc * 2.2 + seed, s * 0.9 + 20) * 0.7 + noise(arc * 11, s * 7) * 0.22 + 0.28 * ah)
-                col = lerp(col, lerp(BARK_DARK, MOSS, 0.25 + 0.95 * lam), 0.75 * furry * (0.25 + 0.75 * own))
-                col = lerp(col, BARK_DARK, 0.9 * deep)
+                col = lerp(col, lerp(shady, MOSS, 0.25 + 0.95 * lam), 0.75 * furry * (0.25 + 0.75 * own))
+                col = lerp(col, shady, 0.9 * deep)
                 p0, p1, q0, q1 = prev[c], prev[c + 1], line[c], line[c + 1]
                 if max(p0[0], p1[0], q0[0], q1[0]) < 0 or min(p0[0], p1[0], q0[0], q1[0]) > W or max(p0[1], q0[1]) < -20 or min(p0[1], q0[1]) > H + 20:
                     continue
@@ -208,7 +216,7 @@ def clump(d, x, h, z, wide, tall, n, sign, r, clear=False):
             continue
         u = F / z * (0.105 if z < 30 else 0.14) * size
         lit = 0.12 + 0.62 * smooth(-0.3, 1.0, b - 0.35 * a) * k + 0.20 * k
-        col = lerp(lerp(LEAF_DARK, LEAF, lit), air(cx, cy, sign), f)
+        col = lerp(lerp(lerp(LEAF_DARK, LEAF_SOFT, aside(cx)), LEAF, lit), air(cx, cy, sign), f)
         dy = u * 1.15 * sign
         d.polygon([(cx - u * 0.22, cy - dy * 0.1), (cx + lean * u * 0.3, cy - dy * 0.5), (cx + u * 0.24, cy), (cx + lean * u * 1.2, cy + dy)], fill=col)
 
@@ -222,7 +230,7 @@ def strand(d, x, h, z, long, sign, r):
         pts = [project(x + dx + sway * math.sin(k * 0.9), h - l * k / 7, z, sign) for k in range(8)]
         if pts[0][0] < -40 or pts[0][0] > W + 40:
             continue
-        col = lerp(lerp(LEAF_DARK, MOSS, tone), air(pts[4][0], pts[4][1], sign), f)
+        col = lerp(lerp(lerp(LEAF_DARK, LEAF_SOFT, aside(pts[4][0])), MOSS, tone), air(pts[4][0], pts[4][1], sign), f)
         u = F / z * 0.034
         for k in range(7):
             d.line([pts[k], pts[k + 1]], fill=col, width=max(1, round(u * (1 - k / 8))))
@@ -429,7 +437,7 @@ def pool(img, low):
             continue
         y = HZ + F * EYE / z
         a, b = F * size / z, F * size / z * EYE / z * 1.15
-        col = lerp(lerp(LEAF_DARK, LEAF, 0.35 + 0.6 * tone), air(u, HZ, 1), haze(z) * 0.8)
+        col = lerp(lerp(lerp(LEAF_DARK, LEAF_SOFT, aside(u)), LEAF, 0.35 + 0.6 * tone), air(u, HZ, 1), haze(z) * 0.8)
         d.ellipse([u - a, y - b + 5 * S, u + a, y + b + 5 * S], fill=lerp(col, DEEP, 0.6))
         d.pieslice([u - a, y - b, u + a, y + b], gap + 22, gap + 360, fill=col)
     return img

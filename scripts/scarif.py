@@ -93,6 +93,7 @@ else:
     DECK, DECK_DARK = rgb("#73839c"), rgb("#10192c")
     TOWER, TOWER_DARK = rgb("#4c5f82"), rgb("#0f1c36")
     ARC = rgb("#8fd0ff")
+LEAF_SOFT, LOW_SKY = rgb("#45714e"), rgb("#aed0d8")       # the leaves' shade and the low sky behind the rail by day
 LAMP = rgb("#f2b768")
 THICK = 0.00017                          # how fast distance fades into the air
 MX, MY, MR = 0.085 * W, 0.274 * H, 74 * S                # the moon, just up, below the app's sidebar names
@@ -115,6 +116,11 @@ def haze(z):
 
 def project(x, h, z):
     return CX + F * x / z, HZ - F * (h - EYE) / z
+
+
+def aside(sx):
+    """How far into the picture's right end a place is, 0 to 1: the app's rail of faint names sits over it by day."""
+    return smooth(0.62 * W, 0.77 * W, sx) if DAY else 0.0
 
 
 def light(nx, ny, nz):
@@ -171,7 +177,9 @@ def sky():
         base = ramp(SKY, min(1, j / hz))
         up = max(0.012, (hz - j) / h)
         for i in range(w):
-            px[i, j] = base
+            calm = aside(i / w * W)
+            back = lerp(base, LOW_SKY, 0.85 * calm * smooth(0.55, 0.90, j / hz))
+            px[i, j] = back
             if j >= hz:
                 continue
             x, y = (i / w - 0.5) * 0.62 / (up + 0.16), 0.42 / (up + 0.16)
@@ -181,7 +189,7 @@ def sky():
             if a <= 0:
                 continue
             lit = 0.60 + 3.4 * (dd - fbm(x * 2.6 + 31 - 0.16, y * 4.6 + 6.10, 5) - big)
-            px[i, j] = lerp(base, lerp(CLOUD_DARK, CLOUD, lit - 0.25 * smooth(0.64, 0.82, dd)), a * ((0.90 if DAY else 0.55) * smooth(0.0, 0.10, up) + 0.05))
+            px[i, j] = lerp(back, lerp(CLOUD_DARK, CLOUD, lit - 0.25 * smooth(0.64, 0.82, dd)), a * (1 - 0.55 * calm) * ((0.90 if DAY else 0.55) * smooth(0.0, 0.10, up) + 0.05))
     im = im.resize((W, H), Image.BICUBIC)
     if DAY:
         return im
@@ -241,14 +249,15 @@ def sea(img):
         fine = smooth(5000, 900, z)
         for i in range(w):
             u = ((i + 0.5) / w * W - CX) / F
+            calm = aside((i + 0.5) / w * W)                # shoaler water and less surf, wet sand for dry
             x = u * z
             h, out = floor(x, z, rings, isles)
             if h > 0:
-                c = lerp(WET, SAND, h / 0.7 + 0.3 * (noise(x * 0.15, z * 0.15) - 0.5))
-                c = lerp(c, FOAM, 0.5 * smooth(0.16, 0.0, h))
+                c = lerp(WET, SAND, (h / 0.7 + 0.3 * (noise(x * 0.15, z * 0.15) - 0.5)) * (1 - 0.5 * calm))
+                c = lerp(c, FOAM, 0.5 * (1 - 0.6 * calm) * smooth(0.16, 0.0, h))
                 c = lerp(c, lerp(LEAF_DARK, LEAF, 0.15 + 0.4 * (noise(x * 0.08, z * 0.08) - 0.3)), smooth(1.15, 1.75, h + 0.5 * (noise(x * 0.5, z * 0.5) - 0.5)))
             else:
-                c = ramp(SEA, -h / 60)
+                c = ramp(SEA, max(-h / 60 * (1 - 0.70 * calm), 0.05 * calm))
                 if h > -12:
                     mott = smooth(0.50, 0.66, fbm(x * 0.045 + 50, z * 0.045 + 20, 4)) * smooth(0, -1.6, h) * smooth(-12, -6, h)
                     c = lerp(c, CORAL, 0.50 * mott)
@@ -259,13 +268,13 @@ def sea(img):
                 c = lerp(c, FOAM, (0.55 if DAY else 0.60) * gl)
                 if out and h > -7:
                     surf = math.exp(-((h + 1.6) / 1.1) ** 2) * smooth(0.34, 0.60, fbm(x * 0.055 + 9, z * 0.055, 4))
-                    c = lerp(c, FOAM, 0.92 * surf)
+                    c = lerp(c, FOAM, 0.92 * (1 - 0.6 * calm) * surf)
                 elif h > -0.25:
-                    c = lerp(c, FOAM, 0.5 * smooth(-0.25, 0.0, h))
+                    c = lerp(c, FOAM, 0.5 * (1 - 0.6 * calm) * smooth(-0.25, 0.0, h))
             if -4 < h <= 1.5 and isles and floor(x - 11, z - 4, rings, isles)[0] > 2.0:      # under the trees' shade
                 c = lerp(c, LEAF_DARK, 0.42)
             shade = smooth(0.52, 0.66, fbm(x * 0.0016 + 4, z * 0.0011 + 9, 4))
-            c = lerp(c, SEA[-1][1], (0.34 if DAY else 0.25) * shade)
+            c = lerp(c, SEA[-1][1], (0.34 if DAY else 0.25) * (1 - 0.6 * calm) * shade)
             px[i, j] = lerp(c, AIR, f)
     img.paste(im.resize((W, H - top), Image.BICUBIC), (0, top))
     d = ImageDraw.Draw(img)
@@ -329,14 +338,15 @@ def bush(d, cx, cy, p, z, key):
     f = haze(z)
     tone = rr.uniform(0.55, 1.15)
     warm = rr.uniform(-0.10, 0.22)
-    d.ellipse([cx - p * 1.1, cy - p * 0.55, cx + p * 1.1, cy + p * 1.25], fill=lerp(LEAF_DARK, AIR, f))
+    dark = lerp(LEAF_DARK, LEAF_SOFT, aside(cx))
+    d.ellipse([cx - p * 1.1, cy - p * 0.55, cx + p * 1.1, cy + p * 1.25], fill=lerp(dark, AIR, f))
     size = max(2.2 * S, min(9 * S, p * 0.06))
     for _ in range(int(min(420, 2.3 * (p / size) ** 2))):
         a, q = rr.uniform(0, 6.2832), math.sqrt(rr.random())
         ex, ey = q * math.cos(a), q * math.sin(a)
         bump = 0.35 * (noise(ex * 3.1 + key % 97, ey * 3.1) - 0.5)
         t = (0.16 + 0.95 * light(0.9 * ex, 0.75 * ey + 0.25, -math.sqrt(1 - q * q) * 0.8) + bump) * tone + rr.uniform(-0.07, 0.07)
-        col = lerp(LEAF_DARK, lerp(LEAF, TIP if warm > 0 else LEAF_DARK, abs(warm)), t * 1.2)
+        col = lerp(dark, lerp(LEAF, TIP if warm > 0 else dark, abs(warm)), t * 1.2)
         if t > 0.62:
             col = lerp(col, TIP, (t - 0.62) * 1.0)
         qx, qy, s = cx + ex * p, cy - ey * p * 0.78, size * rr.uniform(0.7, 1.4)
@@ -356,7 +366,7 @@ def palm(d, x, h, z, tall, key):
         ex, ey = math.cos(a) * tall * 0.46 * u, (math.sin(a) * 0.26 + 0.10) * tall * u
         mx, my = tx + ex * 0.55, ty + ey * 0.4 - 0.10 * tall * u
         nx, ny = 0.07 * tall * u * -math.sin(a), 0.07 * tall * u
-        col = lerp(lerp(LEAF_DARK, LEAF, 0.45 + 0.5 * light(math.cos(a), 0.6, math.sin(a)) + rr.uniform(-0.1, 0.15)), AIR, f)
+        col = lerp(lerp(lerp(LEAF_DARK, LEAF_SOFT, aside(bx)), LEAF, 0.45 + 0.5 * light(math.cos(a), 0.6, math.sin(a)) + rr.uniform(-0.1, 0.15)), AIR, f)
         d.polygon([(tx, ty), (mx - nx, my - ny), (tx + ex, ty + ey), (mx + nx, my + ny)], fill=col)
 
 

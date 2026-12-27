@@ -210,8 +210,14 @@ def project(x, h, z):
     return W / 2 + F * x / z, HZ - F * (h - 1) / z + 0.17 * H * u * u
 
 
-def grey(t, z):
-    """A plating tone seen at a distance."""
+def aside(u):
+    """How far into the picture's right end a place u of the way across is, 0 to 1: the app's rail of faint names sits over it."""
+    return smooth(0.62, 0.77, u)
+
+
+def grey(t, z, x=0.0):
+    """A plating tone seen at a distance. The light is softer on the right, where the rail is."""
+    t += (163 - t) * 0.36 * aside(0.5 + 0.62 * x / z)
     warm = smooth(90, 200, t)      # sunlight is warm, shade is cool
     col = (int(min(255, t * (0.93 + 0.085 * warm))), int(min(255, t * (0.98 + 0.018 * warm))), int(min(255, t * (1.10 - 0.125 * warm))))
     return lerp(col, HAZE, 0.94 * (1 - math.exp(-max(0, z - 3) / 24)))
@@ -269,21 +275,21 @@ def box(d, x, z, w, dep, base, h, tone, cells=None):
     """A lit box: its top, the side toward the middle and the face toward the viewer."""
     top, x1, z1 = base + h, x + w, z + dep
     if x > 0:
-        d.polygon([project(x, base, z), project(x, base, z1), project(x, top, z1), project(x, top, z)], fill=grey(min(250, tone * 1.22), z))
+        d.polygon([project(x, base, z), project(x, base, z1), project(x, top, z1), project(x, top, z)], fill=grey(min(250, tone * 1.22), z, x))
     elif x1 < 0:
         d.polygon([project(x1, base, z), project(x1, base, z1), project(x1, top, z1), project(x1, top, z)], fill=grey(tone * 0.50, z))
-    d.polygon([project(x, base, z), project(x1, base, z), project(x1, top, z), project(x, top, z)], fill=grey(tone * 0.70, z))
+    d.polygon([project(x, base, z), project(x1, base, z), project(x1, top, z), project(x, top, z)], fill=grey(tone * 0.70, z, x))
     edge = min(0.010, w * 0.06, dep * 0.06) if z < 14 else 0
     if edge:
-        d.polygon([project(x, top, z), project(x1, top, z), project(x1, top, z1), project(x, top, z1)], fill=grey(tone * 0.86, z))
-    d.polygon([project(x + edge, top, z + edge), project(x1 - edge, top, z + edge), project(x1 - edge, top, z1 - edge), project(x + edge, top, z1 - edge)], fill=grey(tone, z))
+        d.polygon([project(x, top, z), project(x1, top, z), project(x1, top, z1), project(x, top, z1)], fill=grey(tone * 0.86, z, x))
+    d.polygon([project(x + edge, top, z + edge), project(x1 - edge, top, z + edge), project(x1 - edge, top, z1 - edge), project(x + edge, top, z1 - edge)], fill=grey(tone, z, x))
     if cells and z < 24:           # the shadow a taller plate to the left lays across this top
         for k in range(4):
             za, zb = z + dep * k / 4, z + dep * (k + 1) / 4
             run = max((level(cells, x - s, (za + zb) / 2) - top) * REACH - s for s in (0.01, 0.14, 0.32))
             if run > 0:
                 xe = min(x1, x + run)
-                d.polygon([project(x, top, za), project(xe, top, za), project(xe, top, zb), project(x, top, zb)], fill=grey(tone * 0.58, z))
+                d.polygon([project(x, top, za), project(xe, top, za), project(xe, top, zb), project(x, top, zb)], fill=grey(tone * 0.58, z, x))
 
 
 def front(d, p, tone):
@@ -297,10 +303,10 @@ def front(d, p, tone):
             xa, xb = x + w * (c + 0.12) / n, x + w * (c + 0.88) / n
             ya, yb = h * (r + 0.16) / rows, h * (r + 0.84) / rows
             if a < 0.60:
-                d.polygon([project(xa, ya, z), project(xb, ya, z), project(xb, yb, z), project(xa, yb, z)], fill=grey(tone * (0.60 + 0.20 * h01(key, 42, r, c)), z))
+                d.polygon([project(xa, ya, z), project(xb, ya, z), project(xb, yb, z), project(xa, yb, z)], fill=grey(tone * (0.60 + 0.20 * h01(key, 42, r, c)), z, x))
             elif a < 0.72:
                 ym = (ya + yb) / 2
-                d.polygon([project(xa, ym - h * 0.02, z), project(xb, ym - h * 0.02, z), project(xb, ym + h * 0.02, z), project(xa, ym + h * 0.02, z)], fill=grey(tone * 0.36, z))
+                d.polygon([project(xa, ym - h * 0.02, z), project(xb, ym - h * 0.02, z), project(xb, ym + h * 0.02, z), project(xa, ym + h * 0.02, z)], fill=grey(tone * 0.36, z, x))
 
 
 def fittings(d, p, tone):
@@ -310,11 +316,11 @@ def fittings(d, p, tone):
     if a < 0.10:
         for k in range(4):
             za = z + dep * (0.18 + 0.17 * k)
-            d.polygon([project(x + w * 0.16, h, za), project(x + w * 0.84, h, za), project(x + w * 0.84, h, za + dep * 0.075), project(x + w * 0.16, h, za + dep * 0.075)], fill=grey(tone * 0.48, z))
+            d.polygon([project(x + w * 0.16, h, za), project(x + w * 0.84, h, za), project(x + w * 0.84, h, za + dep * 0.075), project(x + w * 0.16, h, za + dep * 0.075)], fill=grey(tone * 0.48, z, x))
     elif a < 0.16:
         q = min(w, dep) * 0.30
         for size, t in ((1.0, 0.62), (0.86, 1.06), (0.55, 0.84)):
-            d.polygon([project(x + w / 2 + math.cos(k * math.pi / 14) * q * size, h, z + dep / 2 + math.sin(k * math.pi / 14) * q * size) for k in range(28)], fill=grey(tone * t, z))
+            d.polygon([project(x + w / 2 + math.cos(k * math.pi / 14) * q * size, h, z + dep / 2 + math.sin(k * math.pi / 14) * q * size) for k in range(28)], fill=grey(tone * t, z, x))
     elif a < 0.30:
         for k in range(1 + int(h01(key, 9) * 3)):
             if w > dep:
@@ -327,7 +333,7 @@ def fittings(d, p, tone):
             ww, dd, hh = w * (0.10 + 0.18 * h01(key, 12, k)), dep * (0.08 + 0.14 * h01(key, 13, k)), 0.010 + 0.03 * h01(key, 14, k)
             xx, zz = x + (w - ww) * (0.08 + 0.80 * u), z + (dep - dd) * (0.08 + 0.80 * v)
             xe = min(x + w, xx + ww + hh * REACH)
-            d.polygon([project(xx + ww, h, zz), project(xe, h, zz), project(xe, h, zz + dd), project(xx + ww, h, zz + dd)], fill=grey(tone * 0.58, z))
+            d.polygon([project(xx + ww, h, zz), project(xe, h, zz), project(xe, h, zz + dd), project(xx + ww, h, zz + dd)], fill=grey(tone * 0.58, z, x))
             box(d, xx, zz, ww, dd, h, hh, tone * 1.02)
 
 
@@ -392,9 +398,12 @@ def day():
     top = HZ * 1.25
     for y in range(int(top) + 2):
         d.line([(0, y), (W, y)], fill=lerp((58, 72, 102), (196, 204, 216), (y / top) ** 1.5))
+        for k in range(160):       # the dark overhead thins toward the right end
+            u = 0.50 + k / 400
+            d.line([(W * u, y), (W, y)], fill=lerp(lerp((58, 72, 102), (92, 107, 138), smooth(0.50, 0.80, u)), (196, 204, 216), (y / top) ** 1.5))
     for _ in range(170):
         x, y, q = rng.random() * W, rng.random() * HZ * 0.6, rng.choice([0.9, 1.3, 1.7]) * 2.2 * S
-        d.ellipse([x - q, y - q, x + q, y + q], fill=lerp(img.getpixel((int(x), int(y))), (240, 244, 255), rng.uniform(0.3, 0.8)))
+        d.ellipse([x - q, y - q, x + q, y + q], fill=lerp(img.getpixel((int(x), int(y))), (240, 244, 255), rng.uniform(0.3, 0.8) * (1 - 0.4 * aside(x / W))))
     sx, sy = 0.11 * W, 0.085 * H
     small = (378, max(2, round(378 * H / W)))
     m = Image.new("L", small)

@@ -123,6 +123,11 @@ def day():
         d.line([(0, y), (W, y)], fill=ramp(["#6f9dc0", "#9dbdd0", "#cfd8d4", "#ecdfc4"], (y / hz) ** 1.15))
     cloud = noise(rng, (W, H), [(5, 34, 4), (11, 70, 3), (30, 160, 1.5)])
     cloud = cloud.point(lambda v: max(0, int((v - 138) * 1.5)))
+    thin = Image.new("L", (100, 1))  # thinner toward the right end, where the rail's faint idle cards sit over it
+    for i in range(100):
+        q = min(1.0, max(0.0, (i / 99 - 0.62) / 0.15))
+        thin.putpixel((i, 0), int(255 * (1 - 0.30 * q * q * (3 - 2 * q))))
+    cloud = ImageChops.multiply(cloud, thin.resize((W, H), Image.BICUBIC))
     img = Image.composite(solid((250, 244, 232)), img, cloud)
 
     # Far mesas: bedded rock, hazed toward the sky.
@@ -407,7 +412,9 @@ def day():
         tone = ImageChops.offset(beds, int(g.uniform(0, W)), int(g.uniform(0, H)))
         tone = Image.blend(tone, noise(g, (W, H), [(200, 14, 3), (340, 60, 2), (600, 400, 1.4)]), 0.35)
         tone = tone.point(lambda v: max(0, min(255, int((v - 128) * 1.5 + 128))))
-        rock = ImageOps.colorize(tone, "#4c3630", "#a88a72", "#775a4b")
+        soft = px > 0.77                 # the shaded side is lighter behind the rail
+        shady = ("#745a4c", "#b89a80", "#8f705d") if soft else ("#4c3630", "#a88a72", "#775a4b")
+        rock = ImageOps.colorize(tone, *shady)
         seam = [(x + w * (0.05 + (lean + 0.1) * i / 24 + g.uniform(-0.13, 0.13)), b - h * 1.05 * i / 24)
                 for i in range(25)]
         face = ImageChops.multiply(mask_poly([(x - 3 * w, b + 5)] + seam + [(x - 3 * w, b - h * 1.1)], 1.4 * S), m)

@@ -99,6 +99,7 @@ else:
     DEEP, SHALLOW, GLINT = rgb("#081227"), rgb("#1a2e52"), rgb("#8ea6cc")
     HILL = [rgb("#182a4c"), rgb("#122140"), rgb("#0c1830")]
     HOLE = rgb("#0b1122")
+LOW_SKY = rgb("#a9c6d2")                 # the sky over the hills behind the rail by day
 LAMP = rgb("#f0b865")
 THICK = 0.00085                          # how fast distance fades into the air
 MX, MY, MR = 0.085 * W, 0.37 * H, 78 * S                 # the moon, below the app's sidebar names
@@ -112,6 +113,11 @@ def haze(z):
 
 def project(x, h, z):
     return CX + F * x / z, HZ - F * (h - EYE) / z
+
+
+def aside(sx):
+    """How far into the picture's right end a place is, 0 to 1: the app's rail of faint names sits over it by day."""
+    return smooth(0.62 * W, 0.77 * W, sx) if DAY else 0.0
 
 
 def light(nx, ny, nz):
@@ -129,7 +135,9 @@ def sky():
         base = ramp(SKY, min(1, j / hz))
         up = max(0.012, (hz - j) / h)
         for i in range(w):
-            px[i, j] = base
+            calm = aside(i / w * W)
+            back = lerp(base, LOW_SKY, 0.85 * calm * smooth(0.05, 0.65, j / hz))
+            px[i, j] = back
             if j >= hz:
                 continue
             x, y = (i / w - 0.5) * 0.62 / (up + 0.16), 0.42 / (up + 0.16)
@@ -139,7 +147,7 @@ def sky():
             if a <= 0:
                 continue
             lit = 0.60 + 3.4 * (dd - fbm(x * 2.6 + 31 - 0.16, y * 4.6 + 6.10, 5) - big)
-            px[i, j] = lerp(base, lerp(CLOUD_DARK, CLOUD, lit - 0.25 * smooth(0.64, 0.82, dd)), a * ((0.90 if DAY else 0.55) * smooth(0.0, 0.10, up) + 0.05))
+            px[i, j] = lerp(back, lerp(CLOUD_DARK, CLOUD, lit - 0.25 * smooth(0.64, 0.82, dd)), a * (1 - 0.65 * calm) * ((0.90 if DAY else 0.55) * smooth(0.0, 0.10, up) + 0.05))
     im = im.resize((W, H), Image.BICUBIC)
     if DAY:
         return im
