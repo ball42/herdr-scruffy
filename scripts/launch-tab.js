@@ -24,8 +24,8 @@
 // that space that wasn't there before the launch. That needs the tabs of before
 // the launch, so a window that doesn't answer `ls` is waited for first.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readStdin } from "../claude/stdin.js";
 
 const HERDR = process.env.HERDR_APP || "herdr-app";
 const LS_TIMEOUT_MS = 40000; // past the 35 s herdr-app itself waits: a slow answer is still an answer
@@ -74,7 +74,7 @@ function flag(argv, name, dflt) {
 }
 
 function main(argv) {
-  const raw = argv[0] && !argv[0].startsWith("--") ? argv[0] : readFileSync(0, "utf8");
+  const raw = argv[0] && !argv[0].startsWith("--") ? argv[0] : readStdin().toString("utf8");
   let args;
   try { args = JSON.parse(raw); } catch { args = null; }
   if (!args || typeof args.space !== "string" || typeof args.name !== "string" || !args.space || !args.name) {

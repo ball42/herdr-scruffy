@@ -7,14 +7,14 @@
 // file (and no model record, model/<id>, from model.js). With config usage_meter on it also keeps the usage limits in
 // ~/.cache/herdr-chat/claude-limits.json (limits.js), inside Herdr or not.
 // install.sh's status-line wrapper (statusline.mjs) does the same writes.
-import { readFileSync } from "node:fs";
 import { writeLimits } from "./limits.js";
 import { writeCtx } from "./ctx.js";
 import { writeModel } from "./model.js";
+import { HOOK_WAIT, readStdin } from "./stdin.js";
 
 let input = null;
 try {
-  input = JSON.parse(readFileSync(0, "utf8"));
+  input = JSON.parse(readStdin({ wait: HOOK_WAIT }).toString("utf8"));
 } catch {
   // never break the status line
 }

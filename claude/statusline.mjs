@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { writeCtx } from "./ctx.js";
 import { writeModel } from "./model.js";
 import { writeLimits } from "./limits.js";
+import { HOOK_WAIT, readStdin } from "./stdin.js";
 
 const TIMEOUT_MS = Number(process.env.HERDR_KIT_STATUSLINE_TIMEOUT_MS) || 5000;
 const DEPTH = "HERDR_STATUSLINE_DEPTH";
@@ -33,7 +34,7 @@ if (process.env[DEPTH]) process.exit(0);
 
 let input = Buffer.alloc(0);
 try {
-  input = readFileSync(0);
+  input = readStdin({ wait: HOOK_WAIT });
 } catch {
   // no stdin
 }

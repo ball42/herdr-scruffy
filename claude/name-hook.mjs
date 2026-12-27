@@ -12,6 +12,7 @@ import { askCards, askText, backgroundWork, cardKind, countTurns, dropRan, isHar
 import { callKey, callSeen, permDone, permUp } from "./perms.js";
 import { questionDone, questionUp } from "./questions.js";
 import { cacheMinutesOf, planPathOf, subStarted, subStopped } from "./rollup.js";
+import { HOOK_WAIT, readStdin } from "./stdin.js";
 import { latestTitles, summarizeAsk, summarizeTool } from "./titles.js";
 
 const TAIL_BYTES = 512 * 1024;
@@ -84,7 +85,7 @@ function ranClean(runs) {
 function main() {
   // Outside Herdr, leave before reading stdin: nothing may be piped in.
   if (!namesKey(process.env, "x")) return;
-  const input = JSON.parse(readFileSync(0, "utf8"));
+  const input = JSON.parse(readStdin({ wait: HOOK_WAIT }).toString("utf8"));
   const terminal = namesKey(process.env, input?.session_id);
   if (!terminal) return;
   const event = input.hook_event_name;

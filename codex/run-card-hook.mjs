@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { acquireLock } from "../claude/lock.js";
 import { RUN_CAP_SPEC, capReason, dropRan, isRunNote, lastSaid, nextRuns, runCap } from "../claude/cards.js";
 import { writeModelRecord } from "../claude/model.js";
+import { HOOK_WAIT, readStdin } from "../claude/stdin.js";
 import { cardRules } from "./card-rules.mjs";
 import { readRollout, rolloutProvider } from "./rollout.mjs";
 
@@ -54,7 +55,7 @@ function main() {
   const dir = join(homedir(), ".config", "herdr-kit");
   const runCards = readRecord(join(dir, "config.json"))?.run_cards === true;
 
-  const input = JSON.parse(readFileSync(0, "utf8"));
+  const input = JSON.parse(readStdin({ wait: HOOK_WAIT }).toString("utf8"));
   const event = input?.hook_event_name;
   const session = input?.session_id;
   if (typeof session !== "string" || !session || input.agent_id) return;
