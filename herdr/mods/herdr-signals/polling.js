@@ -9,7 +9,7 @@
 export const MARK_MS = 15_000; // a polling copy renews its mark this often
 export const GAP_MS = 45_000; // no poll for this long (a sleep, a closed window) ends a stretch
 export const FRESH_MS = 60_000; // an older mark is of a copy that has stopped
-export const SETTLE_MS = 30_000; // a copy this new may be alone only because another's next mark isn't due yet
+export const SETTLE_MS = 45_000; // one copy is sure to be alone only once seen polling this long: any other's next mark is in by then
 
 /** The mark to write at a poll, or null while the last one, `mark`, is recent enough. */
 export function markStep(mark, now) {
@@ -25,7 +25,8 @@ export function markStep(mark, now) {
  * could hide another. Otherwise the state says why it can't be told: "none", "unread", "older" or "young".
  */
 export function countCopies({ marks, now, since, started, bad = 0 }) {
-  const fresh = marks.filter((m) => Math.abs(now - m.at) <= FRESH_MS);
+  // A mark from before this Herdr started is of a copy that ended with the last one.
+  const fresh = marks.filter((m) => Math.abs(now - m.at) <= FRESH_MS && (started === null || m.at >= started));
   const live = fresh.filter((m) => !fresh.some((n) => n !== m && n.from > m.at));
   const copies = live.length;
   const ago = copies ? Math.max(0, now - Math.max(...live.map((m) => m.at))) : null;
@@ -35,5 +36,5 @@ export function countCopies({ marks, now, since, started, bad = 0 }) {
   if (!copies) return is("none");
   // Whole seconds, as install writes `since`: a start in that same second may have been before it.
   if (since === null || started === null || Math.floor(started / 1000) <= Math.floor(since / 1000)) return is("older");
-  return is(now - live[0].from < SETTLE_MS ? "young" : "counted");
+  return is(live[0].at - live[0].from < SETTLE_MS ? "young" : "counted");
 }

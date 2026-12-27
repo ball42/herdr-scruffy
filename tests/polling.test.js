@@ -51,6 +51,7 @@ test("what can't be known is said so, never one copy", () => {
   assert.equal(count([{ from: NOW - 900 * S, at: NOW - FRESH_MS - 1 }]).state, "none", "an old mark");
   assert.equal(count([{ from: NOW + 900 * S, at: NOW + 900 * S }]).state, "none", "a mark from a clock that was ahead");
   assert.equal(count([{ from: NOW - SETTLE_MS + 1, at: NOW }]).state, "young", "another copy may not have marked yet");
+  assert.equal(count([{ from: NOW - 50 * S, at: NOW - 50 * S }]).state, "young", "seen polling once, however long ago");
   assert.equal(count([long], { started: NOW - 49 * 3_600 * S }).state, "older", "a copy from before the marks may run in this Herdr");
   assert.equal(count([long], { started: null }).state, "older");
   assert.equal(count([long], { since: null }).state, "older");
@@ -61,6 +62,37 @@ test("a start in the very second the marks came in doesn't count as after it", (
   const since = NOW - 48 * 3_600 * S;
   assert.equal(count([long], { since, started: since + 900 }).state, "older");
   assert.equal(count([long], { since, started: since + S }).state, "counted");
+});
+
+test("a mark from before Herdr last started is of a copy that ended with it", () => {
+  const restarted = { started: NOW - 3 * S };
+  assert.equal(count([long], restarted).state, "none", "the new Herdr's copy hasn't marked yet");
+  assert.equal(count([long, { from: NOW - 600 * S, at: NOW - 9 * S }], restarted).state, "none", "nor are two old ones two");
+  assert.equal(count([long, { from: NOW, at: NOW }], restarted).state, "young");
+});
+
+test("two copies that poll too seldom to join their marks up are never called one", () => {
+  // poll_ms of 70 s: every mark begins a stretch of its own.
+  let a = null, b = null;
+  for (let t = 0; t < 600; t++) {
+    const now = NOW + t * S;
+    if (t % 70 === 0) a = markStep(a, now) ?? a;
+    if (t % 70 === 35) b = markStep(b, now) ?? b;
+    assert.notDeepEqual([count([a, b].filter(Boolean), { now }).state, count([a, b].filter(Boolean), { now }).copies], ["counted", 1], `${t} s`);
+  }
+});
+
+test("two copies that poll half a minute apart, as with the display off, are never called one", () => {
+  let a = null, b = null;
+  const said = new Set();
+  for (let t = 0; t < 600; t++) {
+    const now = NOW + t * S;
+    if (t % 30 === 0) a = markStep(a, now) ?? a;
+    if (t >= 100 && t % 30 === 29) b = markStep(b, now) ?? b;
+    const c = count([a, b].filter(Boolean), { now });
+    if (b) { said.add(c.state + c.copies); assert.notDeepEqual([c.state, c.copies], ["counted", 1], `${t} s`); }
+  }
+  assert.ok(said.has("counted2"));
 });
 
 test("two copies are two, whatever else isn't known", () => {
@@ -95,7 +127,7 @@ test("the line: one copy is ok, more is a warning with what to do, and the rest 
   assert.match(said(mac([[600, 3]])), /^ok 1 copy of the kit is polling Herdr \(herdr-signals, last seen \d+ s ago\)$/);
   assert.match(said(mac([[600, 3], [300, 2]])), /^warn 2 copies of the kit are polling Herdr .*: quit and reopen Herdr/);
   assert.match(said(mac([])), /^\? can't tell how many copies of the kit poll Herdr: none .* last minute.* open Herdr/i);
-  assert.match(said(mac([[10, 1]])), /^\? can't tell .*check again in half a minute/i);
+  assert.match(said(mac([[10, 1]])), /^\? can't tell .*check again in a minute/i);
   assert.match(said(mac([[600, 3]], { started: 9_000 })), /^\? can't tell .*: 1 says so, .*quit and reopen Herdr once/i);
   assert.match(said(mac([[600, 3]], { since: null })), /^\? can't tell .*\.\/install\.sh/);
   assert.match(said(mac([[600, 3], "{nope"])), /^\? can't tell .*couldn't be read/);

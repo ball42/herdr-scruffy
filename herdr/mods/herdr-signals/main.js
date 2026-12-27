@@ -166,6 +166,7 @@ const REACH_FOR_MS = 5_000; // how long cmd-shift-r waits for a hidden rail to b
 const SCENE_NOTE_MS = 8_000; // how long the strip says why a scene request changed nothing
 // The copy that polls (standsDown, poller.js): {owner: its copyId, at}.
 const POLLER_KEY = "kit.poller";
+const POLL_MARK_LIMIT_MS = 10_000; // a mark still being written after this is given up on
 const LAYOUT_READ_TIMEOUT_MS = 5000;
 const LAYOUT_PASS_LIMIT_MS = 2 * LAYOUT_READ_TIMEOUT_MS;
 const LAYOUT_READ_PROBLEM = "herdr-signals: layout read timed out; retrying";
@@ -262,7 +263,7 @@ export default class Signals extends View {
     this.pollerSeen = null; // sightings of an unrenewed claim (poller.js)
     this.pollMark = null; // {from, at}: this copy's stretch of polling, as last marked (polling.js)
     this.pollMarkDir = `${home()}/.config/herdr-kit/polling`;
-    this.pollMarkWriting = false;
+    this.pollMarkBusy = null; // when the write under way began
     if (this.owns() && !checking()) {
       setShared(POLLER_KEY, { owner: this.copyId, at: Date.now() });
       console.log(`herdr-signals: copy ${this.copyId} polls`);
@@ -1253,10 +1254,11 @@ export default class Signals extends View {
   /** Leaves this copy's mark that it polls, for ./install.sh --check to count (polling.js). A failure is logged and
    *  tried again when the next mark is due. */
   async markPolling(now) {
-    if (this.pollMarkWriting || checking()) return;
+    // A write Herdr never answers mustn't stop the ones after it.
+    if (checking() || (this.pollMarkBusy !== null && Math.abs(now - this.pollMarkBusy) < POLL_MARK_LIMIT_MS)) return;
     const mark = markStep(this.pollMark, now);
     if (!mark) return;
-    this.pollMarkWriting = true;
+    this.pollMarkBusy = now;
     const begins = this.pollMark === null;
     this.pollMark = mark;
     try {
@@ -1271,7 +1273,7 @@ export default class Signals extends View {
     } catch (e) {
       console.log(`herdr-signals: polling mark not saved: ${e}`);
     } finally {
-      this.pollMarkWriting = false;
+      if (this.pollMarkBusy === now) this.pollMarkBusy = null;
     }
   }
 

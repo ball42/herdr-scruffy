@@ -500,11 +500,11 @@ test("a polling copy marks itself, one that stood down stops, and the count is o
   assert.deepEqual(marksNow().map((m) => [m.id, m.app]), [[a.view.copyId, "/app"]]);
   assert.equal(copies().copies, 1);
   const b = await second();
-  await together([a.cx, b.cx], 40_000);
+  await together([a.cx, b.cx], 55_000);
   assert.equal(marksNow().length, 2, "the old copy's mark is still there");
   assert.deepEqual([copies().state, copies().copies], ["counted", 1]);
   await b.view.close(b.cx);
-  await quiet(a.cx, 50_000);
+  await quiet(a.cx, 70_000);
   assert.deepEqual([copies().state, copies().copies], ["counted", 1], "the copy left polls again, and is one");
   setActiveScenes(null);
 });
@@ -515,6 +515,17 @@ test("two copies that both poll are counted as two", async () => {
   a.view.standsDown = () => false; // a copy that never heard of the claim
   await together([a.cx, b.cx], 60_000);
   assert.deepEqual([copies().state, copies().copies], ["counted", 2]);
+  setActiveScenes(null);
+});
+
+test("a mark whose write never ends doesn't stop the next ones", async () => {
+  const a = await start({}, { tree: coreTree() });
+  const hung = host.holdRead;
+  let held = 0;
+  host.holdRead = (p) => (p.includes("/polling/") && held++ === 0 ? new Promise(() => {}) : hung?.(p));
+  try { await quiet(a.cx, 90_000); } finally { host.holdRead = hung; }
+  assert.ok(held > 1, "it tried again");
+  assert.ok(host.now - marksNow()[0].at <= 16_000, "and its mark is fresh");
   setActiveScenes(null);
 });
 

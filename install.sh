@@ -890,7 +890,7 @@ fi
 mkdir -p "$KIT_HOME"
 # When polling copies of the kit began to leave a mark, noted once: --check trusts a count of one only when Herdr has
 # started since, as an older copy still running leaves none (scripts/copies.mjs).
-if [ ! -e "$KIT_HOME/polling/since" ]; then
+if [ ! -s "$KIT_HOME/polling/since" ]; then
   { mkdir -p "$KIT_HOME/polling" && date +%s > "$KIT_HOME/polling/since"; } 2>/dev/null || true
 fi
 if [ ! -f "$KIT_HOME/config.json" ]; then

@@ -34,7 +34,7 @@ const lines = {
     : `warn ${copies} copies of the kit are polling Herdr (herdr-signals), so names, Discord cards and the deck can be sent twice: quit and reopen Herdr`),
   none: () => cant("none has said so in the last minute. Open Herdr on the kit's layout, wait a minute, then check again"),
   unread: () => cant("a copy's mark couldn't be read. Check again in half a minute"),
-  young: () => cant("1 says so, but it has only just started. Check again in half a minute"),
+  young: () => cant("1 says so, but it has not been polling for long. Check again in a minute"),
   older: () => (since === null
     ? cant("1 says so, but no install has noted when copies began to say it. Run ./install.sh, then quit and reopen Herdr once")
     : cant("1 says so, but a copy from before this version wouldn't. Quit and reopen Herdr once, then check again")),

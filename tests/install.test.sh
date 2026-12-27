@@ -1946,6 +1946,9 @@ else
   fail "check: two copies are a warning, not drift"; echo "$OUT5"
 fi
 rm -f "$HOME/.config/herdr-kit/polling/"*.json
+: > "$SINCE"
+"$REPO/install.sh" --hooks </dev/null >/dev/null 2>&1
+if [ -s "$SINCE" ]; then pass "install: an empty note of when the marks came in is written again"; else fail "install: an empty note of when the marks came in is written again"; fi
 # The feature report (tests/readiness.test.js) sits above the summary, and changes neither the count nor the exit code.
 if echo "$OUT" | grep -qxF "Features that need something outside Herdr:" && echo "$OUT" | grep -q "^  ? can't tell  Names and questions: " \
   && echo "$OUT" | grep -q "^  – off .*Jira.*--verbose" && echo "$VOUT" | grep -q "^  – off         Jira: addons doesn't list kit-jira"; then
