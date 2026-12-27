@@ -108,6 +108,7 @@ With `run_cards` on, a command an agent leaves you is a card with a Run button. 
 
 - **Read a Run before it runs**: a Run card's row shows the first working line of its command. Where there is no room for it (the rail at its usual width, or a card under the grid's spotlight), the command and a finished Run's time are in the label's tooltip, and the buttons take their own line.
   - `▸ All 4 lines` (`▸ 4` on a narrow rail) unfolds the card in place: every line as it is, the agent whose terminal it opens under, the folder, and the machine when that is another one. `▾ Hide`, or `esc`, folds it.
+  - Commands are in your terminal's font. When this Mac hasn't got the font Herdr's settings name, they are in JetBrains Mono, as the terminal is.
   - A numbered set has `⤢ Read all 3` beside ▶ Run all: a dialog over the window with every step in order and how each last went, plus Copy all and ▶ Run all. In the grid's short row of cards a single card opens the dialog too.
   - Opening or closing either runs nothing, the keyboard starts on Hide or Close, and Copy and ▶ Run use the text you read. A card or set that already ran clean still asks before it runs again.
   - If the agent posts other steps while the dialog is up, it says so and offers no Run. Share mode hides both.

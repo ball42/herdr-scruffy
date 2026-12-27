@@ -8,7 +8,7 @@
 // don't expand: a click there still jumps.
 import { View, div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { checking, focused, home, nextCommand, notify as post, openOverlay, panes, props, run, settings, setShared, shared, theme } from "herdr";
+import { checking, focused, fonts, home, nextCommand, notify as post, openOverlay, panes, props, run, settings, setShared, shared, theme } from "herdr";
 import { OpenCard } from "./expand.js";
 import { chipSize, openHead } from "./fit.js";
 import { CELL, CELL_GAP, arrowAction, arrowButton, flaring, listArrows, spansOf, stripArrows, switchVia } from "./arrow.js";
@@ -31,7 +31,7 @@ import { CHOICE_GAP, HEAD_GAP, listedAgents, orderChoices, orderNote } from "./o
 import { STRIP_LINE, STRIP_PLAIN, buttonLines, dropLines } from "./strip-lines.js";
 import { FIRST_STOP, HOOKS_COMMAND, emptyCard, hooksCard } from "./first-open.js";
 import { WORDS_FROM, previewSpec, readLabel, readSay, showLabel, showSay } from "./unfold.js";
-import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, sayToast, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
+import { askText, awayText, awayTip, firstOpenRun, BLUE, Flares, ORANGE, PILL_INK, maskModel, useTheme, RunGate, asksBadge, canCompact, cardClick, commandPreview, cardMark, commandFont, commandLine, confirmRun, copyCommand, ctxEdge, ctxFigure, ctxMeter, heldRun, dismissRun, dismissRuns, gapText, goLabel, hiddenRuns, hiddenText, launchStatus, mark, modelChip, openItems, openRunLog, outline, pill, placeFolder, planCounts, planRuns, pressRun, ranAgo, ranClean, runCard, sayToast, runKey, runPlace, runStatus, runText, runningText, runTick, setPillHook, showRuns, undelivered, visibleRuns, waitPill, waitsOn, snoozeControls, snoozeGlyph, snoozeLabel, snoozeSet, settleSet, waited, withCard } from "./look.js";
 
 /** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
 const notify = (n) => sayToast(n, { shared, setShared, notify: post });
@@ -453,7 +453,7 @@ export default class Rail extends View {
       edge: ctxEdge(ctxMeter(a.ctx_left), base, 7),
       meta,
       runs: () => this.runRows(a, t),
-      font: typeof settings()?.font_family === "string" ? settings().font_family : null,
+      font: commandFont(settings(), fonts),
       overlay: this.flares.overlay(a.address, OPEN_FLARE),
       here: current ? hereBar(shared("kit.here"), t) : null,
       current,
@@ -547,7 +547,7 @@ export default class Rail extends View {
   /** A card's whole command under where it runs: the text Copy and ▶ Run use. */
   wholeCommand(a, r, key, t) {
     const place = runPlace(a.address, panes());
-    const font = typeof settings()?.font_family === "string" ? settings().font_family : null;
+    const font = commandFont(settings(), fonts);
     const line = (...parts) => h_flex().w_full().flex_wrap().gap_x(4).text_size(11).text_color(t.muted)
       .children(parts.filter(Boolean).map(([text, strong]) => div().min_w(0).when(Boolean(strong), (el) => el.font_semibold().text_color(t.foreground)).child(text)));
     return v_flex().id(`run-full-${key}`).w_full().my(3).px(8).py(6).gap(3).rounded(5).border(1).border_color(t.border).bg(t.background)
@@ -634,7 +634,7 @@ export default class Rail extends View {
       .child(piece(`run-${key}-buttons`, () => h_flex().gap(5).items_center().when(whole, (el) => el.flex_wrap()).when(!fit.cmd, (el) => el.justify_end().flex_wrap())
         .when(!whole && tight && strip, (el) => el.child(div().flex_1().min_w(0)))
         .when(!whole && fit.cmd && !(tight && strip), (el) => el.child(div().id(`run-cmd-${key}`).flex_1().min_w(0).truncate().text_size(12).font_medium().text_color(t.foreground).tooltip(r.command)
-          .when(typeof settings()?.font_family === "string", (el) => el.font_family(settings().font_family))
+          .font_family(commandFont(settings(), fonts))
           .child(first)))
         // A step after a missing or dismissed one can't run: it says what it waits on.
         .when(stuck, (el) => el.child(heldRun(t, `run-held-${key}`, "▶ Run").px(6).py(1).rounded(4).text_size(11).font_medium()))
@@ -1063,7 +1063,7 @@ export default class Rail extends View {
 
   /** The missing-hooks card (first-open.js). Not now sets kit.hooksAway, which herdr-signals keeps across restarts. */
   hooksRow(hooks, t) {
-    const font = typeof settings()?.font_family === "string" ? settings().font_family : null;
+    const font = commandFont(settings(), fonts);
     return hooksCard(t, { folder: this.share ? null : hooks.folder ?? null, copied: this.copied === "hooks", font }, {
       copy: (_e, cx) => copyCommand(this, "hooks", HOOKS_COMMAND, cx),
       away: (_e, cx) => { setShared("kit.hooksAway", true); cx.notify(); },

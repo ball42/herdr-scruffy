@@ -2895,13 +2895,17 @@ export default class Signals extends View {
     const grid = shared("kit.view") === "grid";
     const asks = [shared("kit.sceneWant") ?? null, shared("kit.viewWant") ?? null, shared("kit.afterView") ?? null];
     const spot = grid ? [shared("kit.spotlight") ?? null, shared("kit.gridFocus") ?? null] : [null, null];
-    const askSig = JSON.stringify([...asks, ...spot]);
+    // A layout file rebuilt under the window (install, wallpaper.sh) turns the grid to the focus view: kit.view says so at
+    // once, since install waits on it before it asks for the grid again (scripts/view-seen.mjs).
+    const drawn = shared("layout") === KIT_LAYOUT && layout() ? (isGridTree(layout()) ? "grid" : "focus") : null;
+    const rebuilt = drawn !== null && drawn !== (shared("kit.view") ?? null);
+    const askSig = JSON.stringify([...asks, ...spot, drawn]);
     if (askSig !== this.askSig) {
       this.askSig = askSig;
       const spotPending = grid && (spot[0] !== (this.spotApplied ?? null) || spot[1] !== null);
       // A copy that stood down leaves the apply passes to the one polling.
       const standing = this.retired || (pollerOwner(shared(POLLER_KEY)) ?? this.copyId) === this.copyId;
-      if ((asks.some((x) => x !== null) || spotPending) && !this.applyQueued && standing) {
+      if ((asks.some((x) => x !== null) || spotPending || rebuilt) && !this.applyQueued && standing) {
         this.applyQueued = true;
         cx.timer.after(0, (cx) => { this.applyQueued = false; this.kick(cx); });
       }

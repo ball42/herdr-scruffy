@@ -6,12 +6,12 @@
 // Dialog and display are separate copies, so only shared keys cross.
 import { View, div, image } from "gpui-kit";
 import { Input, InputState, ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, nextCommand, props, setShared, settings, shared, theme, themes } from "herdr";
+import { checking, closeOverlay, fonts, nextCommand, props, setShared, settings, shared, theme, themes } from "herdr";
 import {
   FIND_H, GAP, HEAD_H, HINT_H, LIST_H, PANE, RIGHT, ROW_H, SETTING, SPLIT, THUMB, TITLE_H,
   appearanceChoices, favoritesOf, move, nowOn, pickFor, rotateChoices, sceneRows, spokenRow, tileInputs, toggleFavorite, typedQuery,
 } from "./picker.js";
-import { flat, isLight, quietInk, useTheme } from "./look.js";
+import { commandFont, flat, isLight, quietInk, useTheme } from "./look.js";
 import { DialogKeys } from "./dialog-keys.js";
 import { sample } from "./preview.js";
 
@@ -287,7 +287,7 @@ export default class KitScenes extends View {
     const c = this.colors.get(tile.theme?.[day ? "light" : "dark"]) ?? { ...t, background: t.background.slice(0, 7) };
     return div().id(day ? "preview-day" : "preview-night").relative().flex_none().w(PANE.w).h(PANE.h).rounded(8).overflow_hidden()
       .border_1().border_color(on ? t.foreground : t.border)
-      .child(sample(tile, c, day, this.large === tile.key, settings()?.font_family))
+      .child(sample(tile, c, day, this.large === tile.key, commandFont(settings(), fonts)))
       .child(this.button(div(), day ? "look-day" : "look-night", `${day ? "Day" : "Night"} pictures${on ? ", selected" : ""}`, (cx) => this.look(day, cx), (s) => s.border_2().border_color(c.foreground))
         .aria_selected(on).absolute().left(10).top(7).px(8).py(1).rounded(4).text_size(12).bg(c.background).text_color(c.foreground)
         .border_1().border_color(on ? c.foreground : c.background)

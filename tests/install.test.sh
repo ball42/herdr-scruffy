@@ -177,7 +177,15 @@ if [ "\$1" = "status" ]; then
 fi
 if [ "\$1" = "do" ]; then
   shift; echo "\$*" >> "$DOLOG"
-  if [ "\$1" = "layout.switch" ] && [ ! -f "$FAKEBIN/stuck" ]; then echo "\$3" > "$FAKEBIN/shown"; fi
+  if [ "\$1" = "layout.switch" ] && [ ! -f "$FAKEBIN/stuck" ]; then
+    echo "\$3" > "$FAKEBIN/shown"
+    # herdr-signals sees the switch and says which view it finds, unless $FAKEBIN/deaf exists.
+    [ -f "$FAKEBIN/deaf" ] || printf '{"layout":"%s","kit.view":"focus"}' "\$3" > "\$HERDR_APP_HOME/shared.json"
+  fi
+  # It drops a grid request that comes before it has seen the switch.
+  if [ "\$1" = "herdr-signals.view-grid" ] && grep -q '"kit.view":"focus"' "\$HERDR_APP_HOME/shared.json" 2>/dev/null; then
+    printf '{"layout":"%s","kit.view":"grid"}' "\$(cat "$FAKEBIN/shown")" > "\$HERDR_APP_HOME/shared.json"
+  fi
   exit 0
 fi
 exit 0
@@ -187,7 +195,7 @@ chmod +x "$FAKEBIN/herdr-app"
 fake() {
   fresh
   unset HERDR_KIT_NO_SWITCH
-  rm -f "$FAKEBIN/down" "$FAKEBIN/stuck"
+  rm -f "$FAKEBIN/down" "$FAKEBIN/stuck" "$FAKEBIN/deaf"
   echo "$1" > "$FAKEBIN/shown"
   : > "$DOLOG"
 }
@@ -231,6 +239,34 @@ else
   fail "migration removes only herdr-kit's per-scene preview links"
 fi
 if [ ! -s "$DOLOG" ]; then pass "HERDR_KIT_NO_SWITCH sends no commands"; else fail "HERDR_KIT_NO_SWITCH sends no commands"; fi
+
+# Herdr open in the grid: install asks for the grid again as soon as herdr-signals has seen the switch, and the window ends there
+in_grid() {
+  fake scruffy
+  export HERDR_KIT_NO_SWITCH=1
+  "$REPO/install.sh" >/dev/null 2>&1
+  unset HERDR_KIT_NO_SWITCH
+  node -e 'const f=process.argv[1],t=JSON.parse(require("fs").readFileSync(f,"utf8"));
+const walk=(n)=>{(n.children||[]).forEach((c,i)=>{if(c.id==="main")n.children[i]={id:"kit-grid",type:"column",children:[]};else walk(c)})};walk(t);require("fs").writeFileSync(f,JSON.stringify(t))' "$HERDR_APP_HOME/layouts/scruffy.json"
+  echo '{"layout":"scruffy","kit.view":"grid"}' > "$HERDR_APP_HOME/shared.json"
+}
+in_grid
+OUT="$(PATH="$FAKEBIN:$PATH" "$REPO/install.sh" --verbose 2>&1)"
+if grep -q '"kit.view":"grid"' "$HERDR_APP_HOME/shared.json" && grep -q "^herdr-signals.view-grid$" "$DOLOG" \
+  && printf '%s' "$OUT" | grep -q "Herdr's strip saw the new layout: back to the grid"; then
+  pass "in the grid, install goes on once herdr-signals has seen the switch, and the window ends in the grid"
+else
+  fail "in the grid, install goes on once herdr-signals has seen the switch, and the window ends in the grid"
+fi
+# and with a herdr-signals that never says so, it asks anyway after its second
+in_grid
+touch "$FAKEBIN/deaf"
+OUT="$(PATH="$FAKEBIN:$PATH" "$REPO/install.sh" --verbose 2>&1)"
+if [ "$(grep -c "^herdr-signals.view-grid$" "$DOLOG")" = 1 ] && printf '%s' "$OUT" | grep -q "said nothing of the new layout for a second: asked for the grid anyway"; then
+  pass "with no word from herdr-signals, install asks for the grid after a second"
+else
+  fail "with no word from herdr-signals, install asks for the grid after a second"
+fi
 
 # with Herdr running on an old -grid layout, install lands on scruffy in that scene, in the grid
 fake naboo-grid

@@ -400,6 +400,20 @@ const quiet = async (cx, ms) => {
   try { await cx.advance(ms); } finally { console.log = log; }
 };
 
+test("a layout file rebuilt under the window is seen at the next draw, not at the next poll", async () => {
+  const { cx, view } = await start({}, { tree: coreTree() });
+  host.shared["kit.view"] = "grid"; // the window was in the grid; the rebuilt file under it is the focus view
+  host.sets = [];
+  view.render(cx);
+  await quiet(cx, 0);
+  assert.deepEqual(host.sets.filter(([k]) => k === "kit.view"), [["kit.view", "focus"]]);
+  host.sets = [];
+  view.render(cx);
+  await quiet(cx, 0);
+  assert.deepEqual(host.sets.filter(([k]) => k === "kit.view"), [], "seen once");
+  setActiveScenes(null);
+});
+
 // An install that reloads the mods left the old copy's poll running beside the new
 // copy's, so two copies did the poll's work (names, tab renames, the deck, Discord). The newest owning copy
 // claims kit.poller; a copy whose claim was taken stands down at its next tick. Counted by each copy's polls.

@@ -3,8 +3,8 @@
 // starts nothing. The keyboard starts on Close, never on ▶ Run. preview.js holds what it says.
 import { View, div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, home, nextCommand, notify as post, panes, props, run, setShared, settings, shared, theme } from "herdr";
-import { BLUE, ORANGE, RunGate, commandLine, confirmRun, copyCommand, goLabel, heldRun, pressRun, runCard, sayToast, runTextAll, runTick, useTheme } from "./look.js";
+import { checking, closeOverlay, fonts, home, nextCommand, notify as post, panes, props, run, setShared, settings, shared, theme } from "herdr";
+import { BLUE, ORANGE, RunGate, commandFont, commandLine, confirmRun, copyCommand, goLabel, heldRun, pressRun, runCard, sayToast, runTextAll, runTick, useTheme } from "./look.js";
 import { previewRows, previewView, rowHeights } from "./preview.js";
 import { scrollRow } from "./scroll-row.js";
 
@@ -145,7 +145,7 @@ export default class KitPreview extends View {
     useTheme(t, shared("kit.scene"), shared("kit.tones"), shared("kit.here"));
     // Sharing started with the dialog up: no name, folder or command on screen.
     const share = shared("kit.share") === true;
-    const font = typeof settings()?.font_family === "string" ? settings().font_family : null;
+    const font = commandFont(settings(), fonts);
     const v = previewView({ address: this.address, steps: this.steps, model: shared("herdr-kit"), dismissed: shared("kit.runsDismissed"), launches: shared("kit.runLaunch"), panes: panes(), home: home() });
     this.drawn = [];
     const head = h_flex().flex_none().items_center().gap(10).px(PAD).pt(18)
