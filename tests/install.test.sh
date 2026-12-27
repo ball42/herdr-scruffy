@@ -28,6 +28,13 @@ fresh() {
   echo '{"id":"root","type":"column","children":[{"id":"work-body","type":"row","children":[{"id":"main","type":"block","content":{"tab":"active"}}]},{"id":"status","type":"block","content":{"mod":"workspace-status"}}]}' > "$HERDR_APP_HOME/layouts/main.json"
 }
 
+# Herdr starts: it makes its socket anew. A start in the same second as a change doesn't count as after it, hence the wait.
+herdr_starts() {
+  sleep 1.1
+  rm -f "$HERDR_APP_HOME/herdr-app.sock"
+  : > "$HERDR_APP_HOME/herdr-app.sock"
+}
+
 # prints a JSON value (or a string) at a dotted path in a JSON file
 jget() {
   node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
@@ -566,7 +573,7 @@ else
 fi
 
 # Herdr loads new mods, themes and glyph art outside mods/ only on a restart: the first install
-# names all three once (kit and private links together), a rerun that changes nothing says nothing
+# names all three once (kit and private links together), and so does each rerun until Herdr has started
 fresh
 OUT="$("$REPO/install.sh" 2>&1)"
 if [ "$(echo "$OUT" | grep -c "Quit and reopen Herdr, so it loads the new mods, themes and glyph art\.$")" = "1" ] \
@@ -576,12 +583,27 @@ else
   fail "first install: the restart hint names mods, themes and glyph art, once"
 fi
 OUT="$("$REPO/install.sh" 2>&1)"
-if ! echo "$OUT" | grep -q "restart Herdr\|reopen Herdr"; then
-  pass "glyph art: a rerun that changes nothing doesn't ask"
+if [ "$(echo "$OUT" | grep -c "Quit and reopen Herdr, so it loads the new mods, themes and glyph art\.$")" = "1" ] && ! echo "$OUT" | grep -q "nothing to restart"; then
+  pass "restart: a second install with no Herdr start between asks again"
 else
-  fail "glyph art: a rerun that changes nothing doesn't ask"
+  fail "restart: a second install with no Herdr start between asks again"; echo "$OUT" | tail -4
 fi
-# a later install that links a kit mod Herdr hasn't loaded (kit-spaces after a pull) names it once
+herdr_starts
+OUT="$("$REPO/install.sh" 2>&1)"
+if ! echo "$OUT" | grep -q "restart Herdr\|reopen Herdr" && [ ! -e "$HOME/.config/herdr-kit/restart-asks" ]; then
+  pass "restart: once Herdr has started since, a rerun doesn't ask"
+else
+  fail "restart: once Herdr has started since, a rerun doesn't ask"; echo "$OUT" | tail -4
+fi
+# a relink of a mod Herdr has (the clone moved) asks for nothing
+ln -sfn "/old/clone/herdr/mods/kit-spaces" "$HERDR_APP_HOME/mods/kit-spaces"
+OUT="$("$REPO/install.sh" 2>&1)"
+if [ "$(readlink "$HERDR_APP_HOME/mods/kit-spaces")" = "$REPO/herdr/mods/kit-spaces" ] && ! echo "$OUT" | grep -q "reopen Herdr"; then
+  pass "restart: a relink of a mod Herdr has asks for nothing"
+else
+  fail "restart: a relink of a mod Herdr has asks for nothing"; echo "$OUT" | tail -4
+fi
+# a later install that links a kit mod Herdr hasn't loaded (kit-spaces after a pull) names it
 rm "$HERDR_APP_HOME/mods/kit-spaces"
 OUT="$("$REPO/install.sh" 2>&1)"
 if [ "$(echo "$OUT" | grep -cxF "  1. Quit and reopen Herdr, so it loads the new mods: kit-spaces.")" = "1" ] \
@@ -590,6 +612,51 @@ if [ "$(echo "$OUT" | grep -cxF "  1. Quit and reopen Herdr, so it loads the new
 else
   fail "a new kit mod on a later install: the restart hint names it"
 fi
+# a Herdr start from before the change isn't one since, and a start time that can't be read keeps the ask
+touch -t 202001010000 "$HERDR_APP_HOME/herdr-app.sock"
+OUT="$("$REPO/install.sh" 2>&1)"
+rm "$HERDR_APP_HOME/herdr-app.sock"
+OUT2="$("$REPO/install.sh" 2>&1)"
+WANT="  1. Quit and reopen Herdr, so it loads the new mods: kit-spaces."
+if echo "$OUT" | grep -qxF "$WANT" && echo "$OUT2" | grep -qxF "$WANT"; then
+  pass "restart: an older Herdr start, or none to read, keeps the ask"
+else
+  fail "restart: an older Herdr start, or none to read, keeps the ask"; echo "$OUT" | tail -3; echo "$OUT2" | tail -3
+fi
+# a second reason joins the first; both go with one start
+rm "$HERDR_APP_HOME/mods/kit-pane"
+echo changed > "$HOME/.config/herdr-kit/glyphs-seen"
+"$REPO/install.sh" >/dev/null 2>&1
+OUT="$("$REPO/install.sh" 2>&1)"
+herdr_starts
+OUT2="$("$REPO/install.sh" 2>&1)"
+if echo "$OUT" | grep -qxF "  1. Quit and reopen Herdr, so it loads the new mods: kit-spaces kit-pane, and new glyph art." && ! echo "$OUT2" | grep -q "reopen Herdr"; then
+  pass "restart: every reason not yet met is in one step, and one start clears them all"
+else
+  fail "restart: every reason not yet met is in one step, and one start clears them all"; echo "$OUT" | tail -3; echo "$OUT2" | tail -3
+fi
+# an overlay's script adds its own reasons (docs/addons.md, Overlays), and a new mod that left again asks for nothing
+ASKER="$(tmpd)/install.sh"
+cat > "$ASKER" <<EOF
+#!/usr/bin/env bash
+set -eu
+[ "\$1" = install ] || exit 0
+APP_HOME="\$HERDR_APP_HOME" KIT_HOME="\$HOME/.config/herdr-kit"
+. "$REPO/scripts/restart.sh"
+mkdir -p "\$APP_HOME/mods/my-mod"
+restart_ask mod my-mod
+restart_ask mod gone-mod
+restart_ask scenes
+EOF
+OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE="$ASKER" "$REPO/install.sh" 2>&1)"
+if echo "$OUT" | grep -qxF "  1. Quit and reopen Herdr, so it loads the new mods: my-mod, and loads the new scenes." \
+  && [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to load the new mods: my-mod
+restart Herdr to load the new scenes" ]; then
+  pass "restart: an overlay's reasons are in the step and the update's lines"
+else
+  fail "restart: an overlay's reasons are in the step and the update's lines"; echo "$OUT" | tail -8
+fi
+herdr_starts
 
 # links the one layout picture and names it in the kit layout
 if [ -L "$HERDR_APP_HOME/layouts/scruffy.svg" ] && [ ! -e "$HERDR_APP_HOME/layouts/tatooine.svg" ] \
@@ -671,7 +738,7 @@ if [ ! -e "$HERDR_APP_HOME/layouts/scruffy.json" ] && [ ! -e "$HOME/.config/herd
 else
   fail "uninstall removes scruffy.json, layout-focus-scruffy.json, sizes.json, rotate.json, scene-favorites.json and hooks-away.json"
 fi
-if [ ! -e "$HOME/.config/herdr-kit/glyphs-seen" ] && [ ! -e "$HOME/.config/herdr-kit/pictures-seen" ]; then
+if [ ! -e "$HOME/.config/herdr-kit/glyphs-seen" ] && [ ! -e "$HOME/.config/herdr-kit/pictures-seen" ] && [ ! -e "$HOME/.config/herdr-kit/restart-asks" ]; then
   pass "uninstall removes the glyph record"
 else
   fail "uninstall removes the glyph record"
@@ -1642,6 +1709,7 @@ else
 fi
 # a pull that changes the file behind a glyph link (the link itself unchanged) asks for a restart
 "$PUB/install.sh" --no-hooks >/dev/null 2>&1
+herdr_starts
 cp "$PUB/herdr/glyphs/small-moon-mover.svg" "$PUB/mover.keep"
 echo '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="currentColor"/>' > "$PUB/herdr/glyphs/small-moon-mover.svg"
 OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
@@ -1652,7 +1720,8 @@ else
 fi
 mv "$PUB/mover.keep" "$PUB/herdr/glyphs/small-moon-mover.svg"
 "$PUB/install.sh" --no-hooks >/dev/null 2>&1
-# so does a redrawn scene picture, once; a picture under a new name was never drawn, so it asks for nothing
+herdr_starts
+# so does a redrawn scene picture, until Herdr has started; a picture under a new name was never drawn, so it asks for nothing
 SHOWN="Quit and reopen Herdr, so it shows the scene pictures as they are now."
 cp "$PUB/herdr/backgrounds/bespin.jpg" "$PUB/herdr/backgrounds/brand-new.jpg"
 OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
@@ -1662,18 +1731,21 @@ cp "$PUB/herdr/backgrounds/bespin.jpg" "$PUB/bespin.keep"
 echo redrawn >> "$PUB/herdr/backgrounds/bespin.jpg"
 OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
 AGAIN="$("$PUB/install.sh" --no-hooks 2>&1)"
-if [ "$(echo "$OUT" | grep -cxF "  1. $SHOWN")" = "1" ] && ! echo "$OUT" | grep -q "^restart Herdr" && ! echo "$AGAIN" | grep -q "reopen Herdr"; then
-  pass "pictures: one redrawn behind its link asks for a restart, once"
+herdr_starts
+AFTER="$("$PUB/install.sh" --no-hooks 2>&1)"
+if [ "$(echo "$OUT" | grep -cxF "  1. $SHOWN")" = "1" ] && ! echo "$OUT" | grep -q "^restart Herdr" && echo "$AGAIN" | grep -qxF "  1. $SHOWN" && ! echo "$AFTER" | grep -q "reopen Herdr"; then
+  pass "pictures: one redrawn behind its link asks for a restart, until Herdr has started"
 else
-  fail "pictures: one redrawn behind its link asks for a restart, once"; echo "$OUT" | tail -4
+  fail "pictures: one redrawn behind its link asks for a restart, until Herdr has started"; echo "$OUT" | tail -4
 fi
 mv "$PUB/bespin.keep" "$PUB/herdr/backgrounds/bespin.jpg"
 OUT="$(HERDR_KIT_UPDATE=1 "$PUB/install.sh" 2>&1)"
 if [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to show the scene pictures as they are now" ]; then pass "pictures: an update prints the line the updater reads"; else fail "pictures: an update prints the line the updater reads"; echo "$OUT" | tail -4; fi
-# an install from before the record can't tell what changed, so it asks once
+# an install from before the record can't tell what changed, so it asks
+herdr_starts
 rm "$HOME/.config/herdr-kit/pictures-seen"
 OUT="$("$PUB/install.sh" --no-hooks 2>&1)"
-if echo "$OUT" | grep -qF "$SHOWN" && [ -f "$HOME/.config/herdr-kit/pictures-seen" ]; then pass "pictures: with no record yet it asks once"; else fail "pictures: with no record yet it asks once"; fi
+if echo "$OUT" | grep -qF "$SHOWN" && [ -f "$HOME/.config/herdr-kit/pictures-seen" ]; then pass "pictures: with no record yet it asks"; else fail "pictures: with no record yet it asks"; fi
 
 # a link left by an older private override, whose file is gone with private/: check flags it, install puts the kit's picture back
 ln -sf "$PUB/private/herdr/backgrounds/small-moon.jpg" "$HERDR_APP_HOME/backgrounds/small-moon.jpg"
@@ -2309,7 +2381,8 @@ fi
 if ! echo "$OUT" | grep -qi "ctx-tap\|prompt tap\|signals\|name-hook"; then pass "output: no name of the kit's own that a new user hasn't met"; else fail "output: no name of the kit's own that a new user hasn't met"; echo "$OUT" | grep -i "ctx-tap\|prompt tap\|signals\|name-hook"; fi
 LONG="$(printf '%s\n' "$OUT" | sed "s|$HOME|~|g; s|$REPO|~/kit|g; s|$HERDR_APP_HOME|~/app|g" | awk 'length($0) > 140')"
 if [ -z "$LONG" ]; then pass "output: no line runs past 140 characters"; else fail "output: no line runs past 140 characters"; echo "$LONG"; fi
-# nothing changed: nothing to restart, and the keys caveat isn't said again
+# nothing changed since Herdr started: nothing to restart, and the keys caveat isn't said again
+herdr_starts
 OUT="$(HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" --hooks 2>&1)"
 if ! echo "$OUT" | grep -q "Claude Code sessions\|reopen Herdr\|shortcut upgrades" && echo "$OUT" | grep -qxF "✓ All $N mods, themes and pictures are linked into $HERDR_APP_HOME"; then
   pass "output: a rerun that changes nothing asks for no restart"
@@ -2353,9 +2426,13 @@ fi
 fresh
 OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
 if [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to load the new mods, themes and glyph art" ]; then pass "output: an update prints the restart line the updater reads"; else fail "output: an update prints the restart line the updater reads"; fi
+herdr_starts
 rm "$HERDR_APP_HOME/mods/kit-spaces"
 OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
 if [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to load the new mods: kit-spaces" ]; then pass "output: an update names a new mod to the updater"; else fail "output: an update names a new mod to the updater"; fi
+OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
+if [ "$(echo "$OUT" | grep '^restart Herdr')" = "restart Herdr to load the new mods: kit-spaces" ]; then pass "output: the next update still names it while Herdr hasn't restarted"; else fail "output: the next update still names it while Herdr hasn't restarted"; fi
+herdr_starts
 OUT="$(HERDR_KIT_UPDATE=1 HERDR_KIT_PRIVATE=/nonexistent "$REPO/install.sh" 2>&1)"
 if ! echo "$OUT" | grep -q '^restart Herdr'; then pass "output: an update with nothing new asks the updater for no restart"; else fail "output: an update with nothing new asks the updater for no restart"; fi
 
