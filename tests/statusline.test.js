@@ -260,6 +260,79 @@ test("SIGKILL on the wrapper: the old command's process group is gone by the dea
   assert.ok(await until(() => !alive()), "the old command's child outlived the SIGKILLed wrapper's deadline");
 });
 
+// Killed right after either spawn, before the wrapper's next line: a preload holds the wrapper still for
+// 4 s after each one, as a loaded machine can, so a kill always lands in the gap.
+const HOLD = "data:text/javascript," + encodeURIComponent(`
+import cp from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = cp.spawn;
+let n = 0;
+cp.spawn = (...args) => {
+  const child = real(...args);
+  writeFileSync(process.env.SPAWNED + ++n, String(child.pid));
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4000);
+  return child;
+};
+syncBuiltinESMExports();
+`);
+const poll = async (ok, ms = SLOW) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (ok()) return true;
+  return false;
+};
+const filled = (file) => existsSync(file) && readFileSync(file, "utf8").trim();
+const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
+
+for (const [when, ready] of [
+  ["just after the old command starts", "pid"],
+  ["between the two spawns", "spawned1"],
+]) {
+  test(`SIGKILL on the wrapper ${when} leaves nothing running past the deadline`, { timeout: 5 * SLOW }, async (t) => {
+    const h = home();
+    const pidFile = join(h, "pid");
+    const groups = () => [1, 2].map((n) => join(h, `spawned${n}`)).filter(filled).map((f) => Number(readFileSync(f, "utf8")));
+    t.after(() => { for (const g of groups()) try { process.kill(-g, "SIGKILL"); } catch { /* gone, as it should be */ } });
+    mkdirSync(join(h, ".config", "herdr-kit"), { recursive: true });
+    writeFileSync(join(h, ".config", "herdr-kit", "statusline-prev.json"),
+      JSON.stringify({ statusLine: { type: "command", command: `sleep ${HUNG_S} & echo $! > '${pidFile}'; wait` } }));
+    const w = spawn(process.execPath, ["--import", HOLD, WRAPPER], {
+      env: { ...process.env, HOME: h, HC_TERMINAL_ID: "t1", HERDR_KIT_STATUSLINE_TIMEOUT_MS: "2000", SPAWNED: join(h, "spawned") },
+      stdio: ["pipe", "ignore", "ignore"],
+    });
+    const exited = new Promise((r) => w.on("exit", (_code, sig) => r(sig)));
+    w.stdin.end("{}");
+    assert.ok(await poll(() => filled(join(h, ready))), "the wrapper got that far");
+    w.kill("SIGKILL");
+    assert.equal(await exited, "SIGKILL");
+    assert.ok(await poll(() => !groups().some(groupAlive)), "a process outlived the SIGKILLed wrapper's deadline");
+    if (ready === "spawned1") assert.equal(existsSync(pidFile), false, "the old command started before its watchdog");
+  });
+}
+
+// The watchdog doesn't ask whether the wrapper is alive: one too stuck to act at the deadline could
+// be killed a moment after the watchdog looked and left.
+test("a wrapper that is frozen at the deadline still loses its old command", { timeout: 5 * SLOW }, async (t) => {
+  const h = home();
+  const pidFile = join(h, "pid");
+  mkdirSync(join(h, ".config", "herdr-kit"), { recursive: true });
+  writeFileSync(join(h, ".config", "herdr-kit", "statusline-prev.json"),
+    JSON.stringify({ statusLine: { type: "command", command: `echo $$ > '${pidFile}'; sleep ${HUNG_S}; :` } }));
+  const w = spawn(process.execPath, [WRAPPER], {
+    env: { ...process.env, HOME: h, HC_TERMINAL_ID: "t1", HERDR_KIT_STATUSLINE_TIMEOUT_MS: "3000" },
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  t.after(() => w.kill("SIGKILL"));
+  w.stdin.end("{}");
+  assert.ok(await poll(() => filled(pidFile)), "the old command started");
+  w.kill("SIGSTOP");
+  const group = Number(readFileSync(pidFile, "utf8"));
+  t.after(() => { try { process.kill(-group, "SIGKILL"); } catch { /* gone, as it should be */ } });
+  // The frozen wrapper can't reap its child, so look for a process that isn't a zombie.
+  const running = () => spawnSync("ps", ["-A", "-o", "pgid=,stat="], { encoding: "utf8" }).stdout.split("\n")
+    .some((l) => { const [g, s] = l.trim().split(/\s+/); return Number(g) === group && !s.startsWith("Z"); });
+  assert.ok(await poll(() => !running()), "the old command outlived the deadline");
+});
+
 test("an old command that finishes keeps what it started in the background, and leaves no watchdog", async () => {
   const h = home();
   const pidFile = join(h, "pid");
@@ -271,7 +344,7 @@ test("an old command that finishes keeps what it started in the background, and 
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   assert.ok(alive(bg), "a finished line's own background work was killed");
   process.kill(bg, "SIGKILL");
-  const dog = spawnSync("pgrep", ["-f", `kill -0 ${r.pid} `], { encoding: "utf8" });
+  const dog = spawnSync("pgrep", ["-f", `herdr-statusline-watchdog ${r.pid}$`], { encoding: "utf8" });
   assert.equal(dog.stdout.trim(), "", "the watchdog outlived a wrapper that finished");
 });
 
