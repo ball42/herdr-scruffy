@@ -67,6 +67,11 @@ def day():
             x, y, k = x * 2.07 + 13.7, y * 2.07 + 5.1, k * 0.5
         return total / norm
 
+    def aside(sx):
+        """How far into the picture's right end a place is, 0 to 1: the app's rail of faint names sits over it."""
+        return smooth(0.60 * DW, 0.75 * DW, sx)
+
+    BARK_SOFT, MOSS_SOFT, LEAF_SOFT = rgb("#6a5141"), rgb("#4b6a46"), rgb("#44704e")   # the shade there, opened up
     AIR, GLOW = rgb("#b4cf9a"), rgb("#fff4c6")
     BARK, BARK_DARK, BARK_LIT = rgb("#8f5f41"), rgb("#2a211b"), rgb("#f6c68c")
     MOSS, MOSS_DARK, MOSS_LIT = rgb("#5f8236"), rgb("#1b3420"), rgb("#dfe67c")
@@ -168,8 +173,10 @@ def day():
                 a = math.pi * (k + 0.5) / cols
                 nx, nz = -math.cos(a), -math.sin(a)
                 lit = light(nx, 0.1, nz)
+                calm = aside(line[k][0])
+                bark_dark = lerp(BARK_DARK, BARK_SOFT, 0.8 * calm)
                 if plain:
-                    c = lerp(BARK_DARK, BARK, 0.35 + 0.9 * lit * sun)
+                    c = lerp(bark_dark, BARK, 0.35 + 0.9 * lit * sun)
                 else:
                     u = a * rad * 1.55 + seed
                     warp = 0.9 * (noise(u * 0.8, y * 0.16) - 0.5)
@@ -180,10 +187,10 @@ def day():
                         fibre = noise(u * 17 + 5 * warp, y * 0.9) + 0.6 * noise(u * 34, y * 2.6)
                         crack *= 0.62 + 0.48 * smooth(0.35, 1.05, fibre)
                     grit = fbm(u * 7, y * 2.4, 5 if z < 100 else 2)
-                    c = lerp(BARK_DARK, BARK, (0.22 + 0.55 * lit + 0.45 * (grit - 0.5)) * (0.35 + 0.65 * crack))
+                    c = lerp(bark_dark, BARK, (0.22 + 0.55 * lit + 0.45 * (grit - 0.5)) * (0.35 + 0.65 * crack))
                     c = lerp(c, BARK_LIT, 0.78 * sun * smooth(0.30, 0.95, lit) * crack * (0.6 + 0.7 * grit))
                     green = smooth(0.52, 0.62, fbm(u * 0.9 + 30, y * 0.42 + 4, 6 if z < 100 else 4) + 0.32 * math.exp(-max(0, y) / 2.6) + 0.10 * smooth(0.2, 0.9, math.cos(math.pi - a)))
-                    c = lerp(c, lerp(lerp(MOSS_DARK, MOSS, 0.28 + 0.7 * lit + 1.3 * (grit - 0.5)), MOSS_LIT, 0.65 * sun * lit), 0.85 * green)
+                    c = lerp(c, lerp(lerp(lerp(MOSS_DARK, MOSS_SOFT, calm), MOSS, 0.28 + 0.7 * lit + 1.3 * (grit - 0.5)), MOSS_LIT, 0.65 * sun * lit), 0.85 * green)
                 back = smooth(0.25, 0.0, a / math.pi) + 0.6 * smooth(0.80, 1.0, a / math.pi)      # light wrapping round its edges
                 c = lerp(c, GLOW, 0.22 * back)
                 c = lerp(c, AIR, f)
@@ -202,7 +209,7 @@ def day():
         for k in range(n + 1):
             t = k / n
             rib.append(project(x + side * long * t, y + long * (0.10 * t - 0.42 * t * t), z - 0.2 * long * t))
-        d.line(rib, fill=lerp(BARK_DARK, AIR, f), width=max(1, int(0.07 * u)))
+        d.line(rib, fill=lerp(lerp(BARK_DARK, BARK_SOFT, aside(rib[0][0])), AIR, f), width=max(1, int(0.07 * u)))
         for k in range(1, n + 1):
             t = k / n
             px, py = rib[k]
@@ -211,7 +218,7 @@ def day():
                 a = rr.uniform(0.15, 1.35) if s % 2 else rr.uniform(1.8, 3.0)
                 ex, ey = px + size * math.cos(a) * rr.uniform(0.7, 1.25), py + size * math.sin(a) * rr.uniform(0.35, 0.8)
                 w = size * 0.17
-                c = lerp(LEAF_DARK, LEAF, rr.uniform(0.15, 0.95))
+                c = lerp(lerp(LEAF_DARK, LEAF_SOFT, aside(px)), LEAF, rr.uniform(0.15, 0.95))
                 c = lerp(c, LEAF_LIT, (0.70 * sun + 0.10) * rr.random())
                 d.polygon([(px, py - w * 0.4), ((px + ex) / 2 - w * 0.2, (py + ey) / 2 - w), (ex, ey), ((px + ex) / 2 + w * 0.2, (py + ey) / 2 + w)], fill=lerp(c, AIR, f))
 
@@ -239,7 +246,7 @@ def day():
                 leaf = 0.20 * long * u * (1 - t / n) ** 0.75 * smooth(0, 0.22, t / n) + 1.5 * S
                 for s in (-1, 1):
                     ex, ey = px + (dx * 0.45 + s * dy) * leaf, py + (dy * 0.45 - s * dx) * leaf + 0.18 * leaf
-                    c = lerp(LEAF_DARK, LEAF, tone + 0.30 * t / n + (0.10 if s * dy > 0 else -0.10))
+                    c = lerp(lerp(LEAF_DARK, LEAF_SOFT, aside(px)), LEAF, tone + 0.30 * t / n + (0.10 if s * dy > 0 else -0.10))
                     c = lerp(c, LEAF_LIT, (0.72 * sun + 0.06) * (0.35 + 0.65 * t / n) * (1.0 if ey < py else 0.55))
                     d.polygon([(px, py), ((px + ex) / 2 + dx * leaf * wide, (py + ey) / 2 + dy * leaf * wide), (ex, ey), ((px + ex) / 2 - dx * leaf * wide * 0.7, (py + ey) / 2 - dy * leaf * wide * 0.7)], fill=lerp(c, AIR, f))
 
@@ -263,9 +270,10 @@ def day():
                 x, z = ax + ux * long * t, az + uz * long * t
                 lit = light(uz * math.cos(c), math.sin(c), -ux * math.cos(c))
                 grit = fbm(t * long * 1.2, c * rad * 7, 3)
-                col = lerp(BARK_DARK, BARK, 0.15 + 0.7 * lit + 0.5 * (grit - 0.5))
+                calm = aside(project(x, 0, z)[0])
+                col = lerp(lerp(BARK_DARK, BARK_SOFT, calm), BARK, 0.15 + 0.7 * lit + 0.5 * (grit - 0.5))
                 green = smooth(0.36, 0.60, fbm(t * long * 0.7 + 9, c * 1.3, 4) + 0.42 * math.sin(c) - 0.12)
-                col = lerp(col, lerp(MOSS_DARK, MOSS, 0.25 + 0.75 * lit + 0.6 * (grit - 0.5)), 0.95 * green)
+                col = lerp(col, lerp(lerp(MOSS_DARK, MOSS_SOFT, calm), MOSS, 0.25 + 0.75 * lit + 0.6 * (grit - 0.5)), 0.95 * green)
                 col = lerp(col, MOSS_LIT, 0.75 * lit * dapple(x, 1, z) * (0.5 + 0.8 * grit))
                 col = lerp(col, AIR, haze(z))
                 q = [spot(k / n, c0), spot((k + 1) / n, c0), spot((k + 1) / n, c1), spot(k / n, c1)]

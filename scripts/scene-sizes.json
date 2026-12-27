@@ -48,27 +48,27 @@
     "worst": 11
   },
   "dagobah-day.jpg": {
-    "moved": 0.01,
-    "picture": "4456d519c0666581dd42a2958e5b49fd7da255ed9b8050e09945388813348695",
-    "script": "e34ee0179d1cabac29c3b60bf5aec11056185fdf6e4e85ff869f0c22d244e809",
-    "worst": 13
+    "moved": 0.0,
+    "picture": "9ba48825d315e14ca25afddb27d251c3186ab57d156590930d9463277ade8880",
+    "script": "03bd4ce31274a0bbd6fa257b3f947a626ca31c9370bcac08187cea86920bae2f",
+    "worst": 12
   },
   "dagobah.jpg": {
     "moved": 0.0,
     "picture": "98fdcf86064f2f93e857ef1b165e8fca32978c9d3151cf929579b91664d9fadc",
-    "script": "e34ee0179d1cabac29c3b60bf5aec11056185fdf6e4e85ff869f0c22d244e809",
+    "script": "03bd4ce31274a0bbd6fa257b3f947a626ca31c9370bcac08187cea86920bae2f",
     "worst": 9
   },
   "forest-moon-day.jpg": {
     "moved": 0.01,
-    "picture": "bd020180fecc1493491a359e333851b1363291d79633ab477012e3f22ffa6671",
-    "script": "ea148b7f4f9743f647e48b6707a65924655218893d0ef89ac1ed5a51a801175a",
+    "picture": "a2ed1b6b58701ef23ddaa1205ab9e17cc7ac8bf840856b3281355c05a7dce661",
+    "script": "c9a5d290dc0039dcbad2787069e7818235174fbe04309981732bb6003906cc71",
     "worst": 16
   },
   "forest-moon.jpg": {
     "moved": 0.09,
     "picture": "fb9557e9d141d1a064ef532019161d560374bcb71a9ed0a52321f4c7967751e5",
-    "script": "ea148b7f4f9743f647e48b6707a65924655218893d0ef89ac1ed5a51a801175a",
+    "script": "c9a5d290dc0039dcbad2787069e7818235174fbe04309981732bb6003906cc71",
     "worst": 17
   },
   "hoth-day.jpg": {
@@ -84,27 +84,27 @@
     "worst": 7
   },
   "hyperspace-day.jpg": {
-    "moved": 0.77,
-    "picture": "d1e594721cdc6e96bff60b868bec40a78664b169c3be05e1dccc5bbf736f8b1a",
-    "script": "efca95fdf8c699d10141cbe0c7c80f10c95d7c88d80426c73b85a6808a36067f",
+    "moved": 0.59,
+    "picture": "be212feb3d95656c4a321810e60d485cd15d5221f7bef944405aabb7fdcd251c",
+    "script": "74dd4fd0f13bef76709207e7da265ac7830a492f9e055fc7b89903d1fae0eda6",
     "worst": 26
   },
   "hyperspace.jpg": {
     "moved": 1.29,
     "picture": "426eb612fc80f59b840b7519851066bf58492927a495e06118dcb13405984cbd",
-    "script": "efca95fdf8c699d10141cbe0c7c80f10c95d7c88d80426c73b85a6808a36067f",
+    "script": "74dd4fd0f13bef76709207e7da265ac7830a492f9e055fc7b89903d1fae0eda6",
     "worst": 25
   },
   "kamino-day.jpg": {
     "moved": 0.0,
-    "picture": "e4c19a7f21aba85654d0ba3294830f4d1d96455f463d3e2573d283c275c490c7",
-    "script": "e6172fe4a5b846e54f3e8c48e4f7f6ff0069c1afb3689edc9ca8407a409b7ef1",
-    "worst": 11
+    "picture": "e5165ece50b371641c8fc128e037aaa50ba6f1b187bd60ba56748ff2d03ddbb7",
+    "script": "d5e78972e342fda882bbb295561aaaafc686c5521571f0833c2feea121e4cc12",
+    "worst": 10
   },
   "kamino.jpg": {
     "moved": 0.02,
     "picture": "9fe2d5c785010054133bc499dafcd82ea31adebb49a04afca0af3cd56929b9f3",
-    "script": "e6172fe4a5b846e54f3e8c48e4f7f6ff0069c1afb3689edc9ca8407a409b7ef1",
+    "script": "d5e78972e342fda882bbb295561aaaafc686c5521571f0833c2feea121e4cc12",
     "worst": 14
   },
   "kessel-day.jpg": {
@@ -121,14 +121,14 @@
   },
   "lothal-day.jpg": {
     "moved": 0.01,
-    "picture": "88fd6048ce4b0096a4b48ac17cbba982ffba5664ff61c84eec6da2c739313a7a",
-    "script": "cf640113c537eacaa27ac9c3db55107126854a8966cfd0acee3c05b0f22acd48",
-    "worst": 13
+    "picture": "32d055b0d99e5d8e54009cae3d29566c394bfe7aa3eaf307109a66a37e25d829",
+    "script": "e59d106b52ca2c9f5700c8082f3b0655fc9463fc05dfd774c36d73412103c1b7",
+    "worst": 14
   },
   "lothal.jpg": {
     "moved": 0.0,
     "picture": "731135521d471792d3240f4bb954e72286ceb30f411d3dcc74e937c647650843",
-    "script": "cf640113c537eacaa27ac9c3db55107126854a8966cfd0acee3c05b0f22acd48",
+    "script": "e59d106b52ca2c9f5700c8082f3b0655fc9463fc05dfd774c36d73412103c1b7",
     "worst": 11
   },
   "mustafar-day.jpg": {
@@ -145,38 +145,38 @@
   },
   "naboo-day.jpg": {
     "moved": 0.27,
-    "picture": "a244a3e0ee842748786d260772559f5794e31129230ea6421be06b8eda84b460",
-    "script": "90e3cba19923ca386fae2267645c6cbedec12099bd70ba55629e57a7551ddce7",
+    "picture": "cece839a21b0676ef030ef4d5a896b4c9f34ff283fa9a07de38a35818ece1bee",
+    "script": "83bed9e8f475506525754d39970176652f901bb37e1b585e3a4d4940bf81d344",
     "worst": 29
   },
   "naboo.jpg": {
     "moved": 0.15,
     "picture": "eea25b1ace1ea9539fc91cb59e161c4de670b1fb0ef518855f3d6973a45061d7",
-    "script": "90e3cba19923ca386fae2267645c6cbedec12099bd70ba55629e57a7551ddce7",
+    "script": "83bed9e8f475506525754d39970176652f901bb37e1b585e3a4d4940bf81d344",
     "worst": 22
   },
   "scarif-day.jpg": {
-    "moved": 0.09,
-    "picture": "17ccef02c0e1468fdcc7e5dc027ef58eb932ad67b24bb060067ebbbc84c4baa3",
-    "script": "b0c27d4b3e0322d6e297521c05959c6d748442bdb561b9ad147c952c0131f91f",
+    "moved": 0.08,
+    "picture": "2880b51e2521be51f5cf2e19765812b465422d200d000d9b13e733d6db8cc133",
+    "script": "9fc8a6209f7eec203b21b08d5239d76b83fb0294aa0eaef886ac98f3f889be2f",
     "worst": 18
   },
   "scarif.jpg": {
     "moved": 0.21,
     "picture": "f6917c8bad649a97262e6ea2e16e5b40c55d98c686798e0a960b9696a55bb651",
-    "script": "b0c27d4b3e0322d6e297521c05959c6d748442bdb561b9ad147c952c0131f91f",
+    "script": "9fc8a6209f7eec203b21b08d5239d76b83fb0294aa0eaef886ac98f3f889be2f",
     "worst": 20
   },
   "small-moon-day.jpg": {
     "moved": 0.0,
-    "picture": "cc06113531180842b5e4a15bbd4bcfabd1b4ae879142ee982870e181b8e8d3a6",
-    "script": "eedc611ad94bfc37b4d3e2320659676757b3966ee7698369709ddda6c82483ca",
+    "picture": "8372ed8eec40ba29190828fe342fa7b02047bcfa710b8c199c2b5d4945d848b4",
+    "script": "ff1c7adf72cca584759aaf1125ce4d1948727215476baa07242d4383f0333882",
     "worst": 13
   },
   "small-moon.jpg": {
     "moved": 0.3,
     "picture": "7a4a3eb4747cca8f78ebe1d2b738fd01327037df497e9f49294bfdd515733832",
-    "script": "eedc611ad94bfc37b4d3e2320659676757b3966ee7698369709ddda6c82483ca",
+    "script": "ff1c7adf72cca584759aaf1125ce4d1948727215476baa07242d4383f0333882",
     "worst": 27
   },
   "twin-suns-day.jpg": {
@@ -193,26 +193,26 @@
   },
   "utapau-day.jpg": {
     "moved": 0.04,
-    "picture": "2644542a7070d0f1322bb605abe9e80f7bd08c0759c8121f47d55b010e39fd68",
-    "script": "90e58692153d339450ed62e14544d28e67436ce890e544934c7c782cfcf81682",
+    "picture": "b2a46e70fe551d3c729c6289a1a150757236b0cda953c579126f7d85de5697d6",
+    "script": "9330d4c16db37dafafe43a5c38409774de96920dbc1957203fc660d91198d0a2",
     "worst": 19
   },
   "utapau.jpg": {
     "moved": 0.73,
     "picture": "de7fda7bd06fbb422b3e556b46f14ed152f56e2428e4c9a1b4c544f3d87f35c2",
-    "script": "90e58692153d339450ed62e14544d28e67436ce890e544934c7c782cfcf81682",
+    "script": "9330d4c16db37dafafe43a5c38409774de96920dbc1957203fc660d91198d0a2",
     "worst": 29
   },
   "yavin-day.jpg": {
     "moved": 0.03,
-    "picture": "271a6062bb79a5243a4db062de2e45aa89214c5b388457182bde9dfa0e5476d2",
-    "script": "1d3612a48431901820b5806d6a8a14573ea0788797a8d2a63a2ccdb3e0fb8ac2",
+    "picture": "c8ba15eef02f567494a3d91bdb0e62e6a0ceda35b34252b6556394e7e1553f34",
+    "script": "5d0b0f56cacdba9f32782eb129fb1889ef0b5131b6efc30f9aa4bb4d0ab32711",
     "worst": 14
   },
   "yavin.jpg": {
     "moved": 0.0,
     "picture": "653b2fbb9763475bcc6ca0b50e69ab904842fe1b1af78a09d6f9dcd2db9e0d6e",
-    "script": "1d3612a48431901820b5806d6a8a14573ea0788797a8d2a63a2ccdb3e0fb8ac2",
+    "script": "5d0b0f56cacdba9f32782eb129fb1889ef0b5131b6efc30f9aa4bb4d0ab32711",
     "worst": 11
   }
 }

@@ -10,6 +10,8 @@ import { SCENES } from "../herdr/mods/herdr-signals/scenes.js";
 const FILE = new URL("../herdr/backgrounds/luma.json", import.meta.url);
 const sha = (name) => createHash("sha256").update(readFileSync(new URL(`../herdr/backgrounds/${name}`, import.meta.url))).digest("hex");
 const luma = () => JSON.parse(readFileSync(FILE, "utf8"));
+// The most a day picture's 1st and 99th percentile luma may be apart behind the rail, where faint names sit over it.
+const RAIL_SPAN = 110;
 const base = (wall) => wall.replace(/^backgrounds\//, "");
 
 test("luma: every scene picture is measured", () => {
@@ -37,9 +39,10 @@ test("luma: every day picture is mid-tone, so light terminal text stays readable
   }
 });
 
-test("luma: Mustafar's day picture is quiet behind the rail", () => {
-  const [low, high] = luma()["mustafar-day.jpg"].rail;
-  assert.ok(high - low <= 110, `luma ${low} to ${high}`);
+test("luma: every day picture is quiet behind the rail", () => {
+  const l = luma();
+  const busy = Object.values(SCENES).map((s) => base(s.walls.light)).filter((name) => l[name].rail[1] - l[name].rail[0] > RAIL_SPAN);
+  assert.deepEqual(busy.map((name) => `${name}: luma ${l[name].rail.join(" to ")}`), []);
 });
 
 test("luma: the gallery recipe counts the pictures and themes there are", () => {
