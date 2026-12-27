@@ -70,6 +70,8 @@ done
 SRC="$REPO/herdr"
 APP_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 KIT_HOME="$HOME/.config/herdr-kit"
+# restart_ask, restart_due, restart_say: what still waits for a Herdr restart.
+. "$REPO/scripts/restart.sh"
 # The generated layout, scruffy (herdr-signals/scenes.js KIT_LAYOUT); the scene and the view live inside it.
 KIT_LAYOUTS="$(node "$REPO/scripts/make-layout.js" --list 2>/dev/null || true)"
 # The layouts older installs generated: each scene's focus and grid pair, "kit" / "kit-grid",
@@ -252,11 +254,10 @@ not_overridden() {
 }
 
 # Herdr reloads assets saved under mods/ live, but new mod folders, themes and glyph art
-# in glyphs/ only on a restart. glyphs_note: on a first install (FIRST, set before the
-# links go in) restart_step names all three; otherwise, when the glyph links, or a file behind one,
-# differ from what the last install saw (~/.config/herdr-kit/glyphs-seen), say so once.
-# Either way remember them. It runs after the overlay script, so it sees its overrides too,
-# and nothing in it stops the install. It sets GLYPHS_NEW, which restart_step reads.
+# in glyphs/ only on a restart. glyphs_note: when the glyph links, or a file behind one, differ
+# from what the last install saw (~/.config/herdr-kit/glyphs-seen), Herdr has to restart
+# (restart_ask, scripts/restart.sh). It runs after the overlay script, so it sees its overrides
+# too, and nothing in it stops the install.
 glyphs_note() {
   [ -d "$APP_HOME/glyphs" ] || return 0
   now="$(for f in "$APP_HOME"/glyphs/*; do
@@ -266,17 +267,19 @@ glyphs_note() {
   seen=""
   [ -f "$KIT_HOME/glyphs-seen" ] && seen="$(cat "$KIT_HOME/glyphs-seen")"
   if [ "$now" != "$seen" ]; then
-    { mkdir -p "$KIT_HOME" && printf '%s\n' "$now" > "$KIT_HOME/glyphs-seen"; } 2>/dev/null || true
-    [ -n "$now" ] && GLYPHS_NEW=1
+    # The reason first: a run cut short between the two asks again.
+    if [ -z "$now" ] || restart_ask glyphs; then
+      { mkdir -p "$KIT_HOME" && printf '%s\n' "$now" > "$KIT_HOME/glyphs-seen"; } 2>/dev/null || true
+    fi
   fi
   return 0
 }
 
 # pictures_note: Herdr's own docs promise a live update only for a picture saved under mods/, so a scene picture
 # redrawn behind its unchanged link counts as shown again only after a restart. When the file behind a link
-# differs from what the last install saw (~/.config/herdr-kit/pictures-seen) it sets PICTURES_NEW. A picture
+# differs from what the last install saw (~/.config/herdr-kit/pictures-seen) Herdr has to restart. A picture
 # under a new name was never drawn, so it asks for nothing. An install from before this record can't
-# tell, so it asks once. It runs after the overlay script and never stops the install, as glyphs_note.
+# tell, so it asks. It runs after the overlay script and never stops the install, as glyphs_note.
 pictures_note() {
   set --
   for f in "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/*; do
@@ -288,46 +291,28 @@ pictures_note() {
   if [ -n "$FIRST" ]; then
     :
   elif [ ! -f "$record" ]; then
-    PICTURES_NEW=1
+    restart_ask pictures || return 0
   elif [ -n "$(printf '%s\n' "$now" | awk '
     { sum = $1 " " $2; name = $0; sub(/^[0-9]+ [0-9]+ /, "", name) }
     FILENAME != "-" { was[name] = sum; next }
     (name in was) && was[name] != sum { print name; exit }' "$record" -)" ]; then
-    PICTURES_NEW=1
+    restart_ask pictures || return 0
   fi
   { mkdir -p "$KIT_HOME" && printf '%s\n' "$now" > "$record"; } 2>/dev/null || true
   return 0
 }
 
-# restart_step: what Herdr loads only when it starts, as one of the next steps: everything on a first install, else
-# the mod folders it hasn't seen (a new kit mod after a pull), by name, new glyph art and redrawn pictures. An update prints a line
-# starting "restart Herdr" as well: scripts/update.sh reads those out of its log for the update dialog and the
-# on-update hook, and an update runs under the older updater, so their words stay.
+# restart_step: what Herdr still has to start for, one of the next steps: everything on a first install, else the mod
+# folders it hasn't seen (a new kit mod after a pull, or the overlay's) by name, new glyph art, redrawn pictures and the
+# overlay's scenes, each until Herdr has started since (scripts/restart.sh). An update prints a line a reason
+# starting "restart Herdr" as well, for scripts/update.sh.
 restart_step() {
-  load=""
-  if [ -n "$FIRST" ]; then
-    load="the new mods, themes and glyph art"
-    [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to load $load"
-  else
-    if [ -n "$GLYPHS_NEW" ]; then
-      load="new glyph art"
-      [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to load new glyph art"
-    fi
-    if [ -n "$NEW_MODS" ]; then
-      load="the new mods:$NEW_MODS${load:+, and $load}"
-      [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to load the new mods:$NEW_MODS"
-    fi
-    if [ -n "$PICTURES_NEW" ]; then
-      [ -z "${HERDR_KIT_UPDATE:-}" ] || echo "restart Herdr to show the scene pictures as they are now"
-    fi
-  fi
+  due="$(restart_due)"
+  [ -n "$due" ] || return 0
+  [ -z "${HERDR_KIT_UPDATE:-}" ] || restart_say lines "$due"
   # Herdr hasn't run yet: opening it is already the next step.
   [ -z "$BUILD_LATER" ] || return 0
-  if [ -n "$load" ]; then
-    next_step "Quit and reopen Herdr, so it loads $load${PICTURES_NEW:+, and shows the scene pictures as they are now}."
-  elif [ -n "$PICTURES_NEW" ]; then
-    next_step "Quit and reopen Herdr, so it shows the scene pictures as they are now."
-  fi
+  next_step "Quit and reopen Herdr, so it $(restart_say words "$due")."
 }
 
 # Keeps the newest few backups of each file and says how to put one back (scripts/backups.mjs). An
@@ -401,7 +386,7 @@ if [ "$MODE" = "--uninstall" ]; then
     if rm -f "$APP_HOME/layouts/$name.json"; then had=1; else LEFT=1; note_line "couldn't remove $APP_HOME/layouts/$name.json"; fi
   done
   if [ -n "$had" ]; then GONE=1; done_line "Removed the kit layout"; fi
-  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/hooks-away.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/pictures-seen" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
+  for f in "$KIT_HOME"/layout-focus*.json "$KIT_HOME/sizes.json" "$KIT_HOME/rotate.json" "$KIT_HOME/scene-favorites.json" "$KIT_HOME/hooks-away.json" "$KIT_HOME/glyphs-seen" "$KIT_HOME/pictures-seen" "$KIT_HOME/restart-asks" "$KIT_HOME/update-source" "$KIT_HOME/update.lock" "$KIT_HOME/update-state" "$KIT_HOME/logs/update.log"; do
     [ -e "$f" ] || continue
     if rm -f "$f"; then GONE=1; else LEFT=1; note_line "couldn't remove $f"; fi
   done
@@ -817,8 +802,6 @@ done
 [ "$swept" -eq 0 ] || done_line "Removed $swept old kit link$(plural "$swept") (--verbose lists them)"
 # Old layouts whose files install keeps below; merge-config keeps their key sections too.
 kept=""
-# Mod folders linked where nothing was this run: a later install names them in mods_note.
-NEW_MODS=""
 # Mod names this run linked (the reload below skips them: a fresh link is already read).
 MADE_MODS=""
 n_links=0
@@ -853,7 +836,12 @@ for rel in $TARGETS; do
   n_made=$((n_made + 1))
   detail "linked $dst"
   case "$rel" in mods/*) MADE_MODS="$MADE_MODS ${rel#mods/}" ;; esac
-  [ -n "$fresh" ] && case "$rel" in mods/*) NEW_MODS="$NEW_MODS ${rel#mods/}" ;; esac
+  # Written down as it is linked: a run that fails later leaves the link, and the next one still has to ask.
+  if [ -n "$FIRST" ]; then
+    [ "$rel" != mods/herdr-signals ] || restart_ask first || true
+  elif [ -n "$fresh" ]; then
+    case "$rel" in mods/*) restart_ask mod "${rel#mods/}" || true ;; esac
+  fi
 done
 if [ "$n_made" -eq 0 ]; then
   done_line "All $n_links mods, themes and pictures are linked into $(tilde "$APP_HOME")"
@@ -1234,8 +1222,6 @@ if [ "$HOOKS" = "yes" ]; then
 fi
 # Only notes from here on, which never fail the install: they come after the overlay so
 # glyphs_note sees its glyph overrides.
-GLYPHS_NEW=""
-PICTURES_NEW=""
 glyphs_note || true
 pictures_note || true
 restart_step
