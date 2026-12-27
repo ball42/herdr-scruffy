@@ -153,13 +153,13 @@ With `run_cards` on, a command an agent leaves you is a card with a Run button. 
   - Its glass, edge and letters take the scene's colours, and the current space has an accent bar.
   - As the sidebar narrows, a row gives up its activity line first, then its ahead/behind counts, then its repo and branch, and cuts the space's name only after all are gone. Below 160px it turns into a rail of each space's avatar and state, with the name on hover.
   - A row you drag wears a dashed outline, and a line shows where it will land.
-  - Every space, machine and button in it has a spoken name with its state ("garden-log, needs you, current space").
+  - Every space, machine and button in it has a spoken name with its state ("garden-log, needs you, current space"). So has the tab bar: each tab ("docs, done, snoozed"), its ✕ ("Close docs") and each button ("Files panel, open"). In share mode a spoken name is the placeholder on screen.
 
 ## Jump, the key sheet and share mode
 
 - **Jump to an agent by name** (`cmd-shift-k`): a picker listing every agent in every space with its space and state, a glyph and a word: ✋ waiting, ✓ done, ● working, · idle, ✓ settled, ■ stopped without finishing. Up and down move, Enter goes to that agent (a spotlight in the grid, Herdr's focus otherwise) and Esc closes.
   - Type to filter: a name's start, then a word's start, then any run of letters, then letters in order. A space name matches too, and several words must all match.
-  - Each row has a spoken name with its state and space ("docs, done, garden-log"), and the selected one is marked for a screen reader.
+  - Each row has a spoken name with its state and space ("docs, done, garden-log"), and the selected one is marked for a screen reader. So have the words you typed ("Typed: doc") and "no agent matches".
   - **Past sessions too**, once `past_sessions_command` in [Config](settings.md#config) names a command that lists them (off until then). Closed Claude Code and Codex sessions show under the open agents with their project and age, and filter as you type. After a pause in the typing a full search (`past_search_command`) adds the ones that only talked about it.
   - Enter on a past session's `↻ resume` row opens a tab in its folder with it resumed. The row says how many turns it has first, since a long one reads a lot against your plan limit, and a first click only selects it.
   - A `☰ saved` row is too old to resume, and Enter opens its saved page (`past_page_command`). Sessions a coordinator started stay out unless you type their name.

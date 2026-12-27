@@ -41,6 +41,7 @@ export const host = {
   hcs: [], // each hc() argument list
   keys: [], // keys()
   focused: null, // focused()
+  window: null, // what window() says besides being active
   programs: [], // knownAgents()
   programsFail: false,
   programsGate: null, // a promise knownAgents() waits for
@@ -87,7 +88,7 @@ export const settings = () => h.settings;
 export const spaces = () => h.spaces;
 export const machines = () => h.machines;
 export const hc = async (args) => { h.hcs.push(args); return { code: 1, stdout: "", stderr: "" }; };
-export const window = () => ({ active: true });
+export const window = () => ({ active: true, ...h.window });
 export const theme = () => JSON.parse(h.themeJson);
 export const themes = () => h.themes;
 export const props = () => h.props;
@@ -210,6 +211,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], terminalRows: null, overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], layoutOptions: {}, runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], programs: [], programsFail: false, programsGate: null,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], layoutOptions: {}, runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], window: null, programs: [], programsFail: false, programsGate: null,
   });
 }
