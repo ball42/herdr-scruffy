@@ -72,13 +72,19 @@ APP_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 KIT_HOME="$HOME/.config/herdr-kit"
 # restart_ask, restart_due, restart_say: what still waits for a Herdr restart.
 . "$REPO/scripts/restart.sh"
-# The generated layout, scruffy (herdr-signals/scenes.js KIT_LAYOUT); the scene and the view live inside it.
-KIT_LAYOUTS="$(node "$REPO/scripts/make-layout.js" --list 2>/dev/null || true)"
-# The layouts older installs generated: each scene's focus and grid pair, "kit" / "kit-grid",
+# links_to, has_line: what every link points at, read in one go.
+. "$REPO/scripts/links.sh"
+# KIT_LAYOUTS: the generated layout, scruffy (herdr-signals/scenes.js KIT_LAYOUT); the scene and the view live inside it.
+# LEGACY_LAYOUTS: the layouts older installs generated: each scene's focus and grid pair, "kit" / "kit-grid",
 # and the one layout under its old name, scruffyherdr.
-LEGACY_LAYOUTS="$(node "$REPO/scripts/make-layout.js" --legacy 2>/dev/null || true)"
-# The one layout's old name (scenes.js OLD_KIT_LAYOUT), one of LEGACY_LAYOUTS.
-OLD_KIT_LAYOUT="$(node "$REPO/scripts/make-layout.js" --old 2>/dev/null || true)"
+# OLD_KIT_LAYOUT: that old name (scenes.js OLD_KIT_LAYOUT), one of LEGACY_LAYOUTS.
+{
+  read -r KIT_LAYOUTS || true
+  read -r LEGACY_LAYOUTS || true
+  read -r OLD_KIT_LAYOUT || true
+} <<EOF
+$(node "$REPO/scripts/make-layout.js" --names 2>/dev/null || true)
+EOF
 # The overlay's script (docs/addons.md, Overlays): HERDR_KIT_PRIVATE names it, else private/install.sh.
 PRIVATE="${HERDR_KIT_PRIVATE:-$REPO/private/install.sh}"
 HOOK_CMD="node \"$REPO/claude/name-hook.mjs\""
@@ -163,27 +169,35 @@ ctx_fresh() {
   fi
 }
 
-# "yes" when the user config has run_cards: true (the card hook rides on it).
-run_cards_on() {
+# facts: what the user config and Claude's settings say, each "yes" or "no" (empty without node):
+#   RUN_CARDS    the config has run_cards: true (the card hook rides on it)
+#   NAME_PLUGIN  the settings enable the scruffyherdr Claude Code plugin (.claude-plugin/, a gallery install's way in),
+#                which carries the name hook itself
+#   NAME_HOOK    the settings run this checkout's name hook (quoted, or unquoted as older installs wrote it)
+# One node start reads all three. A later call starts it again only when either file's text has changed since.
+RUN_CARDS=""
+NAME_PLUGIN=""
+NAME_HOOK=""
+FACTS_FROM=""
+facts() {
   command -v node >/dev/null 2>&1 || return 0
-  node -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).run_cards===true?"yes":"no")}catch{console.log("no")}' "$KIT_HOME/config.json" 2>/dev/null || true
+  { facts_now="$(cat "$KIT_HOME/config.json" || true; echo "=="; cat "$CLAUDE_SETTINGS" || true)"; } 2>/dev/null
+  [ "$facts_now" != "$FACTS_FROM" ] || return 0
+  FACTS_FROM="$facts_now"
+  facts_said="$(node -e '
+const [config, settings, ...own] = process.argv.slice(1);
+const say = (file, test) => { try { return test(JSON.parse(require("fs").readFileSync(file, "utf8"))) ? "yes" : "no"; } catch { return "no"; } };
+console.log(say(config, (c) => c.run_cards === true),
+  say(settings, (s) => Object.entries(s.enabledPlugins ?? {}).some(([k, v]) => v === true && k.split("@")[0] === "scruffyherdr")),
+  say(settings, (s) => Object.values(s.hooks ?? {}).flat().some((e) => (e?.hooks ?? []).some((h) => own.includes(h?.command)))));
+' "$KIT_HOME/config.json" "$CLAUDE_SETTINGS" "$HOOK_CMD" "node $REPO/claude/name-hook.mjs" 2>/dev/null || true)"
+  read -r RUN_CARDS NAME_PLUGIN NAME_HOOK <<EOF
+$facts_said
+EOF
 }
 
 # Whether this checkout's card hook is in the Claude settings (JSON-escaped there, so its path is looked for).
 card_hook_in() { grep -qF "$REPO/claude/card-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null; }
-
-# "yes" when ~/.claude/settings.json enables the scruffyherdr Claude Code plugin
-# (.claude-plugin/, a gallery install's way in), which carries the name hook itself.
-name_plugin_on() {
-  command -v node >/dev/null 2>&1 || return 0
-  node -e 'try{const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).enabledPlugins??{};console.log(Object.entries(p).some(([k,v])=>v===true&&k.split("@")[0]==="scruffyherdr")?"yes":"no")}catch{console.log("no")}' "$CLAUDE_SETTINGS" 2>/dev/null || true
-}
-
-# "yes" when ~/.claude/settings.json runs this checkout's name hook (quoted, or unquoted as older installs wrote it).
-name_hook_on() {
-  command -v node >/dev/null 2>&1 || return 0
-  node -e 'try{const [f,...own]=process.argv.slice(1);const s=JSON.parse(require("fs").readFileSync(f,"utf8"));console.log(Object.values(s.hooks??{}).flat().some((e)=>(e?.hooks??[]).some((h)=>own.includes(h?.command)))?"yes":"no")}catch{console.log("no")}' "$CLAUDE_SETTINGS" "$HOOK_CMD" "node $REPO/claude/name-hook.mjs" 2>/dev/null || true
-}
 
 # Codex's Run card hook goes in Codex's own hooks.json (scripts/codex-hooks.mjs), only on a Mac with a
 # Codex folder. One the person put in config.toml instead is theirs: a second copy would run twice.
@@ -242,15 +256,15 @@ targets() {
 # A picture or glyph layer an overlay puts over the kit's: dst links to herdr/<rel> beside the overlay's
 # install script (private/herdr/ here, or an overlay folder outside this checkout named by
 # HERDR_KIT_PRIVATE), that file is there and so is the script that links it. Install leaves it
-# and --check calls it ok.
+# and --check calls it ok. $3 is what dst links to, already read (links_to).
 OVERRIDES="$(dirname "$PRIVATE")/herdr"
 overridden() {
-  [ -L "$1" ] && [ -f "$PRIVATE" ] && [ -f "$OVERRIDES/$2" ] && [ "$(readlink "$1")" = "$OVERRIDES/$2" ]
+  [ -n "$3" ] && [ -f "$PRIVATE" ] && [ "$3" = "$OVERRIDES/$2" ] && [ -f "$OVERRIDES/$2" ]
 }
 # The kit's own file is linked where the overlay has one to put over it: the overlay's install hasn't
 # had its turn, or something put the kit's back.
 not_overridden() {
-  [ -f "$PRIVATE" ] && [ -f "$OVERRIDES/$2" ] && [ "$(readlink "$1")" = "$SRC/$2" ] && [ "$OVERRIDES" != "$SRC" ]
+  [ -f "$PRIVATE" ] && [ -f "$OVERRIDES/$2" ] && [ "$3" = "$SRC/$2" ] && [ "$OVERRIDES" != "$SRC" ]
 }
 
 # Herdr reloads assets saved under mods/ live, but new mod folders, themes and glyph art
@@ -260,10 +274,31 @@ not_overridden() {
 # too, and nothing in it stops the install.
 glyphs_note() {
   [ -d "$APP_HOME/glyphs" ] || return 0
-  now="$(for f in "$APP_HOME"/glyphs/*; do
-    [ -L "$f" ] || continue
-    printf '%s %s %s\n' "$(basename "$f")" "$(readlink "$f")" "$({ cksum < "$f"; } 2>/dev/null || echo gone)"
-  done)"
+  set --
+  for f in "$APP_HOME"/glyphs/*; do
+    if [ -L "$f" ]; then set -- "$@" "$f"; fi
+  done
+  links_to "$@"
+  # One cksum for all of them, or one each when a file behind a link is gone.
+  sums=""
+  [ $# -eq 0 ] || sums="$(cksum "$@" 2>/dev/null)" || sums=""
+  now=""
+  n=0
+  while [ $# -gt 0 ]; do
+    if [ -n "$sums" ]; then
+      IFS= read -r sum || true
+      rest="${sum#* }"
+      sum="${sum%% *} ${rest%% *}"
+    else
+      sum="$({ cksum < "$1"; } 2>/dev/null || echo gone)"
+    fi
+    now="$now${now:+
+}${1##*/} ${LINK_TO[n]} $sum"
+    n=$((n + 1))
+    shift
+  done <<EOF
+$sums
+EOF
   seen=""
   [ -f "$KIT_HOME/glyphs-seen" ] && seen="$(cat "$KIT_HOME/glyphs-seen")"
   if [ "$now" != "$seen" ]; then
@@ -327,10 +362,15 @@ tidy_backups() {
 # The links install makes, or an older install made: each goes to its own place in this checkout's herdr/. A link of
 # the person's into the checkout under another name isn't one, nor is a gallery file.
 kit_links() {
-  for dst in "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/* "$APP_HOME"/glyphs/* "$APP_HOME"/layouts/*; do
-    [ -L "$dst" ] || continue
+  set -- "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/* "$APP_HOME"/glyphs/* "$APP_HOME"/layouts/*
+  links_to "$@"
+  i=0
+  for dst in "$@"; do
+    to="${LINK_TO[i]}"
+    i=$((i + 1))
+    [ -n "$to" ] || continue
     rel="${dst#"$APP_HOME"/}"
-    if [ "$(readlink "$dst")" = "$SRC/$rel" ] && ! gallery_file "$rel"; then printf '%s\n' "$dst"; fi
+    if [ "$to" = "$SRC/$rel" ] && ! gallery_file "$rel"; then printf '%s\n' "$dst"; fi
   done
 }
 
@@ -470,15 +510,21 @@ if [ "$MODE" = "--check" ]; then
     n_warn=$((n_warn + 1))
     echo "warn  $1"
   }
-  for rel in $(targets); do
+  TARGETS="$(targets)"
+  # shellcheck disable=SC2086
+  app_links_to $TARGETS
+  i=0
+  for rel in $TARGETS; do
     dst="$APP_HOME/$rel"
-    if [ -L "$dst" ] && not_overridden "$dst" "$rel"; then
+    to="${LINK_TO[i]}"
+    i=$((i + 1))
+    if not_overridden "$dst" "$rel" "$to"; then
       drift_line "$rel" "$dst (the kit's own, not the overlay's: rerun ./install.sh)"
       drifts_seen="$drifts_seen$dst
 "
-    elif [ -L "$dst" ] && [ "$(readlink "$dst")" = "$SRC/$rel" ]; then
+    elif [ "$to" = "$SRC/$rel" ]; then
       ok_line "$dst"
-    elif overridden "$dst" "$rel"; then
+    elif overridden "$dst" "$rel" "$to"; then
       ok_line "$dst (private override)"
       overrides_seen="$overrides_seen$dst
 "
@@ -511,8 +557,9 @@ if [ "$MODE" = "--check" ]; then
   # The card hook only when run_cards is on. A settings file with no kit hook at all
   # means the hooks were declined: not drift.
   settings_name="$(short_name "$CLAUDE_SETTINGS")"
-  CARDS="$(run_cards_on)"
-  if [ "$(name_plugin_on)" = "yes" ]; then
+  facts
+  CARDS="$RUN_CARDS"
+  if [ "$NAME_PLUGIN" = "yes" ]; then
     # The plugin runs the name hook: a copy of install's beside it would run twice.
     # settings.json holds the command JSON-escaped, so look for its path, not its quotes.
     if grep -qF "$REPO/claude/name-hook.mjs" "$CLAUDE_SETTINGS"; then
@@ -557,7 +604,7 @@ if [ "$MODE" = "--check" ]; then
         ok) ok_line "$CODEX_HOOKS (Codex's Run card hook)" ;;
         none)
           if [ "$CARDS" != "yes" ]; then :
-          elif grep -qF "name-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null || [ "$(name_plugin_on)" = "yes" ]; then
+          elif grep -qF "name-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null || [ "$NAME_PLUGIN" = "yes" ]; then
             drift_line "$codex_name" "$CODEX_HOOKS (no Run card hook, so Codex gets no Run cards: ./install.sh --hooks adds it)"
           else
             echo "skip  $CODEX_HOOKS (no Run card hook, so Codex gets no Run cards: ./install.sh --hooks adds it)"
@@ -569,7 +616,7 @@ if [ "$MODE" = "--check" ]; then
   fi
   # The prompt tap rides on the hooks: with none, it isn't looked for. The enabled plugin loads
   # it, so a link of install's beside it would load it twice.
-  if [ "$(name_plugin_on)" = "yes" ]; then
+  if [ "$NAME_PLUGIN" = "yes" ]; then
     if tap_ours; then
       drift_line "prompt tap" "$TAP_LINK (the prompt tap loads twice: the scruffyherdr plugin's and install's link; rerun ./install.sh)"
     else
@@ -579,7 +626,7 @@ if [ "$MODE" = "--check" ]; then
     ok_line "$TAP_LINK (prompt tap)"
   elif [ -e "$TAP_LINK" ] || [ -L "$TAP_LINK" ]; then
     drift_line "prompt tap" "$TAP_LINK (not this checkout's prompt tap: move it away if it isn't yours, then rerun ./install.sh)"
-  elif grep -qF "name-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null || [ "$(name_plugin_on)" = "yes" ]; then
+  elif grep -qF "name-hook.mjs" "$CLAUDE_SETTINGS" 2>/dev/null || [ "$NAME_PLUGIN" = "yes" ]; then
     drift_line "prompt tap" "$TAP_LINK (missing: rerun ./install.sh)"
   fi
   # The status line wrap is reported, never drift: declining the hooks declines it too.
@@ -667,13 +714,13 @@ if (listed) console.log(acliPlaces(cfg).join("\n"));
         "ok "*)
           rest="${line#ok}"
           rest="${rest#"${rest%%[! ]*}"}"
-          printf '%s' "$overrides_seen" | grep -qxF -- "$rest" && continue
+          has_line "$overrides_seen" "$rest" && continue
           ok_line "$rest"
           ;;
         "DRIFT "*)
           rest="${line#DRIFT}"
           rest="${rest#"${rest%%[! ]*}"}"
-          if printf '%s' "$drifts_seen" | grep -qxF -- "${rest%% (*}"; then
+          if has_line "$drifts_seen" "${rest%% (*}"; then
             printf '%s\n' "$line"
             continue
           fi
@@ -702,7 +749,7 @@ if (listed) console.log(acliPlaces(cfg).join("\n"));
   # nothing: a feature that is off or can't be read isn't drift.
   if command -v node >/dev/null 2>&1; then
     hooks_said=no
-    if [ "$(name_plugin_on)" = "yes" ]; then hooks_said=plugin; elif [ "$(name_hook_on)" = "yes" ]; then hooks_said=yes; fi
+    if [ "$NAME_PLUGIN" = "yes" ]; then hooks_said=plugin; elif [ "$NAME_HOOK" = "yes" ]; then hooks_said=yes; fi
     card_said=no
     if card_hook_in; then card_said=yes; fi
     printf '%s' "$ov_features" | node "$REPO/scripts/readiness.mjs" "$KIT_HOME" "hooks=$hooks_said" "card=$card_said" \
@@ -765,13 +812,15 @@ if [ "$HOOKS_FLAG" = "no" ]; then
 elif [ "$HOOKS_FLAG" = "yes" ] || [ -f "$PRIVATE" ]; then
   HOOKS=yes
 elif [ -n "${HERDR_KIT_UPDATE:-}" ]; then
-  if [ "$(name_hook_on)" = "yes" ] || [ "$(name_plugin_on)" = "yes" ]; then
+  facts
+  if [ "$NAME_HOOK" = "yes" ] || [ "$NAME_PLUGIN" = "yes" ]; then
     HOOKS=yes
     KEEP=1
   fi
 elif [ -t 0 ]; then
   codex_too=""
-  if [ -d "$CODEX_DIR" ] && [ "$(run_cards_on)" = "yes" ]; then codex_too=" With run_cards on, Codex gets its Run card hook in $(tilde "$CODEX_HOOKS") too."; fi
+  facts
+  if [ -d "$CODEX_DIR" ] && [ "$RUN_CARDS" = "yes" ]; then codex_too=" With run_cards on, Codex gets its Run card hook in $(tilde "$CODEX_HOOKS") too."; fi
   printf "The rail shows each Claude's name and question through a hook in ~/.claude/settings.json, and wraps your status line so the rail can show context use (your line still runs; both backed up first).$codex_too Add them? [Y/n] "
   answer=""
   # EOF (Ctrl-D) with nothing typed counts as no.
@@ -795,16 +844,20 @@ stamp="$(date -u +%Y%m%d%H%M%S)"
 # mod.json) would load a stale copy: remove both.
 TARGETS="$(targets)"
 swept=0
-for dst in "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/* "$APP_HOME"/glyphs/* "$APP_HOME"/layouts/*; do
-  [ -L "$dst" ] || continue
-  case "$(readlink "$dst")" in
+set -- "$APP_HOME"/* "$APP_HOME"/mods/* "$APP_HOME"/themes/* "$APP_HOME"/backgrounds/* "$APP_HOME"/backgrounds/thumbs/* "$APP_HOME"/glyphs/* "$APP_HOME"/layouts/*
+links_to "$@"
+i=0
+for dst in "$@"; do
+  to="${LINK_TO[i]}"
+  i=$((i + 1))
+  case "$to" in
     "$SRC"/*)
       rel="${dst#"$APP_HOME"/}"
       if [ ! -e "$dst" ]; then
         rm "$dst"
         swept=$((swept + 1))
         detail "removed $dst (its file left herdr/)"
-      elif ! printf '%s\n' "$TARGETS" | grep -qxF "$rel"; then
+      elif ! has_line "$TARGETS" "$rel"; then
         rm "$dst"
         swept=$((swept + 1))
         detail "removed $dst (a leftover install no longer links)"
@@ -820,18 +873,20 @@ MADE_MODS=""
 n_links=0
 n_made=0
 taken=0
+# shellcheck disable=SC2086
+app_links_to $TARGETS
 for rel in $TARGETS; do
+  was="${LINK_TO[n_links]}"
   n_links=$((n_links + 1))
   dst="$APP_HOME/$rel"
-  mkdir -p "$(dirname "$dst")"
+  [ -d "${dst%/*}" ] || mkdir -p "${dst%/*}"
   # Nothing there yet: a mod folder Herdr hasn't loaded (a relink of one it has needs no restart).
   fresh=""
   [ -e "$dst" ] || [ -L "$dst" ] || fresh=1
   if [ -L "$dst" ]; then
-    [ "$(readlink "$dst")" = "$SRC/$rel" ] && continue
-    overridden "$dst" "$rel" && continue
+    [ "$was" = "$SRC/$rel" ] && continue
+    overridden "$dst" "$rel" "$was" && continue
     # A link of another checkout's (the clone moved, or a second one) is counted; any other is the person's.
-    was="$(readlink "$dst")"
     case "$was" in
       */herdr/"$rel") taken=$((taken + 1)); detail "took over $dst (it pointed to $was)" ;;
       *) note_line "Replaced your link $dst (it pointed to $was)" ;;
@@ -872,19 +927,31 @@ fi
 # touch on main.js is never seen (found 2026-11-30). Re-creating the link Herdr
 # holds for each mod is an entry change: it reloads the mod at once. Only a link
 # to this checkout's mod folder is touched; a real folder at the name is left alone.
-reloaded=0
+# One ln makes them all anew, each taken out and put back in its turn.
 if [ -d "$SRC/mods" ]; then
+  set --
   for moddir in "$SRC"/mods/*/; do
-    name="$(basename "$moddir")"
-    dst="$APP_HOME/mods/$name"
-    [ -L "$dst" ] || continue
-    [ "$(readlink "$dst")" = "$SRC/mods/$name" ] || continue
-    case " $MADE_MODS " in *" $name "*) continue ;; esac
-    rm -f "$dst"
-    ln -s "$SRC/mods/$name" "$dst"
-    reloaded=$((reloaded + 1))
+    name="${moddir%/}"
+    set -- "$@" "${name##*/}"
   done
-  if [ "$reloaded" -gt 0 ]; then done_line "Reloaded $reloaded kit mods"; fi
+  n=$#
+  for name in "$@"; do set -- "$@" "$APP_HOME/mods/$name"; done
+  shift "$n"
+  links_to "$@"
+  i=0
+  for dst in "$@"; do
+    shift
+    name="${dst##*/}"
+    to="${LINK_TO[i]}"
+    i=$((i + 1))
+    [ "$to" = "$SRC/mods/$name" ] || continue
+    case " $MADE_MODS " in *" $name "*) continue ;; esac
+    set -- "$@" "$to"
+  done
+  if [ $# -gt 0 ]; then
+    ln -sf "$@" "$APP_HOME/mods/"
+    done_line "Reloaded $# kit mods"
+  fi
 fi
 
 mkdir -p "$KIT_HOME"
@@ -928,7 +995,9 @@ fi
 # is closed or herdr-app isn't on PATH).
 status_layout() {
   command -v herdr-app >/dev/null 2>&1 || return 0
-  herdr-app status 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).layout??"")}catch{console.log("")}})' || true
+  said_status="$(herdr-app status 2>/dev/null || true)"
+  [ -n "$said_status" ] || return 0
+  printf '%s\n' "$said_status" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).layout??"")}catch{console.log("")}})' || true
 }
 
 # Herdr's shipped main layout rejects structural edits, so the signals strip
@@ -1122,7 +1191,8 @@ codex_step() {
     return 0
   fi
   op=tidy
-  [ "$(run_cards_on)" != "yes" ] || op=add
+  facts
+  [ "$RUN_CARDS" != "yes" ] || op=add
   [ -z "$KEEP" ] || op=repair
   if ! out="$(codex_hooks "$op")"; then
     note_line "skipped Codex's Run card hook: fix $CODEX_HOOKS and run install.sh again"
@@ -1135,7 +1205,7 @@ codex_step() {
     next_step "In Codex, type /hooks and trust the Run card hook (Codex skips it until you do), then restart any Codex sessions that are open."
   elif [ "$op" = "add" ]; then
     done_line "Codex's Run card hook is in $(tilde "$CODEX_HOOKS")"
-  elif [ "$(run_cards_on)" = "yes" ] && [ "$(codex_hooks check 2>/dev/null || true)" = "none" ]; then
+  elif [ "$RUN_CARDS" = "yes" ] && [ "$(codex_hooks check 2>/dev/null || true)" = "none" ]; then
     note_line "run_cards is on, but Codex has no Run card hook: ./install.sh --hooks adds it"
   fi
 }
@@ -1148,8 +1218,9 @@ if [ "$HOOKS" = "yes" ]; then
   # A settings file the hooks step creates has nothing of the user's to back up.
   settings_new=""
   [ -f "$CLAUDE_SETTINGS" ] || settings_new=1
-  CARDS="$(run_cards_on)"
-  if [ "$(name_plugin_on)" = "yes" ]; then
+  facts
+  CARDS="$RUN_CARDS"
+  if [ "$NAME_PLUGIN" = "yes" ]; then
     # The plugin runs the name hook, so install adds no second copy and takes out one it
     # added before. The card hook still rides on run_cards, but an update adds none.
     if out="$(node "$REPO/scripts/merge-config.js" unhooks "$CLAUDE_SETTINGS" "$HOOK_CMD" -- "$TOOL_END_CMD" \
@@ -1183,7 +1254,7 @@ if [ "$HOOKS" = "yes" ]; then
   # The prompt tap: a link of install's own (or a stray one to another place) is put right; a
   # folder or file the person put there is left alone. The enabled plugin loads the tap itself
   # (hooks/hooks.json's modules), so then install's own link goes and none is made.
-  if [ "$(name_plugin_on)" = "yes" ]; then
+  if [ "$NAME_PLUGIN" = "yes" ]; then
     if tap_ours; then rm -f "$TAP_LINK" || true; fi
   elif tap_ours; then
     :
@@ -1229,7 +1300,8 @@ if [ -f "$PRIVATE" ]; then
 fi
 # The rest of the hooks step, after the overlay, which can have turned run_cards on.
 if [ "$HOOKS" = "yes" ]; then
-  if [ "$CARDS" != "yes" ] && [ -z "$KEEP" ] && [ "$(run_cards_on)" = "yes" ]; then
+  facts
+  if [ "$CARDS" != "yes" ] && [ -z "$KEEP" ] && [ "$RUN_CARDS" = "yes" ]; then
     if out="$(node "$REPO/scripts/merge-config.js" hooks "$CLAUDE_SETTINGS" "$CARD_CMD" "$CARD_EVENTS")"; then
       hooks_in "Run cards" "$out"
     else

@@ -11,7 +11,7 @@
 //   node scripts/make-layout.js --pick <shown layout> [theme pick] [old layout.json]   prints "<scene> <view>"
 //   node scripts/make-layout.js --view <layout.json>                 prints "focus", "grid" or nothing
 //   node scripts/make-layout.js --retired <layout.json>              prints "yes" for a second kit layout from before there was one
-//   node scripts/make-layout.js --list | --legacy | --old
+//   node scripts/make-layout.js --list | --legacy | --old | --names   (--names: all three, a line each)
 //   node scripts/make-layout.js --gallery | --gallery-keys   prints the gallery's herdr/layouts/scruffy.json
 //                                                            or herdr/keys.json (tests/gallery.test.js)
 // --scenes <file> adds an overlay's scenes (extra-scenes.js) to scruffy's own: the
@@ -206,7 +206,7 @@ const readText = (f) => {
 
 // realpath: a repo reached through a symlink (/var -> /private/var) must still run.
 const MAIN_SCRIPT = Boolean(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
-const OPS = ["--changed", "--pick", "--list", "--legacy", "--old", "--view", "--retired", "--gallery", "--gallery-keys"];
+const OPS = ["--changed", "--pick", "--list", "--legacy", "--old", "--names", "--view", "--retired", "--gallery", "--gallery-keys"];
 
 // The classic shape of Herdr's main layout (0.1.15 to 0.1.18: spaces, agents, tabs, pane and
 // workspace-status, which Herdr still ships). The gallery copy is built from it, and so is every
@@ -248,6 +248,8 @@ if (MAIN_SCRIPT && process.argv[2] === "--list") console.log(kitLayouts().join("
 if (MAIN_SCRIPT && process.argv[2] === "--legacy") console.log(LEGACY_LAYOUTS.join(" "));
 // --old: the one layout's old name (install.sh's OLD_KIT_LAYOUT), whose .state goes with its file.
 if (MAIN_SCRIPT && process.argv[2] === "--old") console.log(OLD_KIT_LAYOUT);
+// --names: the three above in that order, a line each, so install.sh starts node once for them.
+if (MAIN_SCRIPT && process.argv[2] === "--names") console.log([kitLayouts().join(" "), LEGACY_LAYOUTS.join(" "), OLD_KIT_LAYOUT].join("\n"));
 
 if (MAIN_SCRIPT && process.argv[2] === "--pick") {
   const out = pickView(process.argv[3] ?? "", process.argv[4] ?? "", process.argv[5] ? readJson(process.argv[5]) : null);

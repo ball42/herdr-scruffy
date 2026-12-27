@@ -658,6 +658,77 @@ else
 fi
 herdr_starts
 
+# links.sh reads many links at once: the right target beside each path, nothing for a path that is no link
+D="$(tmpd)"
+echo x > "$D/file"; ln -s /one "$D/a"; ln -s "/two words" "$D/b"; ln -s "$D/file" "$D/c"; ln -s "/new
+line" "$D/d"
+links_said() { /bin/bash -c 'set -eu; . "$1/scripts/links.sh"; shift; links_to "$@"; printf "[%s]" "${LINK_TO[@]}"' _ "$REPO" "$@" 2>&1; }
+if [ "$(links_said "$D/a" "$D/file" "$D/none" "$D/b" "$D/c")" = "[/one][][][/two words][$D/file]" ] \
+  && [ "$(links_said "$D/d" "$D/file" "$D/a")" = "[/new
+line][][/one]" ] && [ "$(links_said "$D/file")" = "[]" ]; then
+  pass "links: each path's own target, a line break in one and all"
+else
+  fail "links: each path's own target, a line break in one and all"; links_said "$D/a" "$D/file" "$D/none" "$D/b" "$D/c"; links_said "$D/d" "$D/file" "$D/a"
+fi
+# install.sh reads the layout names in one start: --names is --list, --legacy and --old, a line each
+if [ "$(node "$REPO/scripts/make-layout.js" --names)" = "$(for o in --list --legacy --old; do node "$REPO/scripts/make-layout.js" "$o"; done)" ]; then
+  pass "make-layout --names prints the three lists"
+else
+  fail "make-layout --names prints the three lists"
+fi
+
+# A rerun with nothing changed starts few programs: one a link (some 300 of them) was most of its time. Counted, not timed.
+fresh
+"$REPO/install.sh" --hooks >/dev/null 2>&1
+SHIMS="$(tmpd)"
+STARTED="$(tmpd)/started"
+for c in readlink dirname basename grep mkdir cksum sed awk cat rm ln node; do
+  printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$c" "$STARTED" "$(command -v "$c")" > "$SHIMS/$c"
+  chmod +x "$SHIMS/$c"
+done
+: > "$STARTED"
+PATH="$SHIMS:$PATH" "$REPO/install.sh" --hooks >/dev/null 2>&1; RC=$?
+N="$(grep -vc '^node$' "$STARTED")"; NODES="$(grep -c '^node$' "$STARTED")"
+if [ $RC -eq 0 ] && [ "$N" -gt 0 ] && [ "$N" -le 60 ] && [ "$NODES" -le 8 ]; then
+  pass "a rerun starts node $NODES times (at most 8) and $N other programs (at most 60)"
+else
+  fail "a rerun starts node at most 8 times and at most 60 other programs (rc $RC, node $NODES, others $N)"; sort "$STARTED" | uniq -c
+fi
+: > "$STARTED"
+PATH="$SHIMS:$PATH" "$REPO/install.sh" --check >/dev/null 2>&1; RC=$?
+N="$(grep -vc '^node$' "$STARTED")"; NODES="$(grep -c '^node$' "$STARTED")"
+if [ $RC -eq 0 ] && [ "$N" -gt 0 ] && [ "$N" -le 60 ] && [ "$NODES" -le 9 ]; then
+  pass "--check starts node $NODES times (at most 9) and $N other programs (at most 60)"
+else
+  fail "--check starts node at most 9 times and at most 60 other programs (rc $RC, node $NODES, others $N)"; sort "$STARTED" | uniq -c
+fi
+# the glyph record is the one older installs wrote, a link whose file is gone included, or an update would ask for a restart
+G="$(ls "$REPO/herdr/glyphs" | head -1)"
+herdr_starts
+ln -s /nowhere/x.svg "$HERDR_APP_HOME/glyphs/zz-gone.svg"
+"$REPO/install.sh" >/dev/null 2>&1
+WANT="$(for f in "$HERDR_APP_HOME"/glyphs/*; do printf '%s %s %s\n' "$(basename "$f")" "$(readlink "$f")" "$({ cksum < "$f"; } 2>/dev/null || echo gone)"; done)"
+GONE_REC="$(cat "$HOME/.config/herdr-kit/glyphs-seen")"
+rm "$HERDR_APP_HOME/glyphs/zz-gone.svg"
+"$REPO/install.sh" >/dev/null 2>&1
+if [ "$GONE_REC" = "$WANT" ] && [ "$(cat "$HOME/.config/herdr-kit/glyphs-seen")" = "$(echo "$WANT" | grep -v '^zz-gone')" ]; then
+  pass "the glyph record reads as older installs wrote it"
+else
+  fail "the glyph record reads as older installs wrote it"
+fi
+# links changed by hand are still noticed, by --check and by the next install, however few programs look
+rm "$HERDR_APP_HOME/themes/hoth-day.json"
+ln -sfn /etc/hosts "$HERDR_APP_HOME/glyphs/$G"
+OUT="$("$REPO/install.sh" --check 2>&1)"
+OUT2="$("$REPO/install.sh" 2>&1)"
+if echo "$OUT" | grep -q "^DRIFT .*themes/hoth-day.json" && echo "$OUT" | grep -q "^DRIFT .*glyphs/$G" \
+  && echo "$OUT2" | grep -qxF "! Replaced your link $HERDR_APP_HOME/glyphs/$G (it pointed to /etc/hosts)" \
+  && [ "$(readlink "$HERDR_APP_HOME/themes/hoth-day.json")" = "$REPO/herdr/themes/hoth-day.json" ]; then
+  pass "a link changed by hand is drift, and the next install puts it right"
+else
+  fail "a link changed by hand is drift, and the next install puts it right"; echo "$OUT" | grep DRIFT; echo "$OUT2"
+fi
+
 # links the one layout picture and names it in the kit layout
 if [ -L "$HERDR_APP_HOME/layouts/scruffy.svg" ] && [ ! -e "$HERDR_APP_HOME/layouts/tatooine.svg" ] \
   && grep -q '"preview": "layouts/scruffy.svg"' "$HERDR_APP_HOME/layouts/scruffy.json"; then
