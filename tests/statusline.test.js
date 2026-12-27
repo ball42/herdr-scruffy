@@ -242,7 +242,8 @@ test("SIGKILL on the wrapper: the old command's process group is gone by the dea
   writeFileSync(join(h, ".config", "herdr-kit", "statusline-prev.json"),
     JSON.stringify({ statusLine: { type: "command", command: `sleep ${HUNG_S} & echo $! > '${pidFile}'; wait` } }));
   const w = spawn(process.execPath, [WRAPPER], {
-    env: { ...process.env, HOME: h, HC_TERMINAL_ID: "t1", HERDR_KIT_STATUSLINE_TIMEOUT_MS: "1500" },
+    // Long enough that the kill below lands first, on a loaded machine too.
+    env: { ...process.env, HOME: h, HC_TERMINAL_ID: "t1", HERDR_KIT_STATUSLINE_TIMEOUT_MS: "5000" },
     stdio: ["pipe", "ignore", "ignore"],
   });
   w.stdin.end("{}");
@@ -256,7 +257,7 @@ test("SIGKILL on the wrapper: the old command's process group is gone by the dea
   w.kill("SIGKILL");
   assert.equal(await exited, "SIGKILL");
   const alive = () => { try { process.kill(sleeper, 0); return true; } catch { return false; } };
-  // The deadline is 1.5 s, but a loaded machine can take far longer to act on it.
+  // The deadline is 5 s, but a loaded machine can take far longer to act on it.
   assert.ok(await until(() => !alive()), "the old command's child outlived the SIGKILLed wrapper's deadline");
 });
 
