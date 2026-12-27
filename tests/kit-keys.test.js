@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { KIT_LABELS, buildSheet, chordCaps, dialogSize, flatten, hasWords, herdrLabel, isKitAction, keysStart, keysStep, kitLabel, namedArgs, scopeOf } from "../herdr/mods/kit-keys/keys.js";
+import { KIT_LABELS, PAD, buildSheet, chordCaps, dialogSize, flatten, hasWords, herdrLabel, isKitAction, keysStart, keysStep, kitLabel, namedArgs, scopeOf } from "../herdr/mods/kit-keys/keys.js";
 import { RAIL_KEYS, isKey, keyAt } from "../herdr/mods/kit-rail/rail-keys.js";
+import { textPx } from "../herdr/mods/kit-pane/text-px.js";
 import { KEYS_DIALOG } from "../herdr/mods/herdr-signals/strip-fit.js";
 import { kitKeys } from "../scripts/merge-config.js";
 
@@ -90,6 +91,18 @@ test("the rail's keys are one list: the sheet has the rail's own copy", () => {
   const rail = buildSheet([]).find((s) => s.title === "On the rail");
   assert.deepEqual(rail.rows.map((r) => r.label), RAIL_KEYS.map((r) => r.label));
   assert.deepEqual(rail.rows.find((r) => /pick that option/.test(r.label)).chords, ["1–9"]);
+});
+
+// A row (main.js `item`): the list's PAD and the row's 10 px both sides, a 12 px gap, then the keycaps, with "or" between two.
+const ROOM = dialogSize().width - 2 * PAD - 2 * 10 - 12;
+const capPx = (c) => Math.max(22, textPx(c, 12) + 2 * 6 + 2);
+const chordsPx = (caps) => caps.reduce((w, chord) => w + chord.reduce((x, c) => x + capPx(c), 0) + 3 * (chord.length - 1), 0) + (caps.length - 1) * (2 * 8 + textPx("or", 11));
+
+test("every line under On the rail reads whole beside its keys, with a tenth to spare for another font", () => {
+  for (const r of buildSheet([]).find((s) => s.title === "On the rail").rows) {
+    const px = textPx(r.label, 13) * 1.1, room = ROOM - chordsPx(r.caps);
+    assert.ok(px <= room, `${Math.round(px)} px in ${Math.round(room)}: ${r.label}`);
+  }
 });
 
 test("the rail's handlers take every key from that list, and use every row of it", () => {
