@@ -193,6 +193,11 @@ function snooze(address, choice, status = null) {
   setShared("kit.snooze", snoozeSet(shared("kit.snooze"), address, choice));
 }
 
+/** Whether a pointer move is outside the element that heard it. False when the move doesn't say where that is. */
+function pointerOff({ position: p, bounds: b }) {
+  return Boolean(p && b) && (p.x < b.x || p.y < b.y || p.x > b.x + b.width || p.y > b.y + b.height);
+}
+
 /** What a row of the rail's list is known by from draw to draw. */
 const rowKey = (r) => `${r.kind}:${r.a?.address ?? r.r?.id ?? ""}`;
 /** What a row has under its card: its tray's foot and the gap after it, on the tray's last row. */
@@ -355,6 +360,21 @@ export default class Rail extends View {
   /** Whether `a`'s row shows the buttons a hover shows: the pointer or the keyboard is on it. */
   active(a) {
     return this.hoverCard === a.address || this.keyRow === a.address;
+  }
+
+  /**
+   * Keeps `hoverCard`, the row the pointer is on. Herdr's own report of the pointer leaving is lost when a dialog lay over
+   * the row in between, so the row under the pointer also follows each move in the window, and is left once one is outside
+   * it. Any other row takes a move over it for the pointer coming, since Herdr may still think it never left. Neither
+   * needs a timer, and with nothing hovered nothing follows the pointer beyond the rows.
+   */
+  pointed(el, address) {
+    const on = this.hoverCard === address;
+    const set = (to, cx) => { if (this.hoverCard !== to) { this.hoverCard = to; cx.notify(); } };
+    const left = (cx) => { if (this.hoverCard === address) set(null, cx); };
+    return el.on_hover((h, cx) => (h ? set(address, cx) : left(cx)))
+      .when(on, (e) => e.on_window_mouse_move((ev, cx) => { if (pointerOff(ev)) left(cx); }))
+      .when(!on, (e) => e.on_mouse_move((_ev, cx) => set(address, cx)));
   }
 
   /** Whether the keyboard moved since the last draw without one (a key the window handled). */
@@ -733,11 +753,10 @@ export default class Rail extends View {
     const hidden = hiddenRuns(a, shared("kit.runsDismissed"));
     const withTool = a.status === "working" && Boolean(a.tool);
     const name = current ? t.foreground : a.snoozed ? t.dim : t.muted;
-    const el = this.rowStop(div().id(`rail-${a.address}`), a, t, QUIET_PAD).relative().w_full().pl(QUIET_PAD.l).pr(QUIET_PAD.r).py(QUIET_PAD.y).rounded(6)
+    const el = this.pointed(this.rowStop(div().id(`rail-${a.address}`), a, t, QUIET_PAD), a.address).relative().w_full().pl(QUIET_PAD.l).pr(QUIET_PAD.r).py(QUIET_PAD.y).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.chrome)
       .when(!current, (el) => el.hover((s) => s.bg(t.hover)))
       .on_mouse_down("left", () => this.answer.remember())
-      .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
       .on_click((e, cx) => (this.share ? click(a, cx) : this.answer.clicked(a, e, cx)))
       .child(h_flex().gap(7).items_center()
         .when(!this.share && this.multi.showTick(a, this.active(a) ? a.address : null), (el) => el.child(this.multi.tick(a, t)))
@@ -842,11 +861,10 @@ export default class Rail extends View {
     const t = current ? cardTheme(base, shared("kit.here"), true) : restTheme(base, "card");
     const badge = asksFor(a, current);
     const glyph = a.snoozed ? snoozeGlyph(t.dim, snoozeLabel(a)) : badge && a.attention.kind === "blocked" ? null : needMark(a) ?? statusGlyph(a, t);
-    const body = this.rowStop(v_flex().id(`rail-${a.address}`), a, t, CARD_PAD, expandable).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
+    const body = this.pointed(this.rowStop(v_flex().id(`rail-${a.address}`), a, t, CARD_PAD, expandable), a.address).relative().w_full().pl(CARD_PAD.l).pr(CARD_PAD.r).py(CARD_PAD.y).gap(2).rounded(6)
       .bg(current ? hereFill(shared("kit.here"), t) : t.raised)
       .when(!current, (el) => el.hover((s) => s.bg(hoverFill(t, t.raised))))
       .when(expandable, (el) => el.on_mouse_down("left", () => this.answer.remember()))
-      .on_hover((h, cx) => { if (h) this.hoverCard = a.address; else if (this.hoverCard === a.address) this.hoverCard = null; cx.notify(); })
       .on_click((e, cx) => (expandable ? this.answer.clicked(a, e, cx) : click(a, cx)))
       .on_size_change((size, cx) => {
         const h = zoomed(size.height);
