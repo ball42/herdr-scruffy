@@ -90,7 +90,7 @@ test("the missing-hooks card shows the command, copies it, and goes on Not now",
 test("commands are drawn in the terminal's font: settings() gives a mod settings.json's `font` as font_family", () => {
   const u = rail({ ...ONE, agents: [{ ...agent("t1"), runs: [{ id: "r", label: "Build", command: "make", state: null }] }] }, HOOKS);
   const fontOf = (text) => last(walk(u.root).find((e) => calls(e, "child").includes(text)), "font_family");
-  assert.equal(fontOf("./install.sh --hooks"), undefined);
+  assert.equal(fontOf("./install.sh --hooks"), "JetBrains Mono", "no name given: Herdr's own default");
   host.settings = { font_family: "Example Mono", ui_font_family: "Example Sans" };
   u.r.width = 600;
   u.draw();

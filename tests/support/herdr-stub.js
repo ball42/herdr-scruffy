@@ -21,6 +21,7 @@ export const host = {
   holdRead: null, // awaited with the path after a readTextFile has its text, to play a slow read
   beforeWrite: null, // called with the path before a writeTextFile compares, to play another writer
   settings: {}, // settings()
+  fonts: [], // fonts(): the font families on this Mac
   onRun: null, // called with (action, args) before run() acts; a throw is run()'s
   execs: [], // [command, args]
   exec: async () => ({ code: 0, stdout: "", stderr: "" }),
@@ -85,6 +86,7 @@ export const watchFolder = () => new Promise(() => {});
 export const focused = () => h.focused;
 export const setAgentOrder = (list) => { h.agentOrders.push(list); return null; };
 export const settings = () => h.settings;
+export const fonts = () => h.fonts;
 export const spaces = () => h.spaces;
 export const machines = () => h.machines;
 export const hc = async (args) => { h.hcs.push(args); return { code: 1, stdout: "", stderr: "" }; };
@@ -210,7 +212,7 @@ export function fakeCx() {
 /** Resets the host for a fresh mod start. */
 export function resetHost() {
   Object.assign(host, {
-    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], terminalRows: null, overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, onRun: null, execs: [],
+    now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], terminalRows: null, overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, fonts: [], onRun: null, execs: [],
     exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], layoutOptions: {}, runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], window: null, programs: [], programsFail: false, programsGate: null,
   });
 }

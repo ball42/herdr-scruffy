@@ -616,10 +616,12 @@ export function canCompact(a) {
   return ctxMeter(a.ctx_left)?.tone === "critical";
 }
 
+const COMPACT_TIP = "The agent sums up its conversation to free context. It can't be undone.";
+
 /** The "⟲ compact" pill, or "sending…" in its place while the send runs. `act` is its click. */
 export function compactPill(t, a, sending, act) {
   if (sending) return div().flex_none().text_size(11).text_color(t.muted).child("sending…");
-  return pill(t, `rail-compact-${a.address}`, "⟲ compact", act, null, "Compact the context");
+  return pill(t, `rail-compact-${a.address}`, "⟲ compact", act, null, "Compact the context").tooltip(COMPACT_TIP);
 }
 
 /**
@@ -1070,6 +1072,30 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{34F}\u{115F}\u{1160}\u{17B4}\u{17B5}
 
 /** A command's line with those spelled out ("⟨U+202E⟩"), so what is read is what runs. A tab stays. */
 const plainLine = (line) => line.replace(UNSEEN, (c) => (c === "\t" ? c : `⟨U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}⟩`));
+
+const SHIPPED_MONO = ["JetBrains Mono", "Geist Mono"]; // come with Herdr; its terminals fall back to the first
+const FONTS_MS = 60_000; // a font put in meanwhile is found within this
+let fontPick = null; // {name, font, at}: the last answer, since every draw asks
+
+/**
+ * The font a command is drawn in: the terminal's, or the monospaced one the terminal itself falls back to when this Mac
+ * hasn't got it (an element would fall back to the interface font). `fonts` is the function from "herdr"; with no
+ * list to go by, the name stands. Every place that draws a command asks this: commandFont(settings(), fonts).
+ */
+export function commandFont(settings, fonts) {
+  const name = typeof settings?.font_family === "string" ? settings.font_family.trim() : "";
+  if (!name) return SHIPPED_MONO[0];
+  const same = (f) => typeof f === "string" && f.toLowerCase() === name.toLowerCase();
+  const shipped = SHIPPED_MONO.find(same);
+  if (shipped) return shipped;
+  const now = Date.now();
+  if (fontPick?.name === name && Math.abs(now - fontPick.at) < FONTS_MS) return fontPick.font;
+  let here = null;
+  try { here = fonts(); } catch { /* no list */ }
+  if (!Array.isArray(here) || !here.length) return name;
+  fontPick = { name, font: here.find(same) ?? SHIPPED_MONO[0], at: now };
+  return fontPick.font;
+}
 
 /** One line of a command in a preview, whole: it wraps, and a blank one keeps its height. */
 export function commandLine(t, id, line, font) {

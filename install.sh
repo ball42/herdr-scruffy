@@ -1076,13 +1076,16 @@ if [ -f "$APP_HOME/layouts/main.json" ]; then
     # 4. Land on scruffy, in the grid when the window was in one: from an
     # old kit layout (a retired one too), Herdr's main, or scruffy itself,
     # never from another layout of the user's. Best-effort: herdr-signals has to see the switch
-    # before the grid request, hence the pause.
+    # before the grid request, hence the wait (scripts/view-seen.mjs, a second at most).
     landed=""
     if [ -n "$running" ] && [ -z "${HERDR_KIT_NO_SWITCH:-}" ]; then
       if [ -n "$legacy$retired" ] || [ "$shown" = "main" ] || [ "$shown" = "$KIT_LAYOUTS" ]; then
         herdr-app do layout.switch --name "$KIT_LAYOUTS" >/dev/null 2>&1 || true
         if [ "$view" = "grid" ]; then
-          sleep 1
+          case "$(node "$REPO/scripts/view-seen.mjs" "$APP_HOME" "$KIT_LAYOUTS" 2>/dev/null || sleep 1)" in
+            seen) detail "Herdr's strip saw the new layout: back to the grid" ;;
+            *) detail "Herdr's strip said nothing of the new layout for a second: asked for the grid anyway" ;;
+          esac
           herdr-app do herdr-signals.view-grid >/dev/null 2>&1 || true
         fi
         [ "$(status_layout)" = "$KIT_LAYOUTS" ] && landed=1

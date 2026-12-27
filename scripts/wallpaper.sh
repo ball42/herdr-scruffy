@@ -74,7 +74,7 @@ if [ -z "${HERDR_KIT_NO_SWITCH:-}" ] && command -v herdr-app >/dev/null 2>&1; th
 fi
 node "$REPO/scripts/make-layout.js" "$APP_HOME/layouts/main.json" "$APP_HOME/layouts" "$CFG"
 if [ "$view" = "grid" ]; then
-  sleep 1
+  node "$REPO/scripts/view-seen.mjs" "$APP_HOME" "$KIT_LAYOUT" >/dev/null 2>&1 || sleep 1
   herdr-app do herdr-signals.view-grid >/dev/null 2>&1 || true
 fi
 echo "$KEY: ${REL:-off}"

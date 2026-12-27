@@ -39,6 +39,14 @@ test("compactPill: a pill with the id and label; the click runs the action", () 
   assert.equal(stopped, 1);
 });
 
+test("compactPill: pointing at it says what it does, and that it can't be undone, in one line", () => {
+  const tip = call(compactPill(T, claude("done", 5), false, () => {}), "tooltip")?.[0];
+  assert.match(tip, /sums up its conversation/);
+  assert.match(tip, /free context/);
+  assert.match(tip, /can't be undone/);
+  assert.ok(!tip.includes("\n"));
+});
+
 test("compactPill: while sending it is plain 'sending…' text with no click", () => {
   const el = compactPill(T, claude("done", 5), true, () => assert.fail("no click"));
   assert.ok(el.calls.some((c) => c[0] === "child" && c[1] === "sending…"));
