@@ -12,13 +12,13 @@ const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 export const RAIL_KEYS = [
   { id: "move", keys: ["up", "down"], label: "Move between agents" },
   { id: "across", keys: ["left", "right"], label: "Move between agents, in the grid's row of cards or chips" },
-  { id: "step", keys: ["tab", "shift-tab"], label: "Go through the agent's buttons: Run, Copy, Show (the whole command), Snooze and the rest" },
+  { id: "step", keys: ["tab", "shift-tab"], label: "Go through the agent's buttons: Run, Copy, Snooze and the rest" },
   { id: "open", keys: ["enter", "space"], label: "Open the agent's card, or press the button you're on", window: true },
-  { id: "close", keys: ["escape"], label: "Close the open card (or clear the ticked cards), then back to the terminal" },
+  { id: "close", keys: ["escape"], label: "Close the open card or clear the ticks, then back to the terminal" },
   { id: "fold", keys: ["escape"], label: "On a Run card shown whole: fold it again" },
   { id: "send", keys: ["enter"], label: "In an open card: send the answer or reply" },
   { id: "next", keys: ["]"], label: "Open the next agent that needs you" },
-  { id: "pick", keys: DIGITS, shown: ["1–9"], label: "In an open card: pick that option of a permission or menu (No opens a box for the reason)" },
+  { id: "pick", keys: DIGITS, shown: ["1–9"], label: "In an open card: pick that option (No lets you type why)" },
   { id: "question", keys: ["up", "down"], label: "In an open menu: move between its questions" },
 ];
 

@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentProcess, agentRuns } from "./alive.mjs";
 import { CARD_SPEC, dismissedIds, dropRan, isHarnessPrompt, lastAssistantText, lintMessage, namesKey, openRunsNote } from "./cards.js";
+import { HOOK_WAIT, readStdin } from "./stdin.js";
 
 const TAIL_BYTES = 512 * 1024;
 
@@ -213,7 +214,7 @@ function openRuns(input) {
 }
 
 function main() {
-  const input = JSON.parse(readFileSync(0, "utf8"));
+  const input = JSON.parse(readStdin({ wait: HOOK_WAIT }).toString("utf8"));
   const event = input?.hook_event_name;
   if (event === "SessionStart") {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: CARD_SPEC } }) + "\n");

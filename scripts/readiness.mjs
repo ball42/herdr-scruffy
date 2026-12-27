@@ -13,6 +13,7 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readStdin } from "../claude/stdin.js";
 
 /** Each state's mark and words. A mark never goes without its words. */
 export const STATES = {
@@ -255,7 +256,7 @@ async function coreFeatures(kit, facts, now) {
 async function main() {
   const [kit, ...rest] = process.argv.slice(2);
   const facts = Object.fromEntries(rest.map((a) => [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]));
-  const overlay = parseFeatures(process.stdin.isTTY ? "" : readFileSync(0, "utf8"));
+  const overlay = parseFeatures(process.stdin.isTTY ? "" : readStdin().toString("utf8"));
   console.log(reportLines([...await coreFeatures(kit, facts, Date.now()), ...overlay], { verbose: facts.verbose === "1" }).join("\n"));
 }
 
