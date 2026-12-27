@@ -98,25 +98,35 @@ const finish = () => {
   if (process.stdout.writableLength === 0) process.exit(0);
   process.stdout.once("drain", () => process.exit(0));
 };
-try {
-  // Its own process group, so the timeout stops anything it started too.
-  child = spawn("/bin/sh", ["-c", command], { stdio: ["pipe", "pipe", "inherit"], detached: true, env: { ...process.env, [DEPTH]: "1" } });
-} catch {
-  process.exit(0);
-}
 // SIGKILL can't be caught, so a wrapper killed that way takes its timer and handlers
 // with it, and the old line's group would run on with no deadline. A watchdog in a
-// group of its own outlives the wrapper: at the deadline, if the wrapper is gone without
-// stopping it, it kills the old line's group. Once the group exists its id can't be
-// reused while any member lives.
+// group of its own outlives the wrapper. A wrapper that finishes stops it, so a watchdog
+// still there at the deadline kills the old line's group, whether the wrapper is dead or
+// only stuck. Once the group exists its id can't be reused while any member lives. The
+// watchdog starts first and waits on its stdin for that group's id, which the old line's
+// own shell writes there before it runs the line, so the line never runs unwatched. If the
+// shell never starts, the pipe closes with the wrapper and the watchdog ends.
 try {
   const secs = (TIMEOUT_MS / 1000).toFixed(3);
-  watchdog = spawn("/bin/sh", ["-c", `sleep ${secs}; kill -0 ${process.pid} 2>/dev/null || kill -KILL -- -${child.pid} 2>/dev/null`], { stdio: "ignore", detached: true });
+  watchdog = spawn("/bin/sh", ["-c", `read -r group || exit 0; sleep ${secs}; kill -KILL -- "-$group" 2>/dev/null`, "herdr-statusline-watchdog", String(process.pid)], { stdio: ["pipe", "ignore", "ignore"], detached: true });
+  watchdog.stdin.on("error", () => {});
   watchdog.on("error", () => {});
   watchdog.unref();
 } catch {
   // no watchdog: the timer and the signal handlers still stop the old line
 }
+const watched = Boolean(watchdog?.pid);
+try {
+  // Its own process group, so the timeout stops anything it started too. The first line tells
+  // the watchdog that group's id, then closes the pipe so the old line never holds it.
+  child = spawn("/bin/sh", ["-c", watched ? `echo $$ >&3; exec 3>&-\n${command}` : command], {
+    stdio: ["pipe", "pipe", "inherit", ...(watched ? [watchdog.stdin] : [])], detached: true, env: { ...process.env, [DEPTH]: "1" },
+  });
+} catch {
+  stopWatchdog();
+  process.exit(0);
+}
+if (watched) watchdog.stdin.destroy(); // the old line's shell has its own copy
 child.on("error", finish);
 child.stdout.on("data", (d) => process.stdout.write(d));
 child.stdout.on("close", finish);
