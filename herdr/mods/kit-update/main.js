@@ -4,14 +4,16 @@
 // herdr-signals' fresh check, whose answer it publishes in kit.updateCheck. It shows what an update would bring, starts one, and
 // follows it through the state file: the update runs on its own, since
 // installing reloads every mod, this one too. A copy that starts in the middle
-// of one picks it up from that file. update.js holds what it says.
+// of one picks it up from that file. update.js holds what it says, and motion.js
+// where the header's picture is while an update runs.
 import { Background, PathBuilder, View, div, image, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, home, nextCommand, props, readTextFile, run, setShared, shared, theme } from "herdr";
 import { BLUE, MASK_FOLDER, isLight, useTheme } from "./look.js";
-import { bodyRows, dialogSize, dialogView, isRunning, parseShow, parseState, rowHeights, versionPx } from "./update.js";
+import { bodyRows, dialogView, isRunning, parseShow, parseState, rowHeights, versionPx } from "./update.js";
 import { scrollRow } from "./scroll-row.js";
 import { DialogKeys } from "./dialog-keys.js";
+import { HERO, REST, glideFrom, isOver, placeAt, readGlide, settle } from "./motion.js";
 
 const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
@@ -21,11 +23,13 @@ const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: i
 const CHECK_LOOK_MS = 250; // how often kit.updateCheck is read while the check key's check runs
 const CHECK_WAIT_MS = 90_000; // past update.sh's own 60 s and herdr-signals' 10 s beyond it: then the dialog says it has no answer yet, and goes on looking
 
-const HERO = 150; // the picture's height in the dialog: the rest is for what changed
+const RESUME_MS = 50; // a new copy draws the picture where it was, then lets it go on: Herdr animates only a change
+const GLIDE = "kit.updateScene"; // {overlay, glide}: the picture's move, for the copy that a reload starts
+// The Mac's Reduce motion setting, in both places macOS keeps it: a line that says 1 means nothing may move.
+const REDUCE = "defaults read com.apple.universalaccess reduceMotion; defaults read com.apple.Accessibility ReduceMotionEnabled";
+const REDUCE_TIMEOUT_MS = 3_000;
+
 const PAD = 26;
-// Every scene's picture is 3024 by 1964. It is drawn at the dialog's width and moved up, so the header shows 62% of the way down.
-const WALL_H = Math.round((dialogSize().width * 1964) / 3024);
-const WALL_TOP = -Math.round((WALL_H - HERO) * 0.62);
 // The picture fades into the panel between these, under the title and the versions.
 const FADE_TOP = 20;
 const FADE_END = 132;
@@ -46,6 +50,9 @@ export default class KitUpdate extends View {
     this.kindAt = 0;
     this.scroll = null; // the list's position, so the keys can move it
     this.scrolled = null; // the last key's answer: {row, offset}
+    this.calm = null; // whether the Mac asks for reduced motion; null until it has answered
+    this.glide = null; // the picture's move (motion.js), or null while it has never moved
+    this.aim = { frame: REST, duration: 0, easing: "linear" }; // what the picture is drawn with
     // `herdr-app check` runs init() for real: do nothing that reaches outside.
     this.closed = checking();
     if (this.closed) return;
@@ -64,6 +71,12 @@ export default class KitUpdate extends View {
         if (this.closed) return;
         this.press(c, acx);
       }
+    });
+    this.resume(cx);
+    cx.spawn(async (acx) => {
+      const r = await exec("sh", ["-c", REDUCE], { timeout: REDUCE_TIMEOUT_MS }).catch(() => null);
+      this.calm = /^1$/m.test(r?.stdout ?? "");
+      this.redraw(acx);
     });
     // State first: install writes its record before the state says done, so a show asked after a done knows of it.
     cx.spawn(async (acx) => {
@@ -88,6 +101,7 @@ export default class KitUpdate extends View {
 
   shut() {
     this.closed = true;
+    if (this.glide) setShared(GLIDE, null);
     this.unwatch();
     closeOverlay(this.overlay);
   }
@@ -122,7 +136,44 @@ export default class KitUpdate extends View {
     if (this.closed) return;
     const { kind } = this.view();
     if (kind !== this.kind) { this.kind = kind; this.kindAt = Date.now(); this.scrolled = null; this.handle.focus(); this.scroll?.scroll_to_item(0); }
+    this.steer(kind === "updating");
     cx.notify();
+  }
+
+  /** A copy that a reload started in the middle of a move draws the picture where it is by now, and then lets it go on. */
+  resume(cx) {
+    this.glide = readGlide(shared(GLIDE), this.overlay);
+    if (!this.glide) return;
+    this.aim = { frame: placeAt(this.glide, Date.now()), duration: 0, easing: "linear" };
+    if (this.glide.held) return;
+    this.calm = false; // it moved, so it may
+    const { glide } = this;
+    cx.timer.after(RESUME_MS, (tcx) => {
+      if (this.closed || this.glide !== glide) return;
+      this.aim = { frame: glide.to, duration: Math.max(0, glide.at + glide.ms - Date.now()), easing: "linear" };
+      tcx.notify();
+    });
+  }
+
+  /**
+   * Starts, turns round or ends the picture's move. Herdr animates each change of aim natively, so this only acts when
+   * the move itself changes: a redraw in the middle of one finds the same aim. Nothing here keeps a clock: a move that
+   * has reached its end waits there for the next redraw (10 s at most while an update runs) and then goes back.
+   */
+  steer(updating) {
+    if (this.state === undefined && !this.waiting) return; // a new copy doesn't know yet whether an update runs
+    const now = Date.now();
+    const { glide } = this;
+    const moving = glide !== null && !glide.held;
+    if (updating && this.calm === false) {
+      if (!moving || isOver(glide, now)) this.sail(glideFrom(glide ? placeAt(glide, now) : REST, shared("kit.scene"), now), "linear");
+    } else if (moving) this.sail(settle(glide, now), "ease-out");
+  }
+
+  sail(glide, easing) {
+    this.glide = glide;
+    this.aim = { frame: glide.to, duration: glide.ms, easing };
+    setShared(GLIDE, { overlay: this.overlay, glide });
   }
 
   /** Runs update.sh. HERDR_APP_HOME names this Herdr's home, so an update installs into it and not into the default one. */
@@ -302,6 +353,13 @@ export default class KitUpdate extends View {
     return text.replaceAll(typed, MASK_FOLDER).replaceAll(root, MASK_FOLDER).replaceAll(home(), "~");
   }
 
+  /** The picture, where its move has it. It has one id in both looks, so Herdr knows it as the same element. */
+  picture(path) {
+    const { frame, duration, easing } = this.aim;
+    const el = div().id("update-scene").absolute().left(frame.left).top(frame.top).w(frame.width).h(frame.height);
+    return ["left", "top", "width", "height"].reduce((e, side) => e.transition(side, { duration, easing }), el).child(image(path).size_full());
+  }
+
   /** The header: the shown scene's picture, in the look on screen, fading into the panel under the title and versions. */
   hero(t, v) {
     const walls = (shared("kit.scenes") ?? []).find((s) => s.key === shared("kit.scene"))?.walls;
@@ -310,7 +368,7 @@ export default class KitUpdate extends View {
     if (walls) {
       const box = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
       const fade = globalThis.window.paint_path(box, Background.linear_gradient(180, `${bg}00`, bg)).size_full();
-      el.child(image(isLight(t.background) ? walls.light : walls.dark).absolute().left(0).top(WALL_TOP).w(dialogSize().width).h(WALL_H))
+      el.child(this.picture(isLight(t.background) ? walls.light : walls.dark))
         .child(div().absolute().left(0).top(FADE_TOP).w_full().h(FADE_END - FADE_TOP).child(fade))
         .child(div().absolute().left(0).top(FADE_END).w_full().h(HERO - FADE_END).bg(bg));
     }

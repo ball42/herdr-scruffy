@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { default: KitUpdate } = await import("../herdr/mods/kit-update/main.js");
+const { LEG_MS, REST, SETTLE_MS, endOf, glideFrom, placeAt } = await import("../herdr/mods/kit-update/motion.js");
 
 const realNow = Date.now;
 Date.now = () => host.now;
@@ -42,7 +43,7 @@ function endOnClose(cx) {
  * Opens the dialog over a fake update.sh: `show` is its answer, `apply()` plays an apply, and state prints the
  * state file, after `asked()`.
  */
-async function open({ show = READY, state = null, apply = () => { host.files[STATE] = st("download"); return out(""); }, asked = () => {}, props = { root: "/home/test/kit", script: SH }, checking = false, shared = {} } = {}) {
+async function open({ show = READY, state = null, apply = () => { host.files[STATE] = st("download"); return out(""); }, asked = () => {}, props = { root: "/home/test/kit", script: SH }, checking = false, shared = {}, reduce = () => out("", 1) } = {}) {
   resetHost();
   host.checking = checking;
   host.themeJson = JSON.stringify(THEME);
@@ -50,7 +51,8 @@ async function open({ show = READY, state = null, apply = () => { host.files[STA
   Object.assign(host.shared, shared);
   if (state) host.files[STATE] = state;
   const sh = { show, apply };
-  host.exec = async (_cmd, args) => {
+  host.exec = async (cmd, args) => {
+    if (cmd === "sh") return reduce(); // the Mac's Reduce motion setting
     const mode = args[3];
     if (mode === "show") return typeof sh.show === "function" ? sh.show() : out(sh.show);
     if (mode === "state") { asked(); return out(host.files[STATE] ?? ""); }
@@ -79,11 +81,14 @@ function walk(el, seen = []) {
 const call = (el, name) => el.calls.find(([k]) => k === name);
 const byId = (root, id) => walk(root).find((e) => call(e, "id")?.[1] === id);
 const texts = (root) => walk(root).flatMap((e) => e.calls.filter(([k]) => k === "child").map(([, c]) => c)).filter((c) => typeof c === "string");
+/** What it ran of the kit's scripts: not its one look at the Mac's Reduce motion. */
+const scripts = () => host.execs.filter(([c]) => c !== "sh");
 const ran = (mode) => host.execs.filter(([, a]) => a[3] === mode);
 
 test("kit-update: it asks show and state once at start, and lists the changes", async () => {
   const { words } = await open();
-  assert.deepEqual(host.execs.map(([c, a]) => [c, a]).sort((a, b) => a[1][3].localeCompare(b[1][3])), [env("show"), env("state")]);
+  assert.equal(host.execs.length, 3);
+  assert.deepEqual(scripts().map(([c, a]) => [c, a]).sort((a, b) => a[1][3].localeCompare(b[1][3])), [env("show"), env("state")]);
   const w = words();
   for (const t of ["A newer version is ready", "v0.1.59", "→", "v0.1.60", "An update button", "#80", LONG, "Your kit's own changes", "Plain", "~/kit", "Not now", "Update"]) assert.ok(w.includes(t), t);
 });
@@ -324,7 +329,7 @@ test("kit-update: a show that can't run is a reason, not a blank dialog", async 
     assert.ok(words().includes("The checkout could not be read."));
   }
   const none = await open({ props: {} });
-  assert.deepEqual(host.execs, []);
+  assert.deepEqual(scripts(), []);
   assert.ok(none.words().includes("Can't update yet"));
 });
 
@@ -354,7 +359,7 @@ test("kit-update: a check that couldn't fetch says so; one with no record says w
   host.shared["kit.updateCheck"] = { asked: ASKED, state: "done", offline: false, problem: "No install record yet. Run ./install.sh in the checkout first." };
   await none.cx.advance(1_000);
   assert.ok(none.words().includes("No install record yet. Run ./install.sh in the checkout first."), none.words().join(" | "));
-  assert.deepEqual(host.execs, [], "nothing to run without a record");
+  assert.deepEqual(scripts(), [], "nothing to run without a record");
 
   const hung = await open({ show: NONE, props: CHECK_PROPS });
   await hung.cx.advance(120_000);
@@ -633,4 +638,114 @@ test("kit-update: a newer version out since is offered from the done screen, and
   assert.equal(ran("apply").length, 0);
   await press("update-update");
   assert.deepEqual(ran("apply"), [env("apply", next)]);
+});
+
+const MOVING = { "kit.scenes": SCENES, "kit.scene": "a" };
+const KEPT = "kit.updateScene";
+const frameOf = (root) => {
+  const el = byId(root, "update-scene");
+  return el && Object.fromEntries(["left", "top", "width", "height"].map((k) => [k, call(el, { left: "left", top: "top", width: "w", height: "h" }[k])[1]]));
+};
+const glidesOf = (root) => byId(root, "update-scene").calls.filter(([k]) => k === "transition").map(([, prop, policy]) => [prop, policy]);
+/** Draws, and says whether anything is still on its way. */
+const still = (root) => glidesOf(root).every(([, p]) => p.duration === 0);
+const tick = async (o, ms) => { for (let t = 0; t < ms; t += 500) { await o.cx.advance(500); await o.flush(); } };
+
+test("kit-update: the picture is where it always was until an update runs, then glides natively to the scene's end", async () => {
+  const o = await open({ shared: { ...MOVING } });
+  assert.deepEqual(frameOf(o.render()), REST);
+  assert.ok(still(o.render()));
+  await o.press("update-update");
+  assert.deepEqual(frameOf(o.render()), endOf("a"));
+  assert.deepEqual(glidesOf(o.render()), ["left", "top", "width", "height"].map((p) => [p, { duration: LEG_MS, easing: "linear" }]));
+  // Drawing again changes nothing, so Herdr's animation is never started over.
+  const before = JSON.stringify([frameOf(o.render()), glidesOf(o.render())]);
+  await tick(o, 12_000);
+  assert.equal(JSON.stringify([frameOf(o.render()), glidesOf(o.render())]), before);
+});
+
+test("kit-update: a copy that a reload starts goes on from where the picture was, in the time that is left", async () => {
+  const o = await open({ shared: { ...MOVING } });
+  await o.press("update-update");
+  const began = host.now;
+  const kept = structuredClone(host.shared[KEPT]);
+  // The new copy: the same dialog, 9 s on. It draws once before it can know anything but what was kept.
+  resetHost();
+  Object.assign(host, { now: began + 9_000, themeJson: JSON.stringify(THEME), props: { overlay: "ov1", root: "/r", script: SH } });
+  Object.assign(host.shared, MOVING, { [KEPT]: kept });
+  host.exec = () => new Promise(() => {});
+  const cx = fakeCx();
+  const view = new KitUpdate();
+  view.init({}, cx);
+  assert.deepEqual(frameOf(view.render(cx)), placeAt(kept.glide, began + 9_000));
+  assert.ok(still(view.render(cx)), "it is just there");
+  cx.settle = async () => {}; // nothing else answers this copy
+  await cx.advance(50);
+  assert.deepEqual(frameOf(view.render(cx)), endOf("a"));
+  assert.equal(glidesOf(view.render(cx))[0][1].duration, LEG_MS - 9_050);
+});
+
+test("kit-update: another dialog starts from the picture at rest, whatever an earlier one kept", async () => {
+  const glide = glideFrom(REST, "a", 990_000);
+  const o = await open({ shared: { ...MOVING, [KEPT]: { overlay: "ov0", glide } } });
+  assert.deepEqual(frameOf(o.render()), REST);
+});
+
+test("kit-update: the picture runs out and stays when the update ends, fails or dies", async () => {
+  for (const last of ["done", "failed", "died"]) {
+    let dead = false;
+    const o = await open({ shared: { ...MOVING }, asked: () => { if (dead) host.files[STATE] = st("failed"); } });
+    await o.press("update-update");
+    const { glide } = host.shared[KEPT];
+    await tick(o, 5_000);
+    if (last === "died") dead = true; else host.files[STATE] = st(last);
+    await tick(o, last === "died" ? 11_000 : 1_000);
+    const where = frameOf(o.render());
+    assert.ok(where.width > REST.width && where.width < endOf("a").width, last);
+    assert.ok(glidesOf(o.render()).every(([, p]) => p.duration === SETTLE_MS && p.easing === "ease-out"), last);
+    assert.notDeepEqual(where, glide.to);
+    await tick(o, 60_000);
+    assert.deepEqual(frameOf(o.render()), where, `${last}: it stays`);
+  }
+});
+
+test("kit-update: a long update turns the picture round at the scene's end", async () => {
+  const o = await open({ shared: { ...MOVING } });
+  await o.press("update-update");
+  await tick(o, LEG_MS + 11_000);
+  assert.deepEqual(frameOf(o.render()), REST);
+  assert.equal(glidesOf(o.render())[0][1].duration, LEG_MS);
+});
+
+test("kit-update: Try again goes on from where the picture stopped", async () => {
+  const o = await open({ shared: { ...MOVING } });
+  await o.press("update-update");
+  await tick(o, 9_000);
+  host.files[STATE] = st("failed");
+  await tick(o, 2_000);
+  const where = frameOf(o.render());
+  await o.press("update-again");
+  assert.deepEqual(host.shared[KEPT].glide.from, where);
+  assert.deepEqual(frameOf(o.render()), endOf("a"));
+});
+
+test("kit-update: nothing moves under Reduce motion, or before the Mac has answered", async () => {
+  for (const reduce of [() => out("1\n"), () => out("0\n1\n"), () => new Promise(() => {})]) {
+    const o = await open({ shared: { ...MOVING }, reduce });
+    await o.press("update-update");
+    await tick(o, 3_000);
+    assert.deepEqual(frameOf(o.render()), REST);
+    assert.ok(still(o.render()));
+    assert.equal(host.shared[KEPT], undefined);
+  }
+  const o = await open({ shared: { ...MOVING }, reduce: () => { throw new Error("no such program"); } });
+  await o.press("update-update");
+  assert.deepEqual(frameOf(o.render()), endOf("a"));
+});
+
+test("kit-update: closing the dialog forgets where its picture was", async () => {
+  const o = await open({ shared: { ...MOVING } });
+  await o.press("update-update");
+  await o.press("update-close");
+  assert.equal(host.shared[KEPT], null);
 });
