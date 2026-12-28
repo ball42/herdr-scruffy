@@ -84,6 +84,14 @@ test("dialogView: a running step shows over everything, a missing or refusing sh
   for (const show of [null, NONE, { root: "", refuse: "No." }]) assert.equal(view({ show, state: state("install") }).kind, "updating");
 });
 
+test("dialogView: up to date another way, with a restart still waiting, asks for it", () => {
+  const cur = { ...NONE, current: "v0.1.74", commit: "b".repeat(40) };
+  const v = view({ show: cur, state: state("done", { restart: "restart Herdr to load new glyph art" }) });
+  assert.deepEqual([v.kind, labels(v)], ["current", ["Later", "Restart Herdr"]]);
+  assert.deepEqual(steps(v).map(([mark]) => mark), ["restart"]);
+  assert.deepEqual(labels(view({ show: cur, state: state("done") })), ["Close"]);
+});
+
 test("dialogView: done, with the restart step only when install asked for one", () => {
   const plain = view({ show: NONE, state: state("done") });
   assert.deepEqual([plain.kind, plain.title, plain.from, plain.to], ["done", "You're up to date", "v0.1.59", "v0.1.60"]);

@@ -2373,11 +2373,14 @@ mkdir -p "$HOME/.config/herdr-kit/logs"
 : > "$HOME/.config/herdr-kit/update.lock"
 : > "$HOME/.config/herdr-kit/update-state"
 : > "$HOME/.config/herdr-kit/logs/update.log"
+: > "$HOME/.config/herdr-kit/logs/reopen.log"
+: > "$HOME/.config/herdr-kit/reopen-turn"
 HERDR_KIT_PRIVATE=/nonexistent "$UC/install.sh" --uninstall </dev/null >/dev/null 2>&1
-if [ ! -e "$(UREC)" ] && [ ! -e "$HOME/.config/herdr-kit/update.lock" ] && [ ! -e "$HOME/.config/herdr-kit/update-state" ] && [ ! -e "$HOME/.config/herdr-kit/logs/update.log" ]; then
-  pass "update record: --uninstall removes update-source, update.lock, update-state and the update log"
+if [ ! -e "$(UREC)" ] && [ ! -e "$HOME/.config/herdr-kit/update.lock" ] && [ ! -e "$HOME/.config/herdr-kit/update-state" ] && [ ! -e "$HOME/.config/herdr-kit/logs/update.log" ] \
+  && [ ! -e "$HOME/.config/herdr-kit/logs/reopen.log" ] && [ ! -e "$HOME/.config/herdr-kit/reopen-turn" ]; then
+  pass "update record: --uninstall removes update-source, update.lock, update-state and both logs"
 else
-  fail "update record: --uninstall removes update-source, update.lock, update-state and the update log"
+  fail "update record: --uninstall removes update-source, update.lock, update-state and both logs"
 fi
 # no .git: none, exit 0
 fresh
