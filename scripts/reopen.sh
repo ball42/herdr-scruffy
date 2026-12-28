@@ -85,9 +85,12 @@ my_turn() { [ "$(cat "$TURN" 2>/dev/null)" = "$turn" ]; }
 
 # Whether a Herdr of this home is running that isn't the old one: by its socket, or, before it has one, by its program.
 is_back() {
-  local pid
+  local pid found
   for pid in $(socket_pids) $(pids_of "$program"); do
-    case " $old $others " in *" $pid "*) ;; *) return 0;; esac
+    case " $old $others " in *" $pid "*) continue;; esac
+    # Another folder's Herdr counts, a program of the old one's that still holds the socket doesn't.
+    found=$(program_of "$pid")
+    [ "${found##*/}" != "${program##*/}" ] || return 0
   done
   return 1
 }

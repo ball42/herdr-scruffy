@@ -96,6 +96,11 @@ test("reopen: a restart that worked is left alone, seen by its process or by its
   assert.deepEqual(bySocket.opened(), []);
 });
 
+test("reopen: a helper program Herdr left holding its socket isn't a new Herdr", async () => {
+  const w = await restart({ procs: "150 /Applications/Herdr Core.app/Contents/MacOS/herdr-core\n", plan: '[ $tick != 1 ] || { gone 100; echo 150 > "$WORLD/sock"; }' });
+  assert.equal(w.opened().length, 1);
+});
+
 test("reopen: the new Herdr can be there before the old one has gone", async () => {
   const w = await restart({ plan: "[ $tick != 1 ] || up 200 EXE; [ $tick != 3 ] || gone 100" });
   assert.deepEqual(w.opened(), []);
