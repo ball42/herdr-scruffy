@@ -76,10 +76,12 @@ function stepList(step, total) {
   ];
 }
 
+const RESTART_STEP = { mark: "restart", label: "Restart Herdr when you like", note: "The new parts load then. Your agents keep running." };
+
 /** An ended update in a row or two, to leave room for what changed; restart is drawn ↻. */
 function doneList(restart) {
   const done = { mark: "done", label: "Installed", note: "Mods reloaded, layout rebuilt" };
-  return restart ? [done, { mark: "restart", label: "Restart Herdr when you like", note: "The new parts load then. Your agents keep running." }] : [done];
+  return restart ? [done, RESTART_STEP] : [done];
 }
 
 /** The header's two versions: one alone when only an overlay's own parts changed, so it has no "v1 → v1". */
@@ -132,7 +134,14 @@ export function dialogView({ show, state, waiting = false, followed = false, che
       buttons: state.restart ? [{ id: "close", label: "Later" }, ...next, { id: "restart", label: "Restart Herdr" }] : [...next, { id: "close", label: "Done" }],
     };
   }
-  if (show.none) return { kind: "current", title: show.current ? `You're up to date (${show.current})` : "You're up to date", steps: [], buttons: [CLOSE] };
+  if (show.none) {
+    // What is installed came another way (an install by hand), and its restart can still wait: update.sh state says.
+    const restart = state?.step === "done" && state.restart;
+    return {
+      kind: "current", title: show.current ? `You're up to date (${show.current})` : "You're up to date", steps: restart ? [RESTART_STEP] : [],
+      buttons: restart ? [{ id: "close", label: "Later" }, { id: "restart", label: "Restart Herdr" }] : [CLOSE],
+    };
+  }
   return {
     kind: "ready", title: show.from === show.to ? "Your kit has new changes" : "A newer version is ready", ...span(show.from, show.to), groups: show.groups,
     steps: [], buttons: [{ id: "close", label: "Not now" }, { id: "update", label: "Update" }],

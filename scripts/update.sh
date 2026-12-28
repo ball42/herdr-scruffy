@@ -23,7 +23,8 @@
 #   show   root=, then refuse=<reason>, or none=1, current=<version> and commit=<sha> when up to date, or from=, to=,
 #          target=<sha>, total=<changes> and what changed. Always exits 0.
 #   state  step=download|install|done|failed, target=, from=, to=, total=, log=, what changed, and restart=
-#          (install's own line) on done or reason= on failed. Nothing before the first apply.
+#          on done while Herdr hasn't restarted since (restart.sh), or reason= on failed. Nothing before the first
+#          apply. The state file's restart= is install's own line, as it was when the update ended.
 # What changed is one group=<name> line per version, newest first, each followed by its change=<text> lines: the
 # version's release notes, from its annotated tag's message, or with none there its commits' subjects. An
 # overlay's own commits are the last group, without one that only moves the core pin and copies core's files.
@@ -682,7 +683,24 @@ fail_dead() {
 do_state() {
   [ -f "$STATE" ] || return 0
   if unfinished && take_lock; then fail_dead; fi
-  cat "$STATE"
+  if grep -q '^step=done$' "$STATE" && [ -f "$(dirname "$0")/restart.sh" ]; then say_done; else cat "$STATE"; fi
+}
+
+# A finished update's state, with restart= as it is now: the file has the one install printed, which stays there after
+# Herdr has restarted. What waits is install's own list (restart.sh), so an install by hand since counts too. An older
+# kit wrote none: its line counts from the time the state was written.
+say_done() {
+  local state at waits
+  state=$(cat "$STATE")
+  at=$(/usr/bin/stat -f %m "$STATE" 2>/dev/null)
+  APP_HOME=${HERDR_APP_HOME:-$HOME/.config/herdr-app} KIT_HOME=$CONF_DIR
+  . "$(dirname "$0")/restart.sh"
+  waits=$(one_line "$(restart_say lines "$(restart_waiting)")")
+  if [ -z "$waits" ] && [ -n "$(echo "${at:-0} update" | restart_since)" ]; then
+    waits=$(printf '%s\n' "$state" | sed -n 's/^restart=//p')
+  fi
+  printf '%s\n' "$state" | grep -v '^restart='
+  [ -z "$waits" ] || printf 'restart=%s\n' "$waits"
 }
 
 main() {

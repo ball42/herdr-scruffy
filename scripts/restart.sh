@@ -1,4 +1,4 @@
-# What still waits for a Herdr restart, for install.sh and an overlay's script (docs/addons.md, Overlays), which set
+# What still waits for a Herdr restart, for install.sh, update.sh and an overlay's script (docs/addons.md, Overlays), which set
 # APP_HOME (Herdr's home) and KIT_HOME (~/.config/herdr-kit) and source this. Bash 3.2 compatible (macOS default).
 #
 # Herdr loads some things only when it starts: new mod folders, glyph art, a picture redrawn under its old name, the
@@ -30,14 +30,23 @@ restart_ask() {
   return 1
 }
 
-# restart_due: the reasons Herdr hasn't started since, a line each; the others leave the record, as does a mod that is
-# gone again. With no start time to read, every one is still due. A start in the second of the change doesn't count.
-restart_due() {
-  due="$({ cat "$RESTART_ASKS" 2>/dev/null || true; printf '%s' "$RESTART_UNSAVED"; } | awk -v started="$(herdr_started)" 'NF > 1 && (started == "" || $1 + 0 >= started + 0)' \
+# restart_since: of the lines on stdin, "<epoch seconds> <what>", those Herdr hasn't started since. This is the rule:
+# with no start time to read, every one is still due, and a start in the second of the change doesn't count.
+restart_since() { awk -v started="$(herdr_started)" 'NF > 1 && (started == "" || $1 + 0 >= started + 0)'; }
+
+# restart_waiting: the reasons Herdr hasn't started since, a line each, without those of a mod that is gone again. It
+# writes nothing, so update.sh can ask while an install runs.
+restart_waiting() {
+  { cat "$RESTART_ASKS" 2>/dev/null || true; printf '%s' "$RESTART_UNSAVED"; } | restart_since \
     | while read -r at kind name; do
       if [ "$kind" = mod ] && [ ! -e "$APP_HOME/mods/$name" ]; then continue; fi
       echo "$at $kind${name:+ $name}"
-    done)"
+    done
+}
+
+# restart_due: restart_waiting's lines; the other reasons leave the record.
+restart_due() {
+  due="$(restart_waiting)"
   if [ -n "$due" ]; then
     printf '%s\n' "$due"
     { printf '%s\n' "$due" > "$RESTART_ASKS.new" && mv -f "$RESTART_ASKS.new" "$RESTART_ASKS"; } 2>/dev/null || true

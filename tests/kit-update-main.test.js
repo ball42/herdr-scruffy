@@ -399,6 +399,37 @@ test("kit-update: closing the dialog ends the wait for a late answer", async () 
   assert.equal(host.execs.length, n);
 });
 
+const REOPEN = ["env", ["HERDR_APP_HOME=/app", "bash", "/kit dir/scripts/reopen.sh"]];
+const RESTART = { show: NONE, state: st("done", "restart=restart Herdr to load x\n") };
+
+test("kit-update: Restart Herdr has the reopen helper watching before Herdr is asked to quit", async () => {
+  const d = await open(RESTART);
+  const { exec } = host;
+  let watching;
+  host.exec = (cmd, args, ...rest) => (args[2]?.endsWith("reopen.sh") ? new Promise((r) => { watching = r; }) : exec(cmd, args, ...rest));
+  await d.press("update-restart");
+  assert.deepEqual(host.execs.map(([c, a]) => [c, a]).at(-1), REOPEN);
+  assert.deepEqual([host.runs, host.closed], [[], []], "not before the helper has seen which Herdr this is");
+  watching(out("watching\n"));
+  await d.flush();
+  assert.deepEqual([host.runs, host.closed], [[["app.restart", undefined]], ["ov1"]]);
+});
+
+test("kit-update: a reopen helper that fails doesn't stop the restart, and Esc while it starts does", async () => {
+  const a = await open(RESTART);
+  host.exec = async () => { throw new Error("no bash"); };
+  await a.press("update-restart");
+  assert.deepEqual(host.runs, [["app.restart", undefined]]);
+  const b = await open(RESTART);
+  let watching;
+  host.exec = () => new Promise((r) => { watching = r; });
+  await b.press("update-restart");
+  b.key("escape");
+  watching(out(""));
+  await b.flush();
+  assert.deepEqual(host.runs, []);
+});
+
 test("kit-update: Restart Herdr restarts it; Later and Esc only close", async () => {
   const done = { show: NONE, state: st("done", "restart=restart Herdr to load x\n") };
   const a = await open(done);

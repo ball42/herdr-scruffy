@@ -3,7 +3,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,6 +57,7 @@ function fixture({ follow = "main", core = false, probeGroups = false } = {}) {
   git(env, origin, "init", "-q", "-b", "main");
   mkdirSync(join(origin, "scripts"));
   copyFileSync(SCRIPT, join(origin, "scripts", "update.sh"));
+  copyFileSync(join(HERE, "..", "scripts", "restart.sh"), join(origin, "scripts", "restart.sh"));
   if (probeGroups) {
     const file = join(origin, "scripts", "update.sh");
     // Sample both shells before the worker exits, even on a missing-node failure.
@@ -994,6 +995,61 @@ test('install\'s "restart Herdr" line lands in restart=; without one there is no
     await reach(fx, "done");
     assert.equal(stateNow(fx).restart, want);
   }
+});
+
+// A finished update's state file from `at`, and the reasons install wrote down, against a Herdr that started at `started`.
+const PICTURES = "restart Herdr to show the scene pictures as they are now";
+const AT = 1_700_000_000;
+function finished({ asks = null, line = PICTURES, at = AT, started = null, app = null } = {}) {
+  const fx = fixture();
+  const kit = join(fx.home, ".config", "herdr-kit");
+  mkdirSync(kit, { recursive: true });
+  const file = join(kit, "update-state");
+  writeFileSync(file, `step=done\ntarget=abc\n${line ? `restart=${line}\n` : ""}`);
+  utimesSync(file, at, at);
+  if (asks) writeFileSync(join(kit, "restart-asks"), asks);
+  if (app) fx.env.HERDR_APP_HOME = app(fx);
+  const herdr = fx.env.HERDR_APP_HOME ?? join(fx.home, ".config", "herdr-app");
+  mkdirSync(herdr, { recursive: true });
+  if (started !== null) {
+    writeFileSync(join(herdr, "herdr-app.sock"), "");
+    utimesSync(join(herdr, "herdr-app.sock"), started, started);
+  }
+  const before = readFileSync(file, "utf8");
+  const answer = pairs(script(fx, ["state"], "").out);
+  assert.equal(readFileSync(file, "utf8"), before, "asking changes nothing on disk");
+  if (asks) assert.equal(readFileSync(join(kit, "restart-asks"), "utf8"), asks);
+  assert.equal(answer.step, "done");
+  return answer.restart;
+}
+
+test("state asks for the restart until Herdr has started since the update", () => {
+  const asks = `${AT} pictures\n`;
+  assert.equal(finished({ asks, started: AT - 60 }), PICTURES, "started before");
+  assert.equal(finished({ asks, started: AT }), PICTURES, "in the same second: it can have come first");
+  assert.equal(finished({ asks, started: AT + 1 }), undefined, "started after");
+  assert.equal(finished({ asks }), PICTURES, "no start time to read");
+});
+
+test("state judges an older kit's restart line, with no reason written down, by the time the update ended", () => {
+  assert.equal(finished({ started: AT - 60 }), PICTURES);
+  assert.equal(finished({ started: AT }), PICTURES);
+  assert.equal(finished({ started: AT + 1 }), undefined);
+  assert.equal(finished({}), PICTURES);
+  assert.equal(finished({ line: null, started: AT - 60 }), undefined, "an update that asked for nothing");
+});
+
+test("state asks for what a later install by hand needs, by its own time", () => {
+  const asks = `${AT + 100} glyphs\n`;
+  const glyphs = "restart Herdr to load new glyph art";
+  assert.equal(finished({ asks, started: AT + 50 }), glyphs, "the update's own restart is done, the install's isn't");
+  assert.equal(finished({ asks, line: null, started: AT + 50 }), glyphs);
+  assert.equal(finished({ asks, started: AT + 101 }), undefined);
+});
+
+test("state reads the start of the Herdr whose home it was given", () => {
+  const asks = `${AT} pictures\n`;
+  assert.equal(finished({ asks, started: AT + 1, app: (fx) => join(fx.home, "other herdr") }), undefined);
 });
 
 test("apply goes on when the process that started it is killed", { skip: !HAS_PERL }, async () => {

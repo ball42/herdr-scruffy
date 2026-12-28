@@ -16,6 +16,7 @@ import { DialogKeys } from "./dialog-keys.js";
 const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
 const APPLY_TIMEOUT_MS = 60_000; // well past the 3 s update.sh apply waits for a held lock
+const REOPEN_TIMEOUT_MS = 5_000; // the reopen helper answers in well under a second: past this Herdr restarts without it
 const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: it was meant for the ones before
 const CHECK_LOOK_MS = 250; // how often kit.updateCheck is read while the check key's check runs
 const CHECK_WAIT_MS = 90_000; // past update.sh's own 60 s and herdr-signals' 10 s beyond it: then the dialog says it has no answer yet, and goes on looking
@@ -39,6 +40,7 @@ export default class KitUpdate extends View {
     this.state = undefined; // the state file, parsed; undefined until it was read
     this.waiting = false; // an update was asked for and hasn't reported yet
     this.followed = false; // this copy started an update or saw one run
+    this.restarting = false; // Restart Herdr was pressed
     this.watch = null; // the timer reading the state file
     this.kind = null; // the view last drawn, and since when
     this.kindAt = 0;
@@ -225,15 +227,31 @@ export default class KitUpdate extends View {
     return { step: "failed", target, from, to, total, log: null, restart: null, reason };
   }
 
+  /**
+   * Restarts Herdr, with scripts/reopen.sh watching: Herdr sometimes quits and isn't opened again. The helper has to
+   * see which Herdr this is while it runs, so the quit waits for it. Without it Herdr restarts all the same.
+   */
+  restart(cx) {
+    if (this.restarting) return;
+    this.restarting = true;
+    const helper = !this.script ? null : exec("env", [`HERDR_APP_HOME=${appHome()}`, "bash", this.script.replace(/[^/]*$/, "reopen.sh")], { timeout: REOPEN_TIMEOUT_MS }).catch(() => null);
+    cx.spawn(async () => {
+      await helper;
+      if (this.closed) return;
+      this.shut();
+      run("app.restart");
+    });
+  }
+
   /** What each button does, by its id. */
   act(id, cx) {
     if (this.closed) return;
     if (id === "update" || id === "again") { this.start(cx, id === "again"); return; }
     // The update shown is over: on to the version that came out since.
     if (id === "next") { this.followed = false; this.redraw(cx); return; }
+    if (id === "restart") { this.restart(cx); return; }
     const { log } = this.view();
     this.shut();
-    if (id === "restart") run("app.restart");
     if (id === "log") {
       // The grid shows only Claudes, so the tab would open out of sight.
       if (shared("kit.view") === "grid") setShared("kit.viewWant", "focus");
