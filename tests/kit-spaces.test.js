@@ -848,6 +848,7 @@ test("the mod carries Herdr's licence and says where it came from", () => {
   assert.ok(existsSync(new URL("LICENSE", MOD)));
   assert.match(readFileSync(new URL("LICENSE", MOD), "utf8"), /Apache License\s+Version 2\.0/);
   assert.match(readFileSync(new URL("main.js", MOD), "utf8"), /derived from Herdr's shipped `spaces` mod/);
+  assert.match(readFileSync(new URL("ends.js", MOD), "utf8"), /Derived from Herdr's shipped `sheet-side` mod .*Apache License 2\.0/);
   assert.deepEqual(JSON.parse(readFileSync(new URL("mod.json", MOD), "utf8")).cloned_from.name, "spaces");
 });
 

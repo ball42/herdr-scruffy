@@ -45,6 +45,7 @@ export const host = {
   window: null, // what window() says besides being active
   programs: [], // knownAgents()
   programsFail: false,
+  updates: null, // updates()
   programsGate: null, // a promise knownAgents() waits for
 };
 
@@ -99,6 +100,7 @@ export const setBadge = (text) => { h.badges.push(text); return null; };
 export const checking = () => h.checking;
 export const knownAgents = async () => { if (h.programsGate) await h.programsGate; if (h.programsFail) throw new Error("no"); return h.programs; };
 export const keys = () => h.keys;
+export const updates = () => h.updates;
 `;
 
 const GPUI = `
@@ -213,6 +215,6 @@ export function fakeCx() {
 export function resetHost() {
   Object.assign(host, {
     now: 1_000_000, shared: {}, sets: [], agents: [], panes: [], terminals: [], terminalRows: null, overlays: [], closed: [], notes: [], files: {}, writes: [], holdRead: null, beforeWrite: null, settings: {}, fonts: [], onRun: null, execs: [],
-    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], layoutOptions: {}, runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], window: null, programs: [], programsFail: false, programsGate: null,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }), openOverlay: null, layout: null, layouts: [], layoutOptions: {}, runs: [], themeJson: "{}", themes: [], onInputFocus: null, agentOrders: [], badges: [], checking: false, spaces: [], machines: [], hcs: [], keys: [], window: null, updates: null, programs: [], programsFail: false, programsGate: null,
   });
 }

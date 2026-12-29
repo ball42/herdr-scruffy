@@ -2,7 +2,8 @@
 // holds the panes and the Files panel. This gives that tree the classic build's nodes and look, so the rest of
 // make-layout runs on it as it is: the empty row under the sheet becomes the status row, the panes are rounded cards with
 // gaps, and Herdr's own choices go (options.js declares the kit's). The sheet's fills and corners stay here, and dress.js
-// clears them. Herdr's mods still draw the sidebar's top row and foot. Pure.
+// clears them. make-layout.js gives the
+// sidebar's blocks to kit-spaces. Pure.
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const find = (n, id) => (!isObj(n) ? null : n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean) ?? null);

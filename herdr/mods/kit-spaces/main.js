@@ -14,10 +14,13 @@
 // the mod; what can be pressed has a role and a spoken name; share mode shows
 // the rail's placeholders for spaces and machines, with no repo, branch or icon,
 // and a right-click then opens the kit's own short menu. The row, rail, colour and activity logic is fit.js.
+//
+// On Herdr's newer main layout this mod is three blocks, `{part}`: "spaces" (the list), and "top" and "foot", the
+// sidebar's two ends (ends.js). With no part it is the list as the classic layout has it.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, Avatar, AvatarImage, AvatarFallback } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, checking, appHome, home, readTextFile } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, props, theme, shared, setShared, watchFolder, window, layout, checking, appHome, home, readTextFile } from "herdr";
 import {
   AVATAR, BADGE, BAR_GAP, BAR_W, RAIL_CELL, RING_GAP, RING_WIDTH, SPARK_H, TAIL_GAP, TAIL_SIZE,
   barHeight, barHour, barLabel, bestInk, faviconCandidates, faviconFile, fnv, hourBars, isRail, mix, mostUrgent, quietInk,
@@ -26,6 +29,7 @@ import {
 } from "./fit.js";
 import { BLUE, INK, ORANGE, awayText, awayTip, maskMachine, shareMenu, spaceMasks, useTheme } from "./look.js";
 import { CURRENT_TINT, barTheme, tintOf } from "./bars.js";
+import { footRow, overList, topRow, underList } from "./ends.js";
 
 export { glyph, tone } from "./fit.js";
 
@@ -110,6 +114,8 @@ async function both(a, b) {
 
 export default class KitSpaces extends View {
   init(_props, cx) {
+    this.part = props()?.part ?? null;
+    if (this.part === "top" || this.part === "foot") return; // drawn from what Herdr says at each render
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -918,7 +924,10 @@ export default class KitSpaces extends View {
     this.inked = (current) => barTheme(plain, tint, { current, needs: ORANGE });
     const t = this.inked(false);
     const sidebar = width();
+    if (this.part === "top") return topRow(t, sidebar);
+    if (this.part === "foot") return footRow(t, sidebar, shared("kit.share") === true);
     const collapsed = isRail(sidebar);
+    const onSheet = this.part === "spaces";
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     this.masks = shared("kit.share") === true ? spaceMasks(shared("herdr-kit"), sp) : null; // set while sharing alone
@@ -943,7 +952,9 @@ export default class KitSpaces extends View {
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       // The glass's top edge, in the scene's accent (dress.js tints the glass itself, from the scene's panel colour).
-      .child(div().h(1).flex_none().bg(t.accent).opacity(0.45))
+      // On the newer layout the top row is over it, with no edge between them.
+      .when(!onSheet, el => el.child(div().h(1).flex_none().bg(t.accent).opacity(0.45)))
+      .children(onSheet ? overList(t, sidebar) : [])
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
@@ -953,6 +964,7 @@ export default class KitSpaces extends View {
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children(list));
+        .children(list))
+      .children(onSheet ? underList(t, sidebar) : []);
   }
 }

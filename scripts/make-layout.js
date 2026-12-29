@@ -85,11 +85,24 @@ const TOAST = { toast: "kit-toast" };
 const RAIL = { id: "rail", type: "block", size: { px: 260 }, min: 200, max: 420, content: { mod: "kit-rail" } };
 
 /**
+ * Herdr's newer main layout draws the whole sidebar with one mod, a part a block. kit-spaces takes the top row, the
+ * list and the foot, and the agents list goes. Changes `node` in place; the classic sidebar has no such block.
+ */
+function sheetSidebar(node) {
+  const part = (n) => (n.content?.mod === "sheet-side" ? n.content.props?.part : null);
+  if (["top", "spaces", "foot"].includes(part(node))) node.content = { mod: "kit-spaces", props: { part: part(node) } };
+  if (!node.children) return;
+  node.children = node.children.filter((c) => part(c) !== "agents");
+  node.children.forEach(sheetSidebar);
+}
+
+/**
  * Returns a copy of `layout` with herdr-kit's focus view: named tabs
  * (kit-tabs), pane headers with alerts (kit-pane), the urgency rail at the
  * right of work-body, Herdr's own agents list hidden (the rail replaces it), and
  * the spaces list drawn by kit-spaces (Herdr's spaces, fitted to a narrow sidebar),
- * and the status bar by kit-tabs (status.js: Herdr's, with share mode).
+ * and the status bar by kit-tabs (status.js: Herdr's, with share mode). On Herdr's newer main layout kit-spaces draws
+ * the sidebar's top row and foot too, and there is no agents list to hide.
  */
 export function withKitChrome(layout) {
   const out = structuredClone(layout);
@@ -107,8 +120,7 @@ export function withKitChrome(layout) {
   if (sidebar) sidebar.size = { px: 200 };
   const spaces = find(out, "spaces");
   if (spaces?.content?.mod === "spaces") spaces.content = { ...spaces.content, mod: "kit-spaces" };
-  // Herdr's newer main layout draws the whole sidebar with one mod, a part a block.
-  else if (spaces?.content?.mod === "sheet-side" && spaces.content.props?.part === "spaces") spaces.content = { mod: "kit-spaces" };
+  if (sidebar) sheetSidebar(sidebar);
   const bar = find(out, "status-bar");
   if (bar?.content?.mod === "workspace-status") bar.content = { ...bar.content, mod: "kit-tabs", props: { ...bar.content.props, status: true } };
   return out;
