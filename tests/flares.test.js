@@ -174,7 +174,7 @@ test("tabKind: herdr-kit's kind wins, else a blocked/done Herdr status, never a 
 });
 
 test("kit-tabs draws no colour-only status dot", () => {
-  const src = readFileSync(new URL("../herdr/mods/kit-tabs/main.js", import.meta.url), "utf8");
-  assert.ok(!/bg\(t\[c\.status\]\)/.test(src), "a tab state must carry a glyph, not just a coloured dot");
-  assert.ok(src.includes("tabKind(kit?.kind, c.status)"));
+  const read = (f) => readFileSync(new URL(`../herdr/mods/kit-tabs/${f}`, import.meta.url), "utf8");
+  for (const f of ["main.js", "menu-view.js"]) assert.ok(!/bg\(t\[\w+\.status\]\)/.test(read(f)), "a tab state must carry a glyph, not just a coloured dot");
+  assert.ok(read("tab-state.js").includes("tabKind(kit?.kind, c.status)"));
 });

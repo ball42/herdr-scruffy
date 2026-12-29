@@ -137,6 +137,19 @@ test("the tab bar", () => {
   });
 });
 
+test("the tab bar's counts of hidden tabs, and their list", () => {
+  const tabs = [1, 2, 3].map((n) => ({ id: `tab${n}`, name: "zqtab", status: null, active: n === 1 }));
+  for (const [what, props] of [["the counts", {}], ["the list of hidden tabs", { overlay: "ov1", hidden: ["tab1", "tab2", "tab3"] }]]) hides(what, (share) => {
+    stage(share, props);
+    host.spaces = [{ id: "s1", active: true, tabs }];
+    host.layout = { id: "root", children: [] };
+    const v = new Tabs();
+    v.init({}, cxOf());
+    if (!props.hidden) v.off = { left: ["tab1"], right: ["tab2", "tab3"] };
+    return v.render(cxOf());
+  });
+});
+
 const all = (e, out = []) => { if (Array.isArray(e)) { e.forEach((x) => all(x, out)); return out; } if (!Array.isArray(e?.calls)) return out; out.push(e); for (const [, ...a] of e.calls) a.forEach((x) => typeof x !== "function" && all(x, out)); return out; };
 const byId = (e, id) => all(e).find((x) => x.calls.some(([k, y]) => k === "id" && y === id));
 const handler = (e, op) => e.calls.filter(([k]) => k === op).at(-1).at(-1);

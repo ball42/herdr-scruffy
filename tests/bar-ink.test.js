@@ -72,6 +72,23 @@ test("the tab bar: every tab, its zz and the panel buttons", () => {
   });
 });
 
+test("the counts of tabs out of view, and their list", () => {
+  eachBar((t, scene, where, layout, behind) => {
+    stage(t, scene, layout);
+    const tab = (id, name, o = {}) => ({ id, name, status: null, active: false, ...o });
+    host.spaces = [{ id: "s", active: true, tabs: [tab("a", "alpha", { status: "blocked" }), tab("b", "bravo", { active: true }), tab("c", "carol"), tab("d", "delta", { status: "done" }), tab("e", "echo", { status: "blocked" })] }];
+    host.shared["herdr-kit"] = { tabs: { e: { snoozed: true, kind: "blocked" } }, agents: [] };
+    const v = new Tabs();
+    v.init({}, cxOf());
+    v.off = { left: ["a"], right: ["c", "d", "e"] };
+    reads(v.render(cxOf()), behind("tabs"), t, where, ["‹ 1", "1 needs you", "3 ›"]);
+    host.props = { overlay: "ov1", hidden: ["a", "d", "e"] };
+    const list = new Tabs();
+    list.init({}, cxOf());
+    reads(list.render(cxOf()), t.popover ?? t.background, t, `${where}, the list`, ["alpha", "needs you", "✓", "done", "zz", "snoozed"]);
+  });
+});
+
 test("the status bar at the bottom left, sharing or not", () => {
   eachBar((t, scene, where, layout, behind) => {
     for (const share of [false, true]) {

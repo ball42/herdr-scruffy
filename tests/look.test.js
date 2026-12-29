@@ -14,6 +14,11 @@ test("a key's keycaps (shortcut.js) are one file in the two mods that show the p
   assert.equal(read("kit-spaces"), read("kit-tabs"), "kit-spaces/shortcut.js drifted");
 });
 
+test("putting the sidebar away and back (sidebar.js) is one file in the two mods with a button for it", () => {
+  const read = (mod) => readFileSync(new URL(`../herdr/mods/${mod}/sidebar.js`, import.meta.url), "utf8");
+  assert.equal(read("kit-spaces"), read("kit-tabs"), "kit-spaces/sidebar.js drifted");
+});
+
 test("the text widths (text-px.js) are one file in the two mods that fit words to a width", () => {
   const read = (mod) => readFileSync(new URL(`../herdr/mods/${mod}/text-px.js`, import.meta.url), "utf8");
   assert.equal(read("kit-rail"), read("kit-pane"), "kit-rail/text-px.js drifted");

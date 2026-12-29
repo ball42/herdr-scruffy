@@ -27,6 +27,11 @@ const CHOICES = {
     choices: [["round", "Round"], ["slight", "Slight"], ["square", "Square"]],
     set: { slight: pane("radius", 4), square: pane("radius", 0) },
   },
+  // The newer layout's alone (look.base "sheet"): kit-spaces and kit-tabs read it (their sidebar.js), so there is no `set`.
+  sidebar_button: {
+    node: "sidebar-top", label: "Sidebar button", description: "What the button at the top of the sidebar does. Hidden, a button in the tab bar brings it back.", default: "rail",
+    choices: [["rail", "Fold to a rail"], ["hide", "Hide"]],
+  },
   rail: {
     node: "rail", label: "Agent rail", description: "The list of agents on the right. cmd-alt-r shows or hides it too.", default: "show",
     choices: [["show", "Show"], ["hide", "Hide"]],
@@ -50,7 +55,7 @@ export function withOptions(tree) {
     const n = find(tree, node);
     const there = n !== null && (node !== "main" || isObj(n.content?.pane));
     if (!there && !always) continue;
-    options[key] = { kind: "choice", ...rest, choices: choices.map(([value, label]) => ({ value, label })), ...(there ? { set: JSON.parse(JSON.stringify(set)) } : {}) };
+    options[key] = { kind: "choice", ...rest, choices: choices.map(([value, label]) => ({ value, label })), ...(there && set ? { set: JSON.parse(JSON.stringify(set)) } : {}) };
   }
   return { ...tree, options };
 }

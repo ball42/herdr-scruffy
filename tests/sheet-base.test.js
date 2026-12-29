@@ -121,7 +121,10 @@ test("sheet looks as the classic build does: the same pane cards, gaps, edges, f
     a.build();
     b.build();
     const [was, now] = [read(a.out), read(b.out)];
-    for (const k of ["theme", "background", "colors", "terminal_opacity", "terminal_padding", "divider", "titlebar", "traffic_lights", "preview", "toast", "options"]) assert.deepEqual(now[k], was[k], k);
+    for (const k of ["theme", "background", "colors", "terminal_opacity", "terminal_padding", "divider", "titlebar", "traffic_lights", "preview", "toast"]) assert.deepEqual(now[k], was[k], k);
+    const { sidebar_button: own, ...options } = now.options;
+    assert.deepEqual(options, was.options);
+    assert.ok(own, "the one choice of its own: the classic sidebar has no such button");
     for (const id of ["main", "panel", "rail", "status"]) assert.deepEqual(node(now, id), node(was, id), id);
     for (const id of ["sidebar", "tabs"]) assert.equal(node(now, id).background, node(was, id).background, id);
     assert.deepEqual(node(now, "sidebar").size, node(was, "sidebar").size);

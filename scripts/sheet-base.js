@@ -66,7 +66,7 @@ export function fromSheet(main) {
 // Rows nobody can drag, whose height differs between the two bases under the same id.
 const FIXED = ["tabs", "sidebar-footer"];
 
-/** `clicks` (node id -> fields) for a build on the sheet base or not: from a layout on the other base, FIXED rows lose the size they had there. */
+/** `clicks` (node id -> fields) for a build on the sheet base or not: from a layout on the other base, FIXED rows lose the size they had there, and a hidden sidebar shows, since the classic layout has no button that brings it back. */
 export function fitClicks(clicks, sheet) {
   // "sidebar-top" is in the newer layout alone, in both views.
   if (Object.prototype.hasOwnProperty.call(clicks, "sidebar-top") === sheet) return clicks;
@@ -75,6 +75,10 @@ export function fitClicks(clicks, sheet) {
     if (!isObj(out[id])) continue;
     const { size, ...rest } = out[id];
     out[id] = rest;
+  }
+  if (!sheet && isObj(out.sidebar)) {
+    const { hidden, ...rest } = out.sidebar;
+    out.sidebar = rest;
   }
   return out;
 }
