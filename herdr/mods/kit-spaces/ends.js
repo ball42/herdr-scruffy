@@ -5,19 +5,15 @@
 // Derived from Herdr's shipped `sheet-side` mod (Herdr 0.1.21), which is under the Apache License 2.0 (LICENSE beside
 // this file). herdr-scruffy changed it: share mode hides the machine's name, what can be pressed has a role and a
 // spoken name that says its state, Settings says in words why it has a dot, the words are inked for the glass behind
-// them (bars.js), and the width to unfold to is shared `kit.sidebarWidth`. The button folds to a rail and never hides the
-// sidebar: kit-tabs has no button yet that would bring it back. The machine menu is Herdr's own, names and all.
+// them (bars.js), and the width to unfold to is shared `kit.sidebarWidth` (sidebar.js). A sidebar the button hid comes back
+// with kit-tabs' button. The machine menu is Herdr's own, names and all.
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { keys, layout, openOverlay, run, setShared, shared, spaces, updates, window } from "herdr";
-import { isRail, sidebarWidth } from "./fit.js";
+import { keys, openOverlay, run, spaces, updates, window } from "herdr";
+import { isRail } from "./fit.js";
 import { formatShortcut } from "./shortcut.js";
+import { sidebarMode, toggleSidebar } from "./sidebar.js";
 
-// The width the sidebar had when it was folded. Shared, not localStorage: Herdr gives each block of a mod with other
-// props a store of its own, and on a Mac the block that folds the sidebar isn't the one that opens it.
-const WIDTH_KEY = "kit.sidebarWidth";
-/** The sidebar's width in the kit layout as built (make-layout.js withKitChrome). */
-const DEFAULT_WIDTH = 200;
 // The search row shows the palette's key while the words beside it stay whole: on its own row, and beside the fold button.
 const KEY_ALONE = 184;
 const KEY_BESIDE = 210;
@@ -30,25 +26,17 @@ const underLights = () => lights() && window()?.titlebar === "none";
 const icon = (name, size) => svg(`mods/workspace-chrome/${name}.svg`).size(size).flex_none();
 const holdDrag = (_e, cx) => cx.stop_propagation(); // the top row drags the window
 
-function foldSidebar() {
-  const width = sidebarWidth(layout());
-  if (!isRail(width)) {
-    if (width !== null) setShared(WIDTH_KEY, width);
-    run("layout.resize", { id: "sidebar", px: isMac() ? 76 : 44 });
-    return;
-  }
-  const kept = shared(WIDTH_KEY);
-  run("layout.resize", { id: "sidebar", px: Number.isFinite(kept) && !isRail(kept) ? kept : DEFAULT_WIDTH });
-}
-
 function button(t, id, glyph, tip, say, action) {
   return h_flex().id(id).role("button").accessibility_label(say).size(26).flex_none().items_center().justify_center().rounded(7)
     .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().tooltip(tip)
     .on_mouse_down("left", holdDrag).on_click(action).child(icon(glyph, 15));
 }
 
-const foldButton = (t, folded) => button(t, "sidebar-fold", "sidebar", folded ? "Open the sidebar" : "Fold the sidebar",
-  folded ? "Sidebar, folded to a rail: open it" : "Sidebar, open: fold it to a rail", foldSidebar);
+function foldButton(t, folded) {
+  const [tip, say] = folded ? ["Open the sidebar", "Sidebar, folded to a rail: open it"]
+    : sidebarMode() === "hide" ? ["Hide the sidebar", "Sidebar, open: hide it"] : ["Fold the sidebar", "Sidebar, open: fold it to a rail"];
+  return button(t, "sidebar-fold", "sidebar", tip, say, toggleSidebar);
+}
 
 function search(t, showKey) {
   const key = showKey ? formatShortcut(keys().find((k) => k.section === "global" && k.action === "app.palette")?.keys, isMac()) : "";

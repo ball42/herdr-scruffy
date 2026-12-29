@@ -1,19 +1,26 @@
 // The focus view's tab strip (based on Herdr's shipped "tabs" mod). Tabs show
 // herdr-kit names; a tab whose Claude needs you gets an orange outline and
 // twin suns (flaring once), a done tab a blue outline and a check. A block with
-// {status: true} is the status bar at the bottom left instead (status.js). This
-// file and status.js derive from Herdr's mods, under the Apache License 2.0
-// (LICENSE beside this file).
+// {status: true} is the status bar at the bottom left instead (status.js), and a
+// popup with {hidden: [...]} the list of tabs out of view (menu-view.js). This
+// file, status.js, overflow.js, menu-view.js and sidebar.js derive from Herdr's
+// mods, under the Apache License 2.0 (LICENSE beside this file).
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { ScrollHandle, h_flex } from "gpui-base";
 import { barTheme, tintOf } from "./bars.js";
-import { BLUE, Flares, ORANGE, maskModel, maskTab, sayToast, shareMenu, useTheme, mark, snoozeGlyph, tabKind } from "./look.js";
+import { BLUE, Flares, ORANGE, maskModel, sayToast, shareMenu, useTheme, mark, snoozeGlyph } from "./look.js";
+import { HiddenTabs, listSpec } from "./menu-view.js";
+import { NONE, countWords, hiddenTabs, needsWords } from "./overflow.js";
+import { changeMode, showSidebar, sidebarGone, sidebarMode } from "./sidebar.js";
+import { tabReader } from "./tab-state.js";
 import { statusBar } from "./status.js";
 import { spaces, notify as post, panes, props, run, openOverlay, setShared, theme, window, shared, layout, settings } from "herdr";
 
 // Gives a button its role and its spoken name, with its state in words.
 const spokenButton = (el, say) => el.role("button").accessibility_label(say);
-const KIND_WORDS = { blocked: "needs you", done: "done" };
+const TAB_GAP = 3;
+// With less room than this for the tabs, a count keeps its needs-you glyph and leaves the words to its tooltip.
+const ROOM_FOR_WORDS = 320;
 
 /** Every notification goes through here, so kit-toast can show the kit's own words while sharing. */
 const notify = (n) => sayToast(n, { shared, setShared, notify: post });
@@ -32,7 +39,14 @@ function find(node, id) {
 }
 
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
+    if (props()?.hidden) { this.menu = new HiddenTabs(cx); return; }
+    this.scroll = ScrollHandle.new();
+    this.widths = new Map(); // tab id -> px
+    this.room = null; // px for the tabs and their counts
+    this.off = NONE; // the ids out of view each side
+    this.shown = []; // the ids drawn, in order
+    this.told = shared("kit.tabShow")?.at ?? null;
     this.pressed = null; // the id of the tab the pointer went down on
     this.flares = new Flares();
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
@@ -101,6 +115,46 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
+  /** What is out of view settles only after the layout, so this looks shortly after anything moved. */
+  measure(cx) {
+    if (this.measuring || !this.shown.length) return;
+    this.measuring = cx.timer.after(30, (acx) => {
+      this.measuring = null;
+      const next = hiddenTabs({ ids: this.shown, widths: this.widths, gap: TAB_GAP, offset: this.scroll.offset().x, view: this.scroll.viewport_size().width, room: this.room });
+      if (next === null || JSON.stringify(next) === JSON.stringify(this.off)) return;
+      this.off = next;
+      acx.notify();
+    });
+  }
+
+  /** Brings the tab you are on into view when it or its place changes, and any tab the list of hidden ones asks for. */
+  follow(shown) {
+    const at = shown.findIndex((c) => c.active);
+    const on = at < 0 ? null : `${shown[at].id} ${at}`;
+    if (on !== this.on) {
+      this.on = on;
+      if (at >= 0) this.scroll.scroll_to_item(at);
+    }
+    const ask = shared("kit.tabShow");
+    if (!ask || ask.at === this.told) return;
+    this.told = ask.at;
+    const want = shown.findIndex((c) => c.id === ask.id);
+    if (want >= 0) this.scroll.scroll_to_item(want);
+  }
+
+  /**
+   * The tab `id` was laid out `width` px wide, or with no id the room for the tabs changed, as when a count comes. The
+   * tab you are on stays in view if that pushed it out; one you scrolled away from stays away.
+   */
+  sized(cx, id = null, width = 0) {
+    if (id !== null) this.widths.set(id, width / (settings().zoom || 1));
+    const tabs = spaces().find((p) => p.active)?.tabs ?? [];
+    const at = tabs.findIndex((c) => c.active);
+    const seen = at >= 0 && ![...this.off.left, ...this.off.right].includes(tabs[at].id);
+    if (seen && tabs.findIndex((c) => c.id === id) <= at) this.scroll.scroll_to_item(at);
+    this.measure(cx);
+  }
+
   render(cx) {
     if (props()?.status) return statusBar(shared("kit.share") === true);
     const root = layout();
@@ -112,28 +166,25 @@ export default class Tabs extends View {
     const share = shared("kit.share") === true;
     const model = maskModel(shared("herdr-kit"), share);
     const kitTabs = model?.tabs ?? {};
-    const agents = model?.agents ?? [];
-    // A tab is snoozed when its row says so, or when every Claude in it is.
-    const asleep = (id) => kitTabs[id]?.snoozed === true || (agents.some(a => a.tab === id) && agents.filter(a => a.tab === id).every(a => a.snoozed));
-    this.flares.update(shown.map(c => ({ key: c.id, kind: kitTabs[c.id]?.kind ?? null, since: kitTabs[c.id]?.since ?? null, pulse: kitTabs[c.id]?.pulse ?? false, snoozed: asleep(c.id) })), cx);
+    const looks = shown.map(tabReader(model, panes(), share));
+    if (this.menu) return this.menu.draw(plain, cx, shown.map((c, i) => ({ id: c.id, look: looks[i] })).filter(c => props().hidden.includes(c.id)));
+    this.flares.update(shown.map((c, i) => ({ key: c.id, kind: kitTabs[c.id]?.kind ?? null, since: kitTabs[c.id]?.since ?? null, pulse: kitTabs[c.id]?.pulse ?? false, snoozed: looks[i].asleep })), cx);
+    this.follow(shown);
+    this.shown = shown.map(c => c.id);
+    for (const id of this.widths.keys()) if (!this.shown.includes(id)) this.widths.delete(id);
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, say, label, action) => spokenButton(div().id(id), say).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const item = (c, i) => {
-      const program = panes().find(p => p.tab === c.id && p.program?.agent)?.program ?? panes().find(p => p.tab === c.id)?.program;
-      const kit = kitTabs[c.id];
-      const kind = kit?.away ? null : tabKind(kit?.kind, c.status);
-      const sleeping = asleep(c.id);
-      // Sharing: a one-Claude tab shows its Claude's placeholder, any other "Tab N".
-      const name = share ? kit?.name ?? maskTab(i) : kit?.name ?? (/^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name);
+      const { name, kind, asleep: sleeping, away, working, pulse, words, program } = looks[i];
       // The marks drawn below, in words, as a screen reader says them: "alpha, needs you, current tab".
-      const state = kit?.away ? "offline" : KIND_WORDS[kind] ?? (c.status === "working" ? "working" : null);
-      const say = [name, state, Boolean(kind) && sleeping && "snoozed", c.zoomed && "zoomed", c.active && "current tab"].filter(Boolean).join(", ");
+      const say = [name, ...words, c.zoomed && "zoomed", c.active && "current tab"].filter(Boolean).join(", ");
       return h_flex().id(`tab-${c.id}`).role("tab").accessibility_label(say).aria_selected(Boolean(c.active)).set_position(i + 1, shown.length).relative().h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         .border(kind === "blocked" ? 2 : 1)
         .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : c.active ? t.border : t.chrome)
         .bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
+        .on_size_change((size, cx) => this.sized(cx, c.id, size.width))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count !== 2) return;
           if (share) notify({ title: "Renaming waits while you share", body: "Herdr's box would show the tab's real name.", level: "info" });
           else run("tab.rename", { id: c.id });
@@ -148,13 +199,31 @@ export default class Tabs extends View {
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay(share ? shareMenu("tab", { id: c.id, space: space.id }) : { mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(kit?.away === true, el => el.child(div().flex_none().text_size(11).text_color(t.muted).child("⊘")))
-        .when(c.status === "working" && !kit?.away, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-        .when(Boolean(kind) && !sleeping, el => el.child(mark(kind, kit?.pulse ?? false)))
+        .when(away, el => el.child(div().flex_none().text_size(11).text_color(t.muted).child("⊘")))
+        .when(working, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        .when(Boolean(kind) && !sleeping, el => el.child(mark(kind, pulse)))
         .when(Boolean(kind) && sleeping, el => el.child(snoozeGlyph(t.dim)))
         .when(c.active, el => el.child(spokenButton(div().id(`close-${c.id}`), `Close ${name}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))
         .child(this.flares.overlay(c.id, { l: 8, r: 8, y: 3 }));
     };
+    // How many tabs are out of view on a side, and how many of them need you; a click lists them.
+    const more = (side) => {
+      const ids = this.off[side].filter(id => this.shown.includes(id));
+      if (!ids.length) return null;
+      const waiting = shown.map((c, i) => ({ id: c.id, ...looks[i] })).filter(c => c.needs && ids.includes(c.id));
+      const { tip, say } = countWords(side, ids.length, waiting.length);
+      const count = div().flex_none().child(side === "left" ? `‹ ${ids.length}` : `${ids.length} ›`);
+      const needs = !waiting.length ? null : h_flex().flex_none().gap(4).items_center().child(mark("blocked", waiting.some(c => c.pulse)))
+        .when((this.room ?? Infinity) >= ROOM_FOR_WORDS, el => el.child(div().flex_none().child(needsWords(waiting.length))));
+      return spokenButton(h_flex().id(`more-${side}`), say).tooltip(tip).h(24).px(8).gap(6).flex_none().items_center().rounded(12).text_size(11.5).cursor_pointer()
+        .border(needs ? 2 : 1).border_color(needs ? ORANGE : t.border).bg(t.raised).text_color(t.foreground).hover(s => s.bg(t.hover))
+        .on_mouse_down("left", stop).on_click(() => openOverlay(listSpec(shown.filter(c => ids.includes(c.id)).map(c => c.id))))
+        .children((side === "left" ? [count, needs] : [needs, count]).filter(Boolean));
+    };
+    const moreLeft = more("left"), moreRight = more("right");
+    const mode = sidebarMode();
+    changeMode(root, this.mode, mode);
+    this.mode = mode;
     const sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
@@ -177,8 +246,14 @@ export default class Tabs extends View {
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .on_mouse_up("left", () => { this.pressed = null; })
-      .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
-      .child(h_flex().id("tab-scroll").role("tab_list").accessibility_label("Tabs").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
+      .on_scroll_wheel((e, cx) => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); this.measure(cx); })
+      .when(sidebarGone(root), el => el.child(button("sidebar-show", "Sidebar, hidden: show it", svg("mods/workspace-chrome/sidebar.svg").size(15), showSidebar).tooltip("Show the sidebar")))
+      .child(h_flex().id("tab-room").flex_1().min_w(0).h_full().items_center().gap(4)
+        .on_size_change((size, cx) => { this.room = size.width / (settings().zoom || 1); this.measure(cx); cx.notify(); })
+        .when(moreLeft !== null, el => el.child(moreLeft))
+        .child(h_flex().id("tab-scroll").role("tab_list").accessibility_label("Tabs").flex_1().min_w(0).h_full().items_center().gap(TAB_GAP).overflow_x_scroll().track_scroll(this.scroll)
+          .on_size_change((_size, cx) => this.sized(cx)).children(shown.map(item)))
+        .when(moreRight !== null, el => el.child(moreRight)))
       .child(button("tab-new", "New tab, agent or space", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))

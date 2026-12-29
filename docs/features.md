@@ -153,9 +153,14 @@ With `run_cards` on, a command an agent leaves you is a card with a Run button. 
   - Under each name, a 24-bar line shows the space's Claude Code turns per hour over the last day, the current hour bright. It comes from config `activity_command`, read every 3 minutes, and is off until that is set. Hover a bar for its hour and count. A space with no turns today dims and reads `quiet today`.
   - Its glass, edge and letters take the scene's colours, and the current space has an accent bar.
   - As the sidebar narrows, a row gives up its activity line first, then its ahead/behind counts, then its repo and branch, and cuts the space's name only after all are gone. Below 160px it turns into a rail of each space's avatar and state, with the name on hover.
-  - On Herdr's newer layout (`look.base` in [Config](settings.md#config), not finished) it draws the sidebar's top and foot too: a button that folds the sidebar to the rail and opens it again, Search or run, the machine you're on with Herdr's machine menu behind it, and Settings, with a dot when a Herdr update is ready or available. Hovering the button says which.
+  - On Herdr's newer layout (`look.base` in [Config](settings.md#config), not finished) it draws the sidebar's top and foot too: a button that folds the sidebar to the rail and opens it again, or hides it (Sidebar button in [Settings](settings.md#in-herdrs-settings), Look; the tab bar then has a button that brings it back), Search or run, the machine you're on with Herdr's machine menu behind it, and Settings, with a dot when a Herdr update is ready or available. Hovering the button says which.
   - A row you drag wears a dashed outline, and a line shows where it will land.
   - Every space, machine and button in it has a spoken name with its state ("garden-log, needs you, current space"). So has the tab bar: each tab ("docs, done, snoozed"), its ✕ ("Close docs") and each button ("Files panel, open"). In share mode a spoken name is the placeholder on screen.
+- **Tabs that don't fit are counted** (`kit-tabs`, the tab bar). `‹ 2` at the left and `3 ›` at the right say how many tabs are out of view on each side.
+  - When one of them needs you, the count says so, with the needs-you glyph, its outline and the words `1 needs you`. A snoozed one doesn't count, as on its tab. In a narrow window the words move to the count's tooltip and the glyph stays.
+  - A click on a count lists those tabs with their states in words. The arrows and `tab` move through the list, `enter` or a click goes to a tab, and `esc` closes it.
+  - The tab you're on comes into view whenever it changes. Scroll the bar yourself and it stays where you put it.
+  - In share mode the list shows the same placeholders as the tabs.
 
 ## Jump, the key sheet and share mode
 
