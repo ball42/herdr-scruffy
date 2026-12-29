@@ -5,15 +5,17 @@
 // Derived from Herdr's shipped `sheet-side` mod (Herdr 0.1.21), which is under the Apache License 2.0 (LICENSE beside
 // this file). herdr-scruffy changed it: share mode hides the machine's name, what can be pressed has a role and a
 // spoken name that says its state, Settings says in words why it has a dot, the words are inked for the glass behind
-// them (bars.js), and the width to unfold to is kept by this mod. The button folds to a rail and never hides the
+// them (bars.js), and the width to unfold to is shared `kit.sidebarWidth`. The button folds to a rail and never hides the
 // sidebar: kit-tabs has no button yet that would bring it back. The machine menu is Herdr's own, names and all.
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { keys, layout, openOverlay, run, spaces, updates, window } from "herdr";
+import { keys, layout, openOverlay, run, setShared, shared, spaces, updates, window } from "herdr";
 import { isRail, sidebarWidth } from "./fit.js";
 import { formatShortcut } from "./shortcut.js";
 
-const WIDTH_KEY = "sidebar.width";
+// The width the sidebar had when it was folded. Shared, not localStorage: Herdr gives each block of a mod with other
+// props a store of its own, and on a Mac the block that folds the sidebar isn't the one that opens it.
+const WIDTH_KEY = "kit.sidebarWidth";
 /** The sidebar's width in the kit layout as built (make-layout.js withKitChrome). */
 const DEFAULT_WIDTH = 200;
 // The search row shows the palette's key while the words beside it stay whole: on its own row, and beside the fold button.
@@ -31,11 +33,11 @@ const holdDrag = (_e, cx) => cx.stop_propagation(); // the top row drags the win
 function foldSidebar() {
   const width = sidebarWidth(layout());
   if (!isRail(width)) {
-    if (width !== null) localStorage.setItem(WIDTH_KEY, String(width));
+    if (width !== null) setShared(WIDTH_KEY, width);
     run("layout.resize", { id: "sidebar", px: isMac() ? 76 : 44 });
     return;
   }
-  const kept = Number(localStorage.getItem(WIDTH_KEY));
+  const kept = shared(WIDTH_KEY);
   run("layout.resize", { id: "sidebar", px: Number.isFinite(kept) && !isRail(kept) ? kept : DEFAULT_WIDTH });
 }
 

@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { host, fakeCx, resetHost } from "./support/herdr-stub.js";
 import { pressables, unspoken } from "./support/spoken.js";
 
-const kept = new Map();
-globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, String(v)); } };
+// As Herdr's: a store for each mod and props, so the top row and the list don't see each other's.
+const stores = new Map();
+const store = () => { const k = JSON.stringify(host.props); if (!stores.has(k)) stores.set(k, new Map()); return stores.get(k); };
+globalThis.localStorage = { getItem: (k) => store().get(k) ?? null, setItem: (k, v) => { store().set(k, String(v)); } };
 const { default: Spaces } = await import("../herdr/mods/kit-spaces/main.js");
 
 const T = { background: "#101010", foreground: "#eeeeee", muted: "#999999", border: "#333333", hover: "#222222", selected: "#2a2a2a", dim: "#777777", accent: "#88aaff", chrome: "#181818", blocked: "#ff8800", done: "#58a6ff", working: "#aaaa00" };
@@ -15,7 +17,7 @@ const MAC = { platform: "macos", titlebar: "none", fullscreen: false };
 const LINUX = { platform: "linux", titlebar: "none", fullscreen: false };
 
 const cxOf = () => Object.assign(fakeCx(), { stopped: 0, stop_propagation() { this.stopped++; } });
-function draw(part, { width = 200, win = MAC, machine = null, share = false, app = {}, mode = "auto", ...more } = {}) {
+function draw(part, { width = 200, win = MAC, machine = null, share = false, app = {}, mode = "auto", kept, ...more } = {}) {
   resetHost();
   Object.assign(host, {
     themeJson: JSON.stringify(T), props: { part }, window: win, layout: { id: "root", children: [{ id: "sidebar", size: { px: width }, background: "chrome" }] },
@@ -23,6 +25,7 @@ function draw(part, { width = 200, win = MAC, machine = null, share = false, app
     keys: [{ section: "global", keys: "cmd-shift-p", action: "app.palette" }], ...more,
   });
   host.shared["kit.share"] = share;
+  if (kept !== undefined) host.shared["kit.sidebarWidth"] = kept;
   host.shared["space.colors"] = { a: "ansi6" };
   const v = new Spaces();
   const cx = cxOf();
@@ -82,13 +85,12 @@ test("without a key for the palette, no key is shown", () => {
 
 test("the fold button folds to a rail with room for the window buttons, and brings the width back", () => {
   for (const [win, rail] of [[MAC, 76], [LINUX, 44]]) {
-    kept.clear();
     const open = draw("top", { width: 312, win });
     assert.equal(open.press["sidebar-fold"].name, "Sidebar, open: fold it to a rail");
     click(open.press["sidebar-fold"]);
     assert.deepEqual(host.runs, [["layout.resize", { id: "sidebar", px: rail }]]);
-    const place = win === MAC ? "spaces" : "top";
-    const folded = draw(place, { width: rail, win });
+    // On a Mac another block than the one that folded it opens it: the width goes between them through shared state.
+    const folded = draw(win === MAC ? "spaces" : "top", { width: rail, win, kept: host.shared["kit.sidebarWidth"] });
     assert.equal(folded.press["sidebar-fold"].name, "Sidebar, folded to a rail: open it");
     click(folded.press["sidebar-fold"]);
     assert.deepEqual(host.runs, [["layout.resize", { id: "sidebar", px: 312 }]]);
@@ -96,10 +98,8 @@ test("the fold button folds to a rail with room for the window buttons, and brin
 });
 
 test("a folded sidebar whose width was never kept, or is no width to open to, opens to the kit's own", () => {
-  for (const was of [null, "76", "x", "null"]) {
-    kept.clear();
-    if (was !== null) kept.set("sidebar.width", was);
-    click(draw("spaces", { width: 76 }).press["sidebar-fold"]);
+  for (const was of [undefined, null, 76, "312", NaN]) {
+    click(draw("spaces", { width: 76, kept: was }).press["sidebar-fold"]);
     assert.deepEqual(host.runs, [["layout.resize", { id: "sidebar", px: 200 }]], String(was));
   }
 });
