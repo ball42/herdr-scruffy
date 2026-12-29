@@ -56,6 +56,14 @@ export function seedAside(aside, rec) {
 }
 
 /**
+ * `aside` for a view switch: a view with nothing held takes what the record has. Going into the grid uses up what was
+ * held for it, so an install in the grid, which builds the focus view, would send the window back without its sizes.
+ */
+export function heldSizes(aside, rec) {
+  return Object.fromEntries(VIEWS.map((v) => [v, nodesOf(Object.keys(nodesOf(aside?.[v])).length ? aside[v] : rec?.[v])]));
+}
+
+/**
  * The record once sizes.json has loaded: the view writes made before the
  * load ({view, tree, aside} each, oldest first) laid over the loaded record,
  * so an early write never drops the other view's saved sizes.

@@ -561,6 +561,45 @@ if echo "$CHECK" | grep -q "main layout changed"; then
 else
   pass "reinstall clears the layout drift"
 fi
+# Config look.base: a build on each of Herdr's two main layouts, and the switch either way keeps the scene, the panel
+# sizes and the link mods.
+fresh
+cp "$REPO/tests/fixtures/herdr-0.1.21-main.json" "$HERDR_APP_HOME/layouts/main.json"
+"$REPO/install.sh" >/dev/null 2>&1
+SHAPE="$(tmpd)/shape.mjs"
+cat > "$SHAPE" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+const [mode, file, cfg, base] = process.argv.slice(2);
+const read = (f) => JSON.parse(readFileSync(f, "utf8"));
+const tree = read(file);
+const node = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => node(c, id)).find(Boolean));
+if (mode === "set") {
+  node(tree, "rail").size = { px: 311 };
+  node(tree, "sidebar").size = { px: 233 };
+  tree.link_handlers = ["viewer"];
+  tree.theme = { light: "kamino-day", dark: "kamino-night" };
+  writeFileSync(file, JSON.stringify(tree));
+} else if (mode === "base") {
+  const c = read(cfg);
+  c.look = { ...c.look, base };
+  writeFileSync(cfg, JSON.stringify(c));
+} else console.log([node(tree, "sidebar-top") ? "sheet" : "classic", node(tree, "rail").size.px, node(tree, "sidebar").size.px, tree.link_handlers, tree.theme.dark].join(" "));
+JS
+LAY="$HERDR_APP_HOME/layouts/scruffy.json"
+KCFG="$HOME/.config/herdr-kit/config.json"
+node "$SHAPE" set "$LAY"
+for base in sheet classic; do
+  node "$SHAPE" base "$LAY" "$KCFG" "$base"
+  RC=0; OUT="$("$REPO/install.sh" 2>&1)" || RC=$?
+  GOT="$(node "$SHAPE" say "$LAY")"
+  if [ $RC -eq 0 ] && [ "$GOT" = "$base 311 233 viewer kamino-night" ] && ! "$REPO/install.sh" --check --verbose 2>&1 | grep -q "DRIFT .*layouts/"; then
+    pass "look.base $base: built, with the scene, the sizes and the link mods kept, and --check is clean"
+  else
+    fail "look.base $base: built, with the scene, the sizes and the link mods kept, and --check is clean"; echo "rc $RC, got: $GOT"; echo "$OUT" | tail -n 5
+  fi
+done
+rm -rf "$(dirname "$SHAPE")"
+
 # A node that dies while comparing (killed or out of memory on a loaded Mac) isn't a
 # changed layout: --check warns that it couldn't compare, and calls nothing drift.
 NODESHIM="$(tmpd)"

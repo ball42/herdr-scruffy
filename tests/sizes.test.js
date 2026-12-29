@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readSizes, seedAside, sizesRecord, sizesText } from "../herdr/mods/herdr-signals/sizes.js";
+import { heldSizes, readSizes, seedAside, sizesRecord, sizesText } from "../herdr/mods/herdr-signals/sizes.js";
 
 const focusTree = { id: "root", children: [{ id: "sidebar", size: { px: 200 } }, { id: "rail", size: { px: 333 } }, { id: "main" }] };
 const gridTree = { id: "root", children: [{ id: "sidebar", size: { px: 200 } }, { id: "kit-grid" }, { id: "rail", size: { px: 400 } }] };
@@ -51,4 +51,11 @@ test("replaySizes lays writes made before the load over the loaded record, keepi
   assert.deepEqual(two.focus.panel, { size: { px: 368 } });
   assert.deepEqual(replaySizes(loaded, []), loaded);
   assert.deepEqual(replaySizes(readSizes(null), null), { focus: {}, grid: {} });
+});
+
+test("heldSizes: a view with nothing held takes the record's; one with anything held keeps to that", () => {
+  const rec = { focus: { rail: { size: { px: 1 } } }, grid: { rail: { size: { px: 2 } }, "tile-t1": { size: { weight: 3 } } } };
+  assert.deepEqual(heldSizes({ focus: {}, grid: {} }, rec), rec);
+  assert.deepEqual(heldSizes({ focus: { panel: { hidden: true } }, grid: { rail: { size: { px: 9 } } } }, rec), { focus: { panel: { hidden: true } }, grid: { rail: { size: { px: 9 } } } });
+  assert.deepEqual(heldSizes(null, null), { focus: {}, grid: {} });
 });

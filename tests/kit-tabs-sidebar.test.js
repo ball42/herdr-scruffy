@@ -185,7 +185,7 @@ test("going back to the classic layout, which has no button for it, shows a side
   const clicks = { "sidebar-top": { size: { px: 46 } }, sidebar: { size: { px: 240 }, hidden: true }, rail: { hidden: true } };
   assert.deepEqual(fitClicks(clicks, false).sidebar, { size: { px: 240 } });
   assert.deepEqual(fitClicks(clicks, false).rail, { hidden: true });
-  assert.deepEqual(fitClicks(clicks, true), clicks);
+  assert.deepEqual(fitClicks(clicks, true), { ...clicks, "sidebar-top": {} }, "on the sheet it stays hidden; the top row's height is the layout's own");
   const classic = { sidebar: { size: { px: 240 }, hidden: true } };
   assert.deepEqual(fitClicks(classic, false), classic, "one hidden there stays as it is");
   assert.deepEqual(fitClicks(classic, true), classic);
