@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_LOOK, dress, validLook } from "../herdr/mods/herdr-signals/dress.js";
 import { gridLayout, gridSpec } from "../herdr/mods/herdr-signals/grid.js";
+import { stepPlan } from "../herdr/mods/herdr-signals/view.js";
 import { isGridTree } from "../herdr/mods/herdr-signals/scenes.js";
 import { withKitChrome, withSignals } from "../scripts/make-layout.js";
 import { fromSheet, isSheetMain } from "../scripts/sheet-base.js";
@@ -142,10 +143,9 @@ test("dress clears the sheet's fills and corners, in focus and in the grid, and 
   const agents = [1, 2, 3].map((i) => ({ address: `t${i}`, space: "s1", attention: { kind: null } }));
   const grid = gridLayout(base, gridSpec(agents, "s1"));
   assert.equal(isGridTree(grid), true);
-  assert.deepEqual(kids(grid, "sheet"), ["kit-grid"], "the grid sits in the sheet, where the panes were");
   for (const tree of [base, grid]) {
     const out = dress(tree, { scene: "tatooine" });
-    for (const f of ["background", "corners"]) assert.equal(node(out, "sheet")[f], undefined, f);
+    for (const f of ["background", "corners"]) assert.equal(node(out, "sheet")?.[f], undefined, f);
     assert.equal(node(out, "main")?.background, undefined);
     assert.equal(node(out, "main")?.content.pane.background, undefined);
     for (const c of Object.values(out.options)) for (const patch of Object.values(c.set ?? {})) for (const id of Object.keys(patch)) assert.ok(node(out, id), id);
@@ -155,8 +155,95 @@ test("dress clears the sheet's fills and corners, in focus and in the grid, and 
   assert.equal(node(dress(mine, { scene: "tatooine" }), "main").background, "border");
 });
 
+const depth = (v) => (v && typeof v === "object" ? 1 + Math.max(0, ...Object.values(v).map(depth)) : 0);
+const agents = (n) => Array.from({ length: n }, (_, i) => ({ address: `t${i}`, space: "s1", attention: { kind: ["blocked", "done", null][i % 3], since: 1 }, runs: [] }));
+const treeSizes = (tree) => { const o = {}; (function walk(n) { if (n.size) o[n.id] = n.size; (n.children ?? []).forEach(walk); })(tree); return o; };
+
+// The view switch as main.js runs it: `shown` to `view`, the undressed focus file beside it.
+const go = (shown, view, { focus, aside = null, spec = gridSpec(agents(12), "s1") }) => {
+  const from = isGridTree(shown) ? "grid" : "focus";
+  const p = stepPlan({ shown, cur: { scene: "kamino", view: from }, want: { scene: "kamino", view }, plan: view === "grid" ? { spec, sig: "s" } : null, focus, aside });
+  assert.equal(p.error, null);
+  return { tree: p.write, aside: p.aside };
+};
+
+test("every grid on the sheet fits layout.set's 16 levels, and sits between the sidebar and the rail as on the classic layout", (t) => {
+  const builds = {};
+  for (const [name, config] of [["sheet", sheet], ["classic", {}]]) {
+    const h = homes(t, text(SHEET), config);
+    h.build("--scene", "kamino");
+    builds[name] = { shown: read(h.out), focus: read(h.focus) };
+  }
+  const many = agents(12);
+  const specs = {
+    "nine tiles and chips": gridSpec(many, "s1"),
+    "all spaces": gridSpec(many, "s1", [], null, true),
+    "a spotlight and cards": gridSpec(many, "s1", [], "t4"),
+    "one tile": gridSpec(many.slice(0, 1), "s1"),
+    "none": gridSpec([], "s1"),
+  };
+  for (const [name, spec] of Object.entries(specs)) {
+    const { tree } = go(builds.sheet.shown, "grid", { focus: builds.sheet.focus, spec });
+    assert.ok(depth({ layout: tree }) <= 16, `${name}: ${depth({ layout: tree })} deep`);
+    assert.equal(node(tree, "sheet"), null, name);
+    assert.deepEqual(kids(tree, "work-body"), ["sheet-left-margin", "kit-grid", "sheet-right-margin", "rail"], name);
+    const classic = go(builds.classic.shown, "grid", { focus: builds.classic.focus, spec }).tree;
+    for (const id of ["kit-grid", "rail", "status"]) assert.deepEqual(node(tree, id), node(classic, id), `${name}: ${id}`);
+    // Tiled again, from the tree as written and as Herdr hands it back: a column with one child reads back as the child.
+    const again = gridLayout(tree, spec);
+    assert.deepEqual(again, gridLayout(again, spec));
+    const folded = JSON.parse(JSON.stringify(tree));
+    const body = node(folded, "work-body");
+    body.children = body.children.map(function fold(c) { return c.children?.length === 1 ? fold(c.children[0]) : c; });
+    assert.deepEqual(node(gridLayout(folded, spec), "kit-grid"), node(again, "kit-grid"), `${name}, folded`);
+    assert.deepEqual(kids(gridLayout(folded, spec), "work-body"), kids(tree, "work-body"));
+  }
+});
+
+test("the grid on the sheet takes the sheet's share of the row, not the panes' share of the sheet", () => {
+  const base = withKitChrome(withSignals(fromSheet(main(SHEET))));
+  node(base, "sheet").size = { weight: 3 };
+  node(base, "main").size = { weight: 7 };
+  assert.deepEqual(node(gridLayout(base, gridSpec(agents(2), "s1")), "kit-grid").size, { weight: 3 });
+  delete node(base, "sheet").size;
+  assert.equal(node(gridLayout(base, gridSpec(agents(2), "s1")), "kit-grid").size, undefined);
+});
+
+test("from the grid back to focus on the sheet: the sheet, the panes, the files panel as it was, and both views' sizes", (t) => {
+  const h = homes(t, text(SHEET), sheet);
+  h.build("--scene", "kamino");
+  for (const open of [false, true]) {
+    const shown = read(h.out);
+    node(shown, "sidebar").size = { px: 240 };
+    node(shown, "rail").size = { px: 310 };
+    node(shown, "panel").size = { px: 500 };
+    if (open) node(shown, "panel").hidden = false;
+    const focus = read(h.focus);
+    const g = go(shown, "grid", { focus });
+    node(g.tree, "rail").size = { px: 222 };
+    node(g.tree, "tile-t1").size = { weight: 3 };
+    const f = go(g.tree, "focus", { focus, aside: g.aside });
+    assert.deepEqual(f.tree, shown, `the files panel ${open ? "open" : "hidden"}`);
+    const g2 = go(f.tree, "grid", { focus, aside: f.aside });
+    assert.deepEqual(treeSizes(g2.tree), treeSizes(g.tree), "the grid's own rail and tiles");
+  }
+});
+
+test("Herdr's layout changed: on the sheet too, a new main layout is said until the next build", (t) => {
+  const h = homes(t, text(SHEET), sheet);
+  h.build();
+  const changed = () => spawnSync(process.execPath, [MAKE, "--changed", join(h.dir, "main.json"), join(h.kit, "layout-source.json")], { encoding: "utf8" }).stdout.trim();
+  assert.equal(changed(), "");
+  const m = main(SHEET);
+  node(m, "tabs").size = { px: 50 };
+  writeFileSync(join(h.dir, "main.json"), JSON.stringify(m));
+  assert.equal(changed(), "changed");
+  h.build();
+  assert.equal(changed(), "");
+  assert.deepEqual(node(read(h.out), "tabs").size, { px: 50 }, "what scruffy is built from");
+});
+
 test("the focus view on the sheet nests 16 deep at most, Herdr's limit for layout.set's argument", (t) => {
-  const depth = (v) => (v && typeof v === "object" ? 1 + Math.max(0, ...Object.values(v).map(depth)) : 0);
   const h = homes(t, text(SHEET), sheet);
   h.build();
   assert.ok(depth({ layout: read(h.out) }) <= 16);

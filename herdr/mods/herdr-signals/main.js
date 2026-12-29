@@ -42,7 +42,7 @@ import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js"
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend, windowLate } from "./layout.js";
 import { APPLY_PROBLEM, LOOK_KEYS, applyOutcome, validLook } from "./dress.js";
 import { readClicks } from "./clicks.js";
-import { readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
+import { heldSizes, readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
 import { readAppearance, setAppearance, setLayoutOption } from "./appearance.js";
 import { RAIL_BUTTON, layoutChoices, railShown } from "./options.js";
 import { OTHER_KEYS, configChanged, configNote, readKeyList, reloadConfig, unknownKeys, unknownProblem, validArrowMode, valueProblem } from "./config.js";
@@ -1118,6 +1118,13 @@ export default class Signals extends View {
     }
   }
 
+  // The focus shape as install last wrote it: a rebuild (look.base, an add-on) changes it without Herdr's layout
+  // changing. A file that is missing or caught half-written leaves the one read before.
+  async rereadFocus() {
+    const tree = await readFocus(`${home()}/.config/herdr-kit`, readTextFile);
+    if (tree) { this.focusTree = tree; this.focusFallback = false; }
+  }
+
   // ctx/<terminal>, or ctx/bg-<session> for a background session: context remaining, whole percent. Missing or junk: unknown.
   async reloadCtx() {
     const ctx = {};
@@ -1825,7 +1832,13 @@ export default class Signals extends View {
     const pending = new Set(this.writtenTheme ? ["state"] : ["state", "layout"]);
     const state = read(`.state/${name}.json`).finally(() => pending.delete("state"));
     const layoutFile = this.writtenTheme ? null : read(`${name}.json`).finally(() => pending.delete("layout"));
-    const files = Promise.all([state, layoutFile]);
+    const reads = [state, layoutFile];
+    // Going back to focus writes the focus file's tree, so it is read afresh.
+    if (shared("kit.viewWant") === "focus") {
+      pending.add("focus");
+      reads.push(this.rereadFocus().finally(() => pending.delete("focus")));
+    }
+    const files = Promise.all(reads);
     let timer;
     const timeout = new Promise((resolve) => {
       const arm = () => {
@@ -1923,6 +1936,8 @@ export default class Signals extends View {
     const fileTheme = has ? recordTheme({ written: this.writtenTheme, fileText, shown, stateTheme: clicks.theme }) : null;
     if (fileTheme) this.writtenTheme = fileTheme;
     const cur = { scene: has ? sceneOfTree({ theme: fileTheme }) : null, view: has ? (isGridTree(shown) ? "grid" : "focus") : null };
+    // Asked for while the files were being read, without the focus file: read them again, with it.
+    if (cur.view === "grid" && viewWant === "focus" && files.length < 3) { this.again = true; return; }
     this.publishConfigKeys();
     const want = wantStep({ shown: name, ...cur, sceneWant, viewWant, stateTheme: clicks.theme, fileTheme });
     // The scene file is named but gave no scene (missing, bad, or gone since a scene of it was shown): a tree
@@ -1983,7 +1998,7 @@ export default class Signals extends View {
       if (plan.leave) { setShared("kit.viewWant", "focus"); this.again = true; return; }
     }
     const p = stepPlan({
-      shown, cur, want, plan, clicks: clicks.nodes, focus: this.focusTree, main: this.mainNode, aside: this.clicksAside,
+      shown, cur, want, plan, clicks: clicks.nodes, focus: this.focusTree, main: this.mainNode, aside: heldSizes(this.clicksAside, this.sizes),
       gridSig: this.gridSig, look: this.look, light, name, failedKey: this.applyFailed ?? null, stateTheme: clicks.theme, sceneWant, fileTheme, pin,
     });
     let shownNow = shown;

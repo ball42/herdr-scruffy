@@ -299,7 +299,7 @@ export function landStep(pick, st, mem) {
 const LAND_AFTER_TILE = 2;
 
 /**
- * Returns a copy of `base` whose `main` node holds the grid for `spec` in a `kit-grid` node. Tiles and
+ * Returns a copy of `base` with the grid for `spec` in a `kit-grid` node where `main` was. Tiles and
  * rows keep the `size` they have in `base` (matched by id), so a tile the user
  * resized survives a re-tile.
  */
@@ -316,13 +316,17 @@ export function gridLayout(base, spec) {
   // The grid node takes main's place rather than sitting inside it, and a
   // tile header's props is its bare address: Herdr refuses a layout.set
   // argument nested more than 16 levels deep (tests/grid.test.js pins it).
-  const keep = main.size;
-  for (const k of Object.keys(main)) delete main[k];
-  main.id = "kit-grid";
-  if (keep) main.size = keep;
+  // On Herdr's newer main layout main is in the "sheet" with the panel. With the panel gone the
+  // grid takes the sheet's place, one level up, or it would be 17 deep (tests/sheet-base.test.js).
+  const sheet = find(out, "sheet");
+  const slot = sheet?.children?.length === 1 && sheet.children[0] === main ? sheet : main;
+  const keep = slot.size;
+  for (const k of Object.keys(slot)) delete slot[k];
+  slot.id = "kit-grid";
+  if (keep) slot.size = keep;
   if (!spec.tiles.length) {
-    main.type = "block";
-    main.content = { mod: "kit-rail" };
+    slot.type = "block";
+    slot.content = { mod: "kit-rail" };
     return out;
   }
   const rows = [];
@@ -335,9 +339,9 @@ export function gridLayout(base, spec) {
   if (spec.chips.length) {
     rows.push({ id: "grid-chips", type: "block", size: { px: 30 }, content: { mod: "kit-rail", props: { compact: true } } });
   }
-  main.type = "column";
-  main.children = rows;
-  restore(main, kept);
+  slot.type = "column";
+  slot.children = rows;
+  restore(slot, kept);
   return out;
 }
 
