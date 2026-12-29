@@ -12,7 +12,11 @@ import { withOptions } from "./options.js";
 const CLEAR = "#00000000";
 export const DEFAULT_LOOK = { terminal_opacity: 0.45 };
 
+/** What install builds the layout from: the classic shape, or Herdr's newer main layout (scripts/sheet-base.js). */
+const BASES = ["classic", "sheet"];
+
 const LOOK_CHECKS = {
+  base: (v) => BASES.includes(v),
   // A picture path; "", null or false turns the wallpaper off (wallpaper.js wallFor).
   wallpaper: (v) => typeof v === "string" || v === null || v === false,
   // The light-mode picture; "" means none (scripts/wallpaper.sh deletes it).
@@ -41,7 +45,10 @@ export function validLook(look) {
   for (const [k, ok] of Object.entries(LOOK_CHECKS)) {
     if (!Object.prototype.hasOwnProperty.call(look, k)) continue;
     if (ok(look[k])) out[k] = look[k];
-    else problems.push(`⚠ look.${k} ${(JSON.stringify(look[k]) ?? String(look[k])).slice(0, 16)}: default used`);
+    else {
+      const said = (JSON.stringify(look[k]) ?? String(look[k])).slice(0, 16);
+      problems.push(k === "base" ? `⚠ look.base ${said} isn't "classic" or "sheet": classic used` : `⚠ look.${k} ${said}: default used`);
+    }
   }
   return { look: out, problems };
 }
@@ -64,6 +71,15 @@ function find(n, id) {
 export function dress(tree, { scene, light = false, look = {}, clicks = {} }) {
   if (!activeScenes()[scene]) throw new Error(`unknown scene: ${scene}`);
   const out = JSON.parse(JSON.stringify(tree));
+  // On Herdr's newer main layout the panes sit in a filled, rounded sheet. The kit's are cards with gaps, so what is
+  // behind them is the layout's own background: the picture, or the plain colour without one.
+  const sheet = find(out, "sheet");
+  if (sheet) {
+    delete sheet.background;
+    delete sheet.corners;
+    const panes = find(sheet, "main");
+    if (panes) delete panes.background;
+  }
   const wallpaper = wallFor(look, light, scene);
   if (wallpaper) {
     const { terminal_opacity: opacity } = { ...DEFAULT_LOOK, ...look };

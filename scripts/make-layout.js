@@ -31,7 +31,8 @@
 // the existing file, with or without --from scruffyherdr.
 // The existing file's root link_handlers carries over when it is an array of strings, and its
 // terminal_menu and toast when each is a non-empty string; without a toast it gets kit-toast ("toast" names Herdr's own).
-// The config's optional "look" key overrides the defaults in herdr-signals/dress.js.
+// The config's optional "look" key overrides the defaults in herdr-signals/dress.js. Its "base" picks the shape the
+// build starts from: "classic" (the default) or "sheet", Herdr's newer main layout (sheet-base.js).
 // Its optional "addons" list names add-on mods (docs/addons.md): each one
 // present under <layouts dir>/../mods gets a 0-px block beside the strip.
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -45,6 +46,7 @@ import { readSizes } from "../herdr/mods/herdr-signals/sizes.js";
 import { canonical, layoutChanged } from "../herdr/mods/herdr-signals/layout.js";
 import { addonBlocks, withAddons } from "../herdr/mods/herdr-signals/addons.js";
 import { kitKeys } from "./merge-config.js";
+import { fitClicks, fromSheet, isSheetMain } from "./sheet-base.js";
 import { DEFAULT_STRIP_PX } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 export const SIGNALS_PROPS = (scenes) => ({ layout: KIT_LAYOUT, scenes });
@@ -105,6 +107,8 @@ export function withKitChrome(layout) {
   if (sidebar) sidebar.size = { px: 200 };
   const spaces = find(out, "spaces");
   if (spaces?.content?.mod === "spaces") spaces.content = { ...spaces.content, mod: "kit-spaces" };
+  // Herdr's newer main layout draws the whole sidebar with one mod, a part a block.
+  else if (spaces?.content?.mod === "sheet-side" && spaces.content.props?.part === "spaces") spaces.content = { mod: "kit-spaces" };
   const bar = find(out, "status-bar");
   if (bar?.content?.mod === "workspace-status") bar.content = { ...bar.content, mod: "kit-tabs", props: { ...bar.content.props, status: true } };
   return out;
@@ -311,8 +315,10 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   const { look, problems } = validLook(isObj(config) ? config.look : undefined);
   for (const p of problems) console.error(`warning: ${p}`);
   const live = JSON.parse(readFileSync(src, "utf8"));
-  const main = buildBase(live, JSON.parse(readFileSync(CLASSIC_MAIN, "utf8")));
-  if (main !== live) console.log("Herdr's main layout has no status row (Herdr 0.1.19 and later): built from the classic shape");
+  const onSheet = look.base === "sheet" && isSheetMain(live);
+  const main = onSheet ? fromSheet(live) : buildBase(live, JSON.parse(readFileSync(CLASSIC_MAIN, "utf8")));
+  if (look.base === "sheet" && !onSheet) console.log(`look.base is "sheet", but this Herdr's main layout isn't the newer shape: built the classic way`);
+  else if (!onSheet && main !== live) console.log("Herdr's main layout has no status row (Herdr 0.1.19 and later): built from the classic shape");
   let base = withSignals(main, scenesPath ? SIGNALS_PROPS(scenesPath) : null);
   try {
     base = withKitChrome(base);
@@ -357,14 +363,15 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   // the kit file and its .state; on a first migration (no kit file yet), the
   // old layout's instead, with a -grid one's focus sibling beneath it. Every
   // source is only read; layouts/.state belongs to Herdr.
-  const saved = cfg ? readSizes(readText(sizesPath(cfg))).focus : {};
+  // Each may be from a build on the other base (look.base).
+  const saved = fitClicks(cfg ? readSizes(readText(sizesPath(cfg))).focus : {}, onSheet);
   const fileClicks = (name, grid) => {
     const tree = readJson(join(dir, `${name}.json`));
-    return carriedClicks(isObj(tree) ? tree : null, readText(join(dir, ".state", `${name}.json`)), grid);
+    return fitClicks(carriedClicks(isObj(tree) ? tree : null, readText(join(dir, ".state", `${name}.json`)), grid), onSheet);
   };
   let clicks;
   if (isObj(existing) || from === null) {
-    clicks = mergeClicks(saved, carriedClicks(isObj(existing) ? existing : null, readText(join(dir, ".state", `${existingName}.json`))));
+    clicks = mergeClicks(saved, fitClicks(carriedClicks(isObj(existing) ? existing : null, readText(join(dir, ".state", `${existingName}.json`))), onSheet));
   } else {
     // Part 1 wrote kept clicks into the old files, and layout.set deletes .state, so read both.
     const old = legacyView(from);
