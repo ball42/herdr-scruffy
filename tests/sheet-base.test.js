@@ -103,13 +103,14 @@ test("sheet builds from Herdr's newer main: the status row, kit-spaces, the rail
   assert.deepEqual(node(out, "status").size, { px: 28 });
   assert.deepEqual(kids(out, "status"), ["status-bar", "signals"]);
   assert.deepEqual(node(out, "status-bar").content, { mod: "kit-tabs", props: { status: true } });
-  assert.deepEqual(node(out, "spaces").content, { mod: "kit-spaces" });
-  assert.equal(node(out, "agents").hidden, true);
+  assert.deepEqual(kids(out, "sidebar"), ["sidebar-top", "sidebar-lists", "sidebar-footer"]);
+  for (const [id, part] of [["sidebar-top", "top"], ["spaces", "spaces"], ["sidebar-footer", "foot"]]) assert.deepEqual(node(out, id).content, { mod: "kit-spaces", props: { part } });
+  assert.deepEqual(kids(out, "sidebar-lists"), ["spaces"], "Herdr's agents list is gone, not hidden: the rail is the list");
+  assert.equal(node(out, "sidebar-top").window_drag, true);
   assert.deepEqual(kids(out, "work-body"), ["sheet-left-margin", "sheet", "sheet-right-margin", "rail"]);
   assert.deepEqual(kids(out, "sheet"), ["main", "panel"]);
   assert.deepEqual(node(out, "tabs").content, { mod: "kit-tabs" });
-  // Herdr's own for now: the sidebar's top row and foot.
-  for (const id of ["sidebar-top", "sidebar-footer"]) assert.equal(node(out, id).content.mod, "sheet-side");
+  assert.doesNotMatch(JSON.stringify(out), /"mod":"sheet-/, "none of Herdr's sheet mods is left");
   assert.equal(read(join(h.kit, "layout-source.json")).id, "root", "Herdr's own main is still recorded");
 });
 

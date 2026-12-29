@@ -153,6 +153,7 @@ With `run_cards` on, a command an agent leaves you is a card with a Run button. 
   - Under each name, a 24-bar line shows the space's Claude Code turns per hour over the last day, the current hour bright. It comes from config `activity_command`, read every 3 minutes, and is off until that is set. Hover a bar for its hour and count. A space with no turns today dims and reads `quiet today`.
   - Its glass, edge and letters take the scene's colours, and the current space has an accent bar.
   - As the sidebar narrows, a row gives up its activity line first, then its ahead/behind counts, then its repo and branch, and cuts the space's name only after all are gone. Below 160px it turns into a rail of each space's avatar and state, with the name on hover.
+  - On Herdr's newer layout (`look.base` in [Config](settings.md#config), not finished) it draws the sidebar's top and foot too: a button that folds the sidebar to the rail and opens it again, Search or run, the machine you're on with Herdr's machine menu behind it, and Settings, with a dot when a Herdr update is ready or available. Hovering the button says which.
   - A row you drag wears a dashed outline, and a line shows where it will land.
   - Every space, machine and button in it has a spoken name with its state ("garden-log, needs you, current space"). So has the tab bar: each tab ("docs, done, snoozed"), its ✕ ("Close docs") and each button ("Files panel, open"). In share mode a spoken name is the placeholder on screen.
 
@@ -173,7 +174,8 @@ With `run_cards` on, a command an agent leaves you is a card with a Run button. 
   - **Not masked**: what a terminal or a README tab itself shows, and the parts of Herdr that a layout can't replace or that hold a name only now and then:
     - the command palette (names you gave a layout or a theme) and Herdr's Settings (your machines);
     - the box Rename opens from a key, the palette or a terminal's right-click menu, and that menu's `Send back to …` row;
-    - the worktree dialogs in the `+` menu, `Add machine`, the `Go to…` picker behind the sidebar's search button, a sub-agent's peek window, and what Herdr asks before it closes something.
+    - the worktree dialogs in the `+` menu, `Add machine`, the `Go to…` picker behind the sidebar's search button, a sub-agent's peek window, and what Herdr asks before it closes something;
+    - on Herdr's newer layout (`look.base`), the machine menu at the sidebar's foot, which is Herdr's own and lists your machines by name. Its button says `Another computer`, and that the menu shows names.
     - An overlay's or add-on's own dialogs are up to it. The `◍ sharing` button's tooltip says that Herdr's own menus and boxes may still show names.
   - Agents are `Agent 1`, `Agent 2` ... in rail order (so they stay put), spaces are `space A`, `space B` ... in the order they first appear (one with no agent takes a letter after them), and tab pills are their agent's placeholder or `Tab N`.
   - Masked on a card: its name, the hint line (ticket, PR state, add-on badge and its link), PR numbers and links, the question or permission it asks, a done agent's closing question and reply peek, a working agent's tool line, and each ask's text. Run cards hide their labels, commands and previews; ▶ Run and Copy still use the real command.

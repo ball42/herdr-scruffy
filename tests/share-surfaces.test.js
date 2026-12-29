@@ -92,6 +92,20 @@ test("the spaces list: the rail's placeholders, a letter for each, and no repo, 
   }
 });
 
+test("the sidebar's foot on the newer layout: the machine picker says another computer, wide and folded", () => {
+  for (const width of [420, 76]) {
+    const got = hides(`the foot at ${width}px`, (share) => {
+      stage(share, { part: "foot" });
+      host.layout = { id: "root", children: [{ id: "sidebar", size: { px: width } }] };
+      host.spaces = [{ id: "s1", name: "Zqspace1", active: true, machine: "zqmac", tabs: [], folder: "/w/s1" }];
+      const v = new Spaces();
+      v.init({}, cxOf());
+      return v.render(cxOf());
+    });
+    assert.ok(got.some((x) => x.startsWith("Machine: Another computer")), got.join(" | "));
+  }
+});
+
 test("the spaces list while sharing: the login command isn't shown, and Copy still copies the real one", () => {
   const v = sidebar(true, 420);
   const el = v.render(cxOf());

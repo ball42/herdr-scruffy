@@ -118,6 +118,25 @@ test("the sidebar's spaces list: names, branches, counts, headers and notes", ()
   });
 });
 
+test("the sidebar's top row and foot on the newer layout, sharing or not, and Search over its list", () => {
+  eachBar((t, scene, where, layout, behind) => {
+    for (const share of [false, true]) for (const [part, platform] of [["top", "linux"], ["foot", "macos"], ["spaces", "macos"]]) {
+      stage(t, scene, layout);
+      layout.children[0].size.px = 260;
+      host.props = { part };
+      host.window = { platform };
+      host.keys = [{ section: "global", keys: "cmd-shift-p", action: "app.palette" }];
+      host.shared["kit.share"] = share;
+      host.spaces = [{ id: "a", name: "alpha", active: true, machine: "studio", tabs: [], folder: "/w/a" }];
+      host.updates = { app: { ready: "0.1.22" }, mode: "auto" };
+      const v = new Spaces();
+      v.init({}, cxOf());
+      const want = { top: ["Search or run"], foot: [share ? "Another computer" : "studio"], spaces: ["Search or run", "⇧⌘P", "Spaces"] };
+      reads(v.render(cxOf()), behind("sidebar"), t, `${where}, ${part}`, want[part]);
+    }
+  });
+});
+
 test("a sidebar row while it is dragged: an outline marks it, and its words read as they did", () => {
   const find = (el, id) => { for (const [, ...a] of el?.calls ?? []) for (const x of a.flat()) if (Array.isArray(x?.calls)) { if (last(x, "id") === id) return x; const hit = find(x, id); if (hit) return hit; } return null; };
   eachBar((t, scene, where, layout, behind) => {
