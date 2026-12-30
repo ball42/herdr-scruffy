@@ -41,7 +41,7 @@ import { ClickGuard } from "./click-guard.js";
 import { SAVE_STOPPED, failedStamps, stopRuns, stoppedArgs } from "./stopped.js";
 import { LAYOUT_NOTE, layoutChanged, recoveredAppend, windowLate } from "./layout.js";
 import { APPLY_PROBLEM, LOOK_KEYS, applyOutcome, validLook } from "./dress.js";
-import { readClicks } from "./clicks.js";
+import { liveClicks, readClicks } from "./clicks.js";
 import { heldSizes, readSizes, replaySizes, seedAside, sizesRecord, sizesText } from "./sizes.js";
 import { readAppearance, setAppearance, setLayoutOption } from "./appearance.js";
 import { RAIL_BUTTON, layoutChoices, railShown } from "./options.js";
@@ -1905,7 +1905,8 @@ export default class Signals extends View {
    * wantStep), else keep the shown tree dressed as its scene for this
    * appearance and the grid tiled; then publish kit.scene and kit.view.
    * Herdr deletes layouts/.state/<layout>.json on every layout.set, so the
-   * user's clicks are read first and dressed into the tree. After a failure it
+   * user's clicks are read first and dressed into the tree. That file can be
+   * behind the window, whose own sizes win (clicks.js liveClicks). After a failure it
    * stays quiet until the layout, appearance, scene, view or tiling changes.
    */
   async applyStep(cx, pass) {
@@ -1931,7 +1932,8 @@ export default class Signals extends View {
     const has = onKit && shown !== null && typeof shown === "object";
     const sceneWant = shared("kit.sceneWant") ?? null;
     const viewWant = shared("kit.viewWant") ?? null;
-    const clicks = readClicks(text);
+    const saved = readClicks(text);
+    const clicks = { ...saved, nodes: liveClicks(saved.nodes, shown) }; // the file can be behind the window
     // layout() merges a pick from .state into its tree, so the file's own theme is what we last wrote (or the file read).
     const fileTheme = has ? recordTheme({ written: this.writtenTheme, fileText, shown, stateTheme: clicks.theme }) : null;
     if (fileTheme) this.writtenTheme = fileTheme;

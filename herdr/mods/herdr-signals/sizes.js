@@ -1,7 +1,8 @@
 // Panel sizes per view, kept in ~/.config/herdr-kit/sizes.json as
 // { "focus": {id: {size, ...}}, "grid": {...} }. herdr-signals writes it
 // whenever it writes a view (Herdr's .state goes on every layout.set, and a
-// reload loses what herdr-signals held in memory); make-layout reads the
+// reload loses what herdr-signals held in memory; and that file can be behind
+// the window, so clicks.js liveClicks takes sizes from the shown tree); make-layout reads the
 // focus entry when it rebuilds. Pure.
 
 import { treeClicks } from "./view.js";

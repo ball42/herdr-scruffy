@@ -27,7 +27,7 @@ const CHOICES = {
     choices: [["round", "Round"], ["slight", "Slight"], ["square", "Square"]],
     set: { slight: pane("radius", 4), square: pane("radius", 0) },
   },
-  // The newer layout's alone (look.base "sheet"): kit-spaces and kit-tabs read it (their sidebar.js), so there is no `set`.
+  // The newer layout's alone (config look.base): kit-spaces and kit-tabs read it (their sidebar.js), so there is no `set`.
   sidebar_button: {
     node: "sidebar-top", label: "Sidebar button", description: "What the button at the top of the sidebar does. Hidden, a button in the tab bar brings it back.", default: "rail",
     choices: [["rail", "Fold to a rail"], ["hide", "Hide"]],

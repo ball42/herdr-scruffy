@@ -3,12 +3,13 @@
 // twin suns (flaring once), a done tab a blue outline and a check. A block with
 // {status: true} is the status bar at the bottom left instead (status.js), and a
 // popup with {hidden: [...]} the list of tabs out of view (menu-view.js). This
-// file, status.js, overflow.js, menu-view.js and sidebar.js derive from Herdr's
+// file, status.js, drag.js, overflow.js, menu-view.js and sidebar.js derive from Herdr's
 // mods, under the Apache License 2.0 (LICENSE beside this file).
 import { View, div, svg, image } from "gpui-kit";
 import { ScrollHandle, h_flex } from "gpui-base";
 import { barTheme, tintOf } from "./bars.js";
 import { BLUE, Flares, ORANGE, maskModel, sayToast, shareMenu, useTheme, mark, snoozeGlyph } from "./look.js";
+import { dragged, dropAt } from "./drag.js";
 import { HiddenTabs, listSpec } from "./menu-view.js";
 import { NONE, countWords, hiddenTabs, needsWords } from "./overflow.js";
 import { changeMode, showSidebar, sidebarGone, sidebarMode } from "./sidebar.js";
@@ -48,6 +49,9 @@ export default class Tabs extends View {
     this.shown = []; // the ids drawn, in order
     this.told = shared("kit.tabShow")?.at ?? null;
     this.pressed = null; // the id of the tab the pointer went down on
+    this.from = null; // where it went down, in the window
+    this.dragging = false; // it has moved since, further than a click does
+    this.over = null; // the id of the tab a dragged one would land by
     this.flares = new Flares();
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.held = false; // sharing holds the side panel closed
@@ -155,6 +159,38 @@ export default class Tabs extends View {
     this.measure(cx);
   }
 
+  /** Where a drag is now, on every move of the pointer in the window. `e` is against the tabs' own box. */
+  drag(e, cx) {
+    if (this.pressed === null) return;
+    if (e.pressed_button !== "left") { this.endDrag(cx); return; } // let go outside the window
+    if (!this.dragging && !dragged(this.from ?? e.position, e.position)) return;
+    const zoom = settings().zoom || 1;
+    const over = dropAt({
+      ids: this.shown, widths: this.widths, gap: TAB_GAP, offset: this.scroll.offset().x, view: this.scroll.viewport_size().width,
+      height: e.bounds.height / zoom, x: e.local_position.x / zoom, y: e.local_position.y / zoom,
+    });
+    if (this.dragging && over === this.over) return;
+    this.dragging = true;
+    this.over = over;
+    cx.notify();
+  }
+
+  endDrag(cx) {
+    this.pressed = this.from = this.over = null;
+    if (this.dragging) cx.notify();
+    this.dragging = false;
+  }
+
+  /** The button came up: a dragged tab lands where the mark was, or nowhere. The window or the tab may hear of it first. */
+  drop(cx, id = this.over) {
+    const { pressed } = this;
+    this.endDrag(cx);
+    const tabs = spaces().find((p) => p.active)?.tabs ?? [];
+    const at = tabs.findIndex((c) => c.id === id);
+    // Pressed is null when the press never came: it closed a menu, or the view had just changed.
+    if (pressed !== null && pressed !== id && at >= 0 && tabs.some((c) => c.id === pressed)) run("tab.move", { id: pressed, index: at + 1 });
+  }
+
   render(cx) {
     if (props()?.status) return statusBar(shared("kit.share") === true);
     const root = layout();
@@ -173,6 +209,7 @@ export default class Tabs extends View {
     this.shown = shown.map(c => c.id);
     for (const id of this.widths.keys()) if (!this.shown.includes(id)) this.widths.delete(id);
     const stop = (_e, cx) => cx.stop_propagation();
+    const fromAt = this.dragging ? shown.findIndex(c => c.id === this.pressed) : -1;
     const button = (id, say, label, action) => spokenButton(div().id(id), say).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     const item = (c, i) => {
@@ -185,15 +222,11 @@ export default class Tabs extends View {
         .bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
         .on_size_change((size, cx) => this.sized(cx, c.id, size.width))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count !== 2) return;
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.endDrag(cx); if (e.click_count !== 2) { this.pressed = c.id; this.from = e.position ?? null; return; }
           if (share) notify({ title: "Renaming waits while you share", body: "Herdr's box would show the tab's real name.", level: "info" });
           else run("tab.rename", { id: c.id });
         })
-        .on_mouse_up("left", () => {
-          const from = this.pressed; this.pressed = null;
-          // Null when the press never came: it closed a menu, or the view had just changed.
-          if (from !== null && from !== c.id && shown.some(x => x.id === from)) run("tab.move", { id: from, index: i + 1 });
-        })
+        .on_mouse_up("left", (_e, cx) => this.drop(cx, this.dragging ? this.over : c.id))
         // A click, not the button coming up: a screen reader's press is a click too. A drag onto another tab is none.
         .on_click(() => run("tab.select", { id: c.id }))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay(share ? shareMenu("tab", { id: c.id, space: space.id }) : { mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
@@ -204,7 +237,12 @@ export default class Tabs extends View {
         .when(Boolean(kind) && !sleeping, el => el.child(mark(kind, pulse)))
         .when(Boolean(kind) && sleeping, el => el.child(snoozeGlyph(t.dim)))
         .when(c.active, el => el.child(spokenButton(div().id(`close-${c.id}`), `Close ${name}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))
-        .child(this.flares.overlay(c.id, { l: 8, r: 8, y: 3 }));
+        .child(this.flares.overlay(c.id, { l: 8, r: 8, y: 3 }))
+        // Picked up: a dashed outline, as on a space in the sidebar. A fade would take its words under 4.5:1.
+        .when(fromAt === i, el => el.child(div().id("tab-dragged").absolute().inset_0().rounded(6).border_1().border_dashed().border_color(t.foreground)))
+        // Where it will land: a line at that side of this tab, taller than the tab.
+        .when(fromAt >= 0 && fromAt !== i && this.over === c.id, el => el.child(div().id("tab-lands").absolute().top(-5).bottom(-5).w(3).rounded(2).bg(t.foreground)
+          .when(fromAt < i, line => line.right(0)).when(fromAt > i, line => line.left(0))));
     };
     // How many tabs are out of view on a side, and how many of them need you; a click lists them.
     const more = (side) => {
@@ -245,13 +283,14 @@ export default class Tabs extends View {
         .when(share, el => el.tooltip(heldPanel(id).title).child("◍")).when(!share, el => el.child(svg(icon).size(14))).child(label);
     };
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
-      .on_mouse_up("left", () => { this.pressed = null; })
+      .on_mouse_up("left", (_e, cx) => { if (this.dragging) this.drop(cx); else this.endDrag(cx); })
       .on_scroll_wheel((e, cx) => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); this.measure(cx); })
       .when(sidebarGone(root), el => el.child(button("sidebar-show", "Sidebar, hidden: show it", svg("mods/workspace-chrome/sidebar.svg").size(15), showSidebar).tooltip("Show the sidebar")))
       .child(h_flex().id("tab-room").flex_1().min_w(0).h_full().items_center().gap(4)
         .on_size_change((size, cx) => { this.room = size.width / (settings().zoom || 1); this.measure(cx); cx.notify(); })
         .when(moreLeft !== null, el => el.child(moreLeft))
         .child(h_flex().id("tab-scroll").role("tab_list").accessibility_label("Tabs").flex_1().min_w(0).h_full().items_center().gap(TAB_GAP).overflow_x_scroll().track_scroll(this.scroll)
+          .on_window_mouse_move((e, cx) => this.drag(e, cx)).on_window_mouse_up("left", (_e, cx) => { if (this.dragging) this.drop(cx); })
           .on_size_change((_size, cx) => this.sized(cx)).children(shown.map(item)))
         .when(moreRight !== null, el => el.child(moreRight)))
       .child(button("tab-new", "New tab, agent or space", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
