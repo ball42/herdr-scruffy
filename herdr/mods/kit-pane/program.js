@@ -1,6 +1,6 @@
 // The header's colours: a theme whose every word reads on it. Usually its fill is the theme's background; over a
 // full-screen program (btop, vim) Herdr gives it the program's solid background (PaneInfo.program_background), which
-// can be any colour at all. Pure.
+// can be any colour at all. kit-pane's copy is the source; kit-tabs holds the same file for the tab that joins its pane (tests/look.test.js). Pure.
 import { flat, isLight, quietInk } from "./look.js";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;

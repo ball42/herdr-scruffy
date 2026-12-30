@@ -118,7 +118,7 @@ test("the rail is shown unless the choice or Herdr's own click hides it", () => 
   node(t, "rail").hidden = true;
   assert.equal(railShown(t, { rail: "show" }), false);
   assert.equal(railShown({ id: "root" }, {}), true, "no rail to miss");
-  assert.deepEqual(layoutChoices(null), { rail: "show", strip: "full" });
+  assert.deepEqual(layoutChoices(null), { panes: "cards", rail: "show", strip: "full" });
 });
 
 // The running strip.

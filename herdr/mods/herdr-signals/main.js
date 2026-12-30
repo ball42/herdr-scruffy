@@ -226,6 +226,7 @@ export default class Signals extends View {
     this.railOrder = null; // rail-order.js's state, once rail-order.json is read
     this.railOrderCfg = "spaces"; // config rail_order, checked
     this.railHeld = null; // rail-order.js's hold on the open card's row
+    this.panes = null; // Settings, Look, Panes, as last seen
     this.railCard = null; // the open card's address, as last seen
     this.reachAt = null; // when cmd-shift-r was pressed with the rail hidden, while it waits for it
     this.keyOrder = null; // what setAgentOrder last got, as JSON
@@ -414,6 +415,9 @@ export default class Signals extends View {
         // Its own try: a landing that throws must not take the picker's rows with it.
         try { if (shared("kit.land")) this.landKeyboard(Date.now()); } catch (e) { console.log(`herdr-signals: landing failed (${e})`); }
         if (this.reachAt) this.handRail(Date.now());
+        // Panes picked in Settings, Look: laid now, not at the next poll.
+        const { panes } = layoutChoices(this.chosen());
+        if (panes !== this.panes) { if (this.panes !== null) this.kick(cx); this.panes = panes; }
         if (shared("kit.rotateWant")) { this.chooseRotate(); cx.notify(); }
         if (shared("kit.railOrderWant")) this.chooseRailOrder();
         else this.dropOrderNote();
@@ -2001,7 +2005,7 @@ export default class Signals extends View {
     }
     const p = stepPlan({
       shown, cur, want, plan, clicks: clicks.nodes, focus: this.focusTree, main: this.mainNode, aside: heldSizes(this.clicksAside, this.sizes),
-      gridSig: this.gridSig, look: this.look, light, name, failedKey: this.applyFailed ?? null, stateTheme: clicks.theme, sceneWant, fileTheme, pin,
+      gridSig: this.gridSig, look: this.look, light, name, failedKey: this.applyFailed ?? null, stateTheme: clicks.theme, sceneWant, fileTheme, pin, panes: layoutChoices(this.chosen()).panes,
     });
     let shownNow = shown;
     let retiled = false;

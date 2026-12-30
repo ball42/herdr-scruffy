@@ -175,7 +175,7 @@ test("the bar's first draw moves no sidebar, under Herdr's check neither", () =>
 test("Sidebar button is a choice of the newer layout alone", () => {
   assert.equal(built(false).options.sidebar_button, undefined);
   const { options } = built(true);
-  assert.deepEqual(Object.keys(options), ["pane_gaps", "pane_corners", "sidebar_button", "rail", "strip"]);
+  assert.deepEqual(Object.keys(options), ["panes", "pane_gaps", "pane_corners", "sidebar_button", "rail", "strip"]);
   assert.deepEqual(options.sidebar_button.choices, [{ value: "rail", label: "Fold to a rail" }, { value: "hide", label: "Hide" }]);
   assert.equal(options.sidebar_button.default, "rail");
   assert.equal(options.sidebar_button.set, undefined);

@@ -47,6 +47,7 @@ import { canonical, layoutChanged } from "../herdr/mods/herdr-signals/layout.js"
 import { addonBlocks, withAddons } from "../herdr/mods/herdr-signals/addons.js";
 import { kitKeys } from "./merge-config.js";
 import { fitClicks, fromSheet, isSheetMain } from "./sheet-base.js";
+import { layoutChoices } from "../herdr/mods/herdr-signals/options.js";
 import { DEFAULT_STRIP_PX } from "../herdr/mods/herdr-signals/strip-fit.js";
 
 export const SIGNALS_PROPS = (scenes) => ({ layout: KIT_LAYOUT, scenes });
@@ -397,8 +398,10 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
     clicks = mergeClicks(saved, sibling ? fileClicks(sibling, false) : {}, fileClicks(from, grid));
   }
   if (clicks.signals?.size?.px === OLD_STRIP_PX) delete clicks.signals.size;
+  // The panes as chosen in Settings, Look, which Herdr keeps beside layouts/ (read only); herdr-signals lays a later choice.
+  const { panes } = layoutChoices(readJson(join(dir, "..", "settings.json"))?.layouts?.[KIT_LAYOUT]);
   // Herdr's root link_handlers (the link mods it added, in the user's order), terminal_menu and toast survive the rewrite.
-  writeFileSync(dst, JSON.stringify(dress(withRootFields({ ...base, ...TOAST }, existing), { scene, light: false, look, clicks }), null, 2) + "\n");
+  writeFileSync(dst, JSON.stringify(dress(withRootFields({ ...base, ...TOAST }, existing), { scene, light: false, look, clicks, panes }), null, 2) + "\n");
   console.log(`wrote ${dst} (${activeScenes()[scene].label})`);
   setActiveScenes(null);
   if (cfg) {

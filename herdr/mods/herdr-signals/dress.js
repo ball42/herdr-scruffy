@@ -8,6 +8,7 @@ import { GLASS_AREAS, glassStrength, glassTint } from "./glass.js";
 import { keepClicks } from "./clicks.js";
 import { canonical } from "./layout.js";
 import { withOptions } from "./options.js";
+import { layPanes } from "./panes.js";
 
 const CLEAR = "#00000000";
 export const DEFAULT_LOOK = { terminal_opacity: 0.45 };
@@ -67,12 +68,13 @@ function find(n, id) {
  * A copy of `tree` dressed as `scene` for this appearance, with `clicks`
  * (node id -> fields, from readClicks) laid over it last so a user's size
  * beats any default. `look` is config `look`; an empty wallpaper keeps Herdr's own look.
+ * `panes` is what is chosen in Settings, Look, Panes (panes.js).
  */
-export function dress(tree, { scene, light = false, look = {}, clicks = {} }) {
+export function dress(tree, { scene, light = false, look = {}, clicks = {}, panes = "cards" }) {
   if (!activeScenes()[scene]) throw new Error(`unknown scene: ${scene}`);
   const out = JSON.parse(JSON.stringify(tree));
-  // On Herdr's newer main layout the panes sit in a filled, rounded sheet. The kit's are cards with gaps, so what is
-  // behind them is the layout's own background: the picture, or the plain colour without one.
+  // On Herdr's newer main layout the panes sit in a filled, rounded sheet. What is
+  // behind the kit's is the layout's own background: the picture, or the plain colour without one.
   const sheet = find(out, "sheet");
   if (sheet) {
     delete sheet.background;
@@ -81,6 +83,7 @@ export function dress(tree, { scene, light = false, look = {}, clicks = {} }) {
     if (panes) delete panes.background;
   }
   const wallpaper = wallFor(look, light, scene);
+  layPanes(out, { panes, picture: Boolean(wallpaper) });
   if (wallpaper) {
     const { terminal_opacity: opacity } = { ...DEFAULT_LOOK, ...look };
     if (typeof opacity !== "number" || opacity < 0 || opacity > 1) {
@@ -103,7 +106,7 @@ export function dress(tree, { scene, light = false, look = {}, clicks = {} }) {
       if (n) n.background = glassTint(scene, light, strength, id);
     }
   }
-  return withOptions(keepClicks(out, clicks));
+  return withOptions(keepClicks(out, clicks), panes);
 }
 
 /** A layout's root `link_handlers` (the mods that take Cmd-clicks on terminal links, in order) when it is an array of strings, else null. */

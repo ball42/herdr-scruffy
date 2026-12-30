@@ -4,6 +4,7 @@
 // rebuild or an update never loses one. A default has no `set`: it is the layout as built.
 // Each is a choice, not a switch: Herdr draws a switch as a colour and a side, and a
 // choice says its state in words. dress.js declares them on every tree it dresses. Pure.
+import { isNewer } from "./panes.js";
 
 /** The strip's width when it is cut to who needs you: "✋ 12", the asks count, a ⚠ and the ⋯ that brings the rest back. */
 export const NEEDS_ONLY_PX = 164;
@@ -15,15 +16,22 @@ const pane = (field, value) => ({ main: { content: { pane: { [field]: value } } 
 
 // `node` is the node a choice's `set` patches. `always`: listed even in a tree without that node (the grid replaces
 // `main`), with no `set`, since Herdr refuses a patch that names a missing node. So does a tab block with no `pane`
-// of its own, whose look a patch can change but not add.
+// of its own, whose look a patch can change but not add. `newer`: on Herdr's newer main layout alone. `cards`: for
+// Cards only, so it says so where there is another kind of pane, and sets nothing while One sheet is on.
+const CARDS_ONLY = " Cards only: One sheet has square panes and a thin line.";
 const CHOICES = {
+  // No `set`: panes.js lays it.
+  panes: {
+    node: "main", always: true, newer: true, label: "Panes", description: "Cards are rounded, with gaps. One sheet is square panes with a thin line between them, and the tab you are on joins its pane. The grid is the same in both.", default: "cards",
+    choices: [["cards", "Cards"], ["sheet", "One sheet"]],
+  },
   pane_gaps: {
-    node: "main", always: true, label: "Pane gaps", description: "Space between split panes. The grid has its own.", default: "8",
+    node: "main", always: true, cards: true, label: "Pane gaps", description: "Space between split panes. The grid has its own.", default: "8",
     choices: [["off", "Off"], ["4", "4"], ["8", "8"], ["12", "12"]],
     set: { off: pane("gap", 0), 4: pane("gap", 4), 12: pane("gap", 12) },
   },
   pane_corners: {
-    node: "main", always: true, label: "Pane corners", description: "The corners of split panes. The grid has its own.", default: "round",
+    node: "main", always: true, cards: true, label: "Pane corners", description: "The corners of split panes. The grid has its own.", default: "round",
     choices: [["round", "Round"], ["slight", "Slight"], ["square", "Square"]],
     set: { slight: pane("radius", 4), square: pane("radius", 0) },
   },
@@ -48,22 +56,26 @@ const CHOICES = {
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const find = (n, id) => (!isObj(n) ? null : n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean) ?? null);
 
-/** A copy of `tree` declaring the choices, each patching only a node the tree has. */
-export function withOptions(tree) {
+/** A copy of `tree` declaring the choices, each patching only a node the tree has. `panes` is the kind of panes it is laid with. */
+export function withOptions(tree, panes = "cards") {
   const options = {};
-  for (const [key, { node, always, choices, set, ...rest }] of Object.entries(CHOICES)) {
+  const onNewer = isNewer(tree);
+  for (const [key, { node, always, newer, cards, choices, set, ...rest }] of Object.entries(CHOICES)) {
+    if (newer && !onNewer) continue;
     const n = find(tree, node);
     const there = n !== null && (node !== "main" || isObj(n.content?.pane));
     if (!there && !always) continue;
-    options[key] = { kind: "choice", ...rest, choices: choices.map(([value, label]) => ({ value, label })), ...(there && set ? { set: JSON.parse(JSON.stringify(set)) } : {}) };
+    if (cards && onNewer) rest.description += CARDS_ONLY;
+    const sets = there && set && !(cards && onNewer && panes === "sheet");
+    options[key] = { kind: "choice", ...rest, choices: choices.map(([value, label]) => ({ value, label })), ...(sets ? { set: JSON.parse(JSON.stringify(set)) } : {}) };
   }
   return { ...tree, options };
 }
 
-/** What is chosen for the parts the kit draws itself, from layoutOptions(): {rail, strip}, the defaults for anything else. */
+/** What is chosen for the parts the kit draws or lays itself, from layoutOptions(): {panes, rail, strip}, the defaults for anything else. */
 export function layoutChoices(chosen) {
   const of = (key) => (CHOICES[key].choices.some(([v]) => v === chosen?.[key]) ? chosen[key] : CHOICES[key].default);
-  return { rail: of("rail"), strip: of("strip") };
+  return { panes: of("panes"), rail: of("rail"), strip: of("strip") };
 }
 
 /** Whether the rail is on screen: neither the choice nor a click of Herdr's own (layout.hide) has put it away. A tree with no rail misses none. */
