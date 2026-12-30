@@ -6,8 +6,9 @@ With scruffy in use, Herdr's Settings (`cmd-,`), Look, lists its choices under t
 
 | Choice | Default | What it does |
 | --- | --- | --- |
-| Pane gaps | `8` | Space between split panes: `Off`, `4`, `8` or `12`. The grid's tiles keep their own. |
-| Pane corners | `Round` | The corners of split panes: `Round`, `Slight` or `Square`. The grid's tiles keep their own. With `Square`, the title bar over a full-screen program takes that program's background. |
+| Panes | `Cards` | Only on Herdr's newer layout, from Herdr 0.1.19 on (`look.base`, below). `Cards` are rounded panes with gaps between them. `One sheet` is square panes with a thin line between them and a 32 px title bar, right under the tab bar, where the tab you are on joins its pane. A pane without the keyboard is faded a little, and its words still read. Over a picture the outer corners are square too. The Files and Changes panel stays a card, and the grid is the same in both. |
+| Pane gaps | `8` | Space between split panes: `Off`, `4`, `8` or `12`. The grid's tiles keep their own. For `Cards` only: with `One sheet` it changes nothing, and is back when you pick `Cards`. |
+| Pane corners | `Round` | The corners of split panes: `Round`, `Slight` or `Square`. The grid's tiles keep their own. For `Cards` only, as Pane gaps is. With `Square`, and with `One sheet`, the title bar over a full-screen program takes that program's background. |
 | Sidebar button | `Fold to a rail` | Only on Herdr's newer layout, from Herdr 0.1.19 on (`look.base`, below). What the button at the top of the sidebar does: `Fold to a rail`, or `Hide`. While the sidebar is hidden, by the button or by Herdr's own key, a button at the left of the tab bar brings it back at the width it had. |
 | Agent rail | `Show` | `Hide` puts the rail away. `cmd-alt-r` shows or hides it too, and while it is hidden the strip has a `◨ show rail` button and `cmd-shift-r` brings it back with the keyboard on it. The strip and the spaces list still say who needs you. |
 | Status strip | `Full` | `Needs you only` cuts the strip to the agents waiting for you and the asks, with a `⚠` when something is wrong (its tooltip says what). Its `⋯` button brings the rest back. The strip can't be hidden outright: it runs the rest of the kit. |

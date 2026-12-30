@@ -4,18 +4,13 @@
 // gaps, and Herdr's own choices go (options.js declares the kit's). The sheet's fills and corners stay here, and dress.js
 // clears them. make-layout.js gives the
 // sidebar's blocks to kit-spaces. Pure.
+import { CARDS } from "../herdr/mods/herdr-signals/panes.js";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const find = (n, id) => (!isObj(n) ? null : n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean) ?? null);
 
 // The classic main layout's look (tests/sheet-base.test.js holds the two builds to the same).
 const ROOT_LOOK = { background: "canvas", terminal_padding: [14, 12], divider: { width: 1, color: "border" } };
-const EDGE = 8; // around the panes, and between them, the Files panel and the rail
-const CARDS = {
-  gap: EDGE, radius: 10, background: "background", lone: true,
-  border: { width: 1, color: "border" }, focus: { width: 1, color: "accent" },
-};
-const HEADER = { height: 30, position: "top", reveal: "always" };
 const STATUS_PX = 28;
 
 const PARTS = ["sidebar", "tabs", "work-body", "sheet", "work-bottom"];
@@ -36,18 +31,18 @@ export function fromSheet(main) {
   Object.assign(bottom, { id: "status", type: "block", size: { px: STATUS_PX }, content: { mod: "workspace-status" } });
 
   // One edge all round and one gap, as the classic body has, so Herdr's margins at the sheet's sides take no room.
-  Object.assign(find(out, "work-body"), { padding: EDGE, gap: EDGE });
+  Object.assign(find(out, "work-body"), CARDS.body);
   for (const id of ["sheet-left-margin", "sheet-right-margin"]) {
     const margin = find(out, id);
     if (margin) margin.hidden = true;
   }
   const sheet = find(out, "sheet");
-  sheet.gap = EDGE;
+  sheet.gap = CARDS.body.gap;
   delete sheet.divider;
 
   const { content } = find(sheet, "main");
   const { content: header } = content.pane.header ?? {};
-  content.pane = { ...JSON.parse(JSON.stringify(CARDS)), header: { content: header ?? { mod: "pane" }, ...HEADER } };
+  content.pane = { ...JSON.parse(JSON.stringify(CARDS.pane)), header: { content: header ?? { mod: "pane" }, ...CARDS.header } };
 
   // Files and Changes draw their own card again: `bare` leaves that to the sheet's fill.
   const panel = find(sheet, "panel");

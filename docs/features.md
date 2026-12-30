@@ -57,6 +57,7 @@ The rail, strip, grid and every key work for any agent Herdr tracks: its state, 
   - `⚠ config: rail_ordr? Try rail_order` is a mistake in `config.json`, with the whole message in its tooltip (see [Config](settings.md#config)).
   - Each count and button gives Herdr a spoken name with its state ("2 agents need you, the longest waiting for 14m"), as the rail and the scene picker do. What VoiceOver reads of them hasn't been checked yet.
 - **Choices in Herdr's Settings**, Look, while scruffy is in use: pane gaps, pane corners, and whether the agent rail and the whole strip show. `cmd-alt-r` hides the rail or brings it back, and the strip has a `◨ show rail` button while it is hidden. A strip cut to `Needs you only` keeps the needs-you and asks counts and a `⋯` that brings the rest back. See [Settings](settings.md#in-herdrs-settings).
+- **Panes as cards or one sheet**, a choice there on Herdr's newer layout. Cards is the default. One sheet is square panes with a thin line between them, a veil on the panes without the keyboard, and the tab you are on joined to its pane. Over a picture the outer corners are square too, and the Files and Changes panel stays a card. See [Settings](settings.md#in-herdrs-settings).
 
 ## The rail
 
@@ -138,7 +139,7 @@ With `run_cards` on, a command an agent leaves you is a card with a Run button. 
   - For 0.3 seconds after the grid or the focus view comes up, a click in the window does nothing, so a quick second click never presses a button that has just appeared. An earlier click still counts, and keys are never held back.
   - Under a spotlight the space's other agents are a row of cards. One with Run cards shows the first that hasn't run clean (a numbered set with its ▶ Run all) and counts the rest, `+2 more on the rail`. An arrow at the row's left or right end points at a waiting agent only while its card is scrolled out of view.
   - The row is as tall as its tallest card needs, 104 to 329 px, and the pointer never changes that. A card without a Run card leaves out words (how long, its last words, a badge that isn't a link) where the buttons the pointer adds need the room, so no card is cut off at the bottom.
-- **A full-screen program's title bar takes its colour**: with Pane corners on `Square` (Settings, Look), the header over a program such as btop or vim is filled with that program's own background, so the two read as one surface.
+- **A full-screen program's title bar takes its colour**: with Panes on `One sheet` or Pane corners on `Square` (Settings, Look), the header over a program such as btop or vim is filled with that program's own background, so the two read as one surface.
   - Its words are recoloured to read at 4.5:1 or better on it, and a needs-you or done pane keeps its glyph, word and line.
   - Herdr gives a header that colour only on square panes, and only while one solid colour covers the program's screen. Otherwise the header keeps the theme's fill.
 - **A `⋯` menu on every title bar**: a pane's header in the focus view and a tile's in the grid end in `⋯`, always there. Pointing at a title bar changes nothing on it, so no button moves under the pointer. With little room, a split pane's gives up its other words first, so its Run button stays whole.

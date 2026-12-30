@@ -19,6 +19,11 @@ test("putting the sidebar away and back (sidebar.js) is one file in the two mods
   assert.equal(read("kit-spaces"), read("kit-tabs"), "kit-spaces/sidebar.js drifted");
 });
 
+test("a header's colours (program.js) are one file in the mod that draws it and the one that joins a tab to it", () => {
+  const read = (mod) => readFileSync(new URL(`../herdr/mods/${mod}/program.js`, import.meta.url), "utf8");
+  assert.equal(read("kit-tabs"), read("kit-pane"), "kit-tabs/program.js drifted");
+});
+
 test("the text widths (text-px.js) are one file in the two mods that fit words to a width", () => {
   const read = (mod) => readFileSync(new URL(`../herdr/mods/${mod}/text-px.js`, import.meta.url), "utf8");
   assert.equal(read("kit-rail"), read("kit-pane"), "kit-rail/text-px.js drifted");

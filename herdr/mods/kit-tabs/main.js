@@ -3,13 +3,14 @@
 // twin suns (flaring once), a done tab a blue outline and a check. A block with
 // {status: true} is the status bar at the bottom left instead (status.js), and a
 // popup with {hidden: [...]} the list of tabs out of view (menu-view.js). This
-// file, status.js, drag.js, overflow.js, menu-view.js and sidebar.js derive from Herdr's
+// file, status.js, drag.js, join.js, overflow.js, menu-view.js and sidebar.js derive from Herdr's
 // mods, under the Apache License 2.0 (LICENSE beside this file).
 import { View, div, svg, image } from "gpui-kit";
 import { ScrollHandle, h_flex } from "gpui-base";
 import { barTheme, tintOf } from "./bars.js";
 import { BLUE, Flares, ORANGE, maskModel, sayToast, shareMenu, useTheme, mark, snoozeGlyph } from "./look.js";
 import { dragged, dropAt } from "./drag.js";
+import { JOINED_PX, isOneSheet, joinMark, joinTheme } from "./join.js";
 import { HiddenTabs, listSpec } from "./menu-view.js";
 import { NONE, countWords, hiddenTabs, needsWords } from "./overflow.js";
 import { changeMode, showSidebar, sidebarGone, sidebarMode } from "./sidebar.js";
@@ -212,15 +213,21 @@ export default class Tabs extends View {
     const fromAt = this.dragging ? shown.findIndex(c => c.id === this.pressed) : -1;
     const button = (id, say, label, action) => spokenButton(div().id(id), say).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
+    const sheet = isOneSheet(root); // Settings, Look, Panes: the tab you are on joins its pane
+    const joinT = sheet ? joinTheme(plain, panes().filter(p => p.tab === shown.find(c => c.active)?.id)) : null;
     const item = (c, i) => {
       const { name, kind, asleep: sleeping, away, working, pulse, words, program } = looks[i];
+      const joined = sheet && Boolean(c.active);
+      const ink = joined ? joinT : t;
+      const px = kind === "blocked" ? 2 : 1;
       // The marks drawn below, in words, as a screen reader says them: "alpha, needs you, current tab".
       const say = [name, ...words, c.zoomed && "zoomed", c.active && "current tab"].filter(Boolean).join(", ");
-      return h_flex().id(`tab-${c.id}`).role("tab").accessibility_label(say).aria_selected(Boolean(c.active)).set_position(i + 1, shown.length).relative().h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
-        .border(kind === "blocked" ? 2 : 1)
+      return h_flex().id(`tab-${c.id}`).role("tab").accessibility_label(say).aria_selected(Boolean(c.active)).set_position(i + 1, shown.length).relative().px(10).gap(7).items_center().flex_none().text_size(12.8)
+        // The same width either way: the counts of hidden tabs and a drag's mark add these up.
+        .when(!joined, el => el.h(29).rounded(7).border(px)).when(joined, el => el.h(JOINED_PX).self_end().rounded_t(9).border_t(px).border_l(px).border_r(px))
         .border_color(kind === "blocked" ? ORANGE : kind === "done" ? BLUE : c.active ? t.border : t.chrome)
-        .bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover))
+        .bg(joined ? ink.background : c.active ? t.raised : t.chrome).text_color(c.active ? ink.foreground : t.muted)
+        .when(!joined, el => el.hover(s => s.bg(t.hover)))
         .on_size_change((size, cx) => this.sized(cx, c.id, size.width))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.endDrag(cx); if (e.click_count !== 2) { this.pressed = c.id; this.from = e.position ?? null; return; }
           if (share) notify({ title: "Renaming waits while you share", body: "Herdr's box would show the tab's real name.", level: "info" });
@@ -230,18 +237,18 @@ export default class Tabs extends View {
         // A click, not the button coming up: a screen reader's press is a click too. A drag onto another tab is none.
         .on_click(() => run("tab.select", { id: c.id }))
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay(share ? shareMenu("tab", { id: c.id, space: space.id }) : { mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
+        .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(ink.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(away, el => el.child(div().flex_none().text_size(11).text_color(t.muted).child("⊘")))
-        .when(working, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
-        .when(Boolean(kind) && !sleeping, el => el.child(mark(kind, pulse)))
-        .when(Boolean(kind) && sleeping, el => el.child(snoozeGlyph(t.dim)))
-        .when(c.active, el => el.child(spokenButton(div().id(`close-${c.id}`), `Close ${name}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))
+        .when(away, el => el.child(div().flex_none().text_size(11).text_color(ink.muted).child("⊘")))
+        .when(working, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(ink.working).spin(900)))
+        .when(Boolean(kind) && !sleeping, el => el.child(joined ? joinMark(kind, pulse, ink) : mark(kind, pulse)))
+        .when(Boolean(kind) && sleeping, el => el.child(snoozeGlyph(ink.dim)))
+        .when(c.active, el => el.child(spokenButton(div().id(`close-${c.id}`), `Close ${name}`).text_color(ink.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))))
         .child(this.flares.overlay(c.id, { l: 8, r: 8, y: 3 }))
         // Picked up: a dashed outline, as on a space in the sidebar. A fade would take its words under 4.5:1.
-        .when(fromAt === i, el => el.child(div().id("tab-dragged").absolute().inset_0().rounded(6).border_1().border_dashed().border_color(t.foreground)))
+        .when(fromAt === i, el => el.child(div().id("tab-dragged").absolute().inset_0().rounded(6).border_1().border_dashed().border_color(ink.foreground)))
         // Where it will land: a line at that side of this tab, taller than the tab.
-        .when(fromAt >= 0 && fromAt !== i && this.over === c.id, el => el.child(div().id("tab-lands").absolute().top(-5).bottom(-5).w(3).rounded(2).bg(t.foreground)
+        .when(fromAt >= 0 && fromAt !== i && this.over === c.id, el => el.child(div().id("tab-lands").absolute().top(-5).bottom(joined ? 0 : -5).w(3).rounded(2).bg(t.foreground)
           .when(fromAt < i, line => line.right(0)).when(fromAt > i, line => line.left(0))));
     };
     // How many tabs are out of view on a side, and how many of them need you; a click lists them.
@@ -282,7 +289,10 @@ export default class Tabs extends View {
         })
         .when(share, el => el.tooltip(heldPanel(id).title).child("◍")).when(!share, el => el.child(svg(icon).size(14))).child(label);
     };
-    return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+    return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome)
+      .when(!sheet, el => el.border_b(1).border_color(t.border))
+      // Behind the tabs, so the joined one covers it.
+      .when(sheet, el => el.relative().child(div().id("tab-line").absolute().left(0).right(0).bottom(0).h(1).bg(t.border)))
       .on_mouse_up("left", (_e, cx) => { if (this.dragging) this.drop(cx); else this.endDrag(cx); })
       .on_scroll_wheel((e, cx) => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); this.measure(cx); })
       .when(sidebarGone(root), el => el.child(button("sidebar-show", "Sidebar, hidden: show it", svg("mods/workspace-chrome/sidebar.svg").size(15), showSidebar).tooltip("Show the sidebar")))

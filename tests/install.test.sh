@@ -596,14 +596,15 @@ LOOKS="$HERDR_APP_HOME/settings.json"
 node "$SHAPE" base "$LAY" "$KCFG" classic
 "$REPO/install.sh" >/dev/null 2>&1
 node "$SHAPE" set "$LAY"
-printf '%s\n' '{"layouts":{"scruffy":{"pane_gaps":"4","pane_corners":"square","strip":"needs"}}}' > "$LOOKS"
+printf '%s\n' '{"layouts":{"scruffy":{"pane_gaps":"4","pane_corners":"square","strip":"needs","panes":"sheet"}}}' > "$LOOKS"
 WERE="$(cat "$LOOKS")"
 for step in unset:sheet classic:classic sheet:sheet unset:sheet; do
   base="${step%:*}"; want="${step#*:}"
+  PANES=",panes=sheet"; [ "$want" = classic ] && PANES="" # One sheet is the newer layout's own
   node "$SHAPE" base "$LAY" "$KCFG" "$base"
   RC=0; OUT="$("$REPO/install.sh" 2>&1)" || RC=$?
   GOT="$(node "$SHAPE" say "$LAY" "$LOOKS")"
-  if [ $RC -eq 0 ] && [ "$GOT" = "$want 311 233 viewer kamino-night pane_gaps=4,pane_corners=square,strip=needs" ] && [ "$(cat "$LOOKS")" = "$WERE" ] && ! "$REPO/install.sh" --check --verbose 2>&1 | grep -q "DRIFT .*layouts/"; then
+  if [ $RC -eq 0 ] && [ "$GOT" = "$want 311 233 viewer kamino-night pane_gaps=4,pane_corners=square,strip=needs$PANES" ] && [ "$(cat "$LOOKS")" = "$WERE" ] && ! "$REPO/install.sh" --check --verbose 2>&1 | grep -q "DRIFT .*layouts/"; then
     pass "look.base $base: built the $want way, with the scene, the sizes, the link mods and the Look choices kept, and --check is clean"
   else
     fail "look.base $base: built the $want way, with the scene, the sizes, the link mods and the Look choices kept, and --check is clean"; echo "rc $RC, got: $GOT"; echo "$OUT" | tail -n 5

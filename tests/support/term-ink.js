@@ -37,6 +37,24 @@ export function faintByDay(theme, under) {
   return faults;
 }
 
+const bytes = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+/** `top` laid over `base` at `a`, as Herdr draws it: on the screen's own values (a test window's shot gave them back). */
+const laid = (top, base, a) => { const t = bytes(top); return "#" + bytes(base).map((v, i) => Math.round(t[i] * a + v * (1 - a)).toString(16).padStart(2, "0")).join(""); };
+
+/**
+ * Words too faint in a pane without the keyboard, which Herdr veils: the theme's background laid over the whole pane at
+ * `veil`. Body text is held to 4.5:1 and the six colours to 3:1, over the middle patch; black, white and grey, and the
+ * bright ones by day, are quiet there without a veil too.
+ */
+export function faintUnderVeil(theme, under, veil) {
+  const { background: bg, foreground, ansi } = theme;
+  const behind = laid(bg, laid(bg, under.mid, DEFAULT_LOOK.terminal_opacity), veil);
+  return [["text", foreground, 4.5], ...[1, 2, 3, 4, 5, 6].map((i) => [slotName(i), ansi[i], 3])]
+    .map(([name, c, least]) => [name, c, least, contrast(laid(bg, c, veil), behind)])
+    .filter(([, , least, c]) => c < least)
+    .map(([name, c, least, got]) => `${name} ${c} is ${got.toFixed(2)}:1 under the veil, not ${least}:1`);
+}
+
 /** Red and green words as light as each other, which leaves only their hue to tell them apart. */
 export function redLikeGreen(theme) {
   const faults = [];

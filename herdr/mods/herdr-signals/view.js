@@ -285,9 +285,9 @@ export function switchStep({ present, tried = null, want, now }) {
  * a dress or grid error comes back as `error`.
  * @returns {{key, skip, next, write, aside, retiled, fallback, error}}
  */
-export function stepPlan({ shown, cur, want, plan = null, clicks = {}, focus = null, main = null, aside = null, gridSig = null, look = {}, light = false, name = KIT_LAYOUT, failedKey = null, stateTheme = null, sceneWant = null, fileTheme = shown?.theme ?? null, pin = null }) {
+export function stepPlan({ shown, cur, want, plan = null, clicks = {}, focus = null, main = null, aside = null, gridSig = null, look = {}, light = false, name = KIT_LAYOUT, failedKey = null, stateTheme = null, sceneWant = null, fileTheme = shown?.theme ?? null, pin = null, panes = "cards" }) {
   const { scene, view } = want;
-  const key = `${name}|${light}|${scene}|${pin ?? ""}|${view}|${plan?.sig ?? ""}`;
+  const key = `${name}|${light}|${scene}|${pin ?? ""}|${view}|${plan?.sig ?? ""}${panes === "cards" ? "" : `|${panes}`}`;
   const out = { key, skip: false, next: null, write: null, aside: null, retiled: false, fallback: false, error: null };
   if (failedKey === key) return { ...out, skip: true };
   try {
@@ -306,7 +306,7 @@ export function stepPlan({ shown, cur, want, plan = null, clicks = {}, focus = n
       tree = gridLayout(shown, plan.spec);
       out.retiled = true;
     }
-    out.next = dress(tree, { scene, light, look, clicks: nodes });
+    out.next = dress(tree, { scene, light, look, clicks: nodes, panes });
     // A pinned look puts that one theme in both halves; else a kept theme of the user's own may stay.
     const pinned = activeScenes()[scene]?.theme[pin === "day" ? "light" : "dark"];
     const keep = pin ? null : keepTheme({ fileTheme, stateTheme, scene, sceneWant, light });
