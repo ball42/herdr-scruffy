@@ -561,8 +561,8 @@ if echo "$CHECK" | grep -q "main layout changed"; then
 else
   pass "reinstall clears the layout drift"
 fi
-# Config look.base: a build on each of Herdr's two main layouts, and the switch either way keeps the scene, the panel
-# sizes and the link mods.
+# Config look.base: an install over a classic layout builds from Herdr's newer main layout, which is the default there,
+# and "classic" goes back. Either way the scene, the panel sizes, the link mods and the choices in Settings, Look stay.
 fresh
 cp "$REPO/tests/fixtures/herdr-0.1.21-main.json" "$HERDR_APP_HOME/layouts/main.json"
 "$REPO/install.sh" >/dev/null 2>&1
@@ -582,20 +582,31 @@ if (mode === "set") {
 } else if (mode === "base") {
   const c = read(cfg);
   c.look = { ...c.look, base };
+  if (base === "unset") delete c.look.base;
   writeFileSync(cfg, JSON.stringify(c));
-} else console.log([node(tree, "sidebar-top") ? "sheet" : "classic", node(tree, "rail").size.px, node(tree, "sidebar").size.px, tree.link_handlers, tree.theme.dark].join(" "));
+} else {
+  // What was chosen in Settings, Look, as far as the layout still offers it.
+  const chosen = Object.entries(read(cfg).layouts.scruffy).filter(([k, v]) => tree.options[k]?.choices.some((c) => c.value === v)).map(([k, v]) => k + "=" + v);
+  console.log([node(tree, "sidebar-top") ? "sheet" : "classic", node(tree, "rail").size.px, node(tree, "sidebar").size.px, tree.link_handlers, tree.theme.dark, chosen].join(" "));
+}
 JS
 LAY="$HERDR_APP_HOME/layouts/scruffy.json"
 KCFG="$HOME/.config/herdr-kit/config.json"
+LOOKS="$HERDR_APP_HOME/settings.json"
+node "$SHAPE" base "$LAY" "$KCFG" classic
+"$REPO/install.sh" >/dev/null 2>&1
 node "$SHAPE" set "$LAY"
-for base in sheet classic; do
+printf '%s\n' '{"layouts":{"scruffy":{"pane_gaps":"4","pane_corners":"square","strip":"needs"}}}' > "$LOOKS"
+WERE="$(cat "$LOOKS")"
+for step in unset:sheet classic:classic sheet:sheet unset:sheet; do
+  base="${step%:*}"; want="${step#*:}"
   node "$SHAPE" base "$LAY" "$KCFG" "$base"
   RC=0; OUT="$("$REPO/install.sh" 2>&1)" || RC=$?
-  GOT="$(node "$SHAPE" say "$LAY")"
-  if [ $RC -eq 0 ] && [ "$GOT" = "$base 311 233 viewer kamino-night" ] && ! "$REPO/install.sh" --check --verbose 2>&1 | grep -q "DRIFT .*layouts/"; then
-    pass "look.base $base: built, with the scene, the sizes and the link mods kept, and --check is clean"
+  GOT="$(node "$SHAPE" say "$LAY" "$LOOKS")"
+  if [ $RC -eq 0 ] && [ "$GOT" = "$want 311 233 viewer kamino-night pane_gaps=4,pane_corners=square,strip=needs" ] && [ "$(cat "$LOOKS")" = "$WERE" ] && ! "$REPO/install.sh" --check --verbose 2>&1 | grep -q "DRIFT .*layouts/"; then
+    pass "look.base $base: built the $want way, with the scene, the sizes, the link mods and the Look choices kept, and --check is clean"
   else
-    fail "look.base $base: built, with the scene, the sizes and the link mods kept, and --check is clean"; echo "rc $RC, got: $GOT"; echo "$OUT" | tail -n 5
+    fail "look.base $base: built the $want way, with the scene, the sizes, the link mods and the Look choices kept, and --check is clean"; echo "rc $RC, got: $GOT"; echo "$OUT" | tail -n 5
   fi
 done
 rm -rf "$(dirname "$SHAPE")"

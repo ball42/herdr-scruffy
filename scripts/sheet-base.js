@@ -1,5 +1,5 @@
-// The newer base (config look.base "sheet"): Herdr 0.1.19 rebuilt its main layout around one surface, the "sheet", which
-// holds the panes and the Files panel. This gives that tree the classic build's nodes and look, so the rest of
+// The newer base (the default where Herdr has it; config look.base says otherwise): Herdr 0.1.19 rebuilt its main layout
+// around one surface, the "sheet", which holds the panes and the Files panel. This gives that tree the classic build's nodes and look, so the rest of
 // make-layout runs on it as it is: the empty row under the sheet becomes the status row, the panes are rounded cards with
 // gaps, and Herdr's own choices go (options.js declares the kit's). The sheet's fills and corners stay here, and dress.js
 // clears them. make-layout.js gives the

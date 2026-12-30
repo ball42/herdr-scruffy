@@ -12,7 +12,7 @@ import { withOptions } from "./options.js";
 const CLEAR = "#00000000";
 export const DEFAULT_LOOK = { terminal_opacity: 0.45 };
 
-/** What install builds the layout from: the classic shape, or Herdr's newer main layout (scripts/sheet-base.js). */
+/** What install builds the layout from: the classic shape, or Herdr's newer main layout (scripts/sheet-base.js). Without one, whichever Herdr has. */
 const BASES = ["classic", "sheet"];
 
 const LOOK_CHECKS = {
@@ -47,7 +47,7 @@ export function validLook(look) {
     if (ok(look[k])) out[k] = look[k];
     else {
       const said = (JSON.stringify(look[k]) ?? String(look[k])).slice(0, 16);
-      problems.push(k === "base" ? `⚠ look.base ${said} isn't "classic" or "sheet": classic used` : `⚠ look.${k} ${said}: default used`);
+      problems.push(k === "base" ? `⚠ look.base ${said} isn't "classic" or "sheet": default used` : `⚠ look.${k} ${said}: default used`);
     }
   }
   return { look: out, problems };

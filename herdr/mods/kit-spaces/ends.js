@@ -1,4 +1,4 @@
-// The sidebar's two ends on Herdr's newer main layout (config look.base "sheet"): the top row, with the fold button and
+// The sidebar's two ends on Herdr's newer main layout (config look.base): the top row, with the fold button and
 // Search or run, and the foot, with the machine picker and Settings. Where a Mac's window buttons take the top row's
 // left, Search sits over the spaces list, and a folded sidebar's fold button under it.
 //

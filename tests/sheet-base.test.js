@@ -1,5 +1,5 @@
-// look.base: scruffy built from Herdr's newer main layout (its panes in one "sheet") with the classic build's look, and
-// the classic build, the default, left exactly as it was.
+// look.base: scruffy built from Herdr's newer main layout (its panes in one "sheet") with the classic build's look, which
+// is the default where Herdr has it, and the classic build, the way back, left exactly as it was.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { DEFAULT_LOOK, dress, validLook } from "../herdr/mods/herdr-signals/dres
 import { gridLayout, gridSpec } from "../herdr/mods/herdr-signals/grid.js";
 import { stepPlan } from "../herdr/mods/herdr-signals/view.js";
 import { isGridTree } from "../herdr/mods/herdr-signals/scenes.js";
-import { withKitChrome, withSignals } from "../scripts/make-layout.js";
+import { wantsSheet, withKitChrome, withSignals } from "../scripts/make-layout.js";
 import { fromSheet, isSheetMain } from "../scripts/sheet-base.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -44,29 +44,48 @@ function homes(t, mainText, config = {}) {
   return h;
 }
 const sheet = { look: { base: "sheet" } };
+const classic = { look: { base: "classic" } };
 
-test("without look.base the build is the layout this repo ships, byte for byte, on either of Herdr's main layouts", (t) => {
+test("look.base classic builds the layout this repo ships, byte for byte, on either of Herdr's main layouts", (t) => {
   for (const v of [CLASSIC, SHEET]) {
-    for (const config of [{}, { look: {} }, { look: { base: "classic" } }]) {
-      const h = homes(t, text(v), config);
-      const r = h.build();
-      assert.equal(readFileSync(h.out, "utf8"), SHIPPED, `${v} ${JSON.stringify(config)}`);
-      assert.equal(r.stderr, "");
-      assert.doesNotMatch(r.stdout, /look\.base/);
-    }
+    const h = homes(t, text(v), classic);
+    const r = h.build();
+    assert.equal(readFileSync(h.out, "utf8"), SHIPPED, v);
+    assert.equal(r.stderr, "");
+    assert.doesNotMatch(r.stdout, /look\.base/);
   }
 });
 
-test("look.base takes classic or sheet; anything else is named in plain words and builds the classic layout", (t) => {
+test("without look.base the build is the newer layout where Herdr has it, and the classic one on an older Herdr or a main neither knows", (t) => {
+  const b = homes(t, text(SHEET), sheet);
+  b.build();
+  const newer = readFileSync(b.out, "utf8");
+  assert.ok(node(JSON.parse(newer), "sheet"));
+  const neither = JSON.stringify({ id: "root", type: "row", children: [{ id: "somewhere", type: "block", content: { mod: "new" } }] });
+  for (const config of [{}, { look: {} }, { look: { glass: 0.9 } }]) for (const [m, want] of [[text(SHEET), newer], [text(CLASSIC), SHIPPED], [neither, SHIPPED]]) {
+    const h = homes(t, m, config);
+    const r = h.build();
+    assert.equal(r.stderr, "");
+    assert.doesNotMatch(r.stdout, /look\.base/, "nobody set it, so nothing is said about it");
+    if (!config.look?.glass) assert.equal(readFileSync(h.out, "utf8"), want);
+    else assert.equal(Boolean(node(read(h.out), "sheet")), want === newer);
+  }
+  // A main with a status row of its own is built from as it is, whatever else it has.
+  const both = main(SHEET);
+  node(both, "work").children.push({ id: "status", type: "block", content: { mod: "workspace-status" } });
+  assert.deepEqual([wantsSheet(undefined, both), wantsSheet("sheet", both), wantsSheet("classic", main(SHEET))], [false, true, false]);
+});
+
+test("look.base takes classic or sheet; anything else is named in plain words and builds the default one", (t) => {
   assert.deepEqual(validLook({ base: "sheet" }), { look: { ...DEFAULT_LOOK, base: "sheet" }, problems: [] });
   for (const bad of ["shete", "", null, true, 2]) {
     const { look, problems } = validLook({ base: bad });
     assert.deepEqual(look, DEFAULT_LOOK);
-    assert.deepEqual(problems, [`⚠ look.base ${JSON.stringify(bad)} isn't "classic" or "sheet": classic used`]);
+    assert.deepEqual(problems, [`⚠ look.base ${JSON.stringify(bad)} isn't "classic" or "sheet": default used`]);
   }
   const h = homes(t, text(SHEET), { look: { base: "shete" } });
-  assert.match(h.build().stderr, /look\.base "shete" isn't "classic" or "sheet": classic used/);
-  assert.equal(readFileSync(h.out, "utf8"), SHIPPED);
+  assert.match(h.build().stderr, /look\.base "shete" isn't "classic" or "sheet": default used/);
+  assert.ok(node(read(h.out), "sheet"));
 });
 
 test("sheet on a Herdr whose main layout isn't the newer shape builds the classic one and says so", (t) => {
@@ -117,7 +136,7 @@ test("sheet builds from Herdr's newer main: the status row, kit-spaces, the rail
 
 test("sheet looks as the classic build does: the same pane cards, gaps, edges, files panel and glass", (t) => {
   for (const look of [{}, { wallpaper: "" }, { glass: false }]) {
-    const a = homes(t, text(SHEET), { look });
+    const a = homes(t, text(SHEET), { look: { ...look, base: "classic" } });
     const b = homes(t, text(SHEET), { look: { ...look, base: "sheet" } });
     a.build();
     b.build();
@@ -169,7 +188,7 @@ const go = (shown, view, { focus, aside = null, spec = gridSpec(agents(12), "s1"
 
 test("every grid on the sheet fits layout.set's 16 levels, and sits between the sidebar and the rail as on the classic layout", (t) => {
   const builds = {};
-  for (const [name, config] of [["sheet", sheet], ["classic", {}]]) {
+  for (const [name, config] of [["sheet", sheet], ["classic", classic]]) {
     const h = homes(t, text(SHEET), config);
     h.build("--scene", "kamino");
     builds[name] = { shown: read(h.out), focus: read(h.focus) };
@@ -256,7 +275,7 @@ test("fromSheet leaves Herdr's main as it was", () => {
 });
 
 test("a rebuild on the sheet changes nothing, and switching there and back keeps the scene, the sizes you set and the link mods", (t) => {
-  const h = homes(t, text(SHEET));
+  const h = homes(t, text(SHEET), classic);
   h.build("--scene", "kamino");
   const before = read(h.out);
   node(before, "sidebar").size = { px: 240 };
@@ -272,7 +291,7 @@ test("a rebuild on the sheet changes nothing, and switching there and back keeps
     assert.deepEqual(node(out, "rail").size, { px: 310 });
     assert.deepEqual(out.link_handlers, ["viewer"]);
   };
-  h.config(sheet);
+  h.config({}); // what an update brings: nobody has to set anything
   h.build();
   const on = read(h.out);
   kept(on);
@@ -281,7 +300,7 @@ test("a rebuild on the sheet changes nothing, and switching there and back keeps
   h.build();
   assert.deepEqual(read(h.out), on);
   saved(on);
-  h.config({});
+  h.config(classic);
   h.build();
   const back = read(h.out);
   kept(back);

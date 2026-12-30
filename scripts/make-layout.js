@@ -32,7 +32,7 @@
 // The existing file's root link_handlers carries over when it is an array of strings, and its
 // terminal_menu and toast when each is a non-empty string; without a toast it gets kit-toast ("toast" names Herdr's own).
 // The config's optional "look" key overrides the defaults in herdr-signals/dress.js. Its "base" picks the shape the
-// build starts from: "classic" (the default) or "sheet", Herdr's newer main layout (sheet-base.js).
+// build starts from: "sheet", Herdr's newer main layout (sheet-base.js), or "classic". Without it, whichever Herdr has.
 // Its optional "addons" list names add-on mods (docs/addons.md): each one
 // present under <layouts dir>/../mods gets a 0-px block beside the strip.
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -225,14 +225,19 @@ const MAIN_SCRIPT = Boolean(process.argv[1]) && realpathSync(process.argv[1]) ==
 const OPS = ["--changed", "--pick", "--list", "--legacy", "--old", "--names", "--view", "--retired", "--gallery", "--gallery-keys"];
 
 // The classic shape of Herdr's main layout (0.1.15 to 0.1.18: spaces, agents, tabs, pane and
-// workspace-status, which Herdr still ships). The gallery copy is built from it, and so is every
-// build on a Herdr whose main layout has no status row (0.1.19 rebuilt it around sheet-* mods).
+// workspace-status, which Herdr still ships). The gallery copy is built from it, and so is a
+// look.base "classic" build on a Herdr whose main layout has no status row (0.1.19 rebuilt it around sheet-* mods).
 const CLASSIC_MAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "herdr-0.1.15-main.json");
 const GALLERY_MAIN = CLASSIC_MAIN;
 
 /** The main layout to build from: Herdr's own while it has a status row, else the classic shape. */
 export function buildBase(live, classic) {
   return isObj(live) && find(live, "status") ? live : classic;
+}
+
+/** Whether to build from Herdr's newer main layout: what config look.base says, else when Herdr's own has no status row. */
+export function wantsSheet(base, live) {
+  return isSheetMain(live) && (base === undefined ? !find(live, "status") : base === "sheet");
 }
 
 /**
@@ -327,7 +332,7 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   const { look, problems } = validLook(isObj(config) ? config.look : undefined);
   for (const p of problems) console.error(`warning: ${p}`);
   const live = JSON.parse(readFileSync(src, "utf8"));
-  const onSheet = look.base === "sheet" && isSheetMain(live);
+  const onSheet = wantsSheet(look.base, live);
   const main = onSheet ? fromSheet(live) : buildBase(live, JSON.parse(readFileSync(CLASSIC_MAIN, "utf8")));
   if (look.base === "sheet" && !onSheet) console.log(`look.base is "sheet", but this Herdr's main layout isn't the newer shape: built the classic way`);
   else if (!onSheet && main !== live) console.log("Herdr's main layout has no status row (Herdr 0.1.19 and later): built from the classic shape");

@@ -1,5 +1,5 @@
-// The sidebar on Herdr's newer main layout (config look.base "sheet"): folding it to a rail, hiding it (Settings, Look,
-// Sidebar button) and bringing it back. kit-tabs' copy is the source; kit-spaces holds the same file, since a mod can't
+// The sidebar on Herdr's newer main layout (config look.base): folding it to a rail, hiding it
+// (Settings, Look, Sidebar button) and bringing it back. kit-tabs' copy is the source; kit-spaces holds the same file, since a mod can't
 // import from another's folder (tests/look.test.js). Derived from Herdr's shipped `sheet-side` mod (Herdr 0.1.21),
 // which is under the Apache License 2.0 (LICENSE beside this file).
 import { layout, layoutOptions, run, setShared, shared, window } from "herdr";

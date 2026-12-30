@@ -689,8 +689,8 @@ test("buildBase keeps a main with a status row and takes the classic shape for o
   assert.equal(buildBase(null, classic), classic);
 });
 
-test("make-layout on Herdr 0.1.21's main (no status row) builds the classic scruffy and records Herdr's own main as the source", () => {
-  const h = homes();
+test("make-layout with look.base classic on Herdr 0.1.21's main (no status row) builds the classic scruffy and records Herdr's own main as the source", () => {
+  const h = homes({ look: { base: "classic" } });
   writeFileSync(h.main, readFileSync(FIXTURE("0.1.21"), "utf8"));
   const r = build(h);
   assert.equal(r.status, 0, r.stderr);

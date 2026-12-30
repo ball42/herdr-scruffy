@@ -1905,7 +1905,8 @@ export default class Signals extends View {
    * wantStep), else keep the shown tree dressed as its scene for this
    * appearance and the grid tiled; then publish kit.scene and kit.view.
    * Herdr deletes layouts/.state/<layout>.json on every layout.set, so the
-   * user's clicks are read first and dressed into the tree. After a failure it
+   * user's clicks are read first and dressed into the tree. That file can be
+   * behind the window, whose own sizes win (clicks.js liveClicks). After a failure it
    * stays quiet until the layout, appearance, scene, view or tiling changes.
    */
   async applyStep(cx, pass) {
