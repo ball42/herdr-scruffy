@@ -51,7 +51,7 @@ import { barTheme, tintOf } from "./bars.js";
 import { hereTones } from "./colour.js";
 import { cycleScene, KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, sceneList, sceneOfTheme, sceneOfTree, setActiveScenes, sceneFor } from "./scenes.js";
 import { loadSceneFile, themeNameOk } from "./extra-scenes.js";
-import { ALERT_SEP, JUMP_DIALOG, JUMP_PAST_DIALOG, KEYS_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, spareRoom, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
+import { ALERT_SEP, JUMP_DIALOG, JUMP_PAST_DIALOG, KEYS_DIALOG, RESTART_DIALOG, SCENES_DIALOG, UPDATE_DIALOG, buttonTexts, identOf, leftPx, leftTexts, meterCandidates, metersPx, metersTight, sceneLook, sceneTip, signalsWidth, spareRoom, stripPlan, METRICS, METER_TEXT } from "./strip-fit.js";
 import { AGY_TIMEOUT_MS, agyCandidates, agyDue, agyLimits, agyView, isAntigravity, parseAgyUsage } from "./antigravity.js";
 import { NO_KIT_PROBLEM, SWITCH_PROBLEM, afterStep, findNode, readFocus, leftSceneProblem, noSceneProblem, parseWant, pickFollow, pinFor, pinOf, readTree, recordTheme, stepPlan, switchStep, toggleWant, wantStep } from "./view.js";
 import { README_MOD, README_TAB, pickReadme, readmeMoves, readmeNeeds } from "./readme.js";
@@ -794,7 +794,7 @@ export default class Signals extends View {
       this.restartOverlay = null;
     }
     try {
-      this.restartOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: { ask: true } });
+      this.restartOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: RESTART_DIALOG.width, height: RESTART_DIALOG.height, props: { ask: true } });
     } catch (e) {
       console.log(`herdr-signals: restart dialog failed to open (${e})`);
       notify({ title: "Restart Herdr from a terminal", body: "Run: herdr-app do herdr-signals.restart", level: "warning" });

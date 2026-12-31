@@ -135,6 +135,8 @@ export const JUMP_PAST_DIALOG = { width: 620, height: 576 };
 
 /** The update dialog (kit-update/update.js `dialogSize` is the same, a test keeps them equal). */
 export const UPDATE_DIALOG = { width: 513, height: 500 };
+/** The same dialog when it only asks for a restart: the picture, one line and the buttons. */
+export const RESTART_DIALOG = { width: UPDATE_DIALOG.width, height: 310 };
 
 /**
  * The strings drawn left of the buttons: a problem line, the counts, the

@@ -2103,7 +2103,7 @@ test("ask-restart: the dialog asks first, one at a time; where it can't open a n
   const { cx, view } = await updateStart();
   view.command("ask-restart", cx);
   view.command("ask-restart", cx);
-  const ask = { ...OPEN_UPDATE, props: { ask: true } };
+  const ask = { ...OPEN_UPDATE, height: 310, props: { ask: true } };
   assert.deepEqual([opened(), host.closed, restarts()], [[ask, ask], ["ov1"], 0]);
   host.openOverlay = () => { throw new Error("no mod"); };
   view.command("ask-restart", cx);
