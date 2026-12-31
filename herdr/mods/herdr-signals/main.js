@@ -765,6 +765,20 @@ export default class Signals extends View {
     }
   }
 
+  /** The update dialog's jump over made-up versions, in the real dialog: it installs nothing. In the update dialog's place, so there is one. */
+  rehearseUpdate() {
+    if (checking()) return;
+    if (this.updateOverlay) {
+      try { closeOverlay(this.updateOverlay); } catch { /* already closed */ }
+      this.updateOverlay = null;
+    }
+    try {
+      this.updateOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: { rehearse: true } });
+    } catch (e) {
+      console.log(`herdr-signals: rehearsal failed to open (${e})`);
+    }
+  }
+
   /**
    * The kit's one way to restart Herdr. Herdr's own restart sometimes quits and isn't opened again, so scripts/reopen.sh
    * watches: it has to see which Herdr this is while it runs, so the quit waits for it. Without it Herdr restarts all
@@ -883,6 +897,7 @@ export default class Signals extends View {
     if (c === "reach") { this.reachRail(cx); return; }
     if (c === "update") { this.openUpdate(); return; }
     if (c === "check-update") { this.checkNow(cx); return; }
+    if (c === "rehearse-update") { this.rehearseUpdate(); return; }
     if (c === "restart") { this.restartHerdr(cx); return; }
     if (c === "ask-restart") { this.askRestart(); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.

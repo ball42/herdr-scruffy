@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { default: KitUpdate } = await import("../herdr/mods/kit-update/main.js");
-const { LEG_MS, REST, SETTLE_MS, endOf, glideFrom, placeAt } = await import("../herdr/mods/kit-update/motion.js");
+const { BEAT_MS, ENTER_MS, OUT_MS, REST, frameOf, lookAt } = await import("../herdr/mods/kit-update/motion.js");
 
 const realNow = Date.now;
 Date.now = () => host.now;
@@ -41,9 +41,10 @@ function endOnClose(cx) {
 
 /**
  * Opens the dialog over a fake update.sh: `show` is its answer, `apply()` plays an apply, and state prints the
- * state file, after `asked()`.
+ * state file, after `asked()`. The Mac asks for Reduce motion unless `reduce` says otherwise, so an update's end
+ * shows at once: the trip, which holds it back, has its own tests at the end.
  */
-async function open({ show = READY, state = null, apply = () => { host.files[STATE] = st("download"); return out(""); }, asked = () => {}, props = { root: "/home/test/kit", script: SH }, checking = false, shared = {}, reduce = () => out("", 1) } = {}) {
+async function open({ show = READY, state = null, apply = () => { host.files[STATE] = st("download"); return out(""); }, asked = () => {}, props = { root: "/home/test/kit", script: SH }, checking = false, shared = {}, reduce = () => out("1\n") } = {}) {
   resetHost();
   host.checking = checking;
   host.themeJson = JSON.stringify(THEME);
@@ -704,112 +705,244 @@ test("kit-update: a newer version out since is offered from the done screen, and
   assert.deepEqual(ran("apply"), [env("apply", next)]);
 });
 
-const MOVING = { "kit.scenes": SCENES, "kit.scene": "a" };
-const KEPT = "kit.updateScene";
-const frameOf = (root) => {
-  const el = byId(root, "update-scene");
-  return el && Object.fromEntries(["left", "top", "width", "height"].map((k) => [k, call(el, { left: "left", top: "top", width: "w", height: "h" }[k])[1]]));
-};
-const glidesOf = (root) => byId(root, "update-scene").calls.filter(([k]) => k === "transition").map(([, prop, policy]) => [prop, policy]);
-/** Draws, and says whether anything is still on its way. */
-const still = (root) => glidesOf(root).every(([, p]) => p.duration === 0);
-const tick = async (o, ms) => { for (let t = 0; t < ms; t += 500) { await o.cx.advance(500); await o.flush(); } };
+// The header's trip (motion.js): a Mac that lets things move.
+const GO = { shared: { "kit.scenes": SCENES, "kit.scene": "a" }, reduce: () => out("", 1) };
+const KEPT = "kit.updateTrip";
+const px = (el) => Object.fromEntries(["left", "top", "width", "height"].map((k) => [k, call(el, { left: "left", top: "top", width: "w", height: "h" }[k])?.[1]]));
+const frame = (root) => px(byId(root, "update-scene"));
+const moves = (el) => el.calls.filter(([k]) => k === "transition").map(([, side, policy]) => [side, policy]);
+const clear = (root, id) => call(byId(root, id), "opacity")[1];
+const dark = (o) => clear(o.render(), "update-dark");
+const flying = (o) => Array.from({ length: 9 }, (_, i) => clear(o.render(), `update-streaks-${i}`)).filter((v) => v > 0).length;
+const copy = (v) => JSON.parse(JSON.stringify(v));
+const ended = (text) => () => { host.files[STATE] = text; };
 
-test("kit-update: the picture is where it always was until an update runs, then glides natively to the scene's end", async () => {
-  const o = await open({ shared: { ...MOVING } });
-  assert.deepEqual(frameOf(o.render()), REST);
-  assert.ok(still(o.render()));
+test("kit-update: the scene rushes past on Update, and the tunnel runs for as long as the update does", async () => {
+  const o = await open(GO);
+  assert.deepEqual(frame(o.render()), REST);
+  assert.deepEqual([dark(o), flying(o)], [0, 0], "every part is there before it moves");
   await o.press("update-update");
-  assert.deepEqual(frameOf(o.render()), endOf("a"));
-  assert.deepEqual(glidesOf(o.render()), ["left", "top", "width", "height"].map((p) => [p, { duration: LEG_MS, easing: "linear" }]));
-  // Drawing again changes nothing, so Herdr's animation is never started over.
-  const before = JSON.stringify([frameOf(o.render()), glidesOf(o.render())]);
-  await tick(o, 12_000);
-  assert.equal(JSON.stringify([frameOf(o.render()), glidesOf(o.render())]), before);
-});
-
-test("kit-update: a copy that a reload starts goes on from where the picture was, in the time that is left", async () => {
-  const o = await open({ shared: { ...MOVING } });
-  await o.press("update-update");
-  const began = host.now;
-  const kept = structuredClone(host.shared[KEPT]);
-  // The new copy: the same dialog, 9 s on. It draws once before it can know anything but what was kept.
-  resetHost();
-  Object.assign(host, { now: began + 9_000, themeJson: JSON.stringify(THEME), props: { overlay: "ov1", root: "/r", script: SH } });
-  Object.assign(host.shared, MOVING, { [KEPT]: kept });
-  host.exec = () => new Promise(() => {});
-  const cx = fakeCx();
-  const view = new KitUpdate();
-  view.init({}, cx);
-  assert.deepEqual(frameOf(view.render(cx)), placeAt(kept.glide, began + 9_000));
-  assert.ok(still(view.render(cx)), "it is just there");
-  cx.settle = async () => {}; // nothing else answers this copy
-  await cx.advance(50);
-  assert.deepEqual(frameOf(view.render(cx)), endOf("a"));
-  assert.equal(glidesOf(view.render(cx))[0][1].duration, LEG_MS - 9_050);
-});
-
-test("kit-update: another dialog starts from the picture at rest, whatever an earlier one kept", async () => {
-  const glide = glideFrom(REST, "a", 990_000);
-  const o = await open({ shared: { ...MOVING, [KEPT]: { overlay: "ov0", glide } } });
-  assert.deepEqual(frameOf(o.render()), REST);
-});
-
-test("kit-update: the picture runs out and stays when the update ends, fails or dies", async () => {
-  for (const last of ["done", "failed", "died"]) {
-    let dead = false;
-    const o = await open({ shared: { ...MOVING }, asked: () => { if (dead) host.files[STATE] = st("failed"); } });
-    await o.press("update-update");
-    const { glide } = host.shared[KEPT];
-    await tick(o, 5_000);
-    if (last === "died") dead = true; else host.files[STATE] = st(last);
-    await tick(o, last === "died" ? 11_000 : 1_000);
-    const where = frameOf(o.render());
-    assert.ok(where.width > REST.width && where.width < endOf("a").width, last);
-    assert.ok(glidesOf(o.render()).every(([, p]) => p.duration === SETTLE_MS && p.easing === "ease-out"), last);
-    assert.notDeepEqual(where, glide.to);
-    await tick(o, 60_000);
-    assert.deepEqual(frameOf(o.render()), where, `${last}: it stays`);
+  await o.cx.advance(ENTER_MS);
+  assert.ok(frame(o.render()).width > 2 * REST.width);
+  assert.deepEqual(moves(byId(o.render(), "update-scene")).map(([side]) => side), ["left", "top", "width", "height"]);
+  assert.ok(flying(o) > 0);
+  for (let s = 0; s < 90; s++) {
+    await o.cx.advance(1_000);
+    assert.equal(dark(o), 1, `${s} s`);
+    assert.ok(flying(o) >= 3, `${s} s`);
   }
 });
 
-test("kit-update: a long update turns the picture round at the scene's end", async () => {
-  const o = await open({ shared: { ...MOVING } });
+test("kit-update: a trip redraws about once a second, and nothing is left running after it", async () => {
+  const o = await open(GO);
   await o.press("update-update");
-  await tick(o, LEG_MS + 11_000);
-  assert.deepEqual(frameOf(o.render()), REST);
-  assert.equal(glidesOf(o.render())[0][1].duration, LEG_MS);
+  await o.cx.advance(3_000);
+  const n = o.cx.notifies;
+  await o.cx.advance(20_000);
+  assert.ok(o.cx.notifies - n <= 25, `${o.cx.notifies - n} redraws in 20 s`);
+  ended(st("done"))();
+  await o.cx.advance(5_000);
+  const after = o.cx.notifies;
+  await o.cx.advance(60_000);
+  assert.equal(o.cx.notifies, after);
+  assert.equal(host.shared[KEPT], null);
 });
 
-test("kit-update: Try again goes on from where the picture stopped", async () => {
-  const o = await open({ shared: { ...MOVING } });
+test("kit-update: a redraw in the middle of a move is the same move", async () => {
+  const o = await open(GO);
   await o.press("update-update");
-  await tick(o, 9_000);
-  host.files[STATE] = st("failed");
-  await tick(o, 2_000);
-  const where = frameOf(o.render());
+  await o.cx.advance(100);
+  const drawn = () => JSON.stringify(["update-scene", "update-dark", "update-streaks-0", "update-veil"].map((id) => { const el = byId(o.render(), id); return [px(el), moves(el)]; }));
+  const before = drawn();
+  await o.cx.advance(400);
+  assert.equal(drawn(), before);
+});
+
+test("kit-update: a very quick update still shows the whole trip, and only then says it is done", async () => {
+  const o = await open({ ...GO, apply: () => { host.files[STATE] = st("done"); return out(""); } });
+  o.sh.show = NONE;
+  await o.press("update-update");
+  assert.ok(o.words().includes("Updating"));
+  await o.cx.advance(OUT_MS - 100);
+  assert.ok(o.words().includes("Updating"));
+  assert.equal(dark(o), 1);
+  await o.cx.advance(200);
+  assert.ok(o.words().includes("You're up to date"), o.words().join(" | "));
+  assert.equal(dark(o), 0);
+});
+
+test("kit-update: it lands on the same scene in the look on screen, bounces once, and the new version hops once", async () => {
+  const o = await open(GO);
+  await o.press("update-update");
+  await o.cx.advance(4_000);
+  host.themeJson = JSON.stringify({ ...THEME, background: "#fafafa" });
+  o.sh.show = NONE;
+  ended(st("done"))();
+  const widths = [];
+  const hops = [];
+  for (let i = 0; i < 150; i++) {
+    await o.cx.advance(10);
+    const root = o.render();
+    if (clear(root, "update-dark") === 1) continue;
+    if (widths.at(-1) !== frame(root).width) widths.push(frame(root).width);
+    const top = call(byId(root, "update-to"), "top")[1];
+    if (hops.at(-1) !== top) hops.push(top);
+  }
+  assert.deepEqual(widths, [REST.width, frameOf(1.06).width, REST.width]);
+  assert.equal(hops.length, 3);
+  assert.ok(hops[1] < 0 && hops[0] === 0 && hops[2] === 0);
+  assert.deepEqual(frame(o.render()), REST);
+  assert.ok(pics(o.render()).includes("backgrounds/a-day.jpg"));
+});
+
+test("kit-update: an update that failed or died leaves the tunnel quietly", async () => {
+  for (const how of ["failed", "died"]) {
+    let dead = false;
+    const o = await open({ ...GO, asked: () => { if (dead) ended(st("failed"))(); } });
+    await o.press("update-update");
+    await o.cx.advance(3_000);
+    if (how === "died") dead = true; else ended(st("failed"))();
+    let flash = 0;
+    const seen = new Set();
+    for (let i = 0; i < 1_200; i++) {
+      await o.cx.advance(10);
+      const root = o.render();
+      flash = Math.max(flash, clear(root, "update-flash"));
+      if (clear(root, "update-dark") === 0) seen.add(frame(root).width);
+    }
+    assert.ok(o.words().includes("The update didn't finish"), how);
+    assert.equal(flash, 0, how);
+    assert.deepEqual([...seen], [REST.width], `${how}: no bounce`);
+  }
+});
+
+test("kit-update: Try again is a trip from the scene again", async () => {
+  const o = await open({ ...GO, state: st("failed") });
   await o.press("update-again");
-  assert.deepEqual(host.shared[KEPT].glide.from, where);
-  assert.deepEqual(frameOf(o.render()), endOf("a"));
+  await o.cx.advance(ENTER_MS);
+  assert.ok(frame(o.render()).width > 2 * REST.width);
+});
+
+test("kit-update: the copy a reload starts is in the tunnel from its first draw, and lands from there", async () => {
+  const old = await open(GO);
+  await old.press("update-update");
+  ended(st("install"))();
+  await old.cx.advance(5_000);
+  const kept = copy(host.shared);
+  const o = await open({ ...GO, shared: kept, state: st("install"), show: NEVER, asked: () => { throw new Error("no answer"); }, reduce: NEVER });
+  assert.equal(dark(o), 1);
+  assert.equal(clear(o.render(), "update-flash"), 0);
+  assert.ok(o.words().includes("Installing"));
+  await o.cx.advance(ENTER_MS);
+  assert.equal(flying(o), 3, "and the streaks set off at once");
+  o.sh.show = NONE;
+  ended(st("done"))();
+  await o.cx.advance(700);
+  assert.ok(o.words().includes("You're up to date"));
+  assert.equal(dark(o), 0);
+});
+
+test("kit-update: a copy that takes up a trip but finds no update running lets it fade", async () => {
+  const trip = { at: 995_000, beat: 995_000, end: null };
+  for (const state of [null, st("done"), st("failed")]) {
+    const o = await open({ ...GO, shared: { ...GO.shared, [KEPT]: { overlay: "ov1", trip } }, state });
+    await o.cx.advance(1_000);
+    assert.deepEqual([dark(o), flying(o), host.shared[KEPT]], [0, 0, null]);
+    const n = o.cx.notifies;
+    await o.cx.advance(20_000);
+    assert.equal(o.cx.notifies, n);
+  }
+});
+
+test("kit-update: another dialog's trip isn't taken up", async () => {
+  const o = await open({ ...GO, shared: { ...GO.shared, [KEPT]: { overlay: "ov0", trip: { at: 990_000, beat: 990_000, end: null } } } });
+  assert.deepEqual([dark(o), flying(o)], [0, 0]);
+});
+
+test("kit-update: hidden and opened again mid-update, it is in the tunnel; closing leaves nothing behind", async () => {
+  const a = await open(GO);
+  await a.press("update-update");
+  await a.press("update-close");
+  assert.equal(host.shared[KEPT], null);
+  const n = a.cx.notifies;
+  await a.cx.advance(10_000);
+  assert.equal(a.cx.notifies, n);
+  const b = await open({ ...GO, state: st("install"), props: { overlay: "ov2", root: "/home/test/kit", script: SH } });
+  assert.equal(dark(b), 1);
+  assert.ok(frame(b.render()).width > REST.width, "not the scene rushing past again");
 });
 
 test("kit-update: nothing moves under Reduce motion, or before the Mac has answered", async () => {
-  for (const reduce of [() => out("1\n"), () => out("0\n1\n"), () => new Promise(() => {})]) {
-    const o = await open({ shared: { ...MOVING }, reduce });
+  for (const reduce of [() => out("1\n"), () => out("0\n1\n"), NEVER]) {
+    const o = await open({ ...GO, reduce });
     await o.press("update-update");
-    await tick(o, 3_000);
-    assert.deepEqual(frameOf(o.render()), REST);
-    assert.ok(still(o.render()));
+    await o.cx.advance(3_000);
+    const els = walk(o.render());
+    assert.deepEqual(els.filter((e) => ["transition", "spin", "loop"].some((k) => call(e, k))), []);
+    assert.deepEqual(frame(o.render()), REST);
+    assert.equal(byId(o.render(), "update-dark"), undefined);
     assert.equal(host.shared[KEPT], undefined);
+    o.sh.show = NONE;
+    ended(st("done"))();
+    await o.cx.advance(500);
+    assert.ok(o.words().includes("You're up to date"), "and nothing is held back");
   }
-  const o = await open({ shared: { ...MOVING }, reduce: () => { throw new Error("no such program"); } });
-  await o.press("update-update");
-  assert.deepEqual(frameOf(o.render()), endOf("a"));
 });
 
-test("kit-update: closing the dialog forgets where its picture was", async () => {
-  const o = await open({ shared: { ...MOVING } });
+test("kit-update: a finished step's ✓ comes up and its line fills; the last ✓ comes with the landing", async () => {
+  const o = await open(GO);
   await o.press("update-update");
-  await o.press("update-close");
-  assert.equal(host.shared[KEPT], null);
+  const tick = (id) => clear(o.render(), `update-tick-${id}`);
+  const line = (id) => call(byId(o.render(), `update-line-${id}`), "h")[1];
+  assert.deepEqual([tick("run-0"), line("run-0")], [0, 0]);
+  assert.ok(!o.words().includes("✓"));
+  ended(st("install"))();
+  await o.cx.advance(2_000);
+  assert.deepEqual([tick("run-0"), line("run-0"), tick("run-1"), line("run-1")], [1, 36, 0, 0]);
+  assert.ok(moves(byId(o.render(), "update-line-run-0")).some(([side]) => side === "height"));
+  o.sh.show = NONE;
+  ended(st("done"))();
+  const seen = [];
+  for (let i = 0; i < 100; i++) {
+    await o.cx.advance(10);
+    if (byId(o.render(), "update-tick-end-0") && seen.at(-1) !== tick("end-0")) seen.push(tick("end-0"));
+  }
+  assert.deepEqual(seen, [0, 1]);
+});
+
+test("kit-update: a rehearsal plays the whole trip, says so, and touches nothing", async () => {
+  const o = await open({ ...GO, props: { rehearse: true } });
+  const sets = host.sets.length;
+  const seen = [];
+  const titles = new Set();
+  for (let i = 0; i < 1_000; i++) {
+    const look = lookAt(o.view.trip, host.now).phase;
+    if (seen.at(-1) !== look) seen.push(look);
+    titles.add(o.words()[0]);
+    await o.cx.advance(10);
+  }
+  assert.deepEqual(seen, ["rest", "depart", "tunnel", "land", "rest"]);
+  assert.deepEqual([...titles], ["Rehearsal"]);
+  for (const w of ["Landed", "Nothing was installed", "Nothing is installed", "Play again"]) assert.ok(o.words().includes(w), w);
+  assert.deepEqual([scripts(), host.writes, host.runs, host.sets.length], [[], [], [], sets]);
+  await o.press("update-again");
+  await o.cx.advance(1_000);
+  assert.equal(lookAt(o.view.trip, host.now).phase, "depart");
+  o.key("escape");
+  const n = o.cx.notifies;
+  await o.cx.advance(10_000);
+  assert.equal(o.cx.notifies, n);
+  assert.deepEqual([scripts(), host.sets.length], [[], sets]);
+});
+
+test("kit-update: a rehearsal under Reduce motion says why nothing moves", async () => {
+  const o = await open({ props: { rehearse: true } });
+  await o.cx.advance(10_000);
+  assert.ok(o.words().includes("Reduce motion is on, so nothing moves"));
+  assert.ok(o.words().includes("Landed"));
+});
+
+test("kit-update: the dialog that asks for a restart has no trip in it", async () => {
+  const o = await open({ ...GO, props: { ask: true } });
+  assert.equal(byId(o.render(), "update-dark"), undefined);
 });
