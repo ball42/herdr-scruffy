@@ -86,6 +86,14 @@ export function askView() {
   };
 }
 
+/** What a rehearsal of the trip shows at `step`: ready, download, install or done. Its versions are made up. */
+export function rehearsalView(step) {
+  const all = { title: "Rehearsal", from: "v1.0.0", to: "v1.0.1" };
+  if (step === "download" || step === "install") return { ...all, kind: "updating", steps: stepList(step, 3), buttons: [CLOSE] };
+  if (step === "done") return { ...all, kind: "done", steps: [{ mark: "done", label: "Landed", note: "Nothing was installed" }], buttons: [CLOSE, { id: "again", label: "Play again" }] };
+  return { ...all, kind: "ready", steps: [], buttons: [CLOSE] };
+}
+
 /** An ended update in a row or two, to leave room for what changed; restart is drawn ↻. */
 function doneList(restart) {
   const done = { mark: "done", label: "Installed", note: "Mods reloaded, layout rebuilt" };

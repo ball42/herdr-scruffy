@@ -2113,6 +2113,17 @@ test("ask-restart: the dialog asks first, one at a time; where it can't open a n
   setActiveScenes(null);
 });
 
+test("rehearse-update: the update dialog's jump opens with nothing on offer, one at a time, and asks for no update", async () => {
+  const { cx, view } = await updateStart();
+  const before = host.execs.length;
+  view.command("rehearse-update", cx);
+  view.command("rehearse-update", cx);
+  const play = { ...OPEN_UPDATE, props: { rehearse: true } };
+  assert.deepEqual([opened(), host.closed], [[play, play], ["ov1"]]);
+  assert.equal(host.execs.length, before);
+  setActiveScenes(null);
+});
+
 const elements = (el) => [el, ...(el?.calls ?? []).flatMap(([, ...args]) => args.flat()).filter((c) => Array.isArray(c?.calls)).flatMap(elements)];
 test("ask-restart: the strip's own restart notes are buttons for it, whole or cut to who needs you", async () => {
   for (const [command, mod] of [["scenes", "kit-scenes"], ["jump", "kit-jump"], ["keys", "kit-keys"]]) {
