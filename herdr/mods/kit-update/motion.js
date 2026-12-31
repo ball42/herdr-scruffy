@@ -2,12 +2,14 @@
 // tunnel runs for as long as the update does, and then the same scene comes up again and bounces once. Pure: no herdr
 // globals here; main.js draws it and says when it starts and ends.
 //
-// The way it is built, and streaks that set off in layers from a vanishing point, come from herdr-kessel's update
-// dialog (mods/kessel/motion.js, ui.js and scripts/make-art.mjs; MIT, LICENSE-kessel beside this file).
+// The trip's shape, and star lines out of a vanishing point, come from herdr-kessel's update dialog
+// (mods/kessel/motion.js, ui.js and scripts/make-art.mjs; MIT, LICENSE-kessel beside this file).
 //
-// Every motion is Herdr's own: a transition, a spin or a loop. The look changes only at a few moments (`nextCueIn`),
-// and between two of them `lookAt` answers the same, so a redraw in the middle never starts a motion over. Herdr puts
-// edges on whole pixels, so nothing moves slowly by place or size: a move is fast, and what is slow is opacity.
+// Everything is worked out from the clock: `lookAt` says how the header looks at a moment, and main.js draws it anew
+// each frame while a trip runs. So a late frame leaves out a step and is never behind, each phase takes over from the
+// one before at the same place and speed, and a copy that starts in the middle has every star where it was. It isn't
+// done with Herdr's own transitions: those can only send whole pictures of stars off in turns, which reads as a pulse,
+// and a picture drawn small breaks its thin lines into dots.
 import { dialogSize } from "./update.js";
 
 export const HERO = 150; // the picture's height in the dialog: the rest is for what changed
@@ -20,41 +22,41 @@ export const REST = { left: 0, top: -Math.round((HEIGHT - HERO) * 0.62), width: 
 export const VANISH = { x: Math.round(WIDTH / 2), y: 56 };
 
 export const DEPART_MS = 800; // the scene rushes past, and the dark comes up
-const FLASH_AT = 680; // the first of the two flashes comes up just before the tunnel
 export const OUT_MS = 1_500; // no trip lands sooner than this after it started, however fast the install was
-export const BEAT_MS = 1_000; // one set of streaks starts each beat
-const FLIGHT_MS = 850; // a layer's way from the vanishing point to past every edge
-const SETS = 3; // two are flying, and the third is put back out of sight
-const LAYERS = [0, 333, 667]; // when each layer of a set starts, after its beat: together an even stream
-export const ENTER_MS = 40; // a new copy draws its first frame, then lets go: Herdr animates only a change
+export const FRAME_MS = 8; // how often main.js asks for a frame: under a screen's 16 ms, so that none goes without
 
-// The landing, from its start: the flash goes, the scene hits, it is at the top of its bounce, it is over.
-const LAND = { dim: 80, hit: 300, top: 450, over: 650 };
+const SPEED = 1.5 / 1_000; // how fast the stars fly in the tunnel: a star of speed 1 makes 1.5 trips a second
+const SLOW_MS = 320; // the stars slow down and shorten as the trip ends
+const LAND_MS = 650; // the landing: down to its size, past it once, and at rest
+const HIT = 0.37; // how far into the landing the scene first is at its size
 const FADE_OUT_MS = 400; // the quiet way out, for an update that failed
+const FLASH_AT = 660; // the first of the two flashes comes up as the dark closes
+const FLASH_OUT_MS = 320;
+const FLASH_LAND_MS = 100; // the second comes up over the landing's first moment
 
-const AWAY = 2.6; // how big the scene grows as it goes past
-const NEAR = 1.5; // how big it is as the tunnel opens on it
-const BOUNCE = 1.06;
+const FAR = 1.6; // how big the scene is as the landing starts
 const HOP = -8; // the new version's one hop, with the bounce
 export const FLASH = 0.4;
 
-/** A streak layer's size: points in the middle, then so big that its nearest streak (SPREAD.near) is past every corner. */
-export const STREAK = { rest: 24, size: 1_500 };
+const clamp = (v) => Math.min(1, Math.max(0, v));
+/** 0 to 1 from `a` to `b`, starting and ending gently. */
+const rise = (v, a, b) => { const p = clamp((v - a) / (b - a)); return p * p * (3 - 2 * p); };
+/** Up over `up` ms from `at`, then away over `down` ms. */
+const blink = (t, at, up, down) => (t < at + up ? rise(t, at, at + up) : (1 - clamp((t - at - up) / down)) ** 2);
+/** From 0 to 1, a little past it, and back. */
+const overshoot = (p) => { const u = clamp(p) - 1; return 1 + 2.7 * u * u * u + 1.7 * u * u; };
 
-const SNAP = { duration: 1, easing: "linear" }; // put in place unseen
-const ease = (duration, easing = "ease-out", delay) => (delay ? { duration, easing, delay } : { duration, easing });
-
-/** A trip from the scene. It starts a frame from now, so that every part has been drawn at rest first. */
-export const setOff = (now) => ({ at: now + ENTER_MS, beat: now + ENTER_MS, end: null });
+/** A trip from the scene. */
+export const setOff = (now) => ({ at: now, end: null });
 /** A trip that is under way already: the dialog was opened in the middle of an update. */
-export const joinIn = (now) => ({ at: now - OUT_MS, beat: now + ENTER_MS, end: null });
+export const joinIn = (now) => ({ at: now - OUT_MS, end: null });
 
-/** The trip another copy of this dialog (`overlay`) left in shared state, picked up in the tunnel; null for none, another dialog's, or one that had ended. */
+/** The trip another copy of this dialog (`overlay`) left in shared state, picked up in the tunnel with its flash over; null for none, another dialog's, or one that had ended. */
 export function readTrip(kept, overlay, now) {
   if (overlay === undefined || overlay === null || kept?.overlay !== overlay) return null;
   const at = kept.trip?.at;
-  if (!Number.isFinite(at) || at > now + ENTER_MS || kept.trip.end) return null;
-  return { at: Math.min(at, now - DEPART_MS), beat: now + ENTER_MS, end: null };
+  if (!Number.isFinite(at) || at > now + 100 || kept.trip.end) return null;
+  return { at: Math.min(at, now - DEPART_MS - FLASH_OUT_MS), end: null };
 }
 
 /** The trip with its end: the update is done, or (`done` false) it failed or died. */
@@ -66,18 +68,7 @@ export function landsAt(trip) {
   return Math.max(trip.end.at, trip.at + (trip.end.done ? OUT_MS : DEPART_MS));
 }
 
-const overAt = (trip) => landsAt(trip) + (trip.end?.done ? LAND.over : FADE_OUT_MS);
-export const isOver = (trip, now) => now >= overAt(trip);
-
-/** How long until the look changes next, in ms, or null when it won't: main.js sets one timer for it. */
-export function nextCueIn(trip, now) {
-  if (!trip || isOver(trip, now)) return null;
-  const land = landsAt(trip);
-  const beat = trip.beat + Math.max(0, Math.floor((now - trip.beat) / BEAT_MS) + 1) * BEAT_MS;
-  const before = [trip.at, trip.at + FLASH_AT, trip.at + DEPART_MS, beat].filter((t) => t < land);
-  const after = trip.end ? [land, ...(trip.end.done ? [land + LAND.dim, land + LAND.hit, land + LAND.top] : []), overAt(trip)] : [];
-  return Math.min(...[...before, ...after].filter((t) => t > now)) - now;
-}
+export const isOver = (trip, now) => now >= landsAt(trip) + (trip.end?.done ? LAND_MS : FADE_OUT_MS);
 
 /** The scene's picture grown by `s` about the vanishing point. From 1 up it always fills the header. */
 export function frameOf(s) {
@@ -87,67 +78,106 @@ export function frameOf(s) {
   };
 }
 
-/** Every layer of every set: `art` is its picture (0 to 2), in another order in each set, so the stream repeats only every third beat. */
-function streaks(trip, now, seen) {
-  const beat = Math.floor((now - trip.beat) / BEAT_MS);
-  return Array.from({ length: SETS }, (_, set) => {
-    const age = beat < set ? SETS : (beat - set) % SETS;
-    return LAYERS.map((delay, i) => ({
-      art: (i + set) % LAYERS.length,
-      ...(age < SETS - 1
-        ? { size: STREAK.size, opacity: seen ? 1 : 0, ease: ease(FLIGHT_MS, "ease-in", delay), fade: seen ? ease(160, "ease-out", delay) : ease(160) }
-        : { size: STREAK.rest, opacity: 0, ease: SNAP, fade: SNAP }),
-    }));
-  }).flat();
-}
+/** How far the stars have flown `t` ms into a trip: they set off from nothing, and then keep one speed. */
+const flown = (t) => SPEED * (t < DEPART_MS ? t ** 3 / (3 * DEPART_MS ** 2) : t - (DEPART_MS * 2) / 3);
 
 const STILL = {
   phase: "rest",
-  scene: { scale: 1, ease: SNAP }, // the shown scene's picture
-  dark: { opacity: 0, ease: SNAP }, // the tunnel's own ground
-  core: { opacity: 0, ease: SNAP }, // its swirl and its light
-  streaks: streaks({ beat: 0 }, -1, false),
-  flash: { opacity: 0, ease: SNAP },
-  veil: { opacity: 0, ease: SNAP }, // more of the panel's colour behind the words
-  hop: { top: 0, ease: SNAP }, // the new version
+  scene: 1, // the shown scene's size
+  dark: 0, // the tunnel's own ground
+  core: 0, // the light at its end
+  glow: 0, // the soft glow that comes past
+  flow: 0, reach: 0, light: 0, // the stars: how far they have flown, how long their lines are, how bright they are
+  flash: 0,
+  veil: 0, // more of the panel's colour behind the words
+  hop: 0, // the new version, in px
   tick: true, // whether an ended update's ✓ is there yet
 };
 
-/**
- * What the header shows of `trip` (null for none) at `now`. Every part names its transition in every phase: Herdr
- * eases only a property it already follows.
- */
+/** What the header shows of `trip` (null for none) at `now`, in numbers. */
 export function lookAt(trip, now) {
   if (!trip || now < trip.at || isOver(trip, now)) return STILL;
   const t = now - trip.at;
   const land = landsAt(trip);
-  if (now < land) {
-    const out = t >= DEPART_MS;
-    const lit = t >= FLASH_AT;
-    return {
-      ...STILL, phase: out ? "tunnel" : "depart",
-      scene: out ? { scale: NEAR, ease: SNAP } : { scale: AWAY, ease: ease(DEPART_MS, "ease-in") },
-      dark: { opacity: 1, ease: out ? ease(250) : ease(FLASH_AT, "ease-in") },
-      core: lit ? { opacity: 1, ease: ease(250) } : STILL.core,
-      streaks: streaks(trip, now, true),
-      flash: out ? { opacity: 0, ease: ease(260) } : lit ? { opacity: FLASH, ease: ease(DEPART_MS - FLASH_AT, "ease-in") } : STILL.flash,
-      veil: { opacity: 1, ease: ease(200) },
-    };
-  }
-  const gone = streaks(trip, land - 1, false);
-  if (!trip.end.done) {
-    const fade = { opacity: 0, ease: ease(FADE_OUT_MS, "ease-in-out") };
-    return { ...STILL, phase: "fade", dark: fade, core: fade, streaks: gone, veil: fade };
-  }
-  const l = now - land;
-  const away = { opacity: 0, ease: ease(160) };
-  const up = l >= LAND.hit && l < LAND.top;
-  return {
-    ...STILL, phase: "land", dark: away, core: away, streaks: gone,
-    scene: l < LAND.hit ? { scale: 1, ease: ease(LAND.hit, "linear") } : up ? { scale: BOUNCE, ease: ease(LAND.top - LAND.hit) } : { scale: 1, ease: ease(150, "ease-in") },
-    flash: l < LAND.dim ? { opacity: FLASH, ease: ease(60) } : { opacity: 0, ease: ease(260) },
-    veil: { opacity: 0, ease: ease(500, "ease-in-out") },
-    hop: up ? { top: HOP, ease: ease(LAND.top - LAND.hit) } : { top: 0, ease: ease(150, "ease-in") },
-    tick: l >= LAND.dim,
+  const p = clamp(t / DEPART_MS);
+  const out = {
+    ...STILL, phase: p < 1 ? "depart" : "tunnel",
+    scene: 1 / (1 - 0.72 * p ** 1.7), // as something nearing at a growing speed grows
+    dark: rise(p, 0.45, 0.97), core: rise(p, 0.55, 1), glow: rise(p, 0.55, 1),
+    flow: flown(t), reach: 0.9 * p * p, light: 0.9 * clamp(p * 3),
+    flash: FLASH * blink(t, FLASH_AT, DEPART_MS - FLASH_AT, FLASH_OUT_MS),
+    veil: rise(t, 0, 300),
   };
+  if (now < land) return out;
+  const l = now - land;
+  const slow = Math.min(l, SLOW_MS);
+  const flow = flown(land - trip.at) + SPEED * (slow - (slow * slow) / (2 * SLOW_MS));
+  const left = 1 - rise(l, 0, SLOW_MS);
+  const stars = { flow, reach: out.reach * left, light: out.light * left };
+  if (!trip.end.done) {
+    const still = 1 - rise(l, 0, FADE_OUT_MS);
+    // The scene is at rest behind the dark, which goes slowly enough to show it.
+    return { ...out, ...stars, phase: "fade", scene: 1, dark: still, core: left, glow: left, veil: still };
+  }
+  const dark = 1 - rise(l, 0, 260);
+  return {
+    ...out, ...stars, phase: "land", dark, core: dark, glow: dark,
+    scene: 1 + (FAR - 1) * Math.abs(1 - overshoot(l / LAND_MS)),
+    flash: FLASH * blink(l, 0, FLASH_LAND_MS, FLASH_OUT_MS),
+    veil: 1 - rise(l, 0, 500),
+    hop: HOP * Math.sin(Math.PI * clamp((l / LAND_MS - HIT) / 0.5)),
+    tick: l >= FLASH_LAND_MS,
+  };
+}
+
+export const COLOURS = ["#ffffff", "#bcd7ff", "#8fb7ff", "#d4c2ff"];
+const GOLDEN = (Math.sqrt(5) - 1) / 2;
+const STAR_COUNT = 180;
+const SPEEDS = 5;
+// Each star has its own way out and its own place on it, and one of five speeds. Those of one speed follow each other at
+// even spaces, each another way and another width, so that as many leave the header as come in, at any moment: with
+// places drawn at random the stream swelled and thinned by a third.
+const STARS = Array.from({ length: STAR_COUNT }, (_, i) => {
+  const [k, j] = [i % SPEEDS, Math.floor(i / SPEEDS)];
+  return {
+    angle: ((j * GOLDEN + k * 0.06) % 1) * Math.PI * 2, start: (j + k / SPEEDS) / (STAR_COUNT / SPEEDS), speed: 0.7 + (0.9 * k) / (SPEEDS - 1),
+    width: 0.6 + 1.5 * ((j * Math.SQRT2 + k * Math.sqrt(3)) % 1), colour: Math.floor(((j * Math.sqrt(7) + k * GOLDEN) % 1) * COLOURS.length),
+  };
+});
+const PAST = 330; // how far out a star's line goes: past every corner
+
+/**
+ * The star lines of a look, those that touch the header: `quad` is a line's four corners, its near end's two first,
+ * `colour` its place in COLOURS and `alpha` its brightness in eighths, so that main.js can paint equal ones at once.
+ */
+export function streaks({ flow, reach, light }) {
+  const lines = [];
+  if (light <= 0) return lines;
+  STARS.forEach((s, star) => {
+    const p = (s.start + flow * s.speed) % 1;
+    const alpha = Math.ceil(light * Math.min(1, p * 3.2) * 8) / 8;
+    const near = 8 + p * p * PAST;
+    const far = near + Math.max(1, reach * (10 + p * PAST * 0.45));
+    const [c, k] = [Math.cos(s.angle), Math.sin(s.angle)];
+    const [x0, y0, x1, y1] = [VANISH.x + c * near, VANISH.y + k * near, VANISH.x + c * far, VANISH.y + k * far];
+    if (x0 < 0 || x0 > WIDTH || y0 < 0 || y0 > HERO) return;
+    const width = s.width * (0.5 + p * 1.4);
+    const [a, b] = [width * 0.3, width * 0.5]; // half its width at each end: thinner behind
+    lines.push({ star, width, colour: s.colour, alpha, quad: [[x0 - k * a, y0 + c * a], [x1 - k * b, y1 + c * b], [x1 + k * b, y1 - c * b], [x0 + k * a, y0 - c * a]] });
+  });
+  return lines;
+}
+
+export const CORE = 130; // how big the light at the end is
+const GLOWS = 5;
+
+/** The soft glow: patches that come out of the middle with the stars, slower and growing, each time another way. */
+export function glows({ flow, glow }) {
+  return Array.from({ length: GLOWS }, (_, i) => {
+    const way = i / GLOWS + flow * 0.36;
+    const p = way % 1;
+    const angle = ((i + GLOWS * Math.floor(way)) * GOLDEN * Math.PI * 2) % (Math.PI * 2);
+    const far = 10 + p * p * 300;
+    return { angle, x: VANISH.x + Math.cos(angle) * far, y: VANISH.y + Math.sin(angle) * far, size: 60 + p * p * 460, opacity: 0.32 * glow * Math.sin(Math.PI * p) };
+  });
 }
