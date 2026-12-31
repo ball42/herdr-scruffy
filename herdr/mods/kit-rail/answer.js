@@ -1,7 +1,7 @@
 // Pure helpers for answering a blocked Claude Code session from the rail:
 // parse the permission prompt, build the key/text steps. No gpui, no I/O.
 
-import { FAR_CONFIRM_MS, FAR_MISSES, farPrompt } from "./far.js";
+import { FAR_CONFIRM_MS, FAR_MISSES, farPrompt, permsUp, samePerm } from "./far.js";
 
 // How free text reaches a focused input: pasted as one block (the paste presses Enter itself).
 export const TEXT_METHOD = "paste";
@@ -242,8 +242,13 @@ async function deliverAnswer(address, argsList, shown, h, verify = null) {
  */
 export function farWhy(kind, a, status, got) {
   if (kind === "permission" && a.app === "codex") return null;
-  if (kind === "permission" && a.perm && saysPrompt(status?.msg, a.perm) === false) return "other";
-  return farPrompt(kind, a, status, got);
+  const named = (p) => saysPrompt(status?.msg, p);
+  if (kind === "permission" && a.perm && named(a.perm) === false) return "other";
+  const why = farPrompt(kind, a, status, got);
+  if (why || kind !== "permission") return why;
+  // An allowed command stays listed while it runs. With more than one, Herdr's words have to name the card's alone.
+  const rest = permsUp(got.names).filter((p) => !samePerm(p, a.perm));
+  return rest.length && (named(a.perm) !== true || rest.some((p) => named(p) === true)) ? "other" : null;
 }
 
 /** The check just before typing on another machine: what is up there is what `ask` ({kind, a, perm}) was picked for. */
@@ -404,7 +409,8 @@ export function saysPrompt(msg, perm) {
   const squash = (s) => String(s ?? "").replace(/\s+/g, "");
   const got = squash(m[2]).replace(/(…|\.\.\.)$/, "");
   const want = squash(perm.detail);
-  return m[1] === perm.tool && (want.startsWith(got) || want.endsWith(got));
+  const cut = Array.from(String(perm.detail ?? "")).length >= 300; // the model keeps no more of it (names.js)
+  return m[1] === perm.tool && (want.startsWith(got) || want.endsWith(got) || (cut && got.startsWith(want)));
 }
 
 /**

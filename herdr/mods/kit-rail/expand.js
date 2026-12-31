@@ -356,6 +356,7 @@ export class OpenCard {
     this.wentBack = 0; // when the keyboard last left for a terminal
     this.copied = null; // flash key for the reply's Copy pill
     this.compacting = new Set(); // addresses with a /compact in flight
+    this.going = new Map(); // address -> the promptKey of the answer on its way there, whether or not its card is still open
     this.unsure = new Map(); // address -> {key, error}: an answer that may have arrived, until its prompt changes or you go and look
     this.compactSaid = new Map(); // address -> sendCompact's result, when it didn't go through
     this.back = null;   // the terminal to give the keyboard back to
@@ -453,6 +454,7 @@ export class OpenCard {
       tall: {}, // each measured piece's height (measure)
     };
     this.open.error = this.doubt(a);
+    this.open.sending = this.going.get(a.address) === this.open.key;
     this.ladder.tall = this.open.tall;
     // herdr-signals holds a due scene rotation while a card is open.
     this.flag = `${a.address} ${Date.now()}`;
@@ -584,11 +586,11 @@ export class OpenCard {
     // types there. A blocked agent's is still read, for the prompt's options.
     if (this.agent(o.address)?.away) return;
     const blind = o.error?.kind === "unread";
-    if (!blind && focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
     const far = isRemote(o.address);
     if (far && o.looking) return; // a slow link: one look at a time
     const a = this.agent(o.address);
     const behind = far && a && o.far !== "ok" && blockKind(a, o.shown);
+    if (!blind && !behind && focused()?.terminal === o.address && a?.status !== "blocked") return;
     if (blind || behind) { this.reread(cx); return; } // the card is itself again once this answers
     const gen = o.gen;
     o.looking = true;
@@ -672,7 +674,7 @@ export class OpenCard {
 
   /** A new prompt: fresh picks, empty boxes, read it again. */
   refresh(o, a, cx) {
-    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, error: this.doubt(a), far: "wait", held: false, asked: a?.status ?? null });
+    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, error: this.doubt(a), sending: this.going.get(o.address) === o.key, far: "wait", held: false, asked: a?.status ?? null });
     cx.timer.after(0, (acx) => {
       if (this.open !== o) return;
       this.offAnswers(o);
@@ -859,7 +861,8 @@ export class OpenCard {
     o.error = null;
     o.moved = false;
     cx.notify();
-    const { address, shown, perm } = o;
+    const { address, shown, perm, key } = o;
+    this.going.set(address, key);
     const sent = sentWords(kind, agyQuestion ? agyPick + 1 : kind === "permission" ? choice : null);
     cx.spawn(async (acx) => {
       const h = hands(acx);
@@ -871,15 +874,17 @@ export class OpenCard {
           ? await sendCodexPermission(address, codexPermission, choice, shown, h)
           : await sendAnswer(address, steps, shown, h, { kind, a, perm });
       } catch { res = "stuck"; } // it can't be told how far it got
+      if (this.going.get(address) === key) this.going.delete(address); // a later prompt's answer may be on its way by now
       if (res === "sent") { logDecision(decided, who); }
-      if (this.open !== o) return;
-      o.sending = false;
+      const error = { kind: res, sent, reply: kind === "reply", machine: h.lost ? machineOf(address) : null };
+      if (res === "stuck") this.unsure.set(address, { key, error });
+      // The card may have been closed meanwhile, and opened again on the same prompt.
+      const now = this.open;
+      if (now !== o && !(now?.address === address && now.key === key && now.sending)) return;
+      now.sending = false;
       if (res === "sent") this.afterSent(address, acx);
-      else if (res === "moved") this.changed(o, acx);
-      else {
-        o.error = { kind: res, sent, reply: kind === "reply", machine: h.lost ? machineOf(address) : null };
-        if (res === "stuck") this.unsure.set(address, { key: o.key, error: o.error });
-      }
+      else if (res === "moved") this.changed(now, acx);
+      else now.error = error;
       acx.notify();
     });
   }

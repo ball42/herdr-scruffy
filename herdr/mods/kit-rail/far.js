@@ -60,6 +60,9 @@ const menuKey = (m) => JSON.stringify(m.questions.map((q) => [q.question, q.mult
 const cut = (s, n) => Array.from(String(s ?? "")).slice(0, n).join("");
 // The model keeps 300 characters of a command and 600 of a reply (herdr-signals/names.js).
 const permKey = (p) => JSON.stringify([p?.tool, cut(p?.detail, 300)]);
+export const samePerm = (a, b) => permKey(a) === permKey(b);
+/** The permission prompts a names file lists; one from an older kit has a single one. */
+export const permsUp = (f) => (Array.isArray(f?.perms) ? f.perms.map((p) => p?.perm) : [f?.perm]).filter(Boolean);
 const saidKey = (s) => (typeof s === "string" && s.trim() ? cut(s, 600) : null);
 
 /**
@@ -77,17 +80,18 @@ export function farPrompt(kind, a, status, { names, screen }) {
   }
   if (kind === "permission") {
     if (!names || !("perms" in names || "perm" in names)) return "nodata";
-    const up = Array.isArray(names.perms) ? names.perms.map((p) => p?.perm) : [names.perm];
-    if (!a.perm) return up.some(Boolean) ? "other" : "nodata";
-    return up.some((p) => p && permKey(p) === permKey(a.perm)) ? null : "other";
+    const up = permsUp(names);
+    if (!a.perm) return up.length ? "other" : "nodata";
+    return up.some((p) => samePerm(p, a.perm)) ? null : "other";
   }
-  return (names?.ask_text ?? null) === (a.ask_text ?? null) && saidKey(names?.said) === saidKey(a.said) ? null : "other";
+  if (!names) return a.ask_text || a.said ? "nodata" : null; // an agent without the hook has no words on its card either
+  return (names.ask_text ?? null) === (a.ask_text ?? null) && saidKey(names.said) === saidKey(a.said) ? null : "other";
 }
 
 /** The line on a card of `machine`'s that takes no answer. `why`: "wait" (not read yet), farPrompt's, or "ok" for a prompt the rail can't answer anywhere. */
 export function farWords(why, machine) {
   if (why === "wait") return `… reading ${machine}`;
   if (why === "nodata") return `⊘ ${machine}'s kit didn't send the whole prompt, so it can't be answered from here. Update the kit there, or ↗ open to answer`;
-  if (why === "other") return `↻ ${machine} is showing another prompt than this card. It catches up in a moment, or ↗ open to answer`;
+  if (why === "other") return `↻ ${machine} may be showing another prompt than this card. It keeps looking, or ↗ open to answer`;
   return `↗ open to answer in the terminal on ${machine}`;
 }

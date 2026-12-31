@@ -294,6 +294,104 @@ test("a link that answers slowly can't keep the card on sending: the wait counts
   assert.ok(clock <= FAR_CONFIRM_MS + 9400, String(clock));
 });
 
+test("a card closed while its answer is on the way and opened again is still sending, then has the answer's end", async () => {
+  for (const address of ["studio/t7", "t7"]) {
+    let answer;
+    const u = await open(allowing({ address }), { type: () => new Promise((done) => { answer = done; }) });
+    await u.press(`perm-${address}-1`);
+    u.r.answer.collapse(u.cx, true);
+    u.r.answer.expand(allowing({ address }), u.cx);
+    await u.cx.settle();
+    assert.ok(u.says(/^sending…$/), u.words().join(" | "));
+    u.r.answer.permAnswer(1, u.cx);
+    await u.cx.settle();
+    assert.equal(u.typed.length, 1, "not a second time");
+    answer({ code: 1, stdout: "", stderr: "" });
+    await u.cx.settle();
+    assert.ok(u.says(/^\? /) && !u.says(/^sending…$/), u.words().join(" | "));
+    u.r.answer.send(u.cx);
+    await u.cx.settle();
+    assert.equal(u.typed.length, 1);
+  }
+});
+
+test("an earlier answer that ends doesn't lose the one on its way to the next prompt", async () => {
+  const waiting = [];
+  const u = await open(allowing(), { type: () => new Promise((done) => waiting.push(done)) });
+  await u.press("perm-studio/t7-1");
+  u.r.answer.collapse(u.cx, true);
+  const next = allowing({ perm: { tool: "Bash", detail: "git push" }, ask: "Bash: git push" });
+  Object.assign(u.far, there(next));
+  u.model(next);
+  u.r.answer.expand(next, u.cx);
+  await u.cx.settle();
+  await u.press("perm-studio/t7-1");
+  assert.equal(u.typed.length, 2);
+  waiting[0]({ code: 1, stdout: "", stderr: "" });
+  await u.cx.settle();
+  u.r.answer.collapse(u.cx, true);
+  u.r.answer.expand(next, u.cx);
+  await u.cx.settle();
+  assert.ok(u.says(/^sending…$/), u.words().join(" | "));
+});
+
+test("an answer that got stuck with its card closed isn't offered again", async () => {
+  let answer;
+  const u = await open(allowing(), { type: () => new Promise((done) => { answer = done; }) });
+  await u.press("perm-studio/t7-1");
+  u.r.answer.collapse(u.cx, true);
+  answer({ code: 1, stdout: "", stderr: "" });
+  await u.cx.settle();
+  u.r.answer.expand(allowing(), u.cx);
+  await u.cx.settle();
+  assert.ok(u.says(/^\? studio stopped answering/), u.words().join(" | "));
+  u.r.answer.permAnswer(1, u.cx);
+  await u.cx.settle();
+  assert.equal(u.typed.length, 1);
+});
+
+test("an allowed command that still runs there isn't taken for the one asked about now", async () => {
+  const push = { tool: "Bash", detail: "git push --force" };
+  const status = { app: "claude-code", state: "blocked", kind: "permission", msg: "approve Bash: git push" };
+  const u = await open(allowing({ perm: push }), { status, names: { perms: [{ id: "a", at: 1, perm: push }, { id: "b", at: 2, perm: { tool: "Bash", detail: "git push" } }] } });
+  assert.equal(u.byId("perm-studio/t7-1"), undefined);
+  const s = { ...status, msg: "approve Bash: npm test" };
+  const both = { names: { perms: [{ perm: push }, { perm: PERM }] }, screen: PERM_SCREEN };
+  assert.equal(farWhy("permission", allowing(), s, both), null, "Herdr's words name this one alone");
+  assert.equal(farWhy("permission", allowing(), { ...s, msg: "" }, both), "other", "and without them it can't be told");
+});
+
+test("a names file that went or was cut short keeps the typed reply: nothing is typed, and nothing is said to have changed", async () => {
+  for (const names of [null, '{"ask_te']) {
+    const u = await open(closing());
+    u.reply("a long thought");
+    u.far.names = names;
+    await u.press("reply-go-studio/t7");
+    await u.pass(500);
+    assert.deepEqual(u.typed, []);
+    assert.equal(u.r.answer.open.moved, false);
+    assert.equal(u.r.answer.inputs.reply.text, "a long thought");
+  }
+});
+
+test("a command longer than the model keeps is still known by Herdr's words", () => {
+  const long = `echo ${"x".repeat(500)}`;
+  const a = allowing({ perm: { tool: "Bash", detail: long.slice(0, 300) } });
+  const got = { names: { perms: [{ perm: { tool: "Bash", detail: long } }] }, screen: "" };
+  for (const msg of [long, long.slice(0, 80) + "…", long.slice(0, 350) + "…"]) assert.equal(farWhy("permission", a, { msg: `approve Bash: ${msg}` }, got), null);
+  assert.equal(farWhy("permission", a, { msg: `approve Bash: rm ${long}` }, got), "other");
+});
+
+test("a card that is behind catches up though you are in that terminal", async () => {
+  const u = await open(closing(), { names: { ...there(closing()).names, ask_text: null } });
+  assert.equal(u.byId("reply-studio/t7"), undefined);
+  host.focused = { terminal: "studio/t7" };
+  u.far.names = there(closing()).names;
+  await u.pass(2100);
+  assert.ok(u.byId("reply-studio/t7"));
+  host.focused = null;
+});
+
 // ---- What didn't come over the link. ----
 
 test("no data, an older kit or a cut-short file: read-only, and it says so", async () => {
