@@ -189,6 +189,10 @@ const HC_TIMEOUT_MS = 10_000;
 // hc send waits while someone has half a line typed. Past this it is stopped, so it can't type later into whatever they started.
 const RESUME_SEND_MS = 5_000;
 const RESUME_PRESS_MS = 10_000; // a press found later than this (the kit was reloading) is nobody's any more
+const RESTART_KEY = "kit.restartWant"; // the dialog that asked for a restart, {at, overlay}; null once it is called off
+const REOPEN_TIMEOUT_MS = 5_000; // the reopen helper answers in well under a second: past this Herdr restarts without it
+const RESTART_HOLD_MS = 30_000; // a press this soon after one is the same restart (reopen.sh gives a Herdr that long to quit)
+const restartNote = (what, mod) => `↻ ${what}: restart Herdr to load ${mod}`; // on the strip, a button for ask-restart
 const UPDATE_CHECK_KEY = "kit.updateCheck"; // the check key's answer for kit-update: {asked, state, offline, problem}
 
 // Offline, a rate limit or Discord's own trouble passes; any other refusal would only be refused again.
@@ -332,6 +336,8 @@ export default class Signals extends View {
     this.strain = {};
     this.programs = {}; // Herdr's program table by key (knownAgents), for the footer's icons
     this.programsAt = 0;
+    this.restartAt = null; // when a restart began
+    this.restartOverlay = null; // the dialog that asks for one
     // The update button (update.js): install's record, what the latest check found and which record it answered for.
     this.updatePath = `${home()}/.config/herdr-kit/update-source`;
     this.updates = { found: null, source: null, record: null, blank: false, last: null, run: null, failed: false, forced: null };
@@ -666,7 +672,7 @@ export default class Signals extends View {
       try { closeOverlay(this.scenesOverlay); } catch { /* already closed */ }
       this.scenesOverlay = null;
     }
-    const msg = "scene picker: restart Herdr to load kit-scenes";
+    const msg = restartNote("scene picker", "kit-scenes");
     try {
       this.scenesOverlay = openOverlay({ mod: "kit-scenes", kind: "dialog", width: SCENES_DIALOG.width, height: SCENES_DIALOG.height });
       if (this.problem === msg) this.problem = null;
@@ -682,7 +688,7 @@ export default class Signals extends View {
       try { closeOverlay(this.jumpOverlay); } catch { /* already closed */ }
       this.jumpOverlay = null;
     }
-    const msg = "jump: restart Herdr to load kit-jump";
+    const msg = restartNote("jump", "kit-jump");
     // As the config has them: kit-jump checks them (past.js pastCommands). A mod can't import another's file.
     const { past_sessions_command, past_search_command, past_page_command } = this.cfg ?? {};
     const past = Array.isArray(past_sessions_command) && past_sessions_command.length > 0 ? { past_sessions_command, past_search_command, past_page_command } : null;
@@ -704,7 +710,7 @@ export default class Signals extends View {
       setShared("kit.keysOpen", null);
       return;
     }
-    const msg = "keys: restart Herdr to load kit-keys";
+    const msg = restartNote("keys", "kit-keys");
     try {
       this.keysOverlay = openOverlay({ mod: "kit-keys", kind: "dialog", width: KEYS_DIALOG.width, height: KEYS_DIALOG.height });
       if (this.problem === msg) this.problem = null;
@@ -748,7 +754,7 @@ export default class Signals extends View {
       try { closeOverlay(this.updateOverlay); } catch { /* already closed */ }
       this.updateOverlay = null;
     }
-    const msg = "update: run ./install.sh, then restart Herdr";
+    const msg = "update: run ./install.sh, then herdr-app do herdr-signals.restart"; // no button: the dialog it would open is the one missing
     const { root, script } = check === null ? this.updates.source : source ?? { root: null, script: null };
     try {
       this.updateOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: check === null ? { root, script } : { root, script, check } });
@@ -757,6 +763,50 @@ export default class Signals extends View {
       console.log(`herdr-signals: update dialog failed to open (${e})`);
       this.problem = msg;
     }
+  }
+
+  /**
+   * The kit's one way to restart Herdr. Herdr's own restart sometimes quits and isn't opened again, so scripts/reopen.sh
+   * watches: it has to see which Herdr this is while it runs, so the quit waits for it. Without it Herdr restarts all
+   * the same. A dialog that asked (kit.restartWant) is closed on the way out, and closing it before that calls it off.
+   */
+  restartHerdr(cx) {
+    if (checking()) return;
+    const now = Date.now();
+    if (this.restartAt !== null && now - this.restartAt < RESTART_HOLD_MS) return;
+    this.restartAt = now;
+    const want = shared(RESTART_KEY) ?? null;
+    cx.spawn(async () => {
+      const source = parseSource(await readTextFile(this.updatePath).catch(() => null)) ?? this.updates.source;
+      if (source?.script) await exec("env", [`HERDR_APP_HOME=${appHome()}`, "bash", source.script.replace(/[^/]*$/, "reopen.sh")], { timeout: REOPEN_TIMEOUT_MS }).catch(() => null);
+      if (want && shared(RESTART_KEY)?.at !== want.at) { this.restartAt = null; return; }
+      setShared(RESTART_KEY, null);
+      if (want?.overlay) { try { closeOverlay(want.overlay); } catch { /* already closed */ } }
+      run("app.restart");
+    });
+  }
+
+  /** What a notice that wants a restart opens: the update dialog, asking first. One at a time. */
+  askRestart() {
+    if (checking()) return;
+    if (this.restartOverlay) {
+      try { closeOverlay(this.restartOverlay); } catch { /* already closed */ }
+      this.restartOverlay = null;
+    }
+    try {
+      this.restartOverlay = openOverlay({ mod: "kit-update", kind: "dialog", width: UPDATE_DIALOG.width, height: UPDATE_DIALOG.height, props: { ask: true } });
+    } catch (e) {
+      console.log(`herdr-signals: restart dialog failed to open (${e})`);
+      notify({ title: "Restart Herdr from a terminal", body: "Run: herdr-app do herdr-signals.restart", level: "warning" });
+    }
+  }
+
+  /** A problem on the strip: `el` with its words, a button when it asks for a restart. */
+  problemNote(t, el, tip) {
+    if (this.retired || !this.problem?.startsWith("↻ ")) return tip ? el.tooltip(tip) : el;
+    return spokenButton(el, `${this.problem.slice(2)}. Restart Herdr, asking first`).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .tooltip([tip, "Click to restart Herdr. It asks first, and your agents keep running."].filter(Boolean).join("\n"))
+      .on_click((_e, cx) => this.command("ask-restart", cx));
   }
 
   // Tells add-ons a button of theirs was pressed: they watch kit.addon.press.
@@ -833,6 +883,8 @@ export default class Signals extends View {
     if (c === "reach") { this.reachRail(cx); return; }
     if (c === "update") { this.openUpdate(); return; }
     if (c === "check-update") { this.checkNow(cx); return; }
+    if (c === "restart") { this.restartHerdr(cx); return; }
+    if (c === "ask-restart") { this.askRestart(); return; }
     // Settle the focused Claude (settle.js); a second press puts it back.
     if (c === "settle") {
       const here = focused()?.terminal;
@@ -2923,7 +2975,7 @@ export default class Signals extends View {
     // A layout or scene-picker problem first; config.json's come after the counts and stay until it is fixed.
     this.dropSceneNote();
     const problem = this.retired ? RETIRED_PROBLEM : this.problem ?? this.sceneNote?.text ?? this.appearanceProblem ?? (this.appearanceUnsaved ? "herdr-signals: appearance not saved" : null) ?? this.sceneProblem();
-    if (problem) parts.push(div().text_color(t.muted).child(problem));
+    if (problem) parts.push(this.problemNote(t, div().id("strip-problem").text_color(t.muted).child(problem), null));
     // Clicking a count does what cmd-shift-u does.
     const focus = shared("kit.focus");
     // The counts go in after the strip's level is known (icons draws their short forms).
@@ -3061,7 +3113,7 @@ export default class Signals extends View {
       .hover((st) => st.text_color(t.foreground)).tooltip(tip).child(text);
     return h_flex().id("root").relative().size_full().bg(t.chrome).px(8).gap(6).items_center().justify_end().text_size(12)
       .children(counts)
-      .when(notes.length > 0, (el) => el.child(div().id("strip-problem").flex_none().px(4).text_color(t.foreground).tooltip(notes.join("\n")).child("⚠")))
+      .when(notes.length > 0, (el) => el.child(this.problemNote(t, div().id("strip-problem").flex_none().px(4).text_color(t.foreground).child("⚠"), notes.join("\n"))))
       .child(small("strip-full", "⋯", "Show the whole status strip", "Show the whole strip: counts, meters and buttons.").on_click((_e, bcx) => this.choose(bcx, "strip", "full")))
       .when(!this.retired, (el) => el.child(this.clickGuard(shared("kit.view") ?? null)));
   }

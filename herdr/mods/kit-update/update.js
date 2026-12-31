@@ -78,6 +78,14 @@ function stepList(step, total) {
 
 const RESTART_STEP = { mark: "restart", label: "Restart Herdr when you like", note: "The new parts load then. Your agents keep running." };
 
+/** What a notice that wants a restart opens: the same words as an ended update's, and nothing happens without the press. */
+export function askView() {
+  return {
+    kind: "ask", title: "Restart Herdr?", steps: [{ ...RESTART_STEP, label: "Herdr closes and opens again" }],
+    buttons: [{ id: "close", label: "Later" }, { id: "restart", label: "Restart Herdr" }],
+  };
+}
+
 /** An ended update in a row or two, to leave room for what changed; restart is drawn ↻. */
 function doneList(restart) {
   const done = { mark: "done", label: "Installed", note: "Mods reloaded, layout rebuilt" };

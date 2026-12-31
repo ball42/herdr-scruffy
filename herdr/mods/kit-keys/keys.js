@@ -61,6 +61,8 @@ export const KIT_LABELS = {
   "herdr-signals.share": "Share mode: hide names",
   "herdr-signals.keys": "Show this key sheet",
   "herdr-signals.check-update": "Check for updates",
+  "herdr-signals.ask-restart": "Restart Herdr, asking first",
+  "herdr-signals.restart": "Restart Herdr now",
   "herdr-signals.rail": "Show or hide the agent rail",
   "herdr-signals.reach": "Put the keyboard on the rail, or back in the terminal",
   "kit-rail.reach": "Put the keyboard on the rail, or back in the terminal",

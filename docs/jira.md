@@ -16,7 +16,7 @@ To turn it on:
    ```
 
 3. Rerun `./install.sh`, so the layout gets the add-on's block.
-4. Restart Herdr. A new mod folder loads only on a restart.
+4. Restart Herdr (`herdr-app do herdr-signals.ask-restart`). A new mod folder loads only on a restart.
 
 Herdr is a desktop app, so the programs it runs may not see your shell's PATH. Set `acli` to the full path (`which acli`) if yours isn't in `/opt/homebrew/bin` or `/usr/local/bin`. Without `acli`, kit-jira logs one line and shows nothing until Herdr restarts; `./install.sh --check` warns about it while `addons` lists kit-jira, naming the places it tried. Other failures, such as an expired login, are logged and retried a minute later, and the badges and rows keep the last status read. Once Jira has gone 10 minutes without answering, they end with `⟳ stale · Jira as of 14:02`, and a stale badge is dimmed. A name that only looks like a key (`UTF-8 notes`) makes Jira reject the batched search, so kit-jira then asks about each key alone. A key Jira rejects by name is left out of the batch from then on and asked about alone every 15 minutes, so a ticket made later still shows; it gets a fresh look when an agent is named after it again. An outage or a timeout names no key, so it marks none. Set `jira_projects` to skip such names. kit-jira reads its config when it starts: after changing a `jira_` key or `addons`, rerun `./install.sh`, which reloads the mods.
 

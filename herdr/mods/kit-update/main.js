@@ -10,7 +10,7 @@ import { Background, PathBuilder, View, div, image, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, home, nextCommand, props, readTextFile, run, setShared, shared, theme } from "herdr";
 import { BLUE, MASK_FOLDER, isLight, useTheme } from "./look.js";
-import { bodyRows, dialogView, isRunning, parseShow, parseState, rowHeights, versionPx } from "./update.js";
+import { askView, bodyRows, dialogView, isRunning, parseShow, parseState, rowHeights, versionPx } from "./update.js";
 import { scrollRow } from "./scroll-row.js";
 import { DialogKeys } from "./dialog-keys.js";
 import { HERO, REST, glideFrom, isOver, placeAt, readGlide, settle } from "./motion.js";
@@ -18,12 +18,14 @@ import { HERO, REST, glideFrom, isOver, placeAt, readGlide, settle } from "./mot
 const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
 const APPLY_TIMEOUT_MS = 60_000; // well past the 3 s update.sh apply waits for a held lock
-const REOPEN_TIMEOUT_MS = 5_000; // the reopen helper answers in well under a second: past this Herdr restarts without it
+const RESTART_WAIT_MS = 8_000; // past herdr-signals' own wait for the reopen helper: nothing took the press, so the button works again
 const SETTLE_MS = 600; // Enter is ignored this long after the buttons change: it was meant for the ones before
 const CHECK_LOOK_MS = 250; // how often kit.updateCheck is read while the check key's check runs
 const CHECK_WAIT_MS = 90_000; // past update.sh's own 60 s and herdr-signals' 10 s beyond it: then the dialog says it has no answer yet, and goes on looking
 
 const RESUME_MS = 50; // a new copy draws the picture where it was, then lets it go on: Herdr animates only a change
+const NOW = "kit.updateNow"; // {overlay, state}: the running update as last read, for that copy's first draw
+const RESTART = "kit.restartWant"; // {at, overlay}: the restart this dialog asked herdr-signals for; null calls it off
 const GLIDE = "kit.updateScene"; // {overlay, glide}: the picture's move, for the copy that a reload starts
 // The Mac's Reduce motion setting, in both places macOS keeps it: a line that says 1 means nothing may move.
 const REDUCE = "defaults read com.apple.universalaccess reduceMotion; defaults read com.apple.Accessibility ReduceMotionEnabled";
@@ -61,6 +63,7 @@ export default class KitUpdate extends View {
     this.overlay = props()?.overlay;
     this.root = props()?.root ?? "";
     this.script = props()?.script ?? null;
+    this.ask = props()?.ask === true; // opened by a notice that wants a restart: it asks, and looks at no update
     this.check = typeof props()?.check === "number" ? props().check : null; // when the check key asked
     this.checked = null; // herdr-signals' answer to it: {state: "done", offline, problem}
     this.statePath = `${home()}/.config/herdr-kit/update-state`;
@@ -72,6 +75,11 @@ export default class KitUpdate extends View {
         this.press(c, acx);
       }
     });
+    if (this.ask) { this.kind = "ask"; this.kindAt = Date.now(); return; }
+    // The update a reload interrupted this dialog in, until update.sh has answered.
+    const kept = shared(NOW);
+    const was = kept && kept.overlay === this.overlay && isRunning(kept.state) ? kept.state : null;
+    if (was) { this.state = was; this.kind = "updating"; this.kindAt = Date.now(); }
     this.resume(cx);
     cx.spawn(async (acx) => {
       const r = await exec("sh", ["-c", REDUCE], { timeout: REDUCE_TIMEOUT_MS }).catch(() => null);
@@ -80,7 +88,15 @@ export default class KitUpdate extends View {
     });
     // State first: install writes its record before the state says done, so a show asked after a done knows of it.
     cx.spawn(async (acx) => {
-      this.state = (await this.askState()) ?? null;
+      const said = await this.askState();
+      const state = said === undefined && was ? was : said ?? null;
+      if (was && !isRunning(state)) {
+        this.followed = state?.target === was.target;
+        if (this.check !== null) await this.awaitCheck(acx);
+        await this.end(state, acx);
+        return;
+      }
+      this.state = state;
       if (isRunning(this.state)) this.follow(acx);
       this.redraw(acx);
       // show reads the last fetch: after the check key, it waits for the fresh one.
@@ -102,11 +118,21 @@ export default class KitUpdate extends View {
   shut() {
     this.closed = true;
     if (this.glide) setShared(GLIDE, null);
+    if (this.restarting) setShared(RESTART, null);
+    this.keep(null);
     this.unwatch();
     closeOverlay(this.overlay);
   }
 
+  /** Notes the running update for the copy a reload starts, or that there is none. */
+  keep(state) {
+    const kept = shared(NOW) ?? null;
+    if (state === null ? kept === null : kept?.overlay === this.overlay && JSON.stringify(kept.state) === JSON.stringify(state)) return;
+    setShared(NOW, state && { overlay: this.overlay, state });
+  }
+
   view() {
+    if (this.ask) return askView();
     return dialogView({ ...this, check: this.check === null ? null : this.checked ?? { state: "checking" } });
   }
 
@@ -134,6 +160,7 @@ export default class KitUpdate extends View {
   /** Redraws, and brings the keys back to the dialog when its buttons change: the focused one may be gone. */
   redraw(cx) {
     if (this.closed) return;
+    if (this.state !== undefined) this.keep(isRunning(this.state) ? this.state : null);
     const { kind } = this.view();
     if (kind !== this.kind) { this.kind = kind; this.kindAt = Date.now(); this.scrolled = null; this.handle.focus(); this.scroll?.scroll_to_item(0); }
     this.steer(kind === "updating");
@@ -279,18 +306,19 @@ export default class KitUpdate extends View {
   }
 
   /**
-   * Restarts Herdr, with scripts/reopen.sh watching: Herdr sometimes quits and isn't opened again. The helper has to
-   * see which Herdr this is while it runs, so the quit waits for it. Without it Herdr restarts all the same.
+   * Has herdr-signals restart Herdr: its restart command is the kit's one way to (scripts/reopen.sh watches first, since
+   * Herdr can quit without coming back). It closes this dialog as Herdr goes; closing it before that calls it off.
    */
   restart(cx) {
     if (this.restarting) return;
     this.restarting = true;
-    const helper = !this.script ? null : exec("env", [`HERDR_APP_HOME=${appHome()}`, "bash", this.script.replace(/[^/]*$/, "reopen.sh")], { timeout: REOPEN_TIMEOUT_MS }).catch(() => null);
-    cx.spawn(async () => {
-      await helper;
+    if (this.glide) setShared(GLIDE, null);
+    setShared(RESTART, { at: Date.now(), overlay: this.overlay });
+    run("herdr-signals.restart");
+    cx.timer.after(RESTART_WAIT_MS, () => {
       if (this.closed) return;
-      this.shut();
-      run("app.restart");
+      this.restarting = false;
+      setShared(RESTART, null);
     });
   }
 
