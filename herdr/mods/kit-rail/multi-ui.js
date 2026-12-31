@@ -3,7 +3,7 @@
 // each on the rail with its draft and results until dismissed. Pure parts: multi.js.
 import { Input, InputState, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
-import { hcPlain, logDecision } from "./expand.js";
+import { hands, logDecision } from "./expand.js";
 import { decisionOf } from "./decisions.js";
 import { promptKey } from "./answer.js";
 import { copyCommand } from "./look.js";
@@ -170,13 +170,13 @@ export class MultiReply {
     // False once a copy of the rail has given this run up for dead, even if a retry has started since.
     const alive = () => { const b = this.batch(id); return b?.doneAt === null && b.run === run; };
     cx.spawn(async (acx) => {
-      const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
+      const h = hands(acx);
       await runQueue({
         queue, text, alive, agents: () => this.agents(),
         send: async (address) => {
           // The question it answers, read before the send moves the agent on.
           const a = this.agents().find((x) => x.address === address);
-          const res = await sendDraft(address, text, h);
+          const res = await sendDraft(address, text, h, a);
           if (res === "sent" && a) logDecision(decisionOf("reply", a, {}, text), a.name);
           return res;
         },

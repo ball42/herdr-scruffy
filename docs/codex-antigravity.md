@@ -95,6 +95,6 @@ machine, reports back to it there, and files its log by that machine's own
 
 ## Antigravity CLI questions
 
-When a local Antigravity pane asks a single multiple-choice question, open its
+When an Antigravity pane asks a single multiple-choice question, open its
 rail card, pick a listed answer, and submit. For write-in answers or a question
 with multiple pages, open the pane and answer there.

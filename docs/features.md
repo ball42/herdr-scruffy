@@ -38,7 +38,7 @@ Every key is in [Keys](keys.md), and in the window on the key sheet (`cmd-.`).
 
 ## Which agents
 
-The rail, strip, grid and every key work for any agent Herdr tracks: its state, how long it has waited, its place in the counts, snooze, settle, jump, spotlight, focus mode and share mode. Answering from the rail needs the agent to be on this Mac. Some parts read more than Herdr's state, and work only for the agent named:
+The rail, strip, grid and every key work for any agent Herdr tracks: its state, how long it has waited, its place in the counts, snooze, settle, jump, spotlight, focus mode and share mode. Some parts read more than Herdr's state, and work only for the agent named:
 
 - **Claude Code**, with its hooks: the `/rename` name, the question or permission prompt on the card, answering permissions, menus and closing questions from the rail, the context meter and its `⟲ compact` button, Run cards, the cold, `⋯3` and `3/7` marks, and the activity line in the spaces list.
 - **Codex CLI**: two of its permission prompts can be answered from the rail, "Would you like to run the following command?" and "Would you like to make the following edits?" (checked against Codex 0.177.4).
@@ -46,6 +46,14 @@ The rail, strip, grid and every key work for any agent Herdr tracks: its state, 
   - Everything else (network access, extra permissions, input to a running terminal, other choices) shows `↗ open to answer in the terminal`.
   - With its hook ([Run cards in Codex CLI](codex-antigravity.md#run-cards-in-codex-cli)): Run cards, a preview of its last reply, and the model on its chip. Its context and usage meters need an add-on that publishes the telemetry feed ([addons.md](addons.md)).
 - **Antigravity CLI**: a single multiple-choice question can be answered from the rail, and the footer shows its weekly limit while `usage_meter` is on.
+
+**On another machine** in Herdr, an agent's card answers all of these with the same controls and keys, and so does one reply to several agents. That machine needs the kit too, since the choices come from its hook.
+
+- Just before anything is typed, the agent's status and its prompt are read again there, and must be the ones on your card. If not, nothing is typed and the card says the prompt changed.
+- The controls come once the card has read the prompt there: `… reading <machine>`. The card stays read-only, and says why, when that machine's kit is too old or its data is missing or cut short (`⊘`), and while the card is behind what is asked there (`↻`).
+- Every call has a limit, so a dead link can't hold the card on `sending…`. Your picks and your text stay.
+- While Herdr can't reach the machine, the card has no answer buttons.
+- `⟲ compact` is only for agents on this Mac, and so is the approve key an add-on such as a Stream Deck offers.
 
 ## The strip
 
@@ -85,6 +93,7 @@ The rail, strip, grid and every key work for any agent Herdr tracks: its state, 
   - `✕ Not sent. Nothing was typed into <name>.` has **Try again**, which reads the prompt again first and stops if it is another one, and **↗ Open**.
   - `? Sent “1”, but it is still asking. Look before you send again.` has only **↗ Open to check**, because the key may have arrived. The card's last lines then say so too, instead of `reading…`.
   - `✕ Can't read this agent's terminal right now.` has **↗ Open** and **Try again**, and goes by itself once the terminal can be read.
+  - For an agent on another machine that didn't answer, they name it: `✕ Not sent: no answer from <machine>.` when nothing was typed, and `? <machine> stopped answering. “1” may have arrived.` when the link went once a key was out. The second is never sent again by itself, nor offered again until the prompt changes or you have opened the terminal.
 - **A machine that can't be reached**: when Herdr loses another machine, its agents stay on the rail with what they last said, under `⊘ can't reach <machine> since 3:40p`. They count neither as working nor as waiting on you. This clears when the machine answers again.
   - A Run that was going there reads `? can't tell`, and ▶ Run and the logs are off until it is back. The spaces list says it under the machine's name too, and hovering either gives the reason Herdr reports.
 

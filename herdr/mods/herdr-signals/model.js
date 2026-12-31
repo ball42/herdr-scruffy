@@ -96,6 +96,8 @@ export function buildModel(agents, names, attention, currentSpace, snooze = {}, 
       // An add-on's badge (addons.js): the hint line's tone, link and right-click action.
       badge: n.badge ?? null,
       pr: n.pr ?? null,
+      // The names file an agent on another machine has its prompt in, when it isn't its terminal's (a background session's).
+      ...(n.names_key ? { names_key: n.names_key } : {}),
       // The Claude Code session id, from the names file (add-ons key records on it).
       session: n.session ?? null,
       card_stale: cardStale(n.card_at ?? null, now),

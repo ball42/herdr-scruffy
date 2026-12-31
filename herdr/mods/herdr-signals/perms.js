@@ -22,7 +22,8 @@ export function saysPrompt(msg, perm) {
   const squash = (s) => String(s ?? "").replace(/\s+/g, "");
   const got = squash(m[2]).replace(/(…|\.\.\.)$/, "");
   const want = squash(perm.detail);
-  return m[1] === perm.tool && (want.startsWith(got) || want.endsWith(got));
+  const cut = Array.from(String(perm.detail ?? "")).length >= 300; // the model keeps no more of it (names.js)
+  return m[1] === perm.tool && (want.startsWith(got) || want.endsWith(got) || (cut && got.startsWith(want)));
 }
 
 /** Whether `p` was answered before this block: another prompt, asked well after it, is the one nearer to its start. */
