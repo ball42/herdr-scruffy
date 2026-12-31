@@ -43,6 +43,15 @@ export function parseStamps(stdout) {
   return out;
 }
 
+/** `fn(item)` for each item, at most `n` at a time, the results in the items' order. */
+export async function inTurns(items, n, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const lane = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, lane));
+  return out;
+}
+
 /** Files whose stamp is new or changed (to read), and files that went away (to drop). */
 export function stampDiff(prev, next) {
   const read = Object.keys(next).filter((f) => prev[f] !== next[f]).sort();

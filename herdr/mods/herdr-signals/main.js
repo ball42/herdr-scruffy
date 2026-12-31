@@ -30,9 +30,9 @@ import { withLook } from "./preview-look.js";
 import { pruneSettle, settleToggle, settledNow } from "./settle.js";
 import { HOOKS_NOTES, hooksFolder, hooksInstalled, hooksMissing, isClaude, isLocal, trackSeen } from "./hooks-note.js";
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, spokenButton, stripCounts, usageItem } from "./strip.js";
-import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
+import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, inTurns, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
-import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, prefixKeys, remoteDismissed, remoteMachines } from "./remote.js";
+import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, parseWhole, percent, prefixKeys, record, remoteDismissed, remoteMachines, wholeArgs } from "./remote.js";
 import { WHY_EVERY_MS, downList, downStep, holdRows, markAway, parseMachines, readDown, withReasons } from "./machines-down.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, sayToast, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
@@ -120,6 +120,7 @@ const AUTO_SPOTLIGHT_IDLE_S = 5;
 
 const NAMES_RELOAD_POLLS = 15; // safety net if a folder event is missed
 const MODELS_RELOAD_POLLS = 3; // a /model switch shows within a few seconds
+const READS_AT_ONCE = 8; // names files read side by side: Herdr starts a thread for each
 const PLAN_REREAD_POLLS = 5; // a plan file is reread this often (and once when first named)
 const PR_REFRESH_POLLS = 30; // ~60 s at the default poll; PR state moves slowly
 
@@ -980,14 +981,14 @@ export default class Signals extends View {
       read = diff.read;
       this.files = applyReads(this.files, diff.gone.map((f) => [f, null]));
     }
-    const results = await Promise.all(read.map(async (f) => {
+    const results = await inTurns(read, READS_AT_ONCE, async (f) => {
       try {
         const text = await readTextFile(`${this.namesDir}/${f}`);
         return [f, text === null ? null : JSON.parse(text)];
       } catch {
         return [f, undefined]; // half-written or junk: keep the last good copy
       }
-    }));
+    });
     this.files = applyReads(this.files, results);
     this.namesLoaded = true;
     if (stamps) this.namesStamps = stamps;
@@ -1131,21 +1132,16 @@ export default class Signals extends View {
 
   // ctx/<terminal>, or ctx/bg-<session> for a background session: context remaining, whole percent. Missing or junk: unknown.
   async reloadCtx() {
-    const ctx = {};
-    try {
-      const r = await exec("ls", ["-1", this.ctxDir]);
-      if (r.code !== 0) return; // no folder yet: no Claude has drawn a status line inside Herdr
-      const files = r.stdout.split("\n").filter((f) => /^[A-Za-z0-9_-]+$/.test(f));
-      // One small file per terminal: read them side by side, not one after another.
-      const texts = await Promise.all(files.map((f) => readTextFile(`${this.ctxDir}/${f}`).catch(() => null)));
-      files.forEach((f, i) => {
-        const n = Number.parseInt(texts[i] ?? "", 10);
-        if (Number.isFinite(n)) ctx[f] = n;
-      });
-    } catch {
-      return; // no folder yet: no Claude has drawn a status line inside Herdr
-    }
-    this.ctx = ctx;
+    const ctx = await this.readWhole(this.ctxDir, percent).catch(() => null);
+    if (ctx) this.ctx = ctx; // null: no folder yet (no Claude has drawn a status line inside Herdr), or it couldn't be read
+  }
+
+  // Every file of ctx/ or model/ through one program (remote.js wholeArgs), never a readTextFile each: Herdr
+  // starts a thread for each, and a week of closed terminals' files was some 500 at once.
+  // null: no such folder. Throws when the program can't run.
+  async readWhole(dir, parse) {
+    const r = await exec("/usr/bin/grep", wholeArgs(dir));
+    return r.code > 1 && !r.stdout ? null : parseWhole(dir, r.stdout, parse); // 2 with lines: a file went away as it was read
   }
 
   // ctx-tap writes a terminal's file only when its number changes, and nothing
@@ -1158,24 +1154,11 @@ export default class Signals extends View {
 
   // model/<terminal>: {app, session, id, name, provider, at}. Junk or a missing folder: no record.
   async reloadModels() {
-    const models = {};
     try {
-      const r = await exec("ls", ["-1", this.modelDir]);
-      if (r.code !== 0) { this.models = {}; return; } // no folder: no records, not stale ones
-      const files = r.stdout.split("\n").filter((f) => /^[A-Za-z0-9_-]+$/.test(f));
-      const texts = await Promise.all(files.map((f) => readTextFile(`${this.modelDir}/${f}`).catch(() => null)));
-      files.forEach((f, i) => {
-        try {
-          const rec = JSON.parse(texts[i] ?? "");
-          if (rec && typeof rec === "object" && !Array.isArray(rec)) models[f] = rec;
-        } catch {
-          // half-written or junk: no record for this terminal
-        }
-      });
+      this.models = (await this.readWhole(this.modelDir, record)) ?? {}; // no folder: no records, not stale ones
     } catch {
-      return;
+      // the program couldn't run: the last good records stand
     }
-    this.models = models;
   }
 
   // Like ctx/: nothing else deletes a closed terminal's file.

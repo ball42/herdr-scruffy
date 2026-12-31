@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, nameKey, parseStamps, stampDiff, titleKey } from "../herdr/mods/herdr-signals/folder.js";
+import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, inTurns, nameKey, parseStamps, stampDiff, titleKey } from "../herdr/mods/herdr-signals/folder.js";
 
 const DIR = "/home/x/.config/herdr-kit/names";
 
@@ -140,4 +140,17 @@ test("dismissedForHooks: a card hidden on a background session's terminal is als
   assert.deepEqual(d, { "t1:k1": true, "t2:k2": true, "studio/t1:k3": true, "t1:k4": false }, "the input isn't changed");
   assert.deepEqual(dismissedForHooks(d, {}), d, "no background session: the same cards");
   assert.deepEqual(dismissedForHooks(null, homes), {});
+});
+
+test("inTurns: never more than n at once, and the results keep the items' order", async () => {
+  let open = 0, most = 0;
+  const out = await inTurns([5, 1, 4, 2, 3], 2, async (x) => {
+    most = Math.max(most, ++open);
+    for (let i = 0; i < x; i++) await null;
+    open--;
+    return x * 10;
+  });
+  assert.deepEqual(out, [50, 10, 40, 20, 30]);
+  assert.equal(most, 2);
+  assert.deepEqual(await inTurns([], 8, async () => assert.fail("nothing to do")), []);
 });

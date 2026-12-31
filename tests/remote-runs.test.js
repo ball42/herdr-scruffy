@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const { default: Signals } = await import("../herdr/mods/herdr-signals/main.js");
-const { remoteMachines, splitAddress, parseRemoteListing, remoteDismissed, REMOTE_LIST } = await import("../herdr/mods/herdr-signals/remote.js");
+const { remoteMachines, splitAddress, parseRemoteListing, parseWhole, percent, record, remoteDismissed, wholeArgs, REMOTE_LIST } = await import("../herdr/mods/herdr-signals/remote.js");
 const { runCard } = await import("../herdr/mods/kit-rail/look.js");
 const { homeBackground } = await import("../herdr/mods/herdr-signals/folder.js");
 
@@ -313,4 +313,21 @@ test("a remote run files its log through that machine's own run_log_pipe, else i
     const r = run(config);
     assert.deepEqual([r.args, r.logs], [null, 1], `${config}: the runlogs folder`);
   }
+});
+
+test("this machine's ctx and model folders are read whole by one grep", () => {
+  const dir = mkdtempSync(join(tmpdir(), "whole-"));
+  const read = (d, parse) => { const r = spawnSync("/usr/bin/grep", wholeArgs(d), { encoding: "utf8" }); return { code: r.status, got: parseWhole(d, r.stdout, parse) }; };
+  try {
+    mkdirSync(join(dir, "ctx/sub"), { recursive: true });
+    assert.deepEqual(read(join(dir, "ctx"), percent), { code: 1, got: {} }, "nothing in it");
+    assert.deepEqual(read(join(dir, "gone"), percent), { code: 2, got: {} }, "no such folder");
+    for (const [f, text] of Object.entries({ t1: "64\n", "bg-s9": "41", t2: "junk\n", t3: "", "t4.99.tmp": "5\n", "sub/t5": "6\n" })) writeFileSync(join(dir, "ctx", f), text);
+    assert.deepEqual(read(join(dir, "ctx"), percent), { code: 0, got: { t1: 64, "bg-s9": 41 } });
+    mkdirSync(join(dir, "model"));
+    writeFileSync(join(dir, "model/t1"), JSON.stringify(OPUS) + "\n");
+    writeFileSync(join(dir, "model/t2"), "[1]\n");
+    writeFileSync(join(dir, "model/t3"), "{half");
+    assert.deepEqual(read(join(dir, "model"), record).got, { t1: OPUS });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

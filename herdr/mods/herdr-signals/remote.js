@@ -87,8 +87,18 @@ function contents(part, parse) {
   return out;
 }
 
-const percent = (s) => (/^\d{1,3}$/.test(s.trim()) && Number(s) <= 100 ? Number(s) : undefined);
-function record(s) {
+/** `grep` args that print every line of every file in this machine's ctx/ or model/ as "<path>:<line>". The slash follows a linked folder. */
+export function wholeArgs(dir) {
+  return ["-rs", "", `${dir}/`];
+}
+
+/** What wholeArgs printed, as {terminal: parse(line)}. */
+export function parseWhole(dir, stdout, parse) {
+  return contents({ dir, lines: String(stdout ?? "").split("\n") }, parse);
+}
+
+export const percent = (s) => (/^\d{1,3}$/.test(s.trim()) && Number(s) <= 100 ? Number(s) : undefined);
+export function record(s) {
   try {
     const rec = JSON.parse(s);
     return rec && typeof rec === "object" && !Array.isArray(rec) ? rec : undefined;
