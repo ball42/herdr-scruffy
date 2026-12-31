@@ -814,17 +814,24 @@ test("a restart clears a stale key-sheet flag and a stale keyboard landing", asy
   assert.equal(host.shared["kit.land"], null);
 });
 
+// grep -rs '' <folder>/: every line of every file as "<path>:<line>"; code 2 with no folder, 1 with nothing in it.
+const GREP = "/usr/bin/grep";
+function grepped(dir, files) {
+  if (!files) return { code: 2, stdout: "", stderr: "" };
+  const stdout = Object.entries(files).flatMap(([f, text]) => String(text).split("\n").filter(Boolean).map((l) => `${dir}${f}:${l}\n`)).join("");
+  return { code: stdout ? 0 : 1, stdout, stderr: "" };
+}
+
 // Model chips: each published agent carries the chip of its terminal's model record.
 async function publishedAgents(modelFiles, after = null) {
   host.agents = [{ address: "t1", status: "idle", focused: false, tab: "tb1", tab_name: "x", space: "s1", space_name: "S", pane: "p1", seq: 1, app: "claude-code" }];
   host.spaces = [{ id: "s1", tabs: [{ id: "tb1", named: false }] }];
   host.exec = async (cmd, args) => {
-    if (cmd === "ls" && args.at(-1).endsWith("/model")) return modelFiles ? { code: 0, stdout: Object.keys(modelFiles).join("\n") + "\n", stderr: "" } : { code: 1, stdout: "", stderr: "" };
+    if (cmd === GREP && args.at(-1).endsWith("/model/")) return grepped(args.at(-1), modelFiles);
     if (cmd === "find" && args[0].endsWith("/names")) return { code: 0, stdout: "1.0 10 /home/test/.config/herdr-kit/names/t1.json\n", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
   const files = { "/home/test/.config/herdr-kit/names/t1.json": JSON.stringify({ session_id: "s1", name: "work", at: host.now }) };
-  for (const [f, text] of Object.entries(modelFiles ?? {})) files[`/home/test/.config/herdr-kit/model/${f}`] = text;
   const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files });
   if (after) await after(cx);
   return host.shared["herdr-kit"]?.agents ?? [];
@@ -851,7 +858,7 @@ test("junk files, tmp files and a missing model folder leave every agent unknown
 
 test("a model folder that goes away drops its records, and a /model switch shows within a few polls", async () => {
   const gone = async (cx) => {
-    host.exec = async (cmd, args) => (cmd === "ls" && args.at(-1).endsWith("/model") ? { code: 1, stdout: "", stderr: "" } : { code: 0, stdout: cmd === "find" ? "1.0 10 /home/test/.config/herdr-kit/names/t1.json\n" : "", stderr: "" });
+    host.exec = async (cmd, args) => (cmd === GREP && args.at(-1).endsWith("/model/") ? grepped(args.at(-1), null) : { code: 0, stdout: cmd === "find" ? "1.0 10 /home/test/.config/herdr-kit/names/t1.json\n" : "", stderr: "" });
     const log = console.log;
     console.log = () => {};
     try { await cx.advance(6_000); await cx.settle(); } finally { console.log = log; }
@@ -863,24 +870,47 @@ test("a model folder that goes away drops its records, and a /model switch shows
 });
 
 // Which record an agent shows: by its names-file session, not only by address.
-async function publishedWith({ agents, names, models, dismissed = null, config = null, ctx = {} }) {
+async function publishedWith({ agents, names, models, dismissed = null, config = null, ctx = {}, after = null }) {
   host.agents = agents.map((a, i) => ({ status: "idle", focused: false, tab: "tb" + a.address, tab_name: "x", space: "s1", space_name: "S", pane: "p" + a.address, seq: i + 1, ...a }));
   host.spaces = [{ id: "s1", tabs: agents.map((a) => ({ id: "tb" + a.address, named: false })) }];
   const dir = "/home/test/.config/herdr-kit";
   host.exec = async (cmd, args) => {
-    if (cmd === "ls" && args.at(-1).endsWith("/model")) return { code: 0, stdout: Object.keys(models).join("\n") + "\n", stderr: "" };
-    if (cmd === "ls" && args.at(-1).endsWith("/ctx")) return { code: 0, stdout: Object.keys(ctx).join("\n") + "\n", stderr: "" };
+    if (cmd === GREP && args.at(-1).endsWith("/model/")) return grepped(args.at(-1), Object.fromEntries(Object.entries(models).map(([k, v]) => [k, JSON.stringify(v)])));
+    if (cmd === GREP && args.at(-1).endsWith("/ctx/")) return grepped(args.at(-1), ctx);
     if (cmd === "find" && args[0].endsWith("/names")) return { code: 0, stdout: Object.keys(names).map((k) => `1.0 10 ${dir}/names/${k}.json`).join("\n") + "\n", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
   const files = config ? { [`${dir}/config.json`]: JSON.stringify(config) } : {};
   for (const [k, v] of Object.entries(names)) files[`${dir}/names/${k}.json`] = JSON.stringify({ name: k, at: host.now, ...v });
-  for (const [k, v] of Object.entries(models)) files[`${dir}/model/${k}`] = JSON.stringify(v);
-  for (const [k, v] of Object.entries(ctx)) files[`${dir}/ctx/${k}`] = `${v}\n`;
   const { cx } = await start({ layout: "scruffy" }, { tree: coreTree(), files });
   if (dismissed) { host.shared["kit.runsDismissed"] = dismissed; await quiet(cx, 6_000); }
+  if (after) await after(cx);
   return Object.fromEntries((host.shared["herdr-kit"]?.agents ?? []).map((a) => [a.address, a]));
 }
+// Herdr starts a thread for each file a mod reads, so a week of closed terminals' files read side by side
+// was some 500 threads at once, every 6 s.
+test("a week of ctx, model and names files is never read one file a thread", async () => {
+  const many = Array.from({ length: 500 }, (_, i) => `t${i + 1}`);
+  const names = Object.fromEntries(many.map((t) => [t, { session_id: `s-${t}` }]));
+  const models = Object.fromEntries(many.map((t) => [t, mrec(`s-${t}`, "claude-haiku-5-5")]));
+  const reads = [];
+  let open = 0, most = 0;
+  host.holdRead = async (p) => {
+    if (!/\/herdr-kit\/(ctx|model|names)\//.test(p)) return;
+    reads.push(p);
+    most = Math.max(most, ++open);
+    await new Promise((r) => setImmediate(r));
+    open--;
+  };
+  try {
+    const out = await publishedWith({ agents: [{ address: "t500", app: "claude-code" }], names, models, ctx: { t500: 64 }, after: (cx) => quiet(cx, 60_000) }); // two rounds of the 30 s reads, ten of the 6 s ones
+    assert.equal(out.t500.model.label, "Haiku 5.5");
+    assert.equal(out.t500.ctx_left, 64);
+  } finally { host.holdRead = null; }
+  assert.deepEqual(reads.filter((p) => /\/(ctx|model)\//.test(p)), [], "one program reads each of these folders whole");
+  assert.equal(reads.filter((p) => p.includes("/names/")).length, 500, "a names file that hasn't changed is read once");
+  assert.ok(most <= 8, `${most} files read at once`);});
+
 const mrec = (session, id, at = 1) => ({ app: "claude-code", session, id, provider: "anthropic", at });
 
 test("a Claude whose Herdr app is null still gets its record", async () => {
