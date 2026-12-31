@@ -17,7 +17,7 @@ import { LOOSE_HEAD_AFTER_TRAY, LOOSE_HEAD_PT, ROW_GAP, TRAY_GAP, TRAY_H_PAD, TR
 import { COLD_LABEL, coldInLabel, coldInTip, coldTip, planLabel, planTip, subsLabel, subsTip } from "./marks.js";
 import { MultiReply } from "./multi-ui.js";
 import { QUICK } from "./multi.js";
-import { isRemote, saidGist, saidLines } from "./answer.js";
+import { saidGist, saidLines } from "./answer.js";
 import { stoppedLine, stoppedMark, stoppedRows } from "./stuck.js";
 import { resumeRow, sleepPill } from "./resume.js";
 import { keyboardLanding, spotClick } from "./land.js";
@@ -891,7 +891,7 @@ export default class Rail extends View {
         .text_color(a.card_stale && !current ? t.muted : a.attention.kind === "done" ? t.doneInk ?? BLUE : t.foreground).tooltip(a.ask_text).child(withCard(a.card, a.ask_text)))))
       .when(Boolean(a.stopped), (el) => el.children(stoppedRows(a, t, {
         short: Boolean(props()?.strip),
-        reply: expandable && !isRemote(a.address) ? (cx) => { this.answer.remember(); this.answer.expand(a, cx); } : null,
+        reply: expandable ? (cx) => { this.answer.remember(); this.answer.expand(a, cx); } : null,
         open: (_e, cx) => click(a, cx, true),
         leave: (_e, cx) => this.answer.leave(a, cx),
       })))

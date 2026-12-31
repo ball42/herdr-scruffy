@@ -74,9 +74,9 @@ test("the reply box opens the card to type in; Leave it settles the agent; Open 
   assert.ok(host.shared["kit.settle"].t1);
 });
 
-test("an agent on another machine has no reply box", () => {
+test("an agent on another machine has a reply box too", () => {
   const { draw } = rail({ agents: [stuck({ address: "box/t1" })] });
-  assert.equal(byId(draw(), "stuck-reply-box/t1"), undefined);
+  assert.ok(byId(draw(), "stuck-reply-box/t1"));
   assert.ok(byId(draw(), "stuck-open-box/t1"));
 });
 

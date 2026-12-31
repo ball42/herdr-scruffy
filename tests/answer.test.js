@@ -133,11 +133,11 @@ test("replySteps", () => {
   assert.deepEqual(replySteps(""), []);
 });
 
-test("nextToOpen: blocked first, then done with a question; skips answered, snoozed, remote", () => {
+test("nextToOpen: blocked first, then done with a question, on any machine; skips answered, snoozed and out of reach", () => {
   const ag = (address, kind, extra = {}) => ({ address, snoozed: false, ask_text: null, attention: { kind }, ...extra });
-  const list = [ag("d1", "done", { ask_text: "q?" }), ag("b1", "blocked"), ag("b2", "blocked", { snoozed: true }), ag("vps/b3", "blocked"), ag("b4", "blocked")];
+  const list = [ag("d1", "done", { ask_text: "q?" }), ag("b1", "blocked"), ag("b2", "blocked", { snoozed: true }), ag("vps/b3", "blocked", { away: { machine: "vps" } }), ag("vps/b4", "blocked")];
   assert.equal(nextToOpen(list, "x"), "b1");
-  assert.equal(nextToOpen(list, "b1"), "b4");
+  assert.equal(nextToOpen(list, "b1"), "vps/b4");
   assert.equal(nextToOpen([ag("d0", "done"), ag("d1", "done", { ask_text: "q?" })], "x"), "d1");
   assert.equal(nextToOpen([ag("b1", "blocked")], "b1"), null);
 });
@@ -318,7 +318,7 @@ test("blockKind and canAnswer", () => {
   const perm = { options: [], deny: 2 };
   assert.equal(canAnswer("permission", { address: "t1" }, perm), true);
   assert.equal(canAnswer("permission", { address: "t1" }, null), false, "unparsed fails closed");
-  assert.equal(canAnswer("permission", { address: "vps/t1" }, perm), false, "remote");
+  assert.equal(canAnswer("permission", { address: "vps/t1" }, perm), false, "remote, and not read there yet");
   assert.equal(canAnswer("menu", { address: "t1", menu: null }, null), false, "no hook data");
   assert.equal(canAnswer("menu", { address: "t1", menu: m }, null), true);
   assert.equal(canAnswer("reply", { address: "t1", ask_text: "Q?" }, null), true);
@@ -444,7 +444,8 @@ test("Antigravity rechecks the native question and navigates from the current hi
   screen = AGY.replace("Pear", "Plum");
   assert.equal(await sendAntigravityQuestion("t7", question, 0, shown, h), "moved");
   assert.equal(calls.some(([command]) => command === "keys"), false);
-  assert.equal(await sendAntigravityQuestion("remote/t7", question, 0, shown, h), "failed");
+  assert.equal(await sendAntigravityQuestion("remote/t7", question, 0, shown, h), "moved", "checked the same on another machine");
+  assert.equal(calls.some(([command]) => command === "keys"), false);
 });
 
 

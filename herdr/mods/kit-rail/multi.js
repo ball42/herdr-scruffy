@@ -7,13 +7,13 @@ import { h_flex } from "gpui-base";
 import { BLUE, INK, ORANGE, PILL_INK, pill } from "./look.js";
 import { focusRing } from "./ring.js";
 import { named, stop } from "./stops.js";
-import { isRemote, promptKey, sendReply } from "./answer.js";
+import { promptKey, sendReply } from "./answer.js";
 
 export const QUICK = ["continue", "yes"];
 
-/** Whether a Claude can be ticked: done or idle, and on this machine. Blocked menus differ, so they are left out. */
+/** Whether an agent can be ticked: done or idle, on this machine or another. Blocked menus differ, so they are left out. */
 export function canTick(a) {
-  return Boolean(a) && (a.status === "done" || a.status === "idle") && !isRemote(a.address);
+  return Boolean(a) && (a.status === "done" || a.status === "idle");
 }
 
 /** The selection without addresses that are gone or no longer done or idle. */
@@ -67,6 +67,11 @@ export async function runQueue({ queue, text, agents, send, onResult, alive = ()
   for (const item of queue) {
     if (!alive()) break;
     const cur = (agents() ?? []).find((x) => x.address === item.address);
+    if (cur?.away) { // its machine can't be reached: not tried, and Retry may
+      results[item.address] = "failed";
+      note();
+      continue;
+    }
     if (!canTick(cur) || (item.key !== null && promptKey(cur) !== item.key) || (item.retry && cur.name !== item.name)) {
       results[item.address] = "changed";
       note();

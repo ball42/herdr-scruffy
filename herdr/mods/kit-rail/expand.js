@@ -13,20 +13,33 @@ import { isKey, keyAt } from "./rail-keys.js";
 import { focusRing } from "./ring.js";
 import { named, rowId, spoken, stateWords, stop as tabStop } from "./stops.js";
 import {
-  PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
+  PERMISSION_READ_LINES, blockKind, canAnswer, canAutoOpen, dropEnter, farWhy, freshPicks, isRemote, kindLabel, menuSteps, nextToOpen,
   matchesAntigravityQuestion, parseAntigravityQuestion, sameAntigravityQuestion, sendAntigravityQuestion, parseCodexPermission, parsePermission, permOnScreen, permissionSteps, pickOption, promptKey, replySteps, saidLines, sendAnswer, sendCodexPermission, sendCompact, staleShown, tailLines,
 } from "./answer.js";
 import { decisionOf, recordDecision } from "./decisions.js";
 import { COMPACT_WORDS, failWords, sentWords } from "./failed.js";
+import { farLimit, farWords, machineOf, readNames } from "./far.js";
 import { inView, screenText } from "./screen.js";
 
 const TAIL_EVERY = 2000; // ms between screen reads while a card is open
 const MENU_MAX = 4;      // the name hook keeps at most 4 questions
 const TAIL_MISSES = 2;   // screen reads in a row that fail before the card says it can't be read
 
-/** hc without HC_TERMINAL_ID, so a reply arrives as typed, not wrapped in <hc from=…>. Never rejects. */
+/** hc without HC_TERMINAL_ID, so a reply arrives as typed, not wrapped in <hc from=…>. For another machine it has a limit (far.js). Never rejects. */
 export function hcPlain(args) {
-  return exec("env", ["-u", "HC_TERMINAL_ID", "hc", ...args]).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
+  const limit = farLimit(args);
+  return exec("env", ["-u", "HC_TERMINAL_ID", "hc", ...args], ...(limit === null ? [] : [{ timeout: limit }])).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
+}
+
+/** What answer.js types and reads with. `lost`: the last call got no answer. */
+export function hands(cx) {
+  const h = {
+    lost: false,
+    hc: async (args) => { const r = await hcPlain(args); h.lost = r.code !== 0; return r; },
+    names: async (a) => { const f = await readNames(a, exec); if (f === undefined) h.lost = true; return f; },
+    sleep: (ms) => new Promise((done) => cx.timer.after(ms, () => done())),
+  };
+  return h;
 }
 
 /** Writes one answer the rail sent to the day's decisions log; not during a check. */
@@ -256,17 +269,17 @@ function expandedCard(rail, agent, t, x) {
   const o = rail.open;
   const a = permOnScreen(agent, o.shown);
   const kind = blockKind(a, o.shown);
-  const agy = kind === "menu" && o.agyQuestion && !isRemote(a.address);
-  const can = agy || canAnswer(kind, a, o.perm);
+  const agy = kind === "menu" && o.agyQuestion;
+  const can = agy || canAnswer(kind, a, o.perm, o.far);
   const tone = a.attention.kind === "done" ? t.doneInk ?? BLUE : t.needsInk ?? ORANGE;
   const label = kindLabel(kind, a, o.shown);
   const blocked = a.status === "blocked";
 
-  let question = null;
+  let question = null; // a menu's own questions stand over their options
   if (kind === "permission") question = o.perm?.question ?? a.ask ?? o.shown?.msg ?? null;
   else if (kind === "menu" && !a.menu) question = a.ask ?? o.shown?.msg ?? null;
   else if (kind === "reply") question = a.ask_text;
-  else if (blocked) question = a.ask ?? o.shown?.msg ?? null;
+  else if (blocked && kind !== "menu") question = a.ask ?? o.shown?.msg ?? null;
   const detail = kind === "permission" ? o.perm?.detail ?? a.perm?.detail ?? null : null;
   const said = saidLines(a).length ? () => replyBlock(t, a.address, saidLines(a), rail.copied, (key, text, cx) => copyCommand(rail, key, text, cx)) : null;
 
@@ -276,9 +289,9 @@ function expandedCard(rail, agent, t, x) {
     if (agy) return antigravityControls(rail, a, t, x.font);
     if (can && kind === "menu") return menuControls(rail, a, t, x.font, x.ready);
     if (can && kind === "reply") return replyControls(rail, a, t, x.hasText);
-    const why = o.error?.kind !== "unread" || isRemote(a.address);
+    const why = o.error?.kind !== "unread";
     return [...(kind === "menu" ? menuReadOnly(a, t) : []), why && piece("elsewhere", () => div().mt(9).text_size(11).text_color(t.dim)
-      .child(isRemote(a.address) ? "On another machine: ↗ open to answer there" : "↗ open to answer in the terminal"))].filter(Boolean);
+      .child(isRemote(a.address) ? farWords(o.far, machineOf(a.address)) : "↗ open to answer in the terminal"))].filter(Boolean);
   };
   const asks = Boolean(can || kind || blocked);
 
@@ -327,7 +340,7 @@ function expandedCard(rail, agent, t, x) {
 /**
  * The open card's state and actions, rail-private (never a shared key). One
  * card open at a time: {address, key, q, answers, perm, shown, tail, read,
- * error (failed.js), misses, lost (its screen can't be read, said in the tail while `error` holds something else), moved, sending, denyOpen, permPick, tailOpen, gen, asked, tall}. Build it
+ * far (whether an agent on another machine can be answered: "ok", or why not, far.js farWords), error (failed.js), misses, lost (its screen can't be read, said in the tail while `error` holds something else), moved, sending, denyOpen, permPick, tailOpen, gen, asked, tall}. Build it
  * in the view's init: it makes the text boxes, which need a live host call.
  * `handle` is the rail's focus handle; `jumpTo(a, cx)` spotlights a Claude
  * and puts the keyboard on its terminal.
@@ -436,12 +449,10 @@ export class OpenCard {
     this.clearInputs();
     this.open = {
       address: a.address, key: promptKey(a), ...freshPicks(a.menu), perm: null, agyQuestion: null, agyPick: null, shown: null,
-      keys, tail: [], read: false, misses: 0, lost: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
+      keys, far: "wait", looking: false, held: false, tail: [], read: false, misses: 0, lost: false, error: null, moved: false, sending: false, tailOpen: saidLines(a).length === 0, gen: 0, asked: a.status,
       tall: {}, // each measured piece's height (measure)
     };
-    const unsure = this.unsure.get(a.address);
-    if (unsure?.key === this.open.key) this.open.error = unsure.error;
-    else this.unsure.delete(a.address);
+    this.open.error = this.doubt(a);
     this.ladder.tall = this.open.tall;
     // herdr-signals holds a due scene rotation while a card is open.
     this.flag = `${a.address} ${Date.now()}`;
@@ -451,6 +462,15 @@ export class OpenCard {
     this.reread(cx);
     this.tailTask = cx.timer.every(TAIL_EVERY, (acx) => this.readTail(acx));
     cx.notify();
+  }
+
+  /** The error of an answer to `a`'s prompt that may have arrived, or null. Another prompt forgets it; a machine out of reach doesn't. */
+  doubt(a) {
+    const unsure = this.unsure.get(a?.address);
+    if (!unsure || a.away) return null;
+    if (unsure.key === promptKey(a)) return unsure.error;
+    this.unsure.delete(a.address);
+    return null;
   }
 
   /**
@@ -497,25 +517,52 @@ export class OpenCard {
     if (!o) return;
     if (this.agent(o.address)?.away) return; // read again when it is back: its prompt is a new one then
     const gen = ++o.gen;
+    o.looking = true;
     cx.spawn(async (acx) => {
-      const [g, r] = await this.look(o.address);
+      const [g, r, names] = await this.look(o.address);
       if (this.open !== o || o.gen !== gen) return;
+      o.looking = false;
       // `asked` stays: hc says "done" for good where Herdr says "idle" once someone has looked, so clearing
       // it here read the terminal again on every redraw, without end.
       const now = statusOf(g);
       o.shown = now ?? o.shown;
       this.takeScreen(o, r);
       const a = this.agent(o.address);
-      const blind = !now || (r.code !== 0 && (!o.read || (a && blockKind(a, o.shown) === "permission" && !o.perm)));
+      const blind = !now || names === undefined || (r.code !== 0 && (!o.read || (a && blockKind(a, o.shown) === "permission" && !o.perm)));
       o.lost = r.code !== 0 && !o.read;
       // What may have been typed stays said until the prompt changes: a status read again is no proof it didn't arrive.
-      if (!o.sending && o.error?.kind !== "stuck") o.error = blind ? { kind: "unread" } : null;
+      if (!o.sending && o.error?.kind !== "stuck") o.error = blind ? this.unread(o) : null;
+      if (isRemote(o.address) && a && !blind) this.takeFar(o, a, names, r);
       acx.notify();
     });
   }
 
-  /** Herdr's status and the screen of the terminal at `address`, as hc's two answers. */
+  /** The error of a terminal that can't be read. */
+  unread(o) {
+    return { kind: "unread", machine: machineOf(o.address) };
+  }
+
+  /** Whether an agent on another machine can be answered, by what was just read there. */
+  takeFar(o, a, names, r) {
+    const kind = blockKind(a, o.shown);
+    if (!kind) return;
+    const was = o.far;
+    o.far = farWhy(kind, a, o.shown, { names, screen: r.code === 0 ? r.stdout : "" }) ?? "ok";
+    // As a local card's: the reply box takes the keyboard, once it is there, if it is still the rail's.
+    if (was !== "ok" && o.far === "ok" && kind === "reply" && !this.typing && this.handle.is_focused?.()) this.inputs.reply.focus();
+  }
+
+  /**
+   * Herdr's status and the screen of the terminal at `address`, as hc's two answers, and the names file of an
+   * agent on another machine that has something to answer (far.js readNames), else null.
+   */
   async look(address) {
+    const a = this.agent(address);
+    const names = isRemote(address) && a && (a.status === "blocked" || blockKind(a, null)) ? readNames(a, exec) : null;
+    return [...await this.statusAndScreen(address), await names];
+  }
+
+  async statusAndScreen(address) {
     const status = hcPlain(["get", address, "--json"]);
     // With no view both are asked at once; with one, the status says how tall the screen is.
     if (!inView(address, { terminalRows })) return Promise.all([status, this.screen(address)]);
@@ -538,15 +585,22 @@ export class OpenCard {
     if (this.agent(o.address)?.away) return;
     const blind = o.error?.kind === "unread";
     if (!blind && focused()?.terminal === o.address && this.agent(o.address)?.status !== "blocked") return;
-    if (blind) { this.reread(cx); return; } // the card is itself again once this answers
+    const far = isRemote(o.address);
+    if (far && o.looking) return; // a slow link: one look at a time
+    const a = this.agent(o.address);
+    const behind = far && a && o.far !== "ok" && blockKind(a, o.shown);
+    if (blind || behind) { this.reread(cx); return; } // the card is itself again once this answers
+    const gen = o.gen;
+    o.looking = true;
     cx.spawn(async (acx) => {
       const r = await this.screen(o.address);
-      if (this.open !== o) return;
+      if (this.open !== o || (far && o.gen !== gen)) return; // a whole look began meanwhile, and says more
+      o.looking = false;
       o.misses = r.code === 0 ? 0 : o.misses + 1;
       const lost = o.misses >= TAIL_MISSES && !o.sending;
       const news = lost !== o.lost;
       o.lost = lost;
-      if (lost && !o.error) o.error = { kind: "unread" };
+      if (lost && !o.error) o.error = this.unread(o);
       if (this.takeScreen(o, r) || news) acx.notify();
     });
   }
@@ -590,8 +644,14 @@ export class OpenCard {
       return;
     }
     if (o.sending) return;
+    if (a.away) { o.held = true; return; } // its machine is out of reach: the picks and the text wait for it
     const key = promptKey(a);
     if (key === o.key) {
+      if (o.held) { // back, and for all that is known here with the same prompt: look there before it can be answered
+        Object.assign(o, { held: false, far: "wait", asked: a.status });
+        cx.timer.after(0, (acx) => { if (this.open === o) this.reread(acx); });
+        return;
+      }
       // Same prompt, new status (done turned idle when someone looked): refresh
       // the "same prompt" check, keep what's typed.
       if (staleShown(a.status, o.shown, o.asked)) {
@@ -612,7 +672,7 @@ export class OpenCard {
 
   /** A new prompt: fresh picks, empty boxes, read it again. */
   refresh(o, a, cx) {
-    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, error: null, asked: a?.status ?? null });
+    Object.assign(o, { ...freshPicks(a?.menu), perm: null, agyQuestion: null, agyPick: null, moved: false, error: this.doubt(a), far: "wait", held: false, asked: a?.status ?? null });
     cx.timer.after(0, (acx) => {
       if (this.open !== o) return;
       this.offAnswers(o);
@@ -692,7 +752,7 @@ export class OpenCard {
     const o = this.open;
     const menu = o && this.agent(o.address)?.menu;
     const q = menu?.questions[qi];
-    if (!q || o.sending) return;
+    if (!q || o.sending || (isRemote(o.address) && o.far !== "ok")) return;
     o.answers = pickOption(o.answers, menu, qi, n);
     o.q = qi;
     const otherN = q.options.length + 1;
@@ -735,7 +795,7 @@ export class OpenCard {
     if (!a) return false;
     const onRail = this.handle.is_focused?.(); // not on a button or row of it, where the arrows move the keyboard
     const kind = blockKind(a, o.shown);
-    const can = canAnswer(kind, a, o.perm);
+    const can = canAnswer(kind, a, o.perm, o.far);
     const digit = keyAt("pick", ks) + 1; // 0: not one of them
     let handled = true;
     if (isKey("next", ks)) this.openNext(cx);
@@ -747,7 +807,7 @@ export class OpenCard {
         o.permPick = digit;
         o.denyOpen = false;
       }
-    } else if (digit && kind === "menu" && o.agyQuestion && !isRemote(a.address)) {
+    } else if (digit && kind === "menu" && o.agyQuestion) {
       if (!o.sending && o.agyQuestion.options[digit - 1]) o.agyPick = digit - 1;
     } else if (digit && can && kind === "menu") this.menuPick(o.q, digit, cx);
     else if (onRail && isKey("question", ks) && kind === "menu" && a.menu) {
@@ -773,9 +833,9 @@ export class OpenCard {
     const a = permOnScreen(this.agent(o.address), o.shown);
     if (!a) return;
     const kind = blockKind(a, o.shown);
-    const agyQuestion = kind === "menu" && !isRemote(a.address) ? o.agyQuestion : null;
+    const agyQuestion = kind === "menu" ? o.agyQuestion : null;
     const agyPick = o.agyPick;
-    if (agyQuestion ? agyPick === null : !canAnswer(kind, a, o.perm)) return;
+    if (agyQuestion ? agyPick === null : !canAnswer(kind, a, o.perm, o.far)) return;
     const codexPermission = kind === "permission" && o.perm?.app === "codex" ? o.perm : null;
     const choice = o.permPick;
     let steps = null;
@@ -799,17 +859,17 @@ export class OpenCard {
     o.error = null;
     o.moved = false;
     cx.notify();
-    const { address, shown } = o;
+    const { address, shown, perm } = o;
     const sent = sentWords(kind, agyQuestion ? agyPick + 1 : kind === "permission" ? choice : null);
     cx.spawn(async (acx) => {
-      const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
+      const h = hands(acx);
       let res;
       try {
         res = agyQuestion
           ? await sendAntigravityQuestion(address, agyQuestion, agyPick, shown, h)
           : codexPermission
           ? await sendCodexPermission(address, codexPermission, choice, shown, h)
-          : await sendAnswer(address, steps, shown, h);
+          : await sendAnswer(address, steps, shown, h, { kind, a, perm });
       } catch { res = "stuck"; } // it can't be told how far it got
       if (res === "sent") { logDecision(decided, who); }
       if (this.open !== o) return;
@@ -817,7 +877,7 @@ export class OpenCard {
       if (res === "sent") this.afterSent(address, acx);
       else if (res === "moved") this.changed(o, acx);
       else {
-        o.error = { kind: res, sent, reply: kind === "reply" };
+        o.error = { kind: res, sent, reply: kind === "reply", machine: h.lost ? machineOf(address) : null };
         if (res === "stuck") this.unsure.set(address, { key: o.key, error: o.error });
       }
       acx.notify();
@@ -838,7 +898,7 @@ export class OpenCard {
    */
   again(cx) {
     const o = this.open;
-    if (!o?.error || o.sending || o.error.kind === "stuck") return;
+    if (!o?.error || o.sending || o.error.kind === "stuck" || this.agent(o.address)?.away) return;
     if (o.error.kind === "unread") {
       Object.assign(o, { error: null, read: false, misses: 0, lost: false });
       this.reread(cx);
@@ -848,11 +908,11 @@ export class OpenCard {
     o.sending = true;
     cx.notify();
     cx.spawn(async (acx) => {
-      const [g, r] = await this.look(o.address);
+      const [g, r, names] = await this.look(o.address);
       if (this.open !== o) return;
       o.sending = false;
       const now = statusOf(g);
-      if (!now || r.code !== 0) o.error = { kind: "unread" };
+      if (!now || r.code !== 0 || names === undefined) o.error = this.unread(o);
       else if (!this.samePrompt(o, now, r.stdout)) this.changed(o, acx);
       else {
         o.error = null;
@@ -878,7 +938,7 @@ export class OpenCard {
     this.compactSaid.delete(a.address);
     cx.notify();
     cx.spawn(async (acx) => {
-      const h = { hc: hcPlain, sleep: (ms) => new Promise((done) => acx.timer.after(ms, () => done())) };
+      const h = hands(acx);
       let res;
       try { res = await sendCompact(a.address, h); } catch { res = "stuck"; }
       this.compacting.delete(a.address);

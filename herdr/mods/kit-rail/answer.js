@@ -1,6 +1,8 @@
 // Pure helpers for answering a blocked Claude Code session from the rail:
 // parse the permission prompt, build the key/text steps. No gpui, no I/O.
 
+import { FAR_CONFIRM_MS, FAR_MISSES, farPrompt } from "./far.js";
+
 // How free text reaches a focused input: pasted as one block (the paste presses Enter itself).
 export const TEXT_METHOD = "paste";
 export const PERMISSION_READ_LINES = "40";
@@ -27,7 +29,7 @@ export function parsePermission(screen) {
   return { options, deny: no.n };
 }
 
-// Only the local Codex command and file-edit dialogs use these choices.
+// Only the Codex command and file-edit dialogs use these choices.
 const CODEX_PERMISSION = /^Would you like to (?:run the following command|make the following edits)\?$/;
 const CODEX_CONFIRM = /^Press enter to confirm or esc to cancel(?: or .+ to open (?:the )?thread)?$/i;
 const CODEX_OPTION = /^(?:[›❯]\s*)?([1-9])\.\s+(.+)$/;
@@ -168,7 +170,7 @@ export function replySteps(text) {
 }
 
 export function nextToOpen(agents, answered) {
-  const ok = (a) => a.address !== answered && !a.snoozed && !isRemote(a.address);
+  const ok = (a) => a.address !== answered && !a.snoozed && !a.away;
   const blocked = agents.find((a) => ok(a) && a.attention?.kind === "blocked");
   if (blocked) return blocked.address;
   const done = agents.find((a) => ok(a) && a.attention?.kind === "done" && a.ask_text);
@@ -219,28 +221,68 @@ async function deliverAnswer(address, argsList, shown, h, verify = null) {
     try { r = await h.hc(argsList[i]); } catch { return "stuck"; }
     if (r.code !== 0) return "stuck";
   }
-  for (let waited = 0; waited < CONFIRM_MS; waited += POLL_MS) {
+  // On another machine each look can take a while, so the clock counts too, and a link that is gone ends it.
+  const far = isRemote(address);
+  const clock = () => (far ? (h.now ?? Date.now)() : 0);
+  const from = clock();
+  let missed = 0;
+  for (let waited = 0; Math.max(waited, clock() - from) < (far ? FAR_CONFIRM_MS : CONFIRM_MS); waited += POLL_MS) {
     await h.sleep(POLL_MS);
     const s = await readStatus(address, h);
     if (s && (s.state !== shown.state || s.msg !== shown.msg)) return "sent";
+    missed = s ? 0 : missed + 1;
+    if (far && missed >= FAR_MISSES) return "stuck";
   }
   return "stuck";
 }
 
 /**
+ * Why `a`'s prompt on another machine can't be answered from here (far.js farPrompt), or null. Codex's permission
+ * is read whole from its screen, which its own send reads again.
+ */
+export function farWhy(kind, a, status, got) {
+  if (kind === "permission" && a.app === "codex") return null;
+  if (kind === "permission" && a.perm && saysPrompt(status?.msg, a.perm) === false) return "other";
+  return farPrompt(kind, a, status, got);
+}
+
+/** The check just before typing on another machine: what is up there is what `ask` ({kind, a, perm}) was picked for. */
+function farCheck(address, ask, h) {
+  const { kind, a, perm } = ask;
+  const screen = async () => {
+    if (kind === "reply") return "";
+    try { const r = await h.hc(["read", address, "--lines", PERMISSION_READ_LINES]); return r.code === 0 ? r.stdout : undefined; } catch { return undefined; }
+  };
+  const names = async () => { try { return await h.names(a); } catch { return undefined; } };
+  const reads = Promise.all([names(), screen()]); // beside the status: one trip's time, not three
+  return async (now) => {
+    const [file, text] = await reads;
+    if (file === undefined || text === undefined) return "failed";
+    const why = farWhy(kind, a, now, { names: file, screen: text });
+    if (why) return why === "other" ? "moved" : "failed";
+    if (kind === "permission" && JSON.stringify(parsePermission(text)) !== JSON.stringify(perm)) return "moved";
+    return null;
+  };
+}
+
+/**
  * Resolves "sent"; "moved" (another prompt, nothing typed); "failed" (it couldn't be read, nothing typed); or
  * "stuck" (typed, or may have been, and the prompt is still there). Generic replies never send Escape.
+ * For another machine `ask` is what the answer is for, {kind, a (the agent as its card shows it), perm (its
+ * options)}, and `h.names(a)` reads its names file there: without them nothing can be checked, so nothing is typed.
  */
-export async function sendAnswer(address, steps, shown, h) {
+export async function sendAnswer(address, steps, shown, h, ask = null) {
   if (!steps.length || steps.some((s) => s.keys?.includes("esc"))) return "failed";
   const args = steps.map((s) => stepArgs(address, s));
-  return args.includes(null) ? "failed" : deliverAnswer(address, args, shown, h);
+  if (args.includes(null)) return "failed";
+  if (!isRemote(address)) return deliverAnswer(address, args, shown, h);
+  return ask?.a && h.names ? deliverAnswer(address, args, shown, h, farCheck(address, ask, h)) : "failed";
 }
 
 /** Send only the shortcut the verified Codex permission prompt advertised for this choice. */
 export async function sendCodexPermission(address, permission, choice, shown, h) {
   const option = permission?.options.find((item) => item.n === choice);
-  if (isRemote(address) || permission?.app !== "codex" || !["y", "p", "a", "esc"].includes(option?.key)) return "failed";
+  if (permission?.app !== "codex" || !["y", "p", "a", "esc"].includes(option?.key)) return "failed";
   return deliverAnswer(address, [["keys", address, option.key]], shown, h, async (now) => {
     if (now.app !== "codex" || now.state !== "blocked" || now.kind !== "permission") return "moved";
     let screen;
@@ -252,7 +294,7 @@ export async function sendCodexPermission(address, permission, choice, shown, h)
 }
 
 export function sendAntigravityQuestion(address, question, choice, shown, h) {
-  if (isRemote(address) || !Number.isInteger(choice) || !question?.options[choice]) return "failed";
+  if (!Number.isInteger(choice) || !question?.options[choice]) return "failed";
   return deliverAnswer(address, [], shown, h, async (now) => {
     if (!matchesAntigravityQuestion(question, now)) return "moved";
     let screen;
@@ -269,13 +311,13 @@ export function sendAntigravityQuestion(address, question, choice, shown, h) {
 /**
  * Types `text` into a done or idle Claude's terminal, the same path as a rail
  * reply (sendAnswer with a reply step). Reads the status first as the "prompt
- * shown". Resolves as sendAnswer does.
+ * shown". Resolves as sendAnswer does. `a` is the agent as the rail shows it, for one on another machine.
  */
-export async function sendReply(address, text, h) {
+export async function sendReply(address, text, h, a = null) {
   const shown = await readStatus(address, h);
   if (!shown) return "failed";
   if (shown.state !== "done" && shown.state !== "idle") return "moved"; // busy or asking by now, whatever the model said
-  return sendAnswer(address, replySteps(text), shown, h);
+  return sendAnswer(address, replySteps(text), shown, h, { kind: "reply", a });
 }
 
 /** Types "/compact" into a done or idle Claude's terminal. */
@@ -374,9 +416,9 @@ export function permOnScreen(a, shown) {
   return { ...a, perm: null, ask: null };
 }
 
-/** Whether the rail can answer it: parsed data, and the Claude is on this machine. */
-export function canAnswer(kind, a, perm) {
-  if (isRemote(a.address)) return false;
+/** Whether the rail can answer it: parsed data and, for an agent on another machine, `far` "ok": the same prompt was read there. */
+export function canAnswer(kind, a, perm, far = null) {
+  if (isRemote(a.address) && far !== "ok") return false;
   if (kind === "permission") return Boolean(perm);
   if (kind === "menu") return Boolean(a.menu);
   if (kind === "reply") return Boolean(a.ask_text || a.stopped);

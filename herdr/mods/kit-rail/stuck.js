@@ -50,8 +50,8 @@ export function stoppedPills(a, t, { open, leave }) {
 
 /**
  * The closed card's rows under its name: that it stopped, its last words, a
- * box that opens the card to type in (`reply` null leaves it out: another
- * machine's agent, or a card that doesn't open), and the two buttons.
+ * box that opens the card to type in (`reply` null leaves it out: a card
+ * that doesn't open), and the two buttons.
  * `short` (the spotlight's strip) keeps the words to one line; their tooltip has them all.
  */
 export function stoppedRows(a, t, { reply, open, leave, short = false }) {

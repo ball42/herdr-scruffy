@@ -608,7 +608,8 @@ export function ctxMeter(left) {
 /**
  * True when a Claude is sitting at a prompt (done or idle) with context
  * critical, so "/compact" can be typed for it. Never while it works or waits
- * on a question, and never for a remote one (no hc path to it).
+ * on a question, and never for one on another machine: a press there can't be
+ * undone and is left to its own terminal.
  */
 export function canCompact(a) {
   if (!a || a.app === "codex" || (a.status !== "done" && a.status !== "idle")) return false;

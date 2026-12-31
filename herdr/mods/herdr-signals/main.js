@@ -32,7 +32,7 @@ import { HOOKS_NOTES, hooksFolder, hooksInstalled, hooksMissing, isClaude, isLoc
 import { blockedLabel, codexContextItem, countLabels, digestLine, focusButton, shareButton, spokenButton, stripCounts, usageItem } from "./strip.js";
 import { applyReads, backgroundHomes, changedFiles, dismissedForHooks, homeBackground, inTurns, parseStamps, pruneCtxArgs, stampDiff } from "./folder.js";
 import { STRAIN_SH, STRAIN_TIMEOUT_MS, parseVitals, strainDue, strainLimits, strainReasons, strainShown, strainStep } from "./strain.js";
-import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, parseWhole, percent, prefixKeys, record, remoteDismissed, remoteMachines, wholeArgs } from "./remote.js";
+import { REMOTE_HOLD_MS, REMOTE_LIST, REMOTE_POLLS, REMOTE_TIMEOUT_MS, parseRemoteListing, parseWhole, percent, prefixKeys, record, remoteDismissed, remoteMachines, splitAddress, wholeArgs } from "./remote.js";
 import { WHY_EVERY_MS, downList, downStep, holdRows, markAway, parseMachines, readDown, withReasons } from "./machines-down.js";
 import { NO_LOG_SPLIT, NO_SPLIT, launchFailed, launchProblem, launchesOf, logProblem, logToast, lostResults, lostToast, nextAsk, sayToast, shownRuns } from "./launch.js";
 import { claimTab, nameStep, newPanes } from "./pane-names.js";
@@ -2459,7 +2459,9 @@ export default class Signals extends View {
           const record = live?.record ?? recordFor(modelIndex, models, addr, app, session);
           // A background session writes ctx/ under its own names key; what is under the terminal showing it is another session's.
           const ctxLeft = app === "codex" ? live?.ctxLeft ?? null : ctx[this.bgHomes[addr] ?? addr] ?? null;
-          return [addr, { ...n, ctx_left: ctxLeft, session, model: modelChip(record, app, ra?.program), ...this.rollups(n, ra?.status, now) }];
+          // The rail reads that file again on the agent's machine before it answers it there (kit-rail far.js).
+          const names_key = this.bgHomes[addr] && splitAddress(addr).machine ? splitAddress(this.bgHomes[addr]).terminal : null;
+          return [addr, { ...n, names_key, ctx_left: ctxLeft, session, model: modelChip(record, app, ra?.program), ...this.rollups(n, ra?.status, now) }];
         })
         .map(([addr, n]) => [addr, this.cfg.run_cards ? n : { ...n, runs: [], card: n.card === "run" ? null : n.card }]));
 

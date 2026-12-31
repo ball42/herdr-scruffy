@@ -23,16 +23,17 @@ function flat(el) {
 }
 const kids = (el) => el.calls.filter((c) => c[0] === "child").map((c) => c[1]);
 
-test("canTick: done or idle and local only", () => {
+test("canTick: done or idle, on any machine", () => {
   assert.equal(canTick(ag("1:1", "done")), true);
   assert.equal(canTick(ag("1:1", "idle")), true);
   assert.equal(canTick(ag("1:1", "blocked")), false);
   assert.equal(canTick(ag("1:1", "working")), false);
-  assert.equal(canTick(ag("box/1:1", "done")), false);
+  assert.equal(canTick(ag("box/1:1", "done")), true);
+  assert.equal(canTick(ag("box/1:1", "away")), false);
   assert.equal(canTick(null), false);
 });
 
-test("pruneSelection: drops gone, working, blocked and remote; keeps order; reports change", () => {
+test("pruneSelection: drops gone, working and blocked; keeps order; reports change", () => {
   const agents = [ag("a", "done"), ag("b", "working"), ag("c", "idle"), ag("d", "blocked")];
   assert.deepEqual(pruneSelection(["c", "a", "b", "d", "zz"], agents), { sel: ["c", "a"], changed: true });
   assert.equal(pruneSelection(["a", "c"], agents).changed, false);
