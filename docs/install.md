@@ -87,7 +87,17 @@ When a newer release is ready, the strip shows `↑ update v0.1.59` (`↑ update
 
 While it updates, the dialog follows three steps: downloaded, installed, ready. Your agents keep running, and you can hide the dialog: the update goes on without it. While it runs, the scene's picture at the top moves slowly towards what the scene is about (the suns, the lit gate, the city in the clouds), and it stops when the update ends. It stays still when your Mac has **Reduce motion** on. An update fast-forwards your clone and runs `./install.sh`, which leaves the Claude Code hooks as they are and doesn't ask about them. At the end it keeps the list of what changed, says you're up to date (or, when a newer version has come out meanwhile, offers to show that one), and offers **Restart Herdr** only while something new, from this update or an earlier one, waits for Herdr to start again. Once Herdr has restarted, however you did it, the button is **Done**. If it didn't finish, it says why, with **Try again**. **Show the log** opens what git and install printed in a terminal tab.
 
-Herdr's own restart sometimes quits and never opens Herdr again. So **Restart Herdr** also starts a small helper (`scripts/reopen.sh`): it waits up to 30 s for Herdr to quit, gives the new one 6 s to show up, and opens the same app once if none did. It does nothing when the restart worked, when you opened Herdr yourself or when Herdr didn't quit, and then it ends. What it did is in `~/.config/herdr-kit/logs/reopen.log`. Quitting and opening Herdr by hand doesn't use it.
+Herdr's own restart sometimes quits and never opens Herdr again. So **Restart Herdr** runs the kit's own command for it, `herdr-signals.restart`, which first starts a small helper (`scripts/reopen.sh`): it waits up to 30 s for Herdr to quit, gives the new one 6 s to show up, and opens the same app once if none did. It does nothing when the restart worked, when you opened Herdr yourself or when Herdr didn't quit, and then it ends. What it did is in `~/.config/herdr-kit/logs/reopen.log`. Quitting and opening Herdr by hand doesn't use it, and neither does **Restart** in Herdr's own command palette.
+
+When a part of the kit can't open until Herdr restarts, the notice about it says so and is a button: a click opens **Restart Herdr?**, which restarts Herdr only when you press the button there. Your agents keep running. The same from a terminal, asking first, then without asking:
+
+```sh
+herdr-app do herdr-signals.ask-restart
+```
+
+```sh
+herdr-app do herdr-signals.restart
+```
 
 The dialog says why it can't update, and changes nothing, when the clone isn't on `main`, has edits to tracked files, has history that has diverged from the remote, or is already past the version on offer. A clone checked out at a tag must switch to `main` first (`git switch main`). The button stays until the new version is installed.
 

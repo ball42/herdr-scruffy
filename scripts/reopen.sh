@@ -1,11 +1,11 @@
 #!/bin/bash
-# The safety net behind the update dialog's Restart Herdr.
+# The safety net behind herdr-signals.restart, the kit's one command that restarts Herdr (the update dialog's button).
 #
 #   reopen.sh                          watch the Herdr of this home (HERDR_APP_HOME) from now on, in the background
 #   reopen.sh watch <turn> <pid> <program> [<pid>...]   that background half
 #
 # Herdr restarts itself: it has macOS open it again and quits. When macOS still counts the old Herdr as running at
-# that moment, nothing opens and Herdr stays gone. So the dialog runs this first. It finds the Herdr that has this
+# that moment, nothing opens and Herdr stays gone. So the command runs this first. It finds the Herdr that has this
 # home's socket and leaves a helper of its own session behind, which outlives Herdr. The helper waits for that Herdr
 # to end (30 s at most), gives a new one 6 s to show up, and with none there opens the same app, once. It opens
 # nothing when a Herdr of this home is running again, whoever opened it, or when the old one never quit.

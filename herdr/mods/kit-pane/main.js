@@ -122,7 +122,7 @@ export default class KitPane extends View {
         openOverlay(menuSpec(this.dots, groups, { menu: kind, pane: p.pane, terminal: p.terminal }, settings()?.zoom || 1));
       } catch (e) {
         console.log(`kit-pane: the ⋯ menu failed to open (${e})`);
-        notify({ title: "The menu can't be shown yet", body: "Restart Herdr to load it (kit-pane).", level: "warning" });
+        notify({ title: "The menu can't be shown yet", body: "Restart Herdr to load it (kit-pane). Click here.", level: "warning", action: { name: "herdr-signals.ask-restart" } });
       }
     };
     const el = h_flex().id(`kp-menu-${p.pane}`).flex_none().w(size).h(METRICS.MENU).items_center().justify_center().rounded(4)

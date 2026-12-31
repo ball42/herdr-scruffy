@@ -404,35 +404,99 @@ test("kit-update: closing the dialog ends the wait for a late answer", async () 
   assert.equal(host.execs.length, n);
 });
 
-const REOPEN = ["env", ["HERDR_APP_HOME=/app", "bash", "/kit dir/scripts/reopen.sh"]];
 const RESTART = { show: NONE, state: st("done", "restart=restart Herdr to load x\n") };
+const ASKED_FOR = [["herdr-signals.restart", undefined]];
 
-test("kit-update: Restart Herdr has the reopen helper watching before Herdr is asked to quit", async () => {
+test("kit-update: Restart Herdr asks the kit's one restart command, which closes the dialog; Esc before that calls it off", async () => {
   const d = await open(RESTART);
-  const { exec } = host;
-  let watching;
-  host.exec = (cmd, args, ...rest) => (args[2]?.endsWith("reopen.sh") ? new Promise((r) => { watching = r; }) : exec(cmd, args, ...rest));
   await d.press("update-restart");
-  assert.deepEqual(host.execs.map(([c, a]) => [c, a]).at(-1), REOPEN);
-  assert.deepEqual([host.runs, host.closed], [[], []], "not before the helper has seen which Herdr this is");
-  watching(out("watching\n"));
-  await d.flush();
-  assert.deepEqual([host.runs, host.closed], [[["app.restart", undefined]], ["ov1"]]);
+  assert.deepEqual([host.runs, host.closed], [ASKED_FOR, []]);
+  assert.deepEqual(host.shared["kit.restartWant"], { at: host.now, overlay: "ov1" });
+  d.key("escape");
+  assert.deepEqual(host.closed, ["ov1"]);
+  assert.equal(host.shared["kit.restartWant"], null);
 });
 
-test("kit-update: a reopen helper that fails doesn't stop the restart, and Esc while it starts does", async () => {
-  const a = await open(RESTART);
-  host.exec = async () => { throw new Error("no bash"); };
-  await a.press("update-restart");
-  assert.deepEqual(host.runs, [["app.restart", undefined]]);
-  const b = await open(RESTART);
-  let watching;
-  host.exec = () => new Promise((r) => { watching = r; });
-  await b.press("update-restart");
-  b.key("escape");
-  watching(out(""));
-  await b.flush();
-  assert.deepEqual(host.runs, []);
+test("kit-update: a restart nothing answered can be pressed again", async () => {
+  const d = await open(RESTART);
+  await d.press("update-restart");
+  await d.press("update-restart");
+  assert.deepEqual(host.runs, ASKED_FOR);
+  await d.cx.advance(8_000);
+  assert.equal(host.shared["kit.restartWant"], null, "a late answer starts nothing");
+  await d.press("update-restart");
+  assert.deepEqual(host.runs, [...ASKED_FOR, ...ASKED_FOR]);
+});
+
+test("kit-update: opened by a notice it asks first, says what happens to the agents, and runs none of the kit's scripts", async () => {
+  const ask = () => open({ props: { ask: true } });
+  const a = await ask();
+  assert.deepEqual(scripts(), []);
+  for (const t of ["Restart Herdr?", "↻", "The new parts load then. Your agents keep running.", "Later", "Restart Herdr"]) assert.ok(a.words().includes(t), t);
+  a.key("enter");
+  assert.deepEqual(host.runs, [], "an Enter typed as it opened isn't for it");
+  await a.press("update-close");
+  assert.deepEqual([host.runs, host.closed], [[], ["ov1"]]);
+  const b = await ask();
+  await b.cx.advance(600);
+  b.key("enter");
+  assert.deepEqual(host.runs, ASKED_FOR);
+  const c = await ask();
+  await c.cx.advance(20_000);
+  assert.deepEqual(scripts(), []);
+  c.key("escape");
+  assert.deepEqual([host.runs, host.closed], [[], ["ov1"]]);
+});
+
+// Installing reloads every mod, so a new copy of the dialog starts in the middle of the update.
+const NEVER = () => new Promise(() => {});
+const half = async (o = {}) => {
+  const old = await open({ state: st("download"), ...o });
+  host.files[STATE] = st("install");
+  await old.cx.advance(500);
+  return JSON.parse(JSON.stringify(host.shared));
+};
+const HEADER = ["Updating", "v0.1.59", "→", "v0.1.60", "Downloaded", "3 changes", "Installing", "Your agents keep running", "Ready", LONG];
+
+test("kit-update: a copy started by a reload mid-update draws the update from its first draw", async () => {
+  for (const props of [undefined, CHECK_PROPS]) {
+    const shared = await half(props ? { props } : {});
+    const d = await open({ shared, state: st("install"), show: NEVER, asked: () => { throw new Error("no answer"); }, ...(props ? { props } : {}) });
+    const w = d.words();
+    for (const t of HEADER) assert.ok(w.includes(t), t);
+    assert.ok(!w.includes("Looking for changes"));
+    const title = walk(d.render()).find((e) => e.calls.some(([k, c]) => k === "child" && c === "Updating"));
+    assert.equal(call(title, "text_size")[1], 13);
+  }
+});
+
+test("kit-update: that copy follows the update to its end, or finds it over, without another word in between", async () => {
+  const shared = await half();
+  const d = await open({ shared, state: st("install"), show: NONE });
+  assert.ok(d.words().includes("Installing"));
+  host.files[STATE] = st("done");
+  await d.cx.advance(500);
+  assert.ok(d.words().includes("You're up to date"));
+  assert.equal(host.shared["kit.updateNow"], null, "nothing is left for another copy");
+
+  let answer;
+  const late = await open({ shared, state: st("done"), show: () => new Promise((r) => { answer = r; }) });
+  assert.ok(late.words().includes("Updating"), "until show has answered too");
+  answer(out(NONE));
+  await late.flush();
+  assert.ok(late.words().includes("You're up to date"));
+});
+
+test("kit-update: only the same dialog's update is taken up, and closing it leaves none", async () => {
+  const shared = await half();
+  shared["kit.updateNow"].overlay = "ov0";
+  const d = await open({ shared, show: NEVER });
+  assert.ok(d.words().includes("Looking for changes"));
+  await half();
+  const e = await open({ state: st("install") });
+  assert.ok(host.shared["kit.updateNow"]);
+  await e.press("update-close");
+  assert.equal(host.shared["kit.updateNow"], null);
 });
 
 test("kit-update: Restart Herdr restarts it; Later and Esc only close", async () => {
@@ -441,7 +505,7 @@ test("kit-update: Restart Herdr restarts it; Later and Esc only close", async ()
   const again = call(byId(a.render(), "update-restart"), "on_click")[1];
   await a.press("update-restart");
   again({}, a.cx); // a second click before the dialog has gone
-  assert.deepEqual(host.runs, [["app.restart", undefined]]);
+  assert.deepEqual(host.runs, [["herdr-signals.restart", undefined]]);
   const b = await open(done);
   await b.press("update-close");
   assert.deepEqual(host.closed, ["ov1"]);
@@ -533,7 +597,7 @@ test("kit-update: Enter waits 600 ms after the buttons change; a click and Esc d
   b.key("enter");
   assert.deepEqual([host.runs, host.closed], [[], []], "an Enter meant for Hide doesn't restart Herdr");
   await b.press("update-restart");
-  assert.deepEqual(host.runs, [["app.restart", undefined]]);
+  assert.deepEqual(host.runs, [["herdr-signals.restart", undefined]]);
 
   const c = await open();
   c.key("escape");

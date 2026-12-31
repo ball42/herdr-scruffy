@@ -530,7 +530,7 @@ export default class Rail extends View {
       openOverlay(previewSpec(a.address, steps));
     } catch (e) {
       console.log(`kit-rail: the Run preview failed to open (${e})`);
-      notify({ title: "The steps can't be shown yet", body: "Restart Herdr to load the new dialog (kit-preview).", level: "warning" });
+      notify({ title: "The steps can't be shown yet", body: "Restart Herdr to load it (kit-preview). Click here.", level: "warning", action: { name: "herdr-signals.ask-restart" } });
     }
   }
 

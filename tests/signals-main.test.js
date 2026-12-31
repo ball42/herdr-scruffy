@@ -2039,9 +2039,105 @@ test("check-update: offline, no record, a failed run, and update_check off each 
   setActiveScenes(null);
 });
 
+// herdr-signals.restart: the kit's one way to restart Herdr, with scripts/reopen.sh watching first.
+const REOPEN = ["env", ["HERDR_APP_HOME=/app", "bash", UPDATE_SH.replace(/[^/]*$/, "reopen.sh")]];
+const restarts = () => host.runs.filter(([a]) => a === "app.restart").length;
+/** herdr-signals, with the reopen helper held until `watching()`. */
+async function restartStart(opts) {
+  const u = await updateStart(opts);
+  const { exec } = host;
+  u.helpers = [];
+  host.exec = (cmd, args, ...rest) => (args?.[2]?.endsWith("reopen.sh") ? new Promise((done, fail) => { u.helpers.push({ call: [cmd, args], done: () => done({ code: 0, stdout: "watching\n", stderr: "" }), fail: () => fail(new Error("no bash")) }); }) : exec(cmd, args, ...rest));
+  return u;
+}
+
+test("restart: the reopen helper is watching before Herdr is asked to quit, and two presses start one restart", async () => {
+  const { cx, view, helpers } = await restartStart();
+  host.shared["kit.restartWant"] = { at: 5, overlay: "ov9" };
+  view.command("restart", cx);
+  view.command("restart", cx);
+  await cx.settle();
+  assert.deepEqual(helpers.map((h) => h.call), [REOPEN]);
+  assert.deepEqual([restarts(), host.closed], [0, []], "not before the helper has seen which Herdr this is");
+  helpers[0].done();
+  await cx.settle();
+  assert.deepEqual([restarts(), host.closed, host.shared["kit.restartWant"]], [1, ["ov9"], null]);
+  view.command("restart", cx);
+  await cx.settle();
+  assert.deepEqual([helpers.length, restarts()], [1, 1], "a press while Herdr quits");
+  await cx.advance(31_000);
+  view.command("restart", cx);
+  await cx.settle();
+  assert.equal(helpers.length, 2, "Herdr never quit: it can be asked again");
+  setActiveScenes(null);
+});
+
+test("restart: a helper that fails, or no install record, doesn't stop it; a dialog closed meanwhile does", async () => {
+  const a = await restartStart();
+  a.view.command("restart", a.cx);
+  await a.cx.settle();
+  a.helpers[0].fail();
+  await a.cx.settle();
+  assert.equal(restarts(), 1);
+
+  const bare = await restartStart({ files: {} });
+  bare.view.command("restart", bare.cx);
+  await bare.cx.settle();
+  assert.deepEqual([bare.helpers.length, restarts()], [0, 1]);
+
+  const c = await restartStart();
+  host.shared["kit.restartWant"] = { at: 5, overlay: "ov9" };
+  c.view.command("restart", c.cx);
+  await c.cx.settle();
+  host.shared["kit.restartWant"] = null; // Esc in the dialog
+  c.helpers[0].done();
+  await c.cx.settle();
+  assert.equal(restarts(), 0);
+  c.view.command("restart", c.cx);
+  await c.cx.settle();
+  assert.equal(c.helpers.length, 2, "and the next press counts");
+  setActiveScenes(null);
+});
+
+test("ask-restart: the dialog asks first, one at a time; where it can't open a notice names the command", async () => {
+  const { cx, view } = await updateStart();
+  view.command("ask-restart", cx);
+  view.command("ask-restart", cx);
+  const ask = { ...OPEN_UPDATE, height: 310, props: { ask: true } };
+  assert.deepEqual([opened(), host.closed, restarts()], [[ask, ask], ["ov1"], 0]);
+  host.openOverlay = () => { throw new Error("no mod"); };
+  view.command("ask-restart", cx);
+  assert.match(host.notes.at(-1).body, /herdr-app do herdr-signals\.restart/);
+  assert.equal(restarts(), 0);
+  host.openOverlay = null;
+  setActiveScenes(null);
+});
+
+const elements = (el) => [el, ...(el?.calls ?? []).flatMap(([, ...args]) => args.flat()).filter((c) => Array.isArray(c?.calls)).flatMap(elements)];
+test("ask-restart: the strip's own restart notes are buttons for it, whole or cut to who needs you", async () => {
+  for (const [command, mod] of [["scenes", "kit-scenes"], ["jump", "kit-jump"], ["keys", "kit-keys"]]) {
+    for (const strip of ["full", "needs"]) {
+      const { cx, view } = await updateStart();
+      host.layoutOptions = { strip };
+      host.openOverlay = () => { throw new Error("no mod"); };
+      view.command(command, cx);
+      host.openOverlay = null;
+      const note = elements(view.render(cx)).find((e) => e.calls.some(([k, id]) => k === "id" && id === "strip-problem"));
+      const said = (k) => note.calls.find(([n]) => n === k)?.[1];
+      assert.equal(said("role"), "button", `${command}, ${strip}`);
+      assert.match(said("tooltip"), /asks first.*agents keep running/);
+      if (strip === "full") assert.match(said("child"), new RegExp(`^↻ .*restart Herdr to load ${mod}$`));
+      said("on_click")({}, cx);
+      assert.deepEqual(opened().at(-1).props, { ask: true });
+    }
+  }
+  host.layoutOptions = {};
+  setActiveScenes(null);
+});
+
 test("update: a Herdr that hasn't loaded kit-update yet says to install and restart, until it opens", async () => {
   const { cx, view, draw } = await updateStart();
-  const NOTE = "update: run ./install.sh, then restart Herdr";
+  const NOTE = "update: run ./install.sh, then herdr-app do herdr-signals.restart";
   host.openOverlay = () => { throw new Error("no mod"); };
   view.command("update", cx);
   assert.ok(draw().includes(NOTE));

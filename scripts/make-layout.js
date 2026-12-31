@@ -35,7 +35,7 @@
 // build starts from: "sheet", Herdr's newer main layout (sheet-base.js), or "classic". Without it, whichever Herdr has.
 // Its optional "addons" list names add-on mods (docs/addons.md): each one
 // present under <layouts dir>/../mods gets a 0-px block beside the strip.
-import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_SCENE, KIT_LAYOUT, LEGACY_LAYOUTS, OLD_KIT_LAYOUT, SCENES, activeScenes, defaultScene, isGridTree, kitLayouts, legacyView, sceneOfTree, setActiveScenes } from "../herdr/mods/herdr-signals/scenes.js";
@@ -194,6 +194,32 @@ export function carriedClicks(existing, stateText, grid = isGridTree(existing)) 
   return out;
 }
 
+const LATE_SAVE_MS = 60_000; // how long after a layout.set a save that was already on its way can still land
+const OWN_BUILD_MS = 60_000; // the layout file and the focus file this close: the last to write the layout was a build
+
+/**
+ * Herdr's saved clicks (`.state` text) without the sizes that are older than the ones in the layout file `tree`. Herdr
+ * saves a resize a while after it was made, and such a save can land after a layout.set has deleted the file: it then
+ * holds the grid's sizes beside a focus tree. Two kinds go:
+ * - in a save from before the layout file, when a build wrote that last: the build had read them. From the grid it left
+ *   the rail out, and the next build, which finds a focus tree, can't tell;
+ * - in one from within LATE_SAVE_MS of it, a size that is the grid's (`grid`, sizes.json) and not the tree's own.
+ * Any other size is a click made since. Times are in ms: the save's, the layout file's and the last build's, null for none.
+ */
+export function currentSave(text, { tree, grid = {}, savedAt, writtenAt, builtAt = null }) {
+  if (!isObj(tree) || isGridTree(tree) || savedAt === null || writtenAt === null) return text;
+  const own = treeSizes(tree);
+  const read = builtAt !== null && Math.abs(writtenAt - builtAt) <= OWN_BUILD_MS && savedAt < writtenAt;
+  const late = savedAt - writtenAt <= LATE_SAVE_MS;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const { nodes } = readClicks(text);
+  for (const [id, c] of Object.entries(nodes)) {
+    if (!own[id] || c.size === undefined) continue;
+    if (read || (late && same(c.size, grid[id]?.size) && !same(c.size, own[id].size))) delete c.size;
+  }
+  return JSON.stringify({ nodes });
+}
+
 /** The click maps merged in order, later ones winning per field. */
 export function mergeClicks(...layers) {
   const out = {};
@@ -216,6 +242,14 @@ const readJson = (f) => {
 const readText = (f) => {
   try {
     return readFileSync(f, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+const writtenMs = (f) => {
+  try {
+    return statSync(f).mtimeMs;
   } catch {
     return null;
   }
@@ -382,14 +416,20 @@ if (MAIN_SCRIPT && !OPS.includes(process.argv[2])) {
   // old layout's instead, with a -grid one's focus sibling beneath it. Every
   // source is only read; layouts/.state belongs to Herdr.
   // Each may be from a build on the other base (look.base).
-  const saved = fitClicks(cfg ? readSizes(readText(sizesPath(cfg))).focus : {}, onSheet);
+  // A .state can be behind the kit file: currentSave leaves out what is.
+  const sizes = readSizes(cfg ? readText(sizesPath(cfg)) : null);
+  const saved = fitClicks(sizes.focus, onSheet);
   const fileClicks = (name, grid) => {
     const tree = readJson(join(dir, `${name}.json`));
     return fitClicks(carriedClicks(isObj(tree) ? tree : null, readText(join(dir, ".state", `${name}.json`)), grid), onSheet);
   };
   let clicks;
   if (isObj(existing) || from === null) {
-    clicks = mergeClicks(saved, fitClicks(carriedClicks(isObj(existing) ? existing : null, readText(join(dir, ".state", `${existingName}.json`))), onSheet));
+    const file = join(dir, ".state", `${existingName}.json`);
+    const state = currentSave(readText(file), {
+      tree: existing, grid: sizes.grid, savedAt: writtenMs(file), writtenAt: writtenMs(join(dir, `${existingName}.json`)), builtAt: cfg ? writtenMs(focusPath(cfg)) : null,
+    });
+    clicks = mergeClicks(saved, fitClicks(carriedClicks(isObj(existing) ? existing : null, state), onSheet));
   } else {
     // Part 1 wrote kept clicks into the old files, and layout.set deletes .state, so read both.
     const old = legacyView(from);
