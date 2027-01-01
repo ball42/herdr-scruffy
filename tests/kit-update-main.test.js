@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { default: KitUpdate } = await import("../herdr/mods/kit-update/main.js");
-const { BEAT_MS, ENTER_MS, OUT_MS, REST, frameOf, lookAt } = await import("../herdr/mods/kit-update/motion.js");
+const { DEPART_MS, OUT_MS, REST, lookAt } = await import("../herdr/mods/kit-update/motion.js");
 
 const realNow = Date.now;
 Date.now = () => host.now;
@@ -713,49 +713,64 @@ const frame = (root) => px(byId(root, "update-scene"));
 const moves = (el) => el.calls.filter(([k]) => k === "transition").map(([, side, policy]) => [side, policy]);
 const clear = (root, id) => call(byId(root, id), "opacity")[1];
 const dark = (o) => clear(o.render(), "update-dark");
-const flying = (o) => Array.from({ length: 9 }, (_, i) => clear(o.render(), `update-streaks-${i}`)).filter((v) => v > 0).length;
+/** How many stars are drawn. */
+const flying = (o) => walk(byId(o.render(), "update-stars")).flatMap((e) => e.calls.filter(([k]) => k === "add_polygon")).length;
 const copy = (v) => JSON.parse(JSON.stringify(v));
 const ended = (text) => () => { host.files[STATE] = text; };
 
 test("kit-update: the scene rushes past on Update, and the tunnel runs for as long as the update does", async () => {
   const o = await open(GO);
   assert.deepEqual(frame(o.render()), REST);
-  assert.deepEqual([dark(o), flying(o)], [0, 0], "every part is there before it moves");
+  assert.deepEqual([dark(o), flying(o)], [0, 0]);
   await o.press("update-update");
-  await o.cx.advance(ENTER_MS);
-  assert.ok(frame(o.render()).width > 2 * REST.width);
-  assert.deepEqual(moves(byId(o.render(), "update-scene")).map(([side]) => side), ["left", "top", "width", "height"]);
-  assert.ok(flying(o) > 0);
+  await o.cx.advance(DEPART_MS * 0.7);
+  assert.ok(frame(o.render()).width > 1.4 * REST.width);
+  assert.ok(dark(o) < 0.7 && flying(o) > 0);
+  await o.cx.advance(DEPART_MS);
   for (let s = 0; s < 90; s++) {
     await o.cx.advance(1_000);
     assert.equal(dark(o), 1, `${s} s`);
-    assert.ok(flying(o) >= 3, `${s} s`);
+    assert.ok(flying(o) >= 50, `${s} s`);
   }
 });
 
-test("kit-update: a trip redraws about once a second, and nothing is left running after it", async () => {
+test("kit-update: a trip is drawn every frame, only while it runs", async () => {
   const o = await open(GO);
-  await o.press("update-update");
-  await o.cx.advance(3_000);
-  const n = o.cx.notifies;
+  await o.cx.advance(5_000);
+  const before = o.cx.notifies;
   await o.cx.advance(20_000);
-  assert.ok(o.cx.notifies - n <= 25, `${o.cx.notifies - n} redraws in 20 s`);
+  assert.equal(o.cx.notifies, before, "nothing is drawn while the offer shows");
+  await o.press("update-update");
+  await o.cx.advance(1_000);
+  let n = o.cx.notifies;
+  await o.cx.advance(1_000);
+  assert.ok(o.cx.notifies - n >= 60, `${o.cx.notifies - n} in a second: one for each of a screen's frames`);
+  host.window = { visible: false };
+  n = o.cx.notifies;
+  await o.cx.advance(5_000);
+  assert.ok(o.cx.notifies - n <= 1, "none while the window can't be seen");
+  host.window = null;
   ended(st("done"))();
   await o.cx.advance(5_000);
   const after = o.cx.notifies;
   await o.cx.advance(60_000);
   assert.equal(o.cx.notifies, after);
   assert.equal(host.shared[KEPT], null);
+  assert.equal(o.view.beat, null);
 });
 
-test("kit-update: a redraw in the middle of a move is the same move", async () => {
+test("kit-update: one timer draws the trip, however often the dialog redraws, and it goes with the dialog", async () => {
   const o = await open(GO);
   await o.press("update-update");
-  await o.cx.advance(100);
-  const drawn = () => JSON.stringify(["update-scene", "update-dark", "update-streaks-0", "update-veil"].map((id) => { const el = byId(o.render(), id); return [px(el), moves(el)]; }));
-  const before = drawn();
-  await o.cx.advance(400);
-  assert.equal(drawn(), before);
+  await o.cx.advance(1_000);
+  const { beat } = o.view;
+  assert.ok(beat);
+  for (let i = 0; i < 5; i++) o.view.redraw(o.cx);
+  assert.equal(o.view.beat, beat);
+  await o.view.close();
+  const n = o.cx.notifies;
+  await o.cx.advance(5_000);
+  assert.equal(o.cx.notifies, n);
 });
 
 test("kit-update: a very quick update still shows the whole trip, and only then says it is done", async () => {
@@ -768,6 +783,7 @@ test("kit-update: a very quick update still shows the whole trip, and only then 
   assert.equal(dark(o), 1);
   await o.cx.advance(200);
   assert.ok(o.words().includes("You're up to date"), o.words().join(" | "));
+  await o.cx.advance(300);
   assert.equal(dark(o), 0);
 });
 
@@ -784,13 +800,13 @@ test("kit-update: it lands on the same scene in the look on screen, bounces once
     await o.cx.advance(10);
     const root = o.render();
     if (clear(root, "update-dark") === 1) continue;
-    if (widths.at(-1) !== frame(root).width) widths.push(frame(root).width);
-    const top = call(byId(root, "update-to"), "top")[1];
-    if (hops.at(-1) !== top) hops.push(top);
+    widths.push(frame(root).width);
+    hops.push(call(byId(root, "update-to"), "top")[1]);
   }
-  assert.deepEqual(widths, [REST.width, frameOf(1.06).width, REST.width]);
-  assert.equal(hops.length, 3);
-  assert.ok(hops[1] < 0 && hops[0] === 0 && hops[2] === 0);
+  /** Which ways it goes, in turn. */
+  const ways = (of) => of.slice(1).map((v, i) => Math.sign(v - of[i])).filter((v, i, all) => v && v !== all.slice(0, i).findLast(Boolean));
+  assert.deepEqual([ways(widths), ways(hops)], [[-1, 1, -1], [-1, 1]]);
+  assert.equal(hops.at(-1), 0);
   assert.deepEqual(frame(o.render()), REST);
   assert.ok(pics(o.render()).includes("backgrounds/a-day.jpg"));
 });
@@ -819,8 +835,9 @@ test("kit-update: an update that failed or died leaves the tunnel quietly", asyn
 test("kit-update: Try again is a trip from the scene again", async () => {
   const o = await open({ ...GO, state: st("failed") });
   await o.press("update-again");
-  await o.cx.advance(ENTER_MS);
-  assert.ok(frame(o.render()).width > 2 * REST.width);
+  assert.ok(frame(o.render()).width < 1.1 * REST.width);
+  await o.cx.advance(DEPART_MS * 0.7);
+  assert.ok(frame(o.render()).width > 1.4 * REST.width);
 });
 
 test("kit-update: the copy a reload starts is in the tunnel from its first draw, and lands from there", async () => {
@@ -833,8 +850,10 @@ test("kit-update: the copy a reload starts is in the tunnel from its first draw,
   assert.equal(dark(o), 1);
   assert.equal(clear(o.render(), "update-flash"), 0);
   assert.ok(o.words().includes("Installing"));
-  await o.cx.advance(ENTER_MS);
-  assert.equal(flying(o), 3, "and the streaks set off at once");
+  assert.ok(flying(o) >= 50);
+  const n = o.cx.notifies;
+  await o.cx.advance(100);
+  assert.ok(o.cx.notifies - n >= 6, "and flies on");
   o.sh.show = NONE;
   ended(st("done"))();
   await o.cx.advance(700);
@@ -843,7 +862,7 @@ test("kit-update: the copy a reload starts is in the tunnel from its first draw,
 });
 
 test("kit-update: a copy that takes up a trip but finds no update running lets it fade", async () => {
-  const trip = { at: 995_000, beat: 995_000, end: null };
+  const trip = { at: 995_000, end: null };
   for (const state of [null, st("done"), st("failed")]) {
     const o = await open({ ...GO, shared: { ...GO.shared, [KEPT]: { overlay: "ov1", trip } }, state });
     await o.cx.advance(1_000);
@@ -855,7 +874,7 @@ test("kit-update: a copy that takes up a trip but finds no update running lets i
 });
 
 test("kit-update: another dialog's trip isn't taken up", async () => {
-  const o = await open({ ...GO, shared: { ...GO.shared, [KEPT]: { overlay: "ov0", trip: { at: 990_000, beat: 990_000, end: null } } } });
+  const o = await open({ ...GO, shared: { ...GO.shared, [KEPT]: { overlay: "ov0", trip: { at: 990_000, end: null } } } });
   assert.deepEqual([dark(o), flying(o)], [0, 0]);
 });
 
@@ -868,8 +887,8 @@ test("kit-update: hidden and opened again mid-update, it is in the tunnel; closi
   await a.cx.advance(10_000);
   assert.equal(a.cx.notifies, n);
   const b = await open({ ...GO, state: st("install"), props: { overlay: "ov2", root: "/home/test/kit", script: SH } });
-  assert.equal(dark(b), 1);
-  assert.ok(frame(b.render()).width > REST.width, "not the scene rushing past again");
+  assert.equal(dark(b), 1, "not the scene rushing past again");
+  assert.ok(flying(b) >= 50);
 });
 
 test("kit-update: nothing moves under Reduce motion, or before the Mac has answered", async () => {
@@ -922,11 +941,12 @@ test("kit-update: a rehearsal plays the whole trip, says so, and touches nothing
     await o.cx.advance(10);
   }
   assert.deepEqual(seen, ["rest", "depart", "tunnel", "land", "rest"]);
+  assert.equal(o.view.beat, null);
   assert.deepEqual([...titles], ["Rehearsal"]);
   for (const w of ["Landed", "Nothing was installed", "Nothing is installed", "Play again"]) assert.ok(o.words().includes(w), w);
   assert.deepEqual([scripts(), host.writes, host.runs, host.sets.length], [[], [], [], sets]);
   await o.press("update-again");
-  await o.cx.advance(1_000);
+  await o.cx.advance(700);
   assert.equal(lookAt(o.view.trip, host.now).phase, "depart");
   o.key("escape");
   const n = o.cx.notifies;

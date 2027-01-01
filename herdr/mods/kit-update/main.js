@@ -5,16 +5,16 @@
 // follows it through the state file: the update runs on its own, since
 // installing reloads every mod, this one too. A copy that starts in the middle
 // of one picks it up from that file. update.js holds what it says, and motion.js
-// the header's jump to hyperspace while an update runs. Opened with
+// the header's jump to hyperspace while an update runs, drawn here frame by frame. Opened with
 // `rehearse` it plays that jump over made-up versions, and installs nothing.
 import { Background, PathBuilder, View, div, image, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, home, nextCommand, props, readTextFile, run, setShared, shared, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, home, nextCommand, props, readTextFile, run, setShared, shared, theme, window as screen } from "herdr";
 import { BLUE, MASK_FOLDER, isLight, useTheme } from "./look.js";
 import { askView, bodyRows, dialogView, isRunning, parseShow, parseState, rehearsalView, rowHeights, versionPx } from "./update.js";
 import { scrollRow } from "./scroll-row.js";
 import { DialogKeys } from "./dialog-keys.js";
-import { HERO, VANISH, endTrip, frameOf, isOver, joinIn, landsAt, lookAt, nextCueIn, readTrip, setOff } from "./motion.js";
+import { COLOURS, CORE, FRAME_MS, HERO, VANISH, endTrip, frameOf, glows, isOver, joinIn, landsAt, lookAt, readTrip, setOff, streaks } from "./motion.js";
 
 const WATCH_MS = 500; // how often the state file is read while an update runs
 const QUIET_READS = 20; // reads without a change (10 s) before update.sh is asked: it can tell an update that died
@@ -42,8 +42,7 @@ export const VEIL_TOP = 44;
 export const VEIL_END = 66;
 export const VEIL = 0.4;
 const TUNNEL = "#0a0b2a"; // its ground, by day too
-const SWIRL = { size: 640, colour: "#8fa4ff", turn: 6_000 };
-const CORE = 130; // the light at the end of it
+export const SPARK = 64; // the middle of the light at its end
 const FLASH_COLOUR = "#eaf2ff";
 const DOT = 26; // a step's circle
 const POP = { duration: 180, easing: "ease-out" }; // a step's ✓ comes up
@@ -66,7 +65,7 @@ export default class KitUpdate extends View {
     this.scrolled = null; // the last key's answer: {row, offset}
     this.calm = null; // whether the Mac asks for reduced motion; null until it has answered
     this.trip = null; // the header's trip (motion.js), or null while there is none
-    this.cue = null; // the timer for the moment its look changes next
+    this.beat = null; // the timer that draws the trip, frame by frame; null while nothing moves
     this.landing = false; // the update has ended, and how is held back until the trip lands
     this.rehearsal = null; // the step a rehearsal shows
     // `herdr-app check` runs init() for real: do nothing that reaches outside.
@@ -133,7 +132,7 @@ export default class KitUpdate extends View {
 
   async close() {
     this.closed = true;
-    this.cue?.cancel();
+    this.beat?.cancel();
     this.unwatch();
     this.scroll?.release();
     this.scroll = null;
@@ -211,21 +210,21 @@ export default class KitUpdate extends View {
   }
 
   dropTrip() {
-    this.cue?.cancel();
-    this.cue = null;
+    this.beat?.cancel();
+    this.beat = null;
     if (this.trip) this.sail(null);
   }
 
-  /** One timer for the moment the header's look changes next (about one a second in the tunnel), and none once the trip is over. */
+  /**
+   * Draws the trip frame by frame while there is one, and stops for good when it is over or the dialog closes. Each
+   * frame draws the whole window, so nothing else in the kit may do this: a trip lasts as long as an update.
+   */
   arm(cx) {
-    this.cue?.cancel();
-    this.cue = null;
-    if (this.closed || !this.trip) return;
-    const now = Date.now();
-    if (isOver(this.trip, now)) { this.dropTrip(); return; }
-    this.cue = cx.timer.after(Math.max(1, Math.ceil(nextCueIn(this.trip, now))), (tcx) => {
-      if (this.closed) return;
-      this.arm(tcx);
+    if (this.closed || !this.trip || this.beat) return;
+    this.beat = cx.timer.every(FRAME_MS, (tcx) => {
+      if (this.closed || !this.trip) return;
+      if (isOver(this.trip, Date.now())) this.dropTrip();
+      else if (screen()?.visible === false) return;
       tcx.notify();
     });
   }
@@ -440,36 +439,40 @@ export default class KitUpdate extends View {
     return text.replaceAll(typed, MASK_FOLDER).replaceAll(root, MASK_FOLDER).replaceAll(home(), "~");
   }
 
-  /** `el` going to `px` by `ease`, natively. Only with a transition named in every draw does Herdr follow an element. */
+  /** A change of `sides` in the step list, natively: Herdr follows an element only when every draw names the transition. */
   move(el, sides, ease) {
     return this.calm === false ? sides.reduce((e, side) => e.transition(side, ease), el) : el;
   }
 
-  /** The picture, where the trip has it. It has one id in both looks, so Herdr knows it as the same element. */
-  picture(path, { scale, ease }) {
+  /** The picture, where the trip has it. */
+  picture(path, scale) {
     const f = frameOf(scale);
-    return this.move(div().id("update-scene").absolute().left(f.left).top(f.top).w(f.width).h(f.height), ["left", "top", "width", "height"], ease)
-      .child(image(path).size_full());
+    return div().id("update-scene").absolute().left(f.left).top(f.top).w(f.width).h(f.height).child(image(path).size_full());
   }
 
-  /** A part of the trip that only comes and goes. */
-  sheet(id, { opacity, ease }) {
-    return this.move(div().id(id).absolute().left(0).top(0).w_full().h(HERO).opacity(opacity), ["opacity"], ease);
+  /** A part of the trip that only comes and goes, over the whole header. */
+  sheet(id, opacity) {
+    return div().id(id).absolute().left(0).top(0).w_full().h(HERO).opacity(opacity);
   }
 
-  /** The tunnel: its ground, a swirl that turns, a light at the end, and the streaks. Each stays the same element, clear while there is no trip. */
+  /** A soft round picture about a point. */
+  light(name, x, y, size, opacity) {
+    return div().absolute().left(x - size / 2).top(y - size / 2).w(size).h(size).opacity(opacity).child(image(`mods/kit-update/${name}.svg`).size_full());
+  }
+
+  /** The tunnel: its ground, the glow that comes past, the light at the end, and the stars. */
   tunnel(look) {
-    const on = look.phase !== "rest";
-    const { size, colour, turn } = SWIRL;
-    const swirl = svg("mods/kit-update/jump-swirl.svg").absolute().left(VANISH.x - size / 2).top(VANISH.y - size / 2).size(size).text_color(colour);
-    const light = div().absolute().left(VANISH.x - CORE / 2).top(VANISH.y - CORE / 2).w(CORE).h(CORE).child(image("mods/kit-update/jump-core.svg").size_full());
+    const paints = new Map(); // one path for every star line of a colour and brightness
+    for (const { colour, alpha, quad } of streaks(look)) {
+      const ink = COLOURS[colour] + Math.round(alpha * 255).toString(16).padStart(2, "0");
+      if (!paints.has(ink)) paints.set(ink, PathBuilder.fill());
+      paints.get(ink).add_polygon(quad, true);
+    }
     return [
       this.sheet("update-dark", look.dark).bg(TUNNEL),
-      this.sheet("update-core", look.core).when(on, (el) => el.child(swirl.spin(turn)).child(light.loop("opacity", { from: 0.75, to: 0.95, period: 700 }))),
-      ...look.streaks.map((s, i) => {
-        const at = div().id(`update-streaks-${i}`).absolute().left(VANISH.x - s.size / 2).top(VANISH.y - s.size / 2).w(s.size).h(s.size).opacity(s.opacity);
-        return this.move(this.move(at, ["left", "top", "width", "height"], s.ease), ["opacity"], s.fade).child(image(`mods/kit-update/jump-${s.art}.svg`).size_full());
-      }),
+      ...(look.glow > 0 ? glows(look).map((g) => this.light("jump-glow", g.x, g.y, g.size, g.opacity)) : []),
+      ...(look.core > 0 ? [this.light("jump-core", VANISH.x, VANISH.y, CORE * (0.4 + 0.6 * look.core), 0.85 * look.core)] : []),
+      this.sheet("update-stars", 1).children([...paints].map(([ink, path]) => div().absolute().left(0).top(0).size_full().child(globalThis.window.paint_path(path.build(), ink).size_full()))),
     ];
   }
 
@@ -494,6 +497,8 @@ export default class KitUpdate extends View {
         .child(div().absolute().left(0).top(VEIL_TOP).w_full().h(VEIL_END - VEIL_TOP).child(down(`${bg}00`, thick)))
         .child(div().absolute().left(0).top(VEIL_END).w_full().h(HERO - VEIL_END).bg(thick)));
     }
+    // The light's own middle, over the fade, which would turn it grey: it is above the versions and right of the title.
+    if (jumps && look.core > 0) el.child(this.light("jump-core", VANISH.x, VANISH.y, SPARK, 0.9 * look.core));
     const text = v_flex().absolute().left(PAD).right(PAD).bottom(14);
     if (!v.to) return el.child(text.child(div().text_size(24).font_semibold().text_color(t.foreground).child(v.title)));
     const px = versionPx(v.from, v.to);
@@ -503,7 +508,7 @@ export default class KitUpdate extends View {
         .when(Boolean(v.from), (r) => r
           .child(div().min_w(0).truncate().text_color(t.muted).child(v.from))
           .child(div().flex_none().text_size(Math.round(px * 0.75)).text_color(t.muted).child("→")))
-        .child(this.move(div().id("update-to").relative().top(look.hop.top), ["top"], look.hop.ease).min_w(0).truncate().font_bold().text_color(t.foreground).child(v.to))));
+        .child(div().id("update-to").relative().top(look.hop).min_w(0).truncate().font_bold().text_color(t.foreground).child(v.to))));
   }
 
   /** A reason, or what the dialog is doing, beside its mark. */

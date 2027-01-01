@@ -152,7 +152,7 @@ export const TextView = { markdown: el };
 export const PathBuilder = { fill: el };
 export const Background = { linear_gradient: el };
 // Herdr's runtime has a global window too, which paints paths.
-globalThis.window ??= { paint_path: el };
+globalThis.window ??= { paint_path: (path) => el().path(path) };
 `;
 
 registerHooks({
