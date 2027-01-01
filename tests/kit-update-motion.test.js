@@ -88,6 +88,24 @@ test("the stream is even: no beat, and no moment with few stars, an hour in too"
   }
 });
 
+test("the stars never bunch: no moment leaves parts of the tunnel empty, an hour in too", () => {
+  // Near the middle every star is inside the header, so none is missing there for having left it: two rings of 12 parts.
+  const empty = (look) => {
+    const taken = new Set();
+    for (const { quad: [[ax, ay], , , [dx, dy]] } of streaks(look)) {
+      const [x, y] = [(ax + dx) / 2 - VANISH.x, (ay + dy) / 2 - VANISH.y];
+      const ring = Math.floor((Math.hypot(x, y) - 8) / 24);
+      if (ring < 2) taken.add(ring * 12 + Math.floor(((Math.atan2(y, x) / (Math.PI * 2) + 1) % 1) * 12));
+    }
+    return 24 - taken.size;
+  };
+  for (const after of [0, 3_600_000]) {
+    const all = play(joinIn(T0), T0 + after, 45_000).map(({ look }) => empty(look));
+    if (process.env.JUMP_NUMBERS) console.log(`empty parts: ${Math.max(...all)} of 24 at most`);
+    assert.ok(Math.max(...all) <= 5, `${Math.max(...all)} of 24 parts of the tunnel have no star at some moment`);
+  }
+});
+
 test("a star is only put back to the middle out of sight, and keeps its line from frame to frame", () => {
   let was = null;
   for (const { look } of play(joinIn(T0), T0 + 2_000, 4_000)) {
