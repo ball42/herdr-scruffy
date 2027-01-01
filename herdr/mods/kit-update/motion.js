@@ -134,13 +134,19 @@ export const COLOURS = ["#ffffff", "#bcd7ff", "#8fb7ff", "#d4c2ff"];
 const GOLDEN = (Math.sqrt(5) - 1) / 2;
 const STAR_COUNT = 180;
 const SPEEDS = 5;
+const LAP = STAR_COUNT / SPEEDS;
+// Each speed's own order of the ways out, and where it starts. They were searched for: no moment of a trip may leave a
+// part of the tunnel without stars (tests/kit-update-motion.test.js). With one order for every speed, the five drew level
+// every few seconds and flew in bundles. An order shares no factor with LAP, so that it takes every way once.
+const ORDER = [5, 23, 31, 25, 19];
+const FIRST = [0.71, 0.34, 0.85, 0.59, 0.55];
 // Each star has its own way out and its own place on it, and one of five speeds. Those of one speed follow each other at
 // even spaces, each another way and another width, so that as many leave the header as come in, at any moment: with
 // places drawn at random the stream swelled and thinned by a third.
 const STARS = Array.from({ length: STAR_COUNT }, (_, i) => {
   const [k, j] = [i % SPEEDS, Math.floor(i / SPEEDS)];
   return {
-    angle: ((j * GOLDEN + k * 0.06) % 1) * Math.PI * 2, start: (j + k / SPEEDS) / (STAR_COUNT / SPEEDS), speed: 0.7 + (0.9 * k) / (SPEEDS - 1),
+    angle: ((((j * ORDER[k]) % LAP) / LAP + FIRST[k]) % 1) * Math.PI * 2, start: (j + k / SPEEDS) / LAP, speed: 0.7 + (0.9 * k) / (SPEEDS - 1),
     width: 0.6 + 1.5 * ((j * Math.SQRT2 + k * Math.sqrt(3)) % 1), colour: Math.floor(((j * Math.sqrt(7) + k * GOLDEN) % 1) * COLOURS.length),
   };
 });
